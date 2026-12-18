@@ -5,6 +5,7 @@
 
 import 'api.dart';
 import 'audio_engine.dart';
+import 'backend_api.dart';
 import 'catalog.dart';
 import 'cloud_auth.dart';
 
@@ -21,6 +22,7 @@ import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated_io.dart';
 
 import 'playback_extras.dart';
 import 'playlist_import.dart';
+import 'r2_storage.dart';
 import 'remote_server.dart';
 import 'settings_store.dart';
 import 'spyjam.dart';
@@ -72,6 +74,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   ClientAttestation dco_decode_client_attestation(dynamic raw);
+
+  @protected
+  CloudLibrarySyncDto dco_decode_cloud_library_sync_dto(dynamic raw);
 
   @protected
   CoreInfo dco_decode_core_info(dynamic raw);
@@ -140,6 +145,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<TrackItem> dco_decode_list_track_item(dynamic raw);
 
   @protected
+  LiveKitJoinInfoDto dco_decode_live_kit_join_info_dto(dynamic raw);
+
+  @protected
   LyricLineDto dco_decode_lyric_line_dto(dynamic raw);
 
   @protected
@@ -162,6 +170,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   PlaybackSnapshot dco_decode_playback_snapshot(dynamic raw);
+
+  @protected
+  R2UploadResultDto dco_decode_r_2_upload_result_dto(dynamic raw);
 
   @protected
   RecapArtistDto dco_decode_recap_artist_dto(dynamic raw);
@@ -260,6 +271,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   ClientAttestation sse_decode_client_attestation(SseDeserializer deserializer);
 
   @protected
+  CloudLibrarySyncDto sse_decode_cloud_library_sync_dto(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   CoreInfo sse_decode_core_info(SseDeserializer deserializer);
 
   @protected
@@ -346,6 +362,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<TrackItem> sse_decode_list_track_item(SseDeserializer deserializer);
 
   @protected
+  LiveKitJoinInfoDto sse_decode_live_kit_join_info_dto(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   LyricLineDto sse_decode_lyric_line_dto(SseDeserializer deserializer);
 
   @protected
@@ -372,6 +393,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   PlaybackSnapshot sse_decode_playback_snapshot(SseDeserializer deserializer);
+
+  @protected
+  R2UploadResultDto sse_decode_r_2_upload_result_dto(
+    SseDeserializer deserializer,
+  );
 
   @protected
   RecapArtistDto sse_decode_recap_artist_dto(SseDeserializer deserializer);
@@ -492,6 +518,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_cloud_library_sync_dto(
+    CloudLibrarySyncDto self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_core_info(CoreInfo self, SseSerializer serializer);
 
   @protected
@@ -603,6 +635,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_live_kit_join_info_dto(
+    LiveKitJoinInfoDto self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_lyric_line_dto(LyricLineDto self, SseSerializer serializer);
 
   @protected
@@ -632,6 +670,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_playback_snapshot(
     PlaybackSnapshot self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_r_2_upload_result_dto(
+    R2UploadResultDto self,
     SseSerializer serializer,
   );
 

@@ -39,7 +39,7 @@ flutter_rust_bridge::frb_generated_boilerplate!(
     default_rust_auto_opaque = RustAutoOpaqueMoi,
 );
 pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_VERSION: &str = "2.13.0";
-pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = -457975401;
+pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = -1781492339;
 
 // Section: executor
 
@@ -47,6 +47,41 @@ flutter_rust_bridge::frb_generated_default_handler!();
 
 // Section: wire_funcs
 
+fn wire__crate__api__admin_fetch_config_json_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_async::<flutter_rust_bridge::for_generated::SseCodec, _, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "admin_fetch_config_json",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            deserializer.end();
+            move |context| async move {
+                transform_result_sse::<_, String>(
+                    (move || async move {
+                        let output_ok = crate::api::admin_fetch_config_json().await?;
+                        std::result::Result::Ok(output_ok)
+                    })()
+                    .await,
+                )
+            }
+        },
+    )
+}
 fn wire__crate__api__audio_cycle_repeat_mode_impl(
     port_: flutter_rust_bridge::for_generated::MessagePort,
     ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
@@ -719,6 +754,44 @@ fn wire__crate__api__auth_restore_session_impl(
         },
     )
 }
+fn wire__crate__api__auth_send_otp_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_async::<flutter_rust_bridge::for_generated::SseCodec, _, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "auth_send_otp",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_email = <String>::sse_decode(&mut deserializer);
+            let api_create_user = <bool>::sse_decode(&mut deserializer);
+            deserializer.end();
+            move |context| async move {
+                transform_result_sse::<_, String>(
+                    (move || async move {
+                        let output_ok =
+                            crate::api::auth_send_otp(api_email, api_create_user).await?;
+                        std::result::Result::Ok(output_ok)
+                    })()
+                    .await,
+                )
+            }
+        },
+    )
+}
 fn wire__crate__api__auth_sign_in_impl(
     port_: flutter_rust_bridge::for_generated::MessagePort,
     ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
@@ -748,6 +821,41 @@ fn wire__crate__api__auth_sign_in_impl(
                 transform_result_sse::<_, String>(
                     (move || async move {
                         let output_ok = crate::api::auth_sign_in(api_email, api_password).await?;
+                        std::result::Result::Ok(output_ok)
+                    })()
+                    .await,
+                )
+            }
+        },
+    )
+}
+fn wire__crate__api__auth_sign_in_google_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_async::<flutter_rust_bridge::for_generated::SseCodec, _, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "auth_sign_in_google",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            deserializer.end();
+            move |context| async move {
+                transform_result_sse::<_, String>(
+                    (move || async move {
+                        let output_ok = crate::api::auth_sign_in_google().await?;
                         std::result::Result::Ok(output_ok)
                     })()
                     .await,
@@ -1625,6 +1733,41 @@ fn wire__crate__api__library_scan_folder_impl(
         },
     )
 }
+fn wire__crate__api__library_sync_cloud_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_async::<flutter_rust_bridge::for_generated::SseCodec, _, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "library_sync_cloud",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            deserializer.end();
+            move |context| async move {
+                transform_result_sse::<_, String>(
+                    (move || async move {
+                        let output_ok = crate::api::library_sync_cloud().await?;
+                        std::result::Result::Ok(output_ok)
+                    })()
+                    .await,
+                )
+            }
+        },
+    )
+}
 fn wire__crate__api__library_toggle_favorite_impl(
     port_: flutter_rust_bridge::for_generated::MessagePort,
     ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
@@ -1703,6 +1846,49 @@ fn wire__crate__api__livekit_create_token_impl(
         },
     )
 }
+fn wire__crate__api__livekit_fetch_room_token_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_async::<flutter_rust_bridge::for_generated::SseCodec, _, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "livekit_fetch_room_token",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_room_name = <String>::sse_decode(&mut deserializer);
+            let api_server_id = <Option<String>>::sse_decode(&mut deserializer);
+            let api_participant_name = <String>::sse_decode(&mut deserializer);
+            deserializer.end();
+            move |context| async move {
+                transform_result_sse::<_, String>(
+                    (move || async move {
+                        let output_ok = crate::api::livekit_fetch_room_token(
+                            api_room_name,
+                            api_server_id,
+                            api_participant_name,
+                        )
+                        .await?;
+                        std::result::Result::Ok(output_ok)
+                    })()
+                    .await,
+                )
+            }
+        },
+    )
+}
 fn wire__crate__api__load_app_settings_impl(
     port_: flutter_rust_bridge::for_generated::MessagePort,
     ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
@@ -1766,6 +1952,84 @@ fn wire__crate__api__parse_sleep_minutes_impl(
                         Ok::<_, ()>(crate::api::parse_sleep_minutes(api_hours, api_minutes))?;
                     std::result::Result::Ok(output_ok)
                 })())
+            }
+        },
+    )
+}
+fn wire__crate__api__r2_upload_file_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_async::<flutter_rust_bridge::for_generated::SseCodec, _, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "r2_upload_file",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_scope = <String>::sse_decode(&mut deserializer);
+            let api_file_path = <String>::sse_decode(&mut deserializer);
+            deserializer.end();
+            move |context| async move {
+                transform_result_sse::<_, String>(
+                    (move || async move {
+                        let output_ok =
+                            crate::api::r2_upload_file(api_scope, api_file_path).await?;
+                        std::result::Result::Ok(output_ok)
+                    })()
+                    .await,
+                )
+            }
+        },
+    )
+}
+fn wire__crate__api__r2_upload_image_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_async::<flutter_rust_bridge::for_generated::SseCodec, _, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "r2_upload_image",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_folder = <String>::sse_decode(&mut deserializer);
+            let api_scope = <String>::sse_decode(&mut deserializer);
+            let api_file_path = <String>::sse_decode(&mut deserializer);
+            deserializer.end();
+            move |context| async move {
+                transform_result_sse::<_, String>(
+                    (move || async move {
+                        let output_ok =
+                            crate::api::r2_upload_image(api_folder, api_scope, api_file_path)
+                                .await?;
+                        std::result::Result::Ok(output_ok)
+                    })()
+                    .await,
+                )
             }
         },
     )
@@ -2308,6 +2572,51 @@ fn wire__crate__api__spyjam_send_message_impl(
         },
     )
 }
+fn wire__crate__api__support_submit_ticket_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_async::<flutter_rust_bridge::for_generated::SseCodec, _, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "support_submit_ticket",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_email = <String>::sse_decode(&mut deserializer);
+            let api_category = <String>::sse_decode(&mut deserializer);
+            let api_title = <String>::sse_decode(&mut deserializer);
+            let api_description = <String>::sse_decode(&mut deserializer);
+            deserializer.end();
+            move |context| async move {
+                transform_result_sse::<_, String>(
+                    (move || async move {
+                        let output_ok = crate::api::support_submit_ticket(
+                            api_email,
+                            api_category,
+                            api_title,
+                            api_description,
+                        )
+                        .await?;
+                        std::result::Result::Ok(output_ok)
+                    })()
+                    .await,
+                )
+            }
+        },
+    )
+}
 fn wire__crate__api__totp_generate_secret_impl(
     port_: flutter_rust_bridge::for_generated::MessagePort,
     ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
@@ -2527,6 +2836,8 @@ impl SseDecode for crate::settings_store::AppSettingsDto {
         let mut var_discordRpcEnabled = <bool>::sse_decode(deserializer);
         let mut var_discordClientId = <String>::sse_decode(deserializer);
         let mut var_visualizerStyle = <String>::sse_decode(deserializer);
+        let mut var_minimizeToTray = <bool>::sse_decode(deserializer);
+        let mut var_launchAtStartup = <bool>::sse_decode(deserializer);
         return crate::settings_store::AppSettingsDto {
             theme_mode: var_themeMode,
             accent_id: var_accentId,
@@ -2539,6 +2850,8 @@ impl SseDecode for crate::settings_store::AppSettingsDto {
             discord_rpc_enabled: var_discordRpcEnabled,
             discord_client_id: var_discordClientId,
             visualizer_style: var_visualizerStyle,
+            minimize_to_tray: var_minimizeToTray,
+            launch_at_startup: var_launchAtStartup,
         };
     }
 }
@@ -2610,6 +2923,24 @@ impl SseDecode for crate::api::ClientAttestation {
         return crate::api::ClientAttestation {
             timestamp: var_timestamp,
             signature: var_signature,
+        };
+    }
+}
+
+impl SseDecode for crate::backend_api::CloudLibrarySyncDto {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_pushedFavorites = <u32>::sse_decode(deserializer);
+        let mut var_pushedAlbums = <u32>::sse_decode(deserializer);
+        let mut var_pushedHistory = <u32>::sse_decode(deserializer);
+        let mut var_pulledFavorites = <u32>::sse_decode(deserializer);
+        let mut var_pulledAlbums = <u32>::sse_decode(deserializer);
+        return crate::backend_api::CloudLibrarySyncDto {
+            pushed_favorites: var_pushedFavorites,
+            pushed_albums: var_pushedAlbums,
+            pushed_history: var_pushedHistory,
+            pulled_favorites: var_pulledFavorites,
+            pulled_albums: var_pulledAlbums,
         };
     }
 }
@@ -2860,6 +3191,24 @@ impl SseDecode for Vec<crate::models::TrackItem> {
     }
 }
 
+impl SseDecode for crate::backend_api::LiveKitJoinInfoDto {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_token = <String>::sse_decode(deserializer);
+        let mut var_serverUrl = <String>::sse_decode(deserializer);
+        let mut var_identity = <String>::sse_decode(deserializer);
+        let mut var_poolCount = <u32>::sse_decode(deserializer);
+        let mut var_source = <String>::sse_decode(deserializer);
+        return crate::backend_api::LiveKitJoinInfoDto {
+            token: var_token,
+            server_url: var_serverUrl,
+            identity: var_identity,
+            pool_count: var_poolCount,
+            source: var_source,
+        };
+    }
+}
+
 impl SseDecode for crate::lyrics::LyricLineDto {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
@@ -3002,6 +3351,22 @@ impl SseDecode for crate::audio_engine::PlaybackSnapshot {
             queue_index: var_queueIndex,
             spectrum_levels: var_spectrumLevels,
             last_error: var_lastError,
+        };
+    }
+}
+
+impl SseDecode for crate::r2_storage::R2UploadResultDto {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_url = <String>::sse_decode(deserializer);
+        let mut var_key = <String>::sse_decode(deserializer);
+        let mut var_size = <u64>::sse_decode(deserializer);
+        let mut var_contentType = <String>::sse_decode(deserializer);
+        return crate::r2_storage::R2UploadResultDto {
+            url: var_url,
+            key: var_key,
+            size: var_size,
+            content_type: var_contentType,
         };
     }
 }
@@ -3157,6 +3522,7 @@ impl SseDecode for crate::spyjam::SpyJamMessageDto {
         let mut var_reactions = <Vec<String>>::sse_decode(deserializer);
         let mut var_sharedAlbumTitle = <Option<String>>::sse_decode(deserializer);
         let mut var_sharedAlbumCount = <u32>::sse_decode(deserializer);
+        let mut var_imageUrl = <Option<String>>::sse_decode(deserializer);
         let mut var_createdAt = <String>::sse_decode(deserializer);
         return crate::spyjam::SpyJamMessageDto {
             id: var_id,
@@ -3168,6 +3534,7 @@ impl SseDecode for crate::spyjam::SpyJamMessageDto {
             reactions: var_reactions,
             shared_album_title: var_sharedAlbumTitle,
             shared_album_count: var_sharedAlbumCount,
+            image_url: var_imageUrl,
             created_at: var_createdAt,
         };
     }
@@ -3179,10 +3546,16 @@ impl SseDecode for crate::spyjam::SpyJamServerDto {
         let mut var_id = <String>::sse_decode(deserializer);
         let mut var_name = <String>::sse_decode(deserializer);
         let mut var_iconText = <String>::sse_decode(deserializer);
+        let mut var_iconUrl = <Option<String>>::sse_decode(deserializer);
+        let mut var_description = <Option<String>>::sse_decode(deserializer);
+        let mut var_accentColor = <Option<String>>::sse_decode(deserializer);
         return crate::spyjam::SpyJamServerDto {
             id: var_id,
             name: var_name,
             icon_text: var_iconText,
+            icon_url: var_iconUrl,
+            description: var_description,
+            accent_color: var_accentColor,
         };
     }
 }
@@ -3270,76 +3643,84 @@ fn pde_ffi_dispatcher_primary_impl(
 ) {
     // Codec=Pde (Serialization + dispatch), see doc to use other codecs
     match func_id {
-        1 => wire__crate__api__audio_cycle_repeat_mode_impl(port, ptr, rust_vec_len, data_len),
-        2 => wire__crate__api__audio_get_queue_impl(port, ptr, rust_vec_len, data_len),
-        3 => wire__crate__api__audio_next_track_impl(port, ptr, rust_vec_len, data_len),
-        4 => wire__crate__api__audio_play_local_impl(port, ptr, rust_vec_len, data_len),
-        5 => wire__crate__api__audio_play_track_impl(port, ptr, rust_vec_len, data_len),
-        6 => wire__crate__api__audio_prev_track_impl(port, ptr, rust_vec_len, data_len),
-        7 => wire__crate__api__audio_remove_from_queue_impl(port, ptr, rust_vec_len, data_len),
-        8 => wire__crate__api__audio_reset_eq_impl(port, ptr, rust_vec_len, data_len),
-        9 => wire__crate__api__audio_seek_impl(port, ptr, rust_vec_len, data_len),
-        10 => wire__crate__api__audio_set_crossfade_impl(port, ptr, rust_vec_len, data_len),
-        11 => wire__crate__api__audio_set_eq_10_bands_impl(port, ptr, rust_vec_len, data_len),
-        12 => wire__crate__api__audio_set_eq_band_impl(port, ptr, rust_vec_len, data_len),
-        13 => wire__crate__api__audio_set_queue_and_play_impl(port, ptr, rust_vec_len, data_len),
-        14 => wire__crate__api__audio_set_quick_eq_impl(port, ptr, rust_vec_len, data_len),
-        15 => wire__crate__api__audio_set_volume_impl(port, ptr, rust_vec_len, data_len),
-        16 => wire__crate__api__audio_snapshot_impl(port, ptr, rust_vec_len, data_len),
-        17 => wire__crate__api__audio_stop_impl(port, ptr, rust_vec_len, data_len),
-        18 => wire__crate__api__audio_toggle_pause_impl(port, ptr, rust_vec_len, data_len),
-        19 => wire__crate__api__audio_toggle_shuffle_impl(port, ptr, rust_vec_len, data_len),
-        20 => wire__crate__api__auth_restore_session_impl(port, ptr, rust_vec_len, data_len),
-        21 => wire__crate__api__auth_sign_in_impl(port, ptr, rust_vec_len, data_len),
-        22 => wire__crate__api__auth_sign_out_impl(port, ptr, rust_vec_len, data_len),
-        23 => wire__crate__api__auth_sign_up_impl(port, ptr, rust_vec_len, data_len),
-        24 => wire__crate__api__auth_sync_favorites_impl(port, ptr, rust_vec_len, data_len),
-        25 => wire__crate__api__core_info_impl(port, ptr, rust_vec_len, data_len),
-        26 => wire__crate__api__discord_clear_presence_impl(port, ptr, rust_vec_len, data_len),
-        27 => wire__crate__api__discord_update_presence_impl(port, ptr, rust_vec_len, data_len),
-        28 => wire__crate__api__download_track_offline_impl(port, ptr, rust_vec_len, data_len),
-        29 => wire__crate__api__fetch_catalog_overview_impl(port, ptr, rust_vec_len, data_len),
-        30 => wire__crate__api__fetch_track_lyrics_impl(port, ptr, rust_vec_len, data_len),
-        31 => wire__crate__api__get_eq_presets_impl(port, ptr, rust_vec_len, data_len),
-        32 => wire__crate__api__get_performance_profile_impl(port, ptr, rust_vec_len, data_len),
-        33 => wire__crate__api__get_spytify_recap_impl(port, ptr, rust_vec_len, data_len),
-        34 => wire__crate__api__import_external_playlist_impl(port, ptr, rust_vec_len, data_len),
-        35 => wire__crate__api__is_safe_external_url_impl(port, ptr, rust_vec_len, data_len),
-        36 => wire__crate__api__library_album_add_track_impl(port, ptr, rust_vec_len, data_len),
-        37 => wire__crate__api__library_album_create_impl(port, ptr, rust_vec_len, data_len),
-        38 => wire__crate__api__library_album_delete_impl(port, ptr, rust_vec_len, data_len),
-        39 => wire__crate__api__library_album_get_tracks_impl(port, ptr, rust_vec_len, data_len),
-        40 => wire__crate__api__library_album_list_impl(port, ptr, rust_vec_len, data_len),
-        41 => wire__crate__api__library_album_remove_track_impl(port, ptr, rust_vec_len, data_len),
-        42 => wire__crate__api__library_album_set_cover_impl(port, ptr, rust_vec_len, data_len),
-        43 => wire__crate__api__library_get_favorites_impl(port, ptr, rust_vec_len, data_len),
-        44 => wire__crate__api__library_get_history_impl(port, ptr, rust_vec_len, data_len),
-        45 => wire__crate__api__library_record_history_impl(port, ptr, rust_vec_len, data_len),
-        46 => wire__crate__api__library_scan_folder_impl(port, ptr, rust_vec_len, data_len),
-        47 => wire__crate__api__library_toggle_favorite_impl(port, ptr, rust_vec_len, data_len),
-        48 => wire__crate__api__livekit_create_token_impl(port, ptr, rust_vec_len, data_len),
-        49 => wire__crate__api__load_app_settings_impl(port, ptr, rust_vec_len, data_len),
-        50 => wire__crate__api__parse_sleep_minutes_impl(port, ptr, rust_vec_len, data_len),
-        51 => wire__crate__api__remote_start_impl(port, ptr, rust_vec_len, data_len),
-        52 => wire__crate__api__remote_status_impl(port, ptr, rust_vec_len, data_len),
-        53 => wire__crate__api__remote_stop_impl(port, ptr, rust_vec_len, data_len),
-        54 => wire__crate__api__save_app_settings_impl(port, ptr, rust_vec_len, data_len),
-        55 => wire__crate__api__search_tracks_impl(port, ptr, rust_vec_len, data_len),
-        56 => wire__crate__api__secure_store_get_impl(port, ptr, rust_vec_len, data_len),
-        57 => wire__crate__api__secure_store_remove_impl(port, ptr, rust_vec_len, data_len),
-        58 => wire__crate__api__secure_store_set_impl(port, ptr, rust_vec_len, data_len),
-        59 => wire__crate__api__sign_client_attestation_impl(port, ptr, rust_vec_len, data_len),
-        60 => wire__crate__api__spyjam_decode_envelope_impl(port, ptr, rust_vec_len, data_len),
-        61 => wire__crate__api__spyjam_encode_envelope_impl(port, ptr, rust_vec_len, data_len),
-        62 => wire__crate__api__spyjam_fetch_channels_impl(port, ptr, rust_vec_len, data_len),
-        63 => wire__crate__api__spyjam_fetch_messages_impl(port, ptr, rust_vec_len, data_len),
-        64 => wire__crate__api__spyjam_fetch_servers_impl(port, ptr, rust_vec_len, data_len),
-        65 => wire__crate__api__spyjam_send_message_impl(port, ptr, rust_vec_len, data_len),
-        66 => wire__crate__api__totp_generate_secret_impl(port, ptr, rust_vec_len, data_len),
-        67 => wire__crate__api__totp_verify_code_impl(port, ptr, rust_vec_len, data_len),
-        68 => wire__crate__api__updater_check_for_update_impl(port, ptr, rust_vec_len, data_len),
-        69 => wire__crate__api__updater_repair_app_impl(port, ptr, rust_vec_len, data_len),
-        70 => wire__crate__api__validate_spytify_token_impl(port, ptr, rust_vec_len, data_len),
+        1 => wire__crate__api__admin_fetch_config_json_impl(port, ptr, rust_vec_len, data_len),
+        2 => wire__crate__api__audio_cycle_repeat_mode_impl(port, ptr, rust_vec_len, data_len),
+        3 => wire__crate__api__audio_get_queue_impl(port, ptr, rust_vec_len, data_len),
+        4 => wire__crate__api__audio_next_track_impl(port, ptr, rust_vec_len, data_len),
+        5 => wire__crate__api__audio_play_local_impl(port, ptr, rust_vec_len, data_len),
+        6 => wire__crate__api__audio_play_track_impl(port, ptr, rust_vec_len, data_len),
+        7 => wire__crate__api__audio_prev_track_impl(port, ptr, rust_vec_len, data_len),
+        8 => wire__crate__api__audio_remove_from_queue_impl(port, ptr, rust_vec_len, data_len),
+        9 => wire__crate__api__audio_reset_eq_impl(port, ptr, rust_vec_len, data_len),
+        10 => wire__crate__api__audio_seek_impl(port, ptr, rust_vec_len, data_len),
+        11 => wire__crate__api__audio_set_crossfade_impl(port, ptr, rust_vec_len, data_len),
+        12 => wire__crate__api__audio_set_eq_10_bands_impl(port, ptr, rust_vec_len, data_len),
+        13 => wire__crate__api__audio_set_eq_band_impl(port, ptr, rust_vec_len, data_len),
+        14 => wire__crate__api__audio_set_queue_and_play_impl(port, ptr, rust_vec_len, data_len),
+        15 => wire__crate__api__audio_set_quick_eq_impl(port, ptr, rust_vec_len, data_len),
+        16 => wire__crate__api__audio_set_volume_impl(port, ptr, rust_vec_len, data_len),
+        17 => wire__crate__api__audio_snapshot_impl(port, ptr, rust_vec_len, data_len),
+        18 => wire__crate__api__audio_stop_impl(port, ptr, rust_vec_len, data_len),
+        19 => wire__crate__api__audio_toggle_pause_impl(port, ptr, rust_vec_len, data_len),
+        20 => wire__crate__api__audio_toggle_shuffle_impl(port, ptr, rust_vec_len, data_len),
+        21 => wire__crate__api__auth_restore_session_impl(port, ptr, rust_vec_len, data_len),
+        22 => wire__crate__api__auth_send_otp_impl(port, ptr, rust_vec_len, data_len),
+        23 => wire__crate__api__auth_sign_in_impl(port, ptr, rust_vec_len, data_len),
+        24 => wire__crate__api__auth_sign_in_google_impl(port, ptr, rust_vec_len, data_len),
+        25 => wire__crate__api__auth_sign_out_impl(port, ptr, rust_vec_len, data_len),
+        26 => wire__crate__api__auth_sign_up_impl(port, ptr, rust_vec_len, data_len),
+        27 => wire__crate__api__auth_sync_favorites_impl(port, ptr, rust_vec_len, data_len),
+        28 => wire__crate__api__core_info_impl(port, ptr, rust_vec_len, data_len),
+        29 => wire__crate__api__discord_clear_presence_impl(port, ptr, rust_vec_len, data_len),
+        30 => wire__crate__api__discord_update_presence_impl(port, ptr, rust_vec_len, data_len),
+        31 => wire__crate__api__download_track_offline_impl(port, ptr, rust_vec_len, data_len),
+        32 => wire__crate__api__fetch_catalog_overview_impl(port, ptr, rust_vec_len, data_len),
+        33 => wire__crate__api__fetch_track_lyrics_impl(port, ptr, rust_vec_len, data_len),
+        34 => wire__crate__api__get_eq_presets_impl(port, ptr, rust_vec_len, data_len),
+        35 => wire__crate__api__get_performance_profile_impl(port, ptr, rust_vec_len, data_len),
+        36 => wire__crate__api__get_spytify_recap_impl(port, ptr, rust_vec_len, data_len),
+        37 => wire__crate__api__import_external_playlist_impl(port, ptr, rust_vec_len, data_len),
+        38 => wire__crate__api__is_safe_external_url_impl(port, ptr, rust_vec_len, data_len),
+        39 => wire__crate__api__library_album_add_track_impl(port, ptr, rust_vec_len, data_len),
+        40 => wire__crate__api__library_album_create_impl(port, ptr, rust_vec_len, data_len),
+        41 => wire__crate__api__library_album_delete_impl(port, ptr, rust_vec_len, data_len),
+        42 => wire__crate__api__library_album_get_tracks_impl(port, ptr, rust_vec_len, data_len),
+        43 => wire__crate__api__library_album_list_impl(port, ptr, rust_vec_len, data_len),
+        44 => wire__crate__api__library_album_remove_track_impl(port, ptr, rust_vec_len, data_len),
+        45 => wire__crate__api__library_album_set_cover_impl(port, ptr, rust_vec_len, data_len),
+        46 => wire__crate__api__library_get_favorites_impl(port, ptr, rust_vec_len, data_len),
+        47 => wire__crate__api__library_get_history_impl(port, ptr, rust_vec_len, data_len),
+        48 => wire__crate__api__library_record_history_impl(port, ptr, rust_vec_len, data_len),
+        49 => wire__crate__api__library_scan_folder_impl(port, ptr, rust_vec_len, data_len),
+        50 => wire__crate__api__library_sync_cloud_impl(port, ptr, rust_vec_len, data_len),
+        51 => wire__crate__api__library_toggle_favorite_impl(port, ptr, rust_vec_len, data_len),
+        52 => wire__crate__api__livekit_create_token_impl(port, ptr, rust_vec_len, data_len),
+        53 => wire__crate__api__livekit_fetch_room_token_impl(port, ptr, rust_vec_len, data_len),
+        54 => wire__crate__api__load_app_settings_impl(port, ptr, rust_vec_len, data_len),
+        55 => wire__crate__api__parse_sleep_minutes_impl(port, ptr, rust_vec_len, data_len),
+        56 => wire__crate__api__r2_upload_file_impl(port, ptr, rust_vec_len, data_len),
+        57 => wire__crate__api__r2_upload_image_impl(port, ptr, rust_vec_len, data_len),
+        58 => wire__crate__api__remote_start_impl(port, ptr, rust_vec_len, data_len),
+        59 => wire__crate__api__remote_status_impl(port, ptr, rust_vec_len, data_len),
+        60 => wire__crate__api__remote_stop_impl(port, ptr, rust_vec_len, data_len),
+        61 => wire__crate__api__save_app_settings_impl(port, ptr, rust_vec_len, data_len),
+        62 => wire__crate__api__search_tracks_impl(port, ptr, rust_vec_len, data_len),
+        63 => wire__crate__api__secure_store_get_impl(port, ptr, rust_vec_len, data_len),
+        64 => wire__crate__api__secure_store_remove_impl(port, ptr, rust_vec_len, data_len),
+        65 => wire__crate__api__secure_store_set_impl(port, ptr, rust_vec_len, data_len),
+        66 => wire__crate__api__sign_client_attestation_impl(port, ptr, rust_vec_len, data_len),
+        67 => wire__crate__api__spyjam_decode_envelope_impl(port, ptr, rust_vec_len, data_len),
+        68 => wire__crate__api__spyjam_encode_envelope_impl(port, ptr, rust_vec_len, data_len),
+        69 => wire__crate__api__spyjam_fetch_channels_impl(port, ptr, rust_vec_len, data_len),
+        70 => wire__crate__api__spyjam_fetch_messages_impl(port, ptr, rust_vec_len, data_len),
+        71 => wire__crate__api__spyjam_fetch_servers_impl(port, ptr, rust_vec_len, data_len),
+        72 => wire__crate__api__spyjam_send_message_impl(port, ptr, rust_vec_len, data_len),
+        73 => wire__crate__api__support_submit_ticket_impl(port, ptr, rust_vec_len, data_len),
+        74 => wire__crate__api__totp_generate_secret_impl(port, ptr, rust_vec_len, data_len),
+        75 => wire__crate__api__totp_verify_code_impl(port, ptr, rust_vec_len, data_len),
+        76 => wire__crate__api__updater_check_for_update_impl(port, ptr, rust_vec_len, data_len),
+        77 => wire__crate__api__updater_repair_app_impl(port, ptr, rust_vec_len, data_len),
+        78 => wire__crate__api__validate_spytify_token_impl(port, ptr, rust_vec_len, data_len),
         _ => unreachable!(),
     }
 }
@@ -3397,6 +3778,8 @@ impl flutter_rust_bridge::IntoDart for crate::settings_store::AppSettingsDto {
             self.discord_rpc_enabled.into_into_dart().into_dart(),
             self.discord_client_id.into_into_dart().into_dart(),
             self.visualizer_style.into_into_dart().into_dart(),
+            self.minimize_to_tray.into_into_dart().into_dart(),
+            self.launch_at_startup.into_into_dart().into_dart(),
         ]
         .into_dart()
     }
@@ -3502,6 +3885,30 @@ impl flutter_rust_bridge::IntoIntoDart<crate::api::ClientAttestation>
     }
 }
 // Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::backend_api::CloudLibrarySyncDto {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        [
+            self.pushed_favorites.into_into_dart().into_dart(),
+            self.pushed_albums.into_into_dart().into_dart(),
+            self.pushed_history.into_into_dart().into_dart(),
+            self.pulled_favorites.into_into_dart().into_dart(),
+            self.pulled_albums.into_into_dart().into_dart(),
+        ]
+        .into_dart()
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for crate::backend_api::CloudLibrarySyncDto
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<crate::backend_api::CloudLibrarySyncDto>
+    for crate::backend_api::CloudLibrarySyncDto
+{
+    fn into_into_dart(self) -> crate::backend_api::CloudLibrarySyncDto {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
 impl flutter_rust_bridge::IntoDart for crate::api::CoreInfo {
     fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
         [
@@ -3560,6 +3967,30 @@ impl flutter_rust_bridge::IntoIntoDart<crate::playlist_import::ExternalPlaylistR
     for crate::playlist_import::ExternalPlaylistResult
 {
     fn into_into_dart(self) -> crate::playlist_import::ExternalPlaylistResult {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::backend_api::LiveKitJoinInfoDto {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        [
+            self.token.into_into_dart().into_dart(),
+            self.server_url.into_into_dart().into_dart(),
+            self.identity.into_into_dart().into_dart(),
+            self.pool_count.into_into_dart().into_dart(),
+            self.source.into_into_dart().into_dart(),
+        ]
+        .into_dart()
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for crate::backend_api::LiveKitJoinInfoDto
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<crate::backend_api::LiveKitJoinInfoDto>
+    for crate::backend_api::LiveKitJoinInfoDto
+{
+    fn into_into_dart(self) -> crate::backend_api::LiveKitJoinInfoDto {
         self
     }
 }
@@ -3665,6 +4096,29 @@ impl flutter_rust_bridge::IntoIntoDart<crate::audio_engine::PlaybackSnapshot>
     for crate::audio_engine::PlaybackSnapshot
 {
     fn into_into_dart(self) -> crate::audio_engine::PlaybackSnapshot {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::r2_storage::R2UploadResultDto {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        [
+            self.url.into_into_dart().into_dart(),
+            self.key.into_into_dart().into_dart(),
+            self.size.into_into_dart().into_dart(),
+            self.content_type.into_into_dart().into_dart(),
+        ]
+        .into_dart()
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for crate::r2_storage::R2UploadResultDto
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<crate::r2_storage::R2UploadResultDto>
+    for crate::r2_storage::R2UploadResultDto
+{
+    fn into_into_dart(self) -> crate::r2_storage::R2UploadResultDto {
         self
     }
 }
@@ -3850,6 +4304,7 @@ impl flutter_rust_bridge::IntoDart for crate::spyjam::SpyJamMessageDto {
             self.reactions.into_into_dart().into_dart(),
             self.shared_album_title.into_into_dart().into_dart(),
             self.shared_album_count.into_into_dart().into_dart(),
+            self.image_url.into_into_dart().into_dart(),
             self.created_at.into_into_dart().into_dart(),
         ]
         .into_dart()
@@ -3873,6 +4328,9 @@ impl flutter_rust_bridge::IntoDart for crate::spyjam::SpyJamServerDto {
             self.id.into_into_dart().into_dart(),
             self.name.into_into_dart().into_dart(),
             self.icon_text.into_into_dart().into_dart(),
+            self.icon_url.into_into_dart().into_dart(),
+            self.description.into_into_dart().into_dart(),
+            self.accent_color.into_into_dart().into_dart(),
         ]
         .into_dart()
     }
@@ -3963,6 +4421,8 @@ impl SseEncode for crate::settings_store::AppSettingsDto {
         <bool>::sse_encode(self.discord_rpc_enabled, serializer);
         <String>::sse_encode(self.discord_client_id, serializer);
         <String>::sse_encode(self.visualizer_style, serializer);
+        <bool>::sse_encode(self.minimize_to_tray, serializer);
+        <bool>::sse_encode(self.launch_at_startup, serializer);
     }
 }
 
@@ -4010,6 +4470,17 @@ impl SseEncode for crate::api::ClientAttestation {
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
         <String>::sse_encode(self.timestamp, serializer);
         <String>::sse_encode(self.signature, serializer);
+    }
+}
+
+impl SseEncode for crate::backend_api::CloudLibrarySyncDto {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <u32>::sse_encode(self.pushed_favorites, serializer);
+        <u32>::sse_encode(self.pushed_albums, serializer);
+        <u32>::sse_encode(self.pushed_history, serializer);
+        <u32>::sse_encode(self.pulled_favorites, serializer);
+        <u32>::sse_encode(self.pulled_albums, serializer);
     }
 }
 
@@ -4209,6 +4680,17 @@ impl SseEncode for Vec<crate::models::TrackItem> {
     }
 }
 
+impl SseEncode for crate::backend_api::LiveKitJoinInfoDto {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <String>::sse_encode(self.token, serializer);
+        <String>::sse_encode(self.server_url, serializer);
+        <String>::sse_encode(self.identity, serializer);
+        <u32>::sse_encode(self.pool_count, serializer);
+        <String>::sse_encode(self.source, serializer);
+    }
+}
+
 impl SseEncode for crate::lyrics::LyricLineDto {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
@@ -4305,6 +4787,16 @@ impl SseEncode for crate::audio_engine::PlaybackSnapshot {
         <u32>::sse_encode(self.queue_index, serializer);
         <Vec<f32>>::sse_encode(self.spectrum_levels, serializer);
         <Option<String>>::sse_encode(self.last_error, serializer);
+    }
+}
+
+impl SseEncode for crate::r2_storage::R2UploadResultDto {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <String>::sse_encode(self.url, serializer);
+        <String>::sse_encode(self.key, serializer);
+        <u64>::sse_encode(self.size, serializer);
+        <String>::sse_encode(self.content_type, serializer);
     }
 }
 
@@ -4406,6 +4898,7 @@ impl SseEncode for crate::spyjam::SpyJamMessageDto {
         <Vec<String>>::sse_encode(self.reactions, serializer);
         <Option<String>>::sse_encode(self.shared_album_title, serializer);
         <u32>::sse_encode(self.shared_album_count, serializer);
+        <Option<String>>::sse_encode(self.image_url, serializer);
         <String>::sse_encode(self.created_at, serializer);
     }
 }
@@ -4416,6 +4909,9 @@ impl SseEncode for crate::spyjam::SpyJamServerDto {
         <String>::sse_encode(self.id, serializer);
         <String>::sse_encode(self.name, serializer);
         <String>::sse_encode(self.icon_text, serializer);
+        <Option<String>>::sse_encode(self.icon_url, serializer);
+        <Option<String>>::sse_encode(self.description, serializer);
+        <Option<String>>::sse_encode(self.accent_color, serializer);
     }
 }
 

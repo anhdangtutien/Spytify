@@ -26,6 +26,9 @@ pub const VOICE_JS: &str = r#"
   var sdkPromise = null;
   var ringCtx = null;
   var ringTimer = null;
+  var localScreenStream = null;
+  var localScreenPubs = [];
+  var localPreviewEl = null;
 
   function loadSdk() {
     if (window.LivekitClient && window.LivekitClient.Room) {
@@ -142,11 +145,50 @@ pub const VOICE_JS: &str = r#"
       } catch (_) {}
     });
     videoEls.clear();
+    if (localPreviewEl) {
+      try {
+        localPreviewEl.srcObject = null;
+        localPreviewEl.remove();
+      } catch (_) {}
+      localPreviewEl = null;
+    }
     if (screenStageEl) {
       screenStageEl.style.display = 'none';
     }
     state.hasScreenVideo = false;
     state.remoteScreenName = '';
+  }
+
+  function stopLocalScreenShare() {
+    if (room && room.localParticipant && localScreenPubs.length > 0) {
+      localScreenPubs.forEach(function (pub) {
+        try {
+          if (pub && pub.track) {
+            room.localParticipant.unpublishTrack(pub.track, true);
+          }
+        } catch (_) {}
+      });
+    }
+    localScreenPubs = [];
+    if (localScreenStream) {
+      try {
+        localScreenStream.getTracks().forEach(function (t) {
+          try { t.stop(); } catch (_) {}
+        });
+      } catch (_) {}
+      localScreenStream = null;
+    }
+    if (localPreviewEl) {
+      try {
+        localPreviewEl.srcObject = null;
+        localPreviewEl.remove();
+      } catch (_) {}
+      localPreviewEl = null;
+    }
+    state.screenSharing = false;
+    if (videoEls.size === 0) {
+      clearAllVideo();
+    }
   }
 
   function clearAllAudio() {
@@ -186,6 +228,7 @@ pub const VOICE_JS: &str = r#"
   }
 
   function cleanupRoom(playLeaveTone) {
+    stopLocalScreenShare();
     if (room) {
       try { room.disconnect(); } catch (_) {}
       room = null;
@@ -313,6 +356,7 @@ pub const VOICE_JS: &str = r#"
           r.on(E.ParticipantDisconnected, refreshParticipants);
           r.on(E.Disconnected, function () {
             if (room === r) {
+              stopLocalScreenShare();
               clearAllAudio();
               clearAllVideo();
               room = null;
@@ -372,41 +416,111 @@ pub const VOICE_JS: &str = r#"
     setScreenShare: function (enabled, fps) {
       var targetFps = fps === 30 ? 30 : 60;
       state.screenShareFps = targetFps;
+      var want = !!enabled;
+      if (!want) {
+        stopLocalScreenShare();
+        if (room && state.connected && room.localParticipant) {
+          return room.localParticipant.setScreenShareEnabled(false)
+            .catch(function () {})
+            .then(function () { return false; });
+        }
+        return Promise.resolve(false);
+      }
       if (!room || !state.connected || !room.localParticipant) {
         state.screenSharing = false;
         state.error = 'Vui lòng kết nối phòng thoại trước khi chia sẻ màn hình.';
         return Promise.resolve(false);
       }
-      var want = !!enabled;
-      if (want && (!navigator.mediaDevices || typeof navigator.mediaDevices.getDisplayMedia !== 'function')) {
+      if (!navigator.mediaDevices || typeof navigator.mediaDevices.getDisplayMedia !== 'function') {
         state.screenSharing = false;
         state.error = 'Trình phát WebView hiện chưa hỗ trợ chia sẻ màn hình trực tiếp.';
         return Promise.resolve(false);
       }
-      try {
-        var opts = want ? {
-          audio: true,
-          resolution: { width: 1920, height: 1080, frameRate: targetFps }
-        } : undefined;
-        return room.localParticipant.setScreenShareEnabled(want, opts)
-          .then(function () {
-            state.screenSharing = want;
-            state.error = '';
-            return want;
-          })
-          .catch(function (err) {
-            state.screenSharing = false;
-            var msg = String((err && err.message) || err || '');
-            if (msg && msg.toLowerCase().indexOf('cancel') === -1 && msg.toLowerCase().indexOf('permission') === -1) {
-              state.error = 'Không thể chia sẻ màn hình: ' + msg;
-            }
-            return false;
+
+      stopLocalScreenShare();
+      var videoCfg = {
+        width: { ideal: 1920 },
+        height: { ideal: 1080 },
+        frameRate: { ideal: targetFps, max: targetFps }
+      };
+      var capturePromise = navigator.mediaDevices.getDisplayMedia({ video: videoCfg, audio: true })
+        .catch(function (firstErr) {
+          var msg = String((firstErr && (firstErr.name || firstErr.message)) || firstErr || '');
+          if (msg.toLowerCase().indexOf('notallowed') >= 0 || msg.toLowerCase().indexOf('cancel') >= 0) {
+            throw firstErr;
+          }
+          return navigator.mediaDevices.getDisplayMedia({
+            video: { frameRate: { ideal: targetFps } },
+            audio: false
           });
-      } catch (err) {
-        state.screenSharing = false;
-        state.error = 'Trình phát WebView không hỗ trợ chia sẻ màn hình.';
-        return Promise.resolve(false);
-      }
+        });
+
+      return capturePromise
+        .then(function (stream) {
+          if (!room || !state.connected || !room.localParticipant) {
+            try { stream.getTracks().forEach(function (t) { t.stop(); }); } catch (_) {}
+            return false;
+          }
+          localScreenStream = stream;
+          var LK = window.LivekitClient;
+          var TK = LK && LK.Track;
+          var vTrack = stream.getVideoTracks && stream.getVideoTracks()[0];
+          var aTrack = stream.getAudioTracks && stream.getAudioTracks()[0];
+          if (!vTrack) {
+            stopLocalScreenShare();
+            state.error = 'Không nhận được luồng video từ màn hình được chọn.';
+            return false;
+          }
+          vTrack.addEventListener('ended', function () {
+            stopLocalScreenShare();
+          });
+
+          var vSrc = (TK && TK.Source && TK.Source.ScreenShare) ? TK.Source.ScreenShare : 'screen_share';
+          var aSrc = (TK && TK.Source && TK.Source.ScreenShareAudio) ? TK.Source.ScreenShareAudio : 'screen_share_audio';
+          var pubPromises = [
+            room.localParticipant.publishTrack(vTrack, { source: vSrc, name: 'screen' })
+          ];
+          if (aTrack) {
+            pubPromises.push(
+              room.localParticipant.publishTrack(aTrack, { source: aSrc, name: 'screen_audio' }).catch(function () { return null; })
+            );
+          }
+          return Promise.all(pubPromises).then(function (pubs) {
+            localScreenPubs = (pubs || []).filter(Boolean);
+            state.screenSharing = true;
+            state.error = '';
+            try {
+              var stage = ensureScreenStage();
+              var vel = document.createElement('video');
+              vel.autoplay = true;
+              vel.playsInline = true;
+              vel.muted = true;
+              vel.srcObject = stream;
+              vel.style.cssText = 'width:100%;height:100%;object-fit:contain;background:#000;';
+              if (screenBodyEl) {
+                screenBodyEl.innerHTML = '';
+                screenBodyEl.appendChild(vel);
+              }
+              localPreviewEl = vel;
+              state.hasScreenVideo = true;
+              state.remoteScreenName = 'Bạn';
+              if (screenHeaderTitle) {
+                screenHeaderTitle.textContent = 'Màn hình của bạn (' + targetFps + 'fps)';
+              }
+              stage.style.display = 'flex';
+            } catch (_) {}
+            return true;
+          });
+        })
+        .catch(function (err) {
+          stopLocalScreenShare();
+          var msg = String((err && err.message) || err || '');
+          var low = msg.toLowerCase();
+          if (low && low.indexOf('cancel') === -1 && low.indexOf('permission') === -1 && low.indexOf('notallowed') === -1) {
+            state.error = 'Không thể chia sẻ màn hình: ' + msg;
+          }
+          return false;
+        });
     },
 
     startRingtone: function (kind) {

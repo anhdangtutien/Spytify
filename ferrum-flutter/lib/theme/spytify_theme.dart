@@ -99,6 +99,10 @@ class SpyPalette {
   bool get isChristmas =>
       mode == SpyThemeMode.christmas || mode == SpyThemeMode.christmasLight;
 
+  Color get dialogSurface => isGlass
+      ? (isLight ? const Color(0xF7FFFFFF) : const Color(0xF5111116))
+      : surface;
+
   static SpyPalette of(SpyThemeMode mode, Color accent) {
     final onAccent = accent.computeLuminance() > 0.55
         ? const Color(0xFF09090B)
@@ -107,17 +111,17 @@ class SpyPalette {
       case SpyThemeMode.liquidGlassDark:
         return SpyPalette(
           mode: mode,
-          canvas: const Color(0xFF060609),
-          background: const Color(0x5209090E),
-          chrome: const Color(0xB808080D),
-          surface: const Color(0x94111117),
-          surfaceElevated: const Color(0xBA1A1A23),
-          sidebarBg: const Color(0xA809090F),
-          border: const Color(0x1AFFFFFF),
-          borderStrong: const Color(0x33FFFFFF),
-          textPrimary: const Color(0xFFF8FAFC),
-          textSecondary: const Color(0xFFCBD5E1),
-          textMuted: const Color(0xFF8B94A5),
+          canvas: const Color(0xFF070810),
+          background: const Color(0x38080A12),
+          chrome: const Color(0x660B0D18),
+          surface: const Color(0x52121522),
+          surfaceElevated: const Color(0x6E1B1F30),
+          sidebarBg: const Color(0x590A0C15),
+          border: const Color(0x28FFFFFF),
+          borderStrong: const Color(0x42FFFFFF),
+          textPrimary: const Color(0xFFFFFFFF),
+          textSecondary: const Color(0xFFA0A0AA),
+          textMuted: const Color(0xFF71717A),
           accent: accent,
           onAccent: onAccent,
           success: const Color(0xFF10B981),
@@ -127,12 +131,12 @@ class SpyPalette {
       case SpyThemeMode.liquidGlassLight:
         return SpyPalette(
           mode: mode,
-          canvas: const Color(0xFFDFE9F7),
-          background: const Color(0x6BF4F8FF),
-          chrome: const Color(0x8AFFFFFF),
-          surface: const Color(0x94FFFFFF),
-          surfaceElevated: const Color(0xBDFFFFFF),
-          sidebarBg: const Color(0x8AFFFFFF),
+          canvas: const Color(0xFFD2E3F8),
+          background: const Color(0x3DF4F8FF),
+          chrome: const Color(0x6BFFFFFF),
+          surface: const Color(0x6BFFFFFF),
+          surfaceElevated: const Color(0x8CFFFFFF),
+          sidebarBg: const Color(0x61FFFFFF),
           border: const Color(0xBDFFFFFF),
           borderStrong: const Color(0xF0FFFFFF),
           textPrimary: const Color(0xFF0F172A),
@@ -147,17 +151,17 @@ class SpyPalette {
       case SpyThemeMode.dark:
         return SpyPalette(
           mode: mode,
-          canvas: const Color(0xFF060609),
-          background: const Color(0xCC07070B),
-          chrome: const Color(0xE008080D),
-          surface: const Color(0xFF0F0F13),
+          canvas: const Color(0xFF060608),
+          background: const Color(0xFF060608),
+          chrome: const Color(0xFF08080B),
+          surface: const Color(0xFF0E0E12),
           surfaceElevated: const Color(0xFF16161C),
-          sidebarBg: const Color(0xD908080E),
+          sidebarBg: const Color(0xFF07070A),
           border: const Color(0x14FFFFFF),
-          borderStrong: const Color(0x29FFFFFF),
+          borderStrong: const Color(0x26FFFFFF),
           textPrimary: const Color(0xFFFFFFFF),
-          textSecondary: const Color(0xFFD4D4D8),
-          textMuted: const Color(0xFF8B8B98),
+          textSecondary: const Color(0xFFA0A0AA),
+          textMuted: const Color(0xFF71717A),
           accent: accent,
           onAccent: onAccent,
           success: const Color(0xFF10B981),
@@ -271,9 +275,11 @@ ThemeData buildSpytifyThemeData(SpyPalette p) {
       onSurface: p.textPrimary,
     ),
     dividerColor: p.border,
-    fontFamily: 'Montserrat',
+    dialogTheme: DialogThemeData(backgroundColor: p.dialogSurface),
+    fontFamily: 'Spotify Mix',
     fontFamilyFallback: const [
       'Plus Jakarta Sans',
+      'Montserrat',
       'Segoe UI Emoji',
       'Segoe UI Symbol',
       'Segoe UI',

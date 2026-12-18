@@ -61,4 +61,27 @@ class Win32Bridge {
       enabled ? 'windowEnterFloatingMini' : 'windowExitFloatingMini',
     );
   }
+
+  static Future<void> openExternalUrl(String url) async {
+    final trimmed = url.trim();
+    if (!trimmed.startsWith('https://') && !trimmed.startsWith('http://')) {
+      return;
+    }
+    try {
+      if (Platform.isWindows) {
+        await Process.start('rundll32', [
+          'url.dll,FileProtocolHandler',
+          trimmed,
+        ], mode: ProcessStartMode.detached);
+      } else if (Platform.isMacOS) {
+        await Process.start('open', [
+          trimmed,
+        ], mode: ProcessStartMode.detached);
+      } else if (Platform.isLinux) {
+        await Process.start('xdg-open', [
+          trimmed,
+        ], mode: ProcessStartMode.detached);
+      }
+    } catch (_) {}
+  }
 }

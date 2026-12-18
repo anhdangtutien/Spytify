@@ -868,7 +868,7 @@ class _MobileProfileBody extends StatelessWidget {
                       ),
                     ),
                     Text(
-                      sess.authenticated ? sess.email : 'Chế độ cục bộ · DPAPI',
+                      sess.authenticated ? sess.email : 'Chế độ cục bộ',
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(fontSize: 11, color: p.textMuted),

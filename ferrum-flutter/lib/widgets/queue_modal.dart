@@ -355,9 +355,11 @@ class _QueueDialog extends StatelessWidget {
                                     final active =
                                         index == snap.queueIndex &&
                                         track.id == snap.trackId;
-                                    return ListTile(
-                                      dense: true,
-                                      onTap: () => c.playQueueIndex(index),
+                                    return Material(
+                                      type: MaterialType.transparency,
+                                      child: ListTile(
+                                        dense: true,
+                                        onTap: () => c.playQueueIndex(index),
                                       leading: active
                                           ? Icon(
                                               Icons.graphic_eq_rounded,
@@ -401,6 +403,7 @@ class _QueueDialog extends StatelessWidget {
                                           color: p.textMuted,
                                         ),
                                       ),
+                                    ),
                                     );
                                   },
                                 ),

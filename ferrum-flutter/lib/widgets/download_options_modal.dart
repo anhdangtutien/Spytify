@@ -57,6 +57,24 @@ const _qualityOptions = <_QualityOption>[
     subtitle: 'Không nén PCM cho hậu kỳ • ~52 MB',
     badge: 'PCM',
   ),
+  _QualityOption(
+    id: 'mp4_1080',
+    title: 'MP4 Video 1080p Full HD',
+    subtitle: 'Video MV từ YouTube (H.264 MP4)',
+    badge: '1080P',
+  ),
+  _QualityOption(
+    id: 'mp4_720',
+    title: 'MP4 Video 720p HD',
+    subtitle: 'Cân bằng dung lượng & độ nét MP4',
+    badge: '720P',
+  ),
+  _QualityOption(
+    id: 'mp4_480',
+    title: 'MP4 Video 480p',
+    subtitle: 'Nhẹ, tải nhanh về máy tính',
+    badge: '480P',
+  ),
 ];
 
 class _DownloadOptionsDialog extends StatefulWidget {
@@ -83,14 +101,23 @@ class _DownloadOptionsDialogState extends State<_DownloadOptionsDialog> {
       (o) => o.id == _selectedId,
       orElse: () => _qualityOptions.first,
     );
-    await widget.controller.downloadTrackOffline(widget.track);
+    if (_selectedId.startsWith('mp4_')) {
+      final height = int.tryParse(_selectedId.substring(4)) ?? 720;
+      await widget.controller.downloadTrackMp4(
+        widget.track,
+        maxHeight: height,
+      );
+    } else {
+      await widget.controller.downloadTrackOffline(widget.track);
+    }
     if (!mounted) return;
     final messenger = ScaffoldMessenger.maybeOf(context);
+    final notice = widget.controller.statusNotice;
     Navigator.of(context).pop();
     messenger?.showSnackBar(
       SnackBar(
         content: Text(
-          'Đang tải "${widget.track.title}" (${selected.title})',
+          notice ?? 'Đang tải "${widget.track.title}" (${selected.title})',
           style: const TextStyle(fontSize: 12),
         ),
         duration: const Duration(seconds: 2),
@@ -213,7 +240,7 @@ class _DownloadOptionsDialogState extends State<_DownloadOptionsDialog> {
               ),
               const SizedBox(height: 14),
               Text(
-                'CHẤT LƯỢNG ÂM THANH',
+                'CHẤT LƯỢNG ÂM THANH & VIDEO MP4',
                 style: TextStyle(
                   fontSize: 10,
                   fontWeight: FontWeight.w700,

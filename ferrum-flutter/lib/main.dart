@@ -18,8 +18,11 @@ import 'package:spytify_ferrum/theme/spytify_theme.dart';
 import 'package:spytify_ferrum/theme/ref_art.dart';
 import 'package:spytify_ferrum/widgets/christmas_snow_overlay.dart';
 import 'package:spytify_ferrum/widgets/cover_image.dart';
+import 'package:spytify_ferrum/widgets/karaoke_modal.dart';
 import 'package:spytify_ferrum/widgets/liquid_backdrop.dart';
+import 'package:spytify_ferrum/widgets/mini_theatre_overlay.dart';
 import 'package:spytify_ferrum/widgets/mobile_shell.dart';
+import 'package:spytify_ferrum/widgets/onboarding_modal.dart';
 import 'package:spytify_ferrum/widgets/player_bar.dart';
 import 'package:spytify_ferrum/widgets/sidebar.dart';
 import 'package:spytify_ferrum/widgets/splash_screen.dart';
@@ -74,6 +77,7 @@ class _SpytifyFerrumAppState extends State<SpytifyFerrumApp> {
   @override
   void initState() {
     super.initState();
+    HardwareKeyboard.instance.addHandler(_onGlobalKey);
     _lifecycle = AppLifecycleListener(
       onShow: () => widget.controller.setAppVisible(true),
       onResume: () => widget.controller.setAppVisible(true),
@@ -83,8 +87,67 @@ class _SpytifyFerrumAppState extends State<SpytifyFerrumApp> {
     );
   }
 
+  bool _isTextInputFocused() {
+    final ctx = FocusManager.instance.primaryFocus?.context;
+    if (ctx == null) return false;
+    if (ctx.widget is EditableText || ctx.widget is TextField) return true;
+    if (ctx.findAncestorWidgetOfExactType<EditableText>() != null ||
+        ctx.findAncestorWidgetOfExactType<TextField>() != null) {
+      return true;
+    }
+    var hasEditable = false;
+    void visit(Element el) {
+      if (hasEditable) return;
+      if (el.widget is EditableText || el.widget is TextField) {
+        hasEditable = true;
+        return;
+      }
+      el.visitChildren(visit);
+    }
+    if (ctx is Element) {
+      ctx.visitChildren(visit);
+    }
+    return hasEditable;
+  }
+
+  bool _onGlobalKey(KeyEvent event) {
+    if (event is! KeyDownEvent) return false;
+    final key = event.logicalKey;
+    if (key == LogicalKeyboardKey.escape) {
+      if (widget.controller.miniTheatreOpen) {
+        widget.controller.closeMiniTheatre();
+        return true;
+      }
+      if (widget.controller.karaokeOpen) {
+        widget.controller.closeKaraokeOverlay();
+        return true;
+      }
+      return false;
+    }
+
+    if (_isTextInputFocused()) return false;
+
+    final ctrl = HardwareKeyboard.instance.isControlPressed;
+    if (!ctrl && widget.controller.snapshot.hasTrack) {
+      if (key == LogicalKeyboardKey.space) {
+        widget.controller.togglePause();
+        return true;
+      }
+      if (key == LogicalKeyboardKey.arrowLeft) {
+        widget.controller.seekRelative(-5);
+        return true;
+      }
+      if (key == LogicalKeyboardKey.arrowRight) {
+        widget.controller.seekRelative(5);
+        return true;
+      }
+    }
+    return false;
+  }
+
   @override
   void dispose() {
+    HardwareKeyboard.instance.removeHandler(_onGlobalKey);
     _lifecycle.dispose();
     super.dispose();
   }
@@ -109,7 +172,32 @@ class _SpytifyFerrumAppState extends State<SpytifyFerrumApp> {
 class _FerrumShell extends StatelessWidget {
   const _FerrumShell({required this.controller});
 
+  static bool _startupOnboardingChecked = false;
+
   final FerrumController controller;
+
+  void _maybeShowStartupOnboarding(BuildContext context) {
+    if (_startupOnboardingChecked ||
+        !controller.rustReady ||
+        controller.isBootstrapping ||
+        kIsWeb) {
+      return;
+    }
+    _startupOnboardingChecked = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!context.mounted) return;
+      try {
+        final appData = Platform.environment['APPDATA'];
+        if (appData == null || appData.isEmpty) return;
+        final flagDir = Directory('$appData\\snutify');
+        final flagFile = File('${flagDir.path}\\ferrum_onboarding_v001.flag');
+        if (flagFile.existsSync()) return;
+        flagDir.createSync(recursive: true);
+        flagFile.writeAsStringSync('seen');
+        showOnboardingModal(context, controller);
+      } catch (_) {}
+    });
+  }
 
   Future<void> _promptLocalFile(BuildContext context) async {
     final path = await Win32Bridge.pickAudioFile();
@@ -119,15 +207,17 @@ class _FerrumShell extends StatelessWidget {
 
   KeyEventResult _handleKeyEvent(FocusNode node, KeyEvent event) {
     if (event is! KeyDownEvent) return KeyEventResult.ignored;
-    final focusedWidget = FocusManager.instance.primaryFocus?.context?.widget;
-    if (focusedWidget is EditableText) return KeyEventResult.ignored;
-
-    final ctrl = HardwareKeyboard.instance.isControlPressed;
-    final key = event.logicalKey;
-    if (key == LogicalKeyboardKey.space && controller.snapshot.hasTrack) {
-      controller.togglePause();
-      return KeyEventResult.handled;
+    final ctx = FocusManager.instance.primaryFocus?.context;
+    if (ctx != null &&
+        (ctx.widget is EditableText ||
+            ctx.widget is TextField ||
+            ctx.findAncestorWidgetOfExactType<EditableText>() != null ||
+            ctx.findAncestorWidgetOfExactType<TextField>() != null)) {
+      return KeyEventResult.ignored;
     }
+
+    final key = event.logicalKey;
+    final ctrl = HardwareKeyboard.instance.isControlPressed;
     if (ctrl && key == LogicalKeyboardKey.arrowRight) {
       controller.nextTrack();
       return KeyEventResult.handled;
@@ -164,6 +254,7 @@ class _FerrumShell extends StatelessWidget {
 
   Widget _buildIdleFooter() {
     final p = controller.palette;
+    final snap = controller.snapshot;
     return Container(
       height: 32,
       padding: const EdgeInsets.symmetric(horizontal: 16),
@@ -173,14 +264,45 @@ class _FerrumShell extends StatelessWidget {
       ),
       child: Row(
         children: [
-          Text(
-            'Chưa phát bài hát',
-            style: TextStyle(
-              fontSize: 12,
-              fontWeight: FontWeight.w500,
-              color: p.textSecondary,
+          if (snap.hasTrack) ...[
+            InkWell(
+              onTap: controller.togglePause,
+              borderRadius: BorderRadius.circular(999),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
+                child: Icon(
+                  snap.isPlaying
+                      ? Icons.pause_rounded
+                      : Icons.play_arrow_rounded,
+                  size: 16,
+                  color: p.accent,
+                ),
+              ),
             ),
-          ),
+            const SizedBox(width: 6),
+            Flexible(
+              child: Text(
+                snap.artist.isNotEmpty
+                    ? '${snap.title} — ${snap.artist}'
+                    : snap.title,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w600,
+                  color: p.textPrimary,
+                ),
+              ),
+            ),
+          ] else
+            Text(
+              'Chưa phát bài hát',
+              style: TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.w500,
+                color: p.textSecondary,
+              ),
+            ),
           const Spacer(),
           InkWell(
             onTap: () => controller.setPlayerBarOpen(true),
@@ -215,11 +337,18 @@ class _FerrumShell extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    _maybeShowStartupOnboarding(context);
     final p = controller.palette;
     if (controller.floatingMiniPlayer) {
       return _FloatingMiniPlayer(controller: controller);
     }
     final isMobile = MediaQuery.sizeOf(context).width < 760;
+    final showPlayerBar =
+        (controller.snapshot.hasTrack || controller.playerBarOpen) &&
+        !controller.playerBarHidden;
+    final playerBarHeight = showPlayerBar
+        ? (controller.miniPlayerMode ? 54.0 : 52.0)
+        : 32.0;
     return Focus(
       autofocus: true,
       onKeyEvent: _handleKeyEvent,
@@ -283,14 +412,54 @@ class _FerrumShell extends StatelessWidget {
                       ],
                     ),
                   ),
-                  if (controller.snapshot.hasTrack || controller.playerBarOpen)
-                    PlayerBar(
-                      controller: controller,
-                      onOpenLocalPrompt: () => _promptLocalFile(context),
-                    )
-                  else
-                    _buildIdleFooter(),
+                  AnimatedSwitcher(
+                    duration: const Duration(milliseconds: 260),
+                    switchInCurve: Curves.easeOutCubic,
+                    switchOutCurve: Curves.easeInCubic,
+                    transitionBuilder: (child, animation) => ClipRect(
+                      child: SizeTransition(
+                        sizeFactor: animation,
+                        alignment: Alignment.topCenter,
+                        child: SlideTransition(
+                          position: Tween<Offset>(
+                            begin: const Offset(0, 1),
+                            end: Offset.zero,
+                          ).animate(animation),
+                          child: FadeTransition(
+                            opacity: animation,
+                            child: child,
+                          ),
+                        ),
+                      ),
+                    ),
+                    child: showPlayerBar
+                        ? KeyedSubtree(
+                            key: const ValueKey('player-bar-open'),
+                            child: PlayerBar(
+                              controller: controller,
+                              onOpenLocalPrompt: () =>
+                                  _promptLocalFile(context),
+                            ),
+                          )
+                        : KeyedSubtree(
+                            key: const ValueKey('player-bar-hidden'),
+                            child: _buildIdleFooter(),
+                          ),
+                  ),
                 ],
+              ),
+            if (!isMobile && controller.karaokeOpen)
+              Positioned(
+                top: 0,
+                left: 0,
+                right: 0,
+                bottom: playerBarHeight,
+                child: KaraokeOverlay(controller: controller),
+              ),
+            if (!isMobile && controller.miniTheatreOpen)
+              MiniTheatreOverlay(
+                controller: controller,
+                playerBarHeight: playerBarHeight,
               ),
             Positioned.fill(
               child: IgnorePointer(

@@ -500,6 +500,297 @@ pub fn compute_accent_css_vars(accent_hex: &str, is_light: bool) -> String {
     format!("--accent:{accent_hex};--accent-fg:{accent_fg};--accent-ink:{accent_ink};")
 }
 
+pub const MAX_CUSTOM_SLEEP_MINUTES: u64 = 1440;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SleepTimerMode {
+    Duration { end_ms: u64, total_minutes: u64 },
+    EndOfTrack,
+    EndOfAlbum,
+}
+
+pub fn parse_custom_sleep_minutes(hours_raw: &str, minutes_raw: &str) -> Option<u64> {
+    let h_str = hours_raw.trim();
+    let m_str = minutes_raw.trim();
+    if !h_str.is_empty() && !h_str.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    if !m_str.is_empty() && !m_str.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    let hours: u64 = if h_str.is_empty() { 0 } else { h_str.parse().ok()? };
+    let mins: u64 = if m_str.is_empty() { 0 } else { m_str.parse().ok()? };
+    let total = hours.saturating_mul(60).saturating_add(mins);
+    if total == 0 {
+        None
+    } else {
+        Some(total.min(MAX_CUSTOM_SLEEP_MINUTES))
+    }
+}
+
+pub fn format_sleep_duration_label(minutes: u64, vi: bool) -> String {
+    let safe_mins = minutes.max(1);
+    let hours = safe_mins / 60;
+    let rem_mins = safe_mins % 60;
+    if hours == 0 {
+        return if vi {
+            format!("{safe_mins} phút")
+        } else if safe_mins == 1 {
+            "1 minute".to_string()
+        } else {
+            format!("{safe_mins} minutes")
+        };
+    }
+    if rem_mins == 0 {
+        return if vi {
+            format!("{hours} giờ")
+        } else if hours == 1 {
+            "1 hour".to_string()
+        } else {
+            format!("{hours} hours")
+        };
+    }
+    if vi {
+        format!("{hours} giờ {rem_mins} phút")
+    } else {
+        format!("{hours}h {rem_mins}m")
+    }
+}
+
+pub fn format_sleep_timer_remaining(
+    mode: Option<SleepTimerMode>,
+    now_ms: u64,
+    vi: bool,
+    compact: bool,
+) -> String {
+    match mode {
+        None => if vi { "Tắt".to_string() } else { "Off".to_string() },
+        Some(SleepTimerMode::EndOfTrack) => {
+            if compact {
+                if vi { "Hết bài".to_string() } else { "End".to_string() }
+            } else if vi {
+                "Hết bài".to_string()
+            } else {
+                "End of track".to_string()
+            }
+        }
+        Some(SleepTimerMode::EndOfAlbum) => {
+            if compact {
+                if vi { "Hết album".to_string() } else { "Album".to_string() }
+            } else if vi {
+                "Hết album".to_string()
+            } else {
+                "End of album".to_string()
+            }
+        }
+        Some(SleepTimerMode::Duration { end_ms, total_minutes }) => {
+            if end_ms > now_ms {
+                let rem_secs = end_ms.saturating_sub(now_ms) / 1000;
+                let h = rem_secs / 3600;
+                let m = (rem_secs % 3600) / 60;
+                let s = rem_secs % 60;
+                if h > 0 {
+                    format!("{h}:{m:02}:{s:02}")
+                } else {
+                    format!("{m}:{s:02}")
+                }
+            } else {
+                format!("{total_minutes}m")
+            }
+        }
+    }
+}
+
+pub fn should_stop_at_end_of_album(current: Option<&Track>, queue: &[Track]) -> bool {
+    let Some(cur) = current else {
+        return true;
+    };
+    if queue.is_empty() {
+        return true;
+    }
+    let idx = if !cur.id.is_empty() {
+        queue.iter().position(|t| t.id == cur.id)
+    } else {
+        None
+    }
+    .or_else(|| {
+        if !cur.path_or_url.is_empty() {
+            queue.iter().position(|t| t.path_or_url == cur.path_or_url)
+        } else {
+            None
+        }
+    })
+    .or_else(|| {
+        let cur_title = cur.title.trim().to_lowercase();
+        let cur_artist = cur.artist.trim().to_lowercase();
+        if !cur_title.is_empty() && !cur_artist.is_empty() {
+            queue.iter().position(|t| {
+                t.title.trim().to_lowercase() == cur_title
+                    && t.artist.trim().to_lowercase() == cur_artist
+            })
+        } else {
+            None
+        }
+    });
+    match idx {
+        None => true,
+        Some(i) => i + 1 >= queue.len(),
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RecapVibeKey {
+    NightOwl,
+    EarlyBird,
+    AfternoonGroover,
+    AllDayExplorer,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct RecapArtistStat {
+    pub name: String,
+    pub plays: usize,
+    pub percent: u8,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct RecapTrackStat {
+    pub id: String,
+    pub title: String,
+    pub artist: String,
+    pub cover_art: Option<String>,
+    pub plays: usize,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct SpytifyRecapSummary {
+    pub year: u32,
+    pub total_plays: usize,
+    pub estimated_minutes: u64,
+    pub estimated_hours: f64,
+    pub favorites_count: usize,
+    pub albums_count: usize,
+    pub top_artists: Vec<RecapArtistStat>,
+    pub top_tracks: Vec<RecapTrackStat>,
+    pub peak_hour: u8,
+    pub vibe_key: RecapVibeKey,
+}
+
+pub fn compute_spytify_recap(
+    history: &[Track],
+    total_plays_hint: usize,
+    favorites_count: usize,
+    albums_count: usize,
+    year: u32,
+    peak_hour_hint: Option<u8>,
+) -> SpytifyRecapSummary {
+    use std::collections::HashMap;
+
+    let total_plays = total_plays_hint.max(history.len());
+    let mut artist_counts: HashMap<String, (String, usize)> = HashMap::new();
+    let mut track_counts: HashMap<String, RecapTrackStat> = HashMap::new();
+    let mut sampled_secs: u64 = 0;
+    let mut sampled_count: u64 = 0;
+
+    for tr in history {
+        let title = if tr.title.trim().is_empty() {
+            "Unknown Track"
+        } else {
+            tr.title.trim()
+        };
+        let artist = if tr.artist.trim().is_empty() {
+            "Unknown Artist"
+        } else {
+            tr.artist.trim()
+        };
+        if tr.duration_secs > 0 && tr.duration_secs < 7200 {
+            sampled_secs = sampled_secs.saturating_add(tr.duration_secs as u64);
+            sampled_count = sampled_count.saturating_add(1);
+        }
+        let artist_low = artist.to_lowercase();
+        if artist_low != "unknown" && artist_low != "unknown artist" {
+            let entry = artist_counts
+                .entry(artist_low)
+                .or_insert_with(|| (artist.to_string(), 0));
+            entry.1 += 1;
+        }
+        let track_key = if !tr.id.trim().is_empty() {
+            tr.id.trim().to_string()
+        } else {
+            format!("{}__{}", title.to_lowercase(), artist.to_lowercase())
+        };
+        let t_entry = track_counts.entry(track_key.clone()).or_insert_with(|| RecapTrackStat {
+            id: track_key,
+            title: title.to_string(),
+            artist: artist.to_string(),
+            cover_art: tr.cover_art.clone(),
+            plays: 0,
+        });
+        t_entry.plays += 1;
+        if t_entry.cover_art.is_none() && tr.cover_art.is_some() {
+            t_entry.cover_art = tr.cover_art.clone();
+        }
+    }
+
+    let mut artists: Vec<(String, usize)> = artist_counts.into_values().collect();
+    artists.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
+    artists.truncate(5);
+    let max_artist_plays = artists.first().map(|a| a.1).unwrap_or(1).max(1);
+    let top_artists = artists
+        .into_iter()
+        .map(|(name, plays)| {
+            let pct = ((plays * 100) / max_artist_plays).clamp(18, 100) as u8;
+            RecapArtistStat {
+                name,
+                plays,
+                percent: pct,
+            }
+        })
+        .collect();
+
+    let mut top_tracks: Vec<RecapTrackStat> = track_counts.into_values().collect();
+    top_tracks.sort_by(|a, b| b.plays.cmp(&a.plays).then_with(|| a.title.cmp(&b.title)));
+    top_tracks.truncate(5);
+
+    let avg_secs = if sampled_count > 0 {
+        sampled_secs as f64 / sampled_count as f64
+    } else {
+        215.0
+    };
+    let estimated_minutes = ((total_plays as f64 * avg_secs) / 60.0).round() as u64;
+    let estimated_hours = ((estimated_minutes as f64 / 60.0) * 10.0).round() / 10.0;
+
+    let peak_hour = peak_hour_hint.unwrap_or(21).min(23);
+    let vibe_key = if peak_hour_hint.is_some() {
+        if peak_hour >= 22 || peak_hour < 5 {
+            RecapVibeKey::NightOwl
+        } else if (5..12).contains(&peak_hour) {
+            RecapVibeKey::EarlyBird
+        } else if (12..18).contains(&peak_hour) {
+            RecapVibeKey::AfternoonGroover
+        } else {
+            RecapVibeKey::AllDayExplorer
+        }
+    } else if total_plays >= 20 {
+        RecapVibeKey::NightOwl
+    } else {
+        RecapVibeKey::AllDayExplorer
+    };
+
+    SpytifyRecapSummary {
+        year,
+        total_plays,
+        estimated_minutes,
+        estimated_hours,
+        favorites_count,
+        albums_count,
+        top_artists,
+        top_tracks,
+        peak_hour,
+        vibe_key,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -737,5 +1028,86 @@ mod tests {
         let dark_white = compute_accent_css_vars("#ffffff", false);
         assert!(dark_white.contains("--accent-fg:#09090b;"));
         assert!(dark_white.contains("--accent-ink:#ffffff;"));
+    }
+
+    #[test]
+    fn parses_custom_sleep_hours_and_minutes() {
+        assert_eq!(parse_custom_sleep_minutes("", "20"), Some(20));
+        assert_eq!(parse_custom_sleep_minutes("1", "30"), Some(90));
+        assert_eq!(parse_custom_sleep_minutes("30", "0"), Some(1440));
+        assert_eq!(parse_custom_sleep_minutes("0", "0"), None);
+        assert_eq!(parse_custom_sleep_minutes("", ""), None);
+        assert_eq!(parse_custom_sleep_minutes("-1", "10"), None);
+        assert_eq!(parse_custom_sleep_minutes("1", "abc"), None);
+    }
+
+    #[test]
+    fn formats_sleep_timer_labels_and_countdown() {
+        assert_eq!(format_sleep_duration_label(45, true), "45 phút");
+        assert_eq!(format_sleep_duration_label(120, false), "2 hours");
+        assert_eq!(format_sleep_duration_label(75, true), "1 giờ 15 phút");
+
+        assert_eq!(format_sleep_timer_remaining(None, 1_000, true, false), "Tắt");
+        assert_eq!(
+            format_sleep_timer_remaining(Some(SleepTimerMode::EndOfTrack), 1_000, true, false),
+            "Hết bài"
+        );
+        assert_eq!(
+            format_sleep_timer_remaining(Some(SleepTimerMode::EndOfAlbum), 1_000, false, true),
+            "Album"
+        );
+        assert_eq!(
+            format_sleep_timer_remaining(
+                Some(SleepTimerMode::Duration {
+                    end_ms: 1_000 + 3_725_000,
+                    total_minutes: 62,
+                }),
+                1_000,
+                true,
+                false,
+            ),
+            "1:02:05"
+        );
+    }
+
+    #[test]
+    fn detects_end_of_album_correctly() {
+        let q = vec![sample_track("1"), sample_track("2"), sample_track("3")];
+        assert!(!should_stop_at_end_of_album(Some(&q[0]), &q));
+        assert!(!should_stop_at_end_of_album(Some(&q[1]), &q));
+        assert!(should_stop_at_end_of_album(Some(&q[2]), &q));
+        assert!(should_stop_at_end_of_album(None, &q));
+        let mut missing = sample_track("missing");
+        missing.path_or_url = "other-url".to_string();
+        assert!(should_stop_at_end_of_album(Some(&missing), &q));
+        assert!(should_stop_at_end_of_album(Some(&q[0]), &[]));
+    }
+
+    #[test]
+    fn computes_spytify_recap_summary_and_vibe() {
+        let mut t1 = sample_track("1");
+        t1.title = "Nightcall".to_string();
+        t1.artist = "Kavinsky".to_string();
+        t1.duration_secs = 240;
+
+        let mut t2 = sample_track("2");
+        t2.title = "Veridis Quo".to_string();
+        t2.artist = "Daft Punk".to_string();
+        t2.duration_secs = 300;
+
+        let history = vec![t1.clone(), t1.clone(), t2.clone()];
+        let recap = compute_spytify_recap(&history, 12, 5, 2, 2026, Some(23));
+        assert_eq!(recap.year, 2026);
+        assert_eq!(recap.total_plays, 12);
+        assert_eq!(recap.favorites_count, 5);
+        assert_eq!(recap.albums_count, 2);
+        assert_eq!(recap.vibe_key, RecapVibeKey::NightOwl);
+        assert_eq!(recap.top_artists[0].name, "Kavinsky");
+        assert_eq!(recap.top_artists[0].plays, 2);
+        assert_eq!(recap.top_artists[0].percent, 100);
+        assert_eq!(recap.top_artists[1].name, "Daft Punk");
+        assert_eq!(recap.top_artists[1].percent, 50);
+        assert_eq!(recap.top_tracks[0].title, "Nightcall");
+        assert_eq!(recap.top_tracks[0].plays, 2);
     }
 }

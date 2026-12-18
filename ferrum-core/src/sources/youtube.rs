@@ -289,18 +289,18 @@ pub async fn search_youtube(query: &str) -> Result<Vec<SearchResultItem>, String
     }
 
     if !combined.is_empty() {
-        return Ok(combined);
+        return Ok(filter_and_rank_music_results(combined, &q_lower));
     }
 
     if let Ok(results) = search_html(&client, query).await {
         if !results.is_empty() {
-            return Ok(results);
+            return Ok(filter_and_rank_music_results(results, &q_lower));
         }
     }
 
     if let Ok(results) = search_invidious(&client, query).await {
         if !results.is_empty() {
-            return Ok(results);
+            return Ok(filter_and_rank_music_results(results, &q_lower));
         }
     }
 
@@ -990,6 +990,100 @@ fn urlencoding_simple(s: &str) -> String {
     encoded
 }
 
+fn query_wants_long_or_remix(q_lower: &str) -> bool {
+    const ALLOW_HINTS: &[&str] = &[
+        "remix",
+        "mix",
+        "nonstop",
+        "mashup",
+        "megamix",
+        "hour",
+        "giờ",
+        "full album",
+        "playlist",
+        "live",
+        "24/7",
+        "radio",
+        "podcast",
+        "slowed",
+        "sped up",
+        "8d",
+        "liên khúc",
+        "tuyển tập",
+        "dj set",
+    ];
+    ALLOW_HINTS.iter().any(|h| q_lower.contains(h))
+}
+
+fn is_long_compilation_or_nonstop(item: &SearchResultItem) -> bool {
+    if item.duration_secs > 600 {
+        return true;
+    }
+    let title = item.title.to_lowercase();
+    const LONG_HINTS: &[&str] = &[
+        "nonstop",
+        "1 hour",
+        "2 hour",
+        "3 hour",
+        "1 giờ",
+        "megamix",
+        "full album",
+        "best of",
+        "top 100",
+        "top 50",
+        "compilation",
+        "tuyển tập",
+        "liên khúc",
+        "playlist",
+        "nhạc remix cực mạnh",
+    ];
+    LONG_HINTS.iter().any(|h| title.contains(h))
+}
+
+fn is_remix_or_edit_title(title_lower: &str) -> bool {
+    const EDIT_HINTS: &[&str] = &[
+        "remix",
+        "mashup",
+        "slowed",
+        "sped up",
+        "nightcore",
+        "8d audio",
+        "karaoke",
+        "instrumental",
+        "vinahouse",
+    ];
+    EDIT_HINTS.iter().any(|h| title_lower.contains(h))
+}
+
+pub(crate) fn filter_and_rank_music_results(
+    items: Vec<SearchResultItem>,
+    q_lower: &str,
+) -> Vec<SearchResultItem> {
+    if items.is_empty() || query_wants_long_or_remix(q_lower) {
+        return items;
+    }
+
+    let filtered: Vec<SearchResultItem> = items
+        .iter()
+        .filter(|it| !is_long_compilation_or_nonstop(it))
+        .cloned()
+        .collect();
+    let mut working = if filtered.is_empty() { items } else { filtered };
+
+    working.sort_by_key(|it| {
+        let title_l = it.title.to_lowercase();
+        let is_edit = is_remix_or_edit_title(&title_l);
+        let normal_len = it.duration_secs >= 60 && it.duration_secs <= 480;
+        match (is_edit, normal_len) {
+            (false, true) => 0u8,
+            (false, false) => 1u8,
+            (true, true) => 2u8,
+            (true, false) => 3u8,
+        }
+    });
+    working
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1015,5 +1109,42 @@ mod tests {
     fn parses_duration_strings() {
         assert_eq!(parse_duration_string("3:45"), 225);
         assert_eq!(parse_duration_string("1:02:03"), 3723);
+    }
+
+    #[test]
+    fn filters_long_remixes_and_ranks_real_songs_first() {
+        let items = vec![
+            SearchResultItem {
+                title: "Do I Wanna Know 1 Hour Nonstop Remix".to_string(),
+                artist: "DJ Mix".to_string(),
+                album: "YouTube".to_string(),
+                duration_secs: 3600,
+                url_or_id: "long_1".to_string(),
+                thumbnail: None,
+                source: TrackSource::YouTube,
+            },
+            SearchResultItem {
+                title: "Do I Wanna Know (Slowed + Remix)".to_string(),
+                artist: "Edits".to_string(),
+                album: "YouTube".to_string(),
+                duration_secs: 260,
+                url_or_id: "remix_1".to_string(),
+                thumbnail: None,
+                source: TrackSource::YouTube,
+            },
+            SearchResultItem {
+                title: "Arctic Monkeys - Do I Wanna Know? (Official Video)".to_string(),
+                artist: "Official Arctic Monkeys".to_string(),
+                album: "AM".to_string(),
+                duration_secs: 266,
+                url_or_id: "real_1".to_string(),
+                thumbnail: None,
+                source: TrackSource::YouTube,
+            },
+        ];
+        let ranked = filter_and_rank_music_results(items, "do i wanna know");
+        assert_eq!(ranked.len(), 2);
+        assert_eq!(ranked[0].url_or_id, "real_1");
+        assert_eq!(ranked[1].url_or_id, "remix_1");
     }
 }

@@ -1,8 +1,11 @@
 import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
 import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
 import 'package:spytify_ferrum/platform/win32_bridge.dart';
+import 'package:spytify_ferrum/services/youtube_video_resolver.dart';
 import 'package:spytify_ferrum/src/rust/api.dart' as rust;
 import 'package:spytify_ferrum/src/rust/audio_engine.dart';
 import 'package:spytify_ferrum/src/rust/catalog.dart';
@@ -19,6 +22,8 @@ import 'package:spytify_ferrum/theme/spytify_theme.dart';
 enum NavSection { home, catalog, search, library, spyjam, settings }
 
 enum SleepTimerMode { off, duration, endOfTrack, endOfAlbum }
+
+enum MiniTheatreSize { small, medium, fullscreen }
 
 class FerrumController extends ChangeNotifier {
   FerrumController({this.rustReady = false, String? initError}) {
@@ -84,6 +89,7 @@ class FerrumController extends ChangeNotifier {
   String searchFilter = 'all';
   bool searchLoading = false;
   List<TrackItem> searchResults = [];
+  List<String> searchHistory = [];
 
   List<TrackItem> favorites = [];
   List<TrackItem> history = [];
@@ -111,6 +117,7 @@ class FerrumController extends ChangeNotifier {
     authenticated: false,
   );
   bool authLoading = false;
+  bool googleAuthPending = false;
   bool accountPaused = false;
   List<SpyJamServerDto> spyServers = [];
   List<SpyJamChannelDto> spyChannels = [];
@@ -125,6 +132,9 @@ class FerrumController extends ChangeNotifier {
   bool inVoiceCall = false;
   bool micMuted = false;
   String voiceRoomName = '';
+  String? livekitServerUrl;
+  String? livekitRoomToken;
+  String livekitStatus = '';
   bool snowEnabled = true;
   bool snowMeltEnabled = true;
 
@@ -147,6 +157,11 @@ class FerrumController extends ChangeNotifier {
   bool miniPlayerMode = false;
   bool floatingMiniPlayer = false;
   bool playerBarOpen = false;
+  bool playerBarHidden = false;
+  bool karaokeOpen = false;
+  bool miniTheatreOpen = false;
+  bool isLiveStream = false;
+  MiniTheatreSize miniTheatreSize = MiniTheatreSize.small;
   String remotePairingCode = 'SPY-7492';
   bool remoteRunning = false;
   String remoteUrl = 'https://www.spytify.stream/remote';
@@ -156,6 +171,9 @@ class FerrumController extends ChangeNotifier {
 
   bool discordRpcEnabled = false;
   String discordClientId = '1324567890123456789';
+  bool minimizeToTray = false;
+  bool launchAtStartup = false;
+  String? lastBackupFilePath;
   bool isAppVisible = true;
   String? statusNotice;
   String? dpapiStatus;
@@ -191,6 +209,8 @@ class FerrumController extends ChangeNotifier {
       snowEnabled = saved.snowEnabled;
       snowMeltEnabled = saved.snowMeltEnabled;
       discordRpcEnabled = saved.discordRpcEnabled;
+      minimizeToTray = saved.minimizeToTray;
+      launchAtStartup = saved.launchAtStartup;
       if (saved.discordClientId.trim().isNotEmpty) {
         discordClientId = saved.discordClientId.trim();
       }
@@ -283,6 +303,24 @@ class FerrumController extends ChangeNotifier {
     if (profileAvatarPath == next) return;
     profileAvatarPath = next;
     notifyListeners();
+    if (next != null &&
+        !next.startsWith('http://') &&
+        !next.startsWith('https://') &&
+        rustReady &&
+        authSession.authenticated) {
+      final scope =
+          authSession.userId.isNotEmpty ? authSession.userId : 'me';
+      unawaited(
+        uploadImageToR2(folder: 'avatars', scope: scope, filePath: next).then((
+          url,
+        ) {
+          if (url != null && profileAvatarPath == next) {
+            profileAvatarPath = url;
+            notifyListeners();
+          }
+        }),
+      );
+    }
   }
 
   void setProfileBannerPath(String? path) {
@@ -290,6 +328,63 @@ class FerrumController extends ChangeNotifier {
     if (profileBannerPath == next) return;
     profileBannerPath = next;
     notifyListeners();
+    if (next != null &&
+        !next.startsWith('http://') &&
+        !next.startsWith('https://') &&
+        rustReady &&
+        authSession.authenticated) {
+      final scope =
+          authSession.userId.isNotEmpty ? authSession.userId : 'me';
+      unawaited(
+        uploadImageToR2(folder: 'banners', scope: scope, filePath: next).then((
+          url,
+        ) {
+          if (url != null && profileBannerPath == next) {
+            profileBannerPath = url;
+            notifyListeners();
+          }
+        }),
+      );
+    }
+  }
+
+  Future<String?> uploadImageToR2({
+    required String folder,
+    required String scope,
+    required String filePath,
+  }) async {
+    if (!rustReady) return null;
+    try {
+      final res = await rust.r2UploadImage(
+        folder: folder,
+        scope: scope,
+        filePath: filePath,
+      );
+      statusNotice = 'Đã tải ảnh lên Cloudflare R2.';
+      notifyListeners();
+      return res.url;
+    } catch (e) {
+      statusNotice = 'Chưa tải được lên R2 (dùng file cục bộ): $e';
+      notifyListeners();
+      return null;
+    }
+  }
+
+  Future<String?> uploadFileToR2({
+    required String scope,
+    required String filePath,
+  }) async {
+    if (!rustReady) return null;
+    try {
+      final res = await rust.r2UploadFile(scope: scope, filePath: filePath);
+      statusNotice = 'Đã tải tệp lên Cloudflare R2.';
+      notifyListeners();
+      return res.url;
+    } catch (e) {
+      statusNotice = 'Chưa tải được tệp lên R2: $e';
+      notifyListeners();
+      return null;
+    }
   }
 
   void updateDisplayName(String name) {
@@ -306,8 +401,10 @@ class FerrumController extends ChangeNotifier {
   }
 
   void setPlayerBarOpen(bool open) {
-    if (playerBarOpen == open) return;
+    final nextHidden = !open;
+    if (playerBarOpen == open && playerBarHidden == nextHidden) return;
     playerBarOpen = open;
+    playerBarHidden = nextHidden;
     notifyListeners();
   }
 
@@ -392,6 +489,30 @@ class FerrumController extends ChangeNotifier {
     }
   }
 
+  void recordSearchHistory(String query) {
+    final clean = query.trim();
+    if (clean.isEmpty) return;
+    final lower = clean.toLowerCase();
+    searchHistory = [
+      clean,
+      ...searchHistory.where((q) => q.toLowerCase() != lower),
+    ].take(12).toList();
+  }
+
+  void removeSearchHistoryItem(String query) {
+    final lower = query.trim().toLowerCase();
+    searchHistory = searchHistory
+        .where((q) => q.toLowerCase() != lower)
+        .toList();
+    notifyListeners();
+  }
+
+  void clearSearchHistory() {
+    if (searchHistory.isEmpty) return;
+    searchHistory = [];
+    notifyListeners();
+  }
+
   Future<void> search(String query, {String? filter}) async {
     final clean = query.trim();
     searchQuery = clean;
@@ -401,6 +522,7 @@ class FerrumController extends ChangeNotifier {
       notifyListeners();
       return;
     }
+    recordSearchHistory(clean);
 
     searchLoading = true;
     statusNotice = null;
@@ -513,54 +635,189 @@ class FerrumController extends ChangeNotifier {
     );
   }
 
+  Future<bool> _tryActivateYouTubeLiveFallback(
+    TrackItem resolvedTrack,
+    List<TrackItem> resolvedQueue,
+    int startIdx,
+  ) async {
+    if (resolvedTrack.source != TrackSource.youTube) return false;
+    final vid =
+        YoutubeVideoResolver.extractVideoId(resolvedTrack.pathOrUrl) ??
+        YoutubeVideoResolver.extractVideoId(resolvedTrack.id);
+    if (vid == null) return false;
+
+    YoutubeVideoStreams? streams;
+    try {
+      streams = await YoutubeVideoResolver.resolveVideoStreams(
+        vid,
+      ).timeout(const Duration(seconds: 7));
+    } catch (_) {}
+
+    final isZeroDuration = resolvedTrack.durationSecs == BigInt.zero;
+    final hasHls = streams?.hlsUrl != null && streams!.hlsUrl!.isNotEmpty;
+    if (!hasHls && !isZeroDuration) return false;
+
+    if (rustReady) {
+      try {
+        await rust.audioStop();
+      } catch (_) {}
+    }
+
+    isLiveStream = true;
+    statusNotice = null;
+    playerBarOpen = true;
+    playerBarHidden = false;
+    karaokeOpen = false;
+    miniTheatreOpen = true;
+    queue = resolvedQueue;
+    snapshot = _copySnapshot(
+      isPlaying: true,
+      hasTrack: true,
+      trackId: resolvedTrack.id,
+      title: resolvedTrack.title,
+      artist: resolvedTrack.artist,
+      source: 'youtube',
+      path: resolvedTrack.pathOrUrl,
+      coverArt: resolvedTrack.coverArt,
+      durationSec: BigInt.zero,
+      positionSec: 0,
+      queueLen: resolvedQueue.length,
+      queueIndex: startIdx,
+      clearLastError: true,
+    );
+    _lastPolledTrackId = resolvedTrack.id;
+    _lastPolledQueueIndex = startIdx;
+    history = [
+      resolvedTrack,
+      ...history.where((t) => t.id != resolvedTrack.id),
+    ].take(80).toList();
+    if (rustReady) {
+      try {
+        await rust.libraryRecordHistory(track: resolvedTrack);
+        await loadLibrary();
+      } catch (_) {}
+    }
+    _syncPollingTimer();
+    _persistSettings();
+    notifyListeners();
+    return true;
+  }
+
   Future<void> playTrack(TrackItem track, {List<TrackItem>? queue}) async {
+    isLiveStream = false;
     final playQueue = (queue != null && queue.isNotEmpty) ? queue : [track];
     final idx = playQueue.indexWhere((t) => t.id == track.id);
     final startIdx = idx < 0 ? 0 : idx;
+    var resolvedQueue = List<TrackItem>.from(playQueue);
+    var resolvedTrack = track;
+
+    if (rustReady && track.pathOrUrl.startsWith('mock_')) {
+      final filter = switch (track.source) {
+        TrackSource.youTube => 'youtube',
+        TrackSource.soundCloud => 'soundcloud',
+        TrackSource.audius => 'audius',
+        _ => 'all',
+      };
+      try {
+        final found = await rust.searchTracks(
+          query: '${track.title} ${track.artist}'.trim(),
+          sourceFilter: filter,
+        );
+        if (found.isNotEmpty) {
+          resolvedTrack = searchResultToTrackItem(found.first);
+          resolvedQueue[startIdx] = resolvedTrack;
+        }
+      } catch (_) {}
+    }
 
     if (!rustReady) {
-      queue = List<TrackItem>.from(playQueue);
+      this.queue = resolvedQueue;
       playerBarOpen = true;
+      playerBarHidden = false;
       snapshot = _copySnapshot(
         isPlaying: true,
         hasTrack: true,
-        trackId: track.id,
-        title: track.title,
-        artist: track.artist,
-        source: track.source.name.toLowerCase(),
-        path: track.pathOrUrl,
-        coverArt: track.coverArt,
-        durationSec: track.durationSecs,
+        trackId: resolvedTrack.id,
+        title: resolvedTrack.title,
+        artist: resolvedTrack.artist,
+        source: resolvedTrack.source.name.toLowerCase(),
+        path: resolvedTrack.pathOrUrl,
+        coverArt: resolvedTrack.coverArt,
+        durationSec: resolvedTrack.durationSecs,
         positionSec: 0,
-        queueLen: playQueue.length,
+        queueLen: resolvedQueue.length,
         queueIndex: startIdx,
       );
-      _lastPolledTrackId = track.id;
+      _lastPolledTrackId = resolvedTrack.id;
       _lastPolledQueueIndex = startIdx;
       history = [
-        track,
-        ...history.where((t) => t.id != track.id),
+        resolvedTrack,
+        ...history.where((t) => t.id != resolvedTrack.id),
       ].take(80).toList();
       notifyListeners();
       return;
     }
 
-    statusNotice = 'Đang tải luồng "${track.title}"...';
+    if (resolvedTrack.source == TrackSource.youTube &&
+        resolvedTrack.durationSecs == BigInt.zero) {
+      final activated = await _tryActivateYouTubeLiveFallback(
+        resolvedTrack,
+        resolvedQueue,
+        startIdx,
+      );
+      if (activated) return;
+    }
+
+    statusNotice = 'Đang tải luồng "${resolvedTrack.title}"...';
     playerBarOpen = true;
+    playerBarHidden = false;
     notifyListeners();
     try {
       snapshot = await rust.audioSetQueueAndPlay(
-        tracks: playQueue,
+        tracks: resolvedQueue,
         startIndex: startIdx,
       );
       queue = await rust.audioGetQueue();
       _lastPolledTrackId = snapshot.trackId;
       _lastPolledQueueIndex = snapshot.queueIndex;
       final snapErr = snapshot.lastError?.trim() ?? '';
+      final errLower = snapErr.toLowerCase();
+      final maybeLiveFailure =
+          resolvedTrack.source == TrackSource.youTube &&
+          snapErr.isNotEmpty &&
+          (errLower.contains('quá ngắn') ||
+              errLower.contains('live') ||
+              errLower.contains('không tìm thấy') ||
+              errLower.contains('stream') ||
+              errLower.contains('http'));
+      if (maybeLiveFailure &&
+          await _tryActivateYouTubeLiveFallback(
+            resolvedTrack,
+            resolvedQueue,
+            startIdx,
+          )) {
+        return;
+      }
       statusNotice = snapErr.isNotEmpty ? snapErr : null;
       await loadLibrary();
       await _syncDiscordRpc();
     } catch (e) {
+      final errStr = e.toString().toLowerCase();
+      final maybeLiveFailure =
+          resolvedTrack.source == TrackSource.youTube &&
+          (errStr.contains('quá ngắn') ||
+              errStr.contains('live') ||
+              errStr.contains('không tìm thấy') ||
+              errStr.contains('stream') ||
+              errStr.contains('http'));
+      if (maybeLiveFailure &&
+          await _tryActivateYouTubeLiveFallback(
+            resolvedTrack,
+            resolvedQueue,
+            startIdx,
+          )) {
+        return;
+      }
       statusNotice = 'Không thể phát "${track.title}": $e';
     }
     _syncPollingTimer();
@@ -630,6 +887,13 @@ class FerrumController extends ChangeNotifier {
       snapshot = _copySnapshot(positionSec: clamped.toDouble());
     }
     notifyListeners();
+  }
+
+  void seekRelative(int deltaSec) {
+    final dur = snapshot.durationSec.toInt();
+    if (!snapshot.hasTrack || dur <= 0) return;
+    final next = (snapshot.positionSec + deltaSec).round().clamp(0, dur);
+    seekTo(next);
   }
 
   Future<void> toggleFavorite(TrackItem track) async {
@@ -709,6 +973,13 @@ class FerrumController extends ChangeNotifier {
   }
 
   Future<void> togglePause() async {
+    if (isLiveStream && snapshot.hasTrack) {
+      snapshot = _copySnapshot(isPlaying: !snapshot.isPlaying);
+      _syncPollingTimer();
+      _persistSettings();
+      notifyListeners();
+      return;
+    }
     if (rustReady) {
       snapshot = await rust.audioTogglePause();
       await _syncDiscordRpc();
@@ -722,6 +993,7 @@ class FerrumController extends ChangeNotifier {
 
   Future<void> stopPlayback() async {
     playerBarOpen = false;
+    isLiveStream = false;
     if (rustReady) {
       snapshot = await rust.audioStop();
       if (discordRpcEnabled) {
@@ -1253,6 +1525,84 @@ class FerrumController extends ChangeNotifier {
     notifyListeners();
   }
 
+  Future<String?> downloadTrackMp4(
+    TrackItem track, {
+    int maxHeight = 720,
+  }) async {
+    final vid =
+        YoutubeVideoResolver.extractVideoId(track.id) ??
+        YoutubeVideoResolver.extractVideoId(track.pathOrUrl) ??
+        YoutubeVideoResolver.extractVideoId(track.coverArt ?? '');
+    if (vid == null) {
+      statusNotice = 'Chỉ hỗ trợ tải video MP4 cho nguồn YouTube.';
+      notifyListeners();
+      return null;
+    }
+    if (!rustReady) {
+      statusNotice =
+          'Đã mô phỏng tải video MP4 ${maxHeight}p "${track.title}".';
+      notifyListeners();
+      return 'mock_${vid}_${maxHeight}p.mp4';
+    }
+
+    statusNotice = 'Đang lấy luồng MP4 ${maxHeight}p "${track.title}"...';
+    notifyListeners();
+    final url = await YoutubeVideoResolver.resolveMp4DownloadUrl(
+      vid,
+      maxHeight: maxHeight,
+    );
+    if (url == null || url.isEmpty) {
+      statusNotice = 'Không tìm thấy luồng MP4 ${maxHeight}p cho "${track.title}".';
+      notifyListeners();
+      return null;
+    }
+
+    final client = HttpClient()..connectionTimeout = const Duration(seconds: 15);
+    try {
+      final home = Platform.environment['USERPROFILE'] ?? '.';
+      final destDirPath = localFolderPath.trim().isNotEmpty
+          ? localFolderPath.trim()
+          : '$home${Platform.pathSeparator}Downloads${Platform.pathSeparator}Spytify';
+      final destDir = Directory(destDirPath);
+      if (!await destDir.exists()) {
+        await destDir.create(recursive: true);
+      }
+
+      final safeTitle = track.title
+          .replaceAll(RegExp(r'[\\/:*?"<>|]'), '_')
+          .trim();
+      final baseName = safeTitle.isEmpty ? vid : safeTitle;
+      final outPath =
+          '$destDirPath${Platform.pathSeparator}${baseName}_${maxHeight}p.mp4';
+
+      final req = await client.getUrl(Uri.parse(url));
+      req.headers.set('User-Agent', YoutubeVideoResolver.userAgent);
+      req.headers.set('Origin', 'https://www.youtube.com');
+      req.headers.set('Referer', 'https://www.youtube.com/');
+      final resp = await req.close();
+      if (resp.statusCode < 200 || resp.statusCode >= 300) {
+        statusNotice = 'Tải MP4 thất bại (HTTP ${resp.statusCode}).';
+        notifyListeners();
+        return null;
+      }
+
+      final sink = File(outPath).openWrite();
+      await resp.forEach(sink.add);
+      await sink.flush();
+      await sink.close();
+
+      statusNotice = 'Đã tải MP4 ${maxHeight}p: $outPath';
+      notifyListeners();
+      return outPath;
+    } catch (e) {
+      statusNotice = 'Tải MP4 thất bại: $e';
+      notifyListeners();
+      return null;
+    } finally {
+      client.close(force: true);
+    }
+  }
+
   Future<void> checkForUpdate({bool forceRepair = false}) async {
     updateChecking = true;
     notifyListeners();
@@ -1311,6 +1661,7 @@ class FerrumController extends ChangeNotifier {
       statusNotice = 'Đăng nhập thành công (${authSession.displayName}).';
       authLoading = false;
       notifyListeners();
+      unawaited(loadSpyJam());
       return true;
     } catch (e) {
       statusNotice = e.toString();
@@ -1342,6 +1693,9 @@ class FerrumController extends ChangeNotifier {
           : 'Đã gửi xác nhận tới $email.';
       authLoading = false;
       notifyListeners();
+      if (authSession.authenticated) {
+        unawaited(loadSpyJam());
+      }
       return true;
     } catch (e) {
       statusNotice = e.toString();
@@ -1363,8 +1717,15 @@ class FerrumController extends ChangeNotifier {
       );
     }
     accountPaused = false;
-    statusNotice = 'Đã đăng xuất và xóa token DPAPI.';
+    activeServerId = null;
+    activeChannelId = null;
+    spyChannels = [];
+    spyMessages = [];
+    statusNotice = 'Đã đăng xuất.';
     notifyListeners();
+    if (rustReady) {
+      unawaited(loadSpyJam());
+    }
   }
 
   void signInLocalDemo() {
@@ -1380,18 +1741,114 @@ class FerrumController extends ChangeNotifier {
   }
 
   Future<void> syncFavoritesToCloud() async {
+    await syncLibraryCloud();
+  }
+
+  Future<bool> signInWithGoogle() async {
+    if (googleAuthPending) return false;
+    googleAuthPending = true;
+    authLoading = true;
+    statusNotice = 'Đang mở trình duyệt để đăng nhập Google OAuth...';
+    notifyListeners();
+    if (!rustReady) {
+      authSession = const AuthSessionDto(
+        userId: 'google_preview_user',
+        email: 'google@spytify.stream',
+        displayName: 'Google Listener',
+        authenticated: true,
+      );
+      googleAuthPending = false;
+      authLoading = false;
+      statusNotice = 'Đăng nhập Google thành công (Preview).';
+      notifyListeners();
+      return true;
+    }
+    try {
+      authSession = await rust.authSignInGoogle();
+      googleAuthPending = false;
+      authLoading = false;
+      statusNotice = 'Đăng nhập Google thành công (${authSession.displayName}).';
+      notifyListeners();
+      unawaited(syncLibraryCloud());
+      unawaited(loadSpyJam());
+      return authSession.authenticated;
+    } catch (e) {
+      googleAuthPending = false;
+      authLoading = false;
+      statusNotice = 'Đăng nhập Google thất bại: $e';
+      notifyListeners();
+      return false;
+    }
+  }
+
+  Future<bool> sendOtpEmail(String email, {bool createUser = false}) async {
+    if (!rustReady) return true;
+    try {
+      await rust.authSendOtp(email: email.trim(), createUser: createUser);
+      statusNotice = 'Đã gửi mã OTP qua email tới ${email.trim()}.';
+      notifyListeners();
+      return true;
+    } catch (e) {
+      statusNotice = 'Lỗi gửi OTP: $e';
+      notifyListeners();
+      return false;
+    }
+  }
+
+  Future<bool> syncLibraryCloud() async {
     if (!rustReady) {
       statusNotice = 'Đã đồng bộ ${favorites.length} bài yêu thích (Preview).';
       notifyListeners();
-      return;
+      return true;
     }
     try {
-      final count = await rust.authSyncFavorites();
-      statusNotice = 'Đã đồng bộ $count bài yêu thích lên Spytify Cloud.';
+      final res = await rust.librarySyncCloud();
+      await loadLibrary();
+      await loadAlbums();
+      statusNotice =
+          'Đồng bộ Cloud xong: đẩy ${res.pushedFavorites} yêu thích / ${res.pushedAlbums} album, nhận ${res.pulledFavorites} yêu thích mới.';
+      notifyListeners();
+      return true;
     } catch (e) {
-      statusNotice = 'Lỗi đồng bộ: $e';
+      try {
+        final count = await rust.authSyncFavorites();
+        statusNotice = 'Đã đồng bộ $count bài yêu thích lên Spytify Cloud.';
+        notifyListeners();
+        return true;
+      } catch (_) {
+        statusNotice = 'Lỗi đồng bộ Cloud: $e';
+        notifyListeners();
+        return false;
+      }
     }
-    notifyListeners();
+  }
+
+  Future<String?> submitSupportTicket({
+    required String email,
+    required String category,
+    required String title,
+    required String description,
+  }) async {
+    if (!rustReady) {
+      statusNotice = 'Đã ghi nhận ticket hỗ trợ (Preview).';
+      notifyListeners();
+      return 'TKT-PREVIEW';
+    }
+    try {
+      final ticketId = await rust.supportSubmitTicket(
+        email: email,
+        category: category,
+        title: title,
+        description: description,
+      );
+      statusNotice = 'Đã gửi Ticket hỗ trợ ($ticketId).';
+      notifyListeners();
+      return ticketId;
+    } catch (e) {
+      statusNotice = 'Gửi Ticket thất bại: $e';
+      notifyListeners();
+      return null;
+    }
   }
 
   void togglePauseAccount() {
@@ -1440,7 +1897,14 @@ class FerrumController extends ChangeNotifier {
     spyServers = spyServers
         .map(
           (s) => s.id == serverId
-              ? SpyJamServerDto(id: s.id, name: cleanName, iconText: cleanIcon)
+              ? SpyJamServerDto(
+                  id: s.id,
+                  name: cleanName,
+                  iconText: cleanIcon,
+                  iconUrl: s.iconUrl,
+                  description: description.trim(),
+                  accentColor: accent,
+                )
               : s,
         )
         .toList();
@@ -1456,171 +1920,59 @@ class FerrumController extends ChangeNotifier {
   Future<void> loadSpyJam() async {
     if (!rustReady) {
       if (spyServers.isEmpty) {
-        spyServers = const [
-          SpyJamServerDto(
-            id: 'srv_lofi',
-            name: 'Lofi Chill Hub',
-            iconText: '☕',
-          ),
-          SpyJamServerDto(
-            id: 'srv_community',
-            name: 'Cộng đồng Spytify',
-            iconText: '🎧',
-          ),
-        ];
+        activeServerId = null;
+        activeChannelId = null;
+        spyChannels = [];
+        spyMessages = [];
+        notifyListeners();
+        return;
       }
       activeServerId ??= spyServers.first.id;
       if (spyChannels.isEmpty || spyChannels.first.serverId != activeServerId) {
         final serverId = activeServerId!;
         spyMessages = [];
-        spyChannels = activeServerId == 'srv_community'
-            ? [
-                SpyJamChannelDto(
-                  id: '${serverId}_chao_mung',
-                  serverId: serverId,
-                  name: 'chào-mừng',
-                  kind: 'text',
-                ),
-                SpyJamChannelDto(
-                  id: '${serverId}_tro_chuyen_chung',
-                  serverId: serverId,
-                  name: 'trò-chuyện-chung',
-                  kind: 'text',
-                ),
-                SpyJamChannelDto(
-                  id: '${serverId}_chia_se_nhac',
-                  serverId: serverId,
-                  name: 'chia-sẻ-nhạc',
-                  kind: 'text',
-                ),
-                SpyJamChannelDto(
-                  id: '${serverId}_phong_nghe',
-                  serverId: serverId,
-                  name: 'Phòng Nghe Nhạc & Giao Lưu',
-                  kind: 'voice',
-                ),
-              ]
-            : [
-                SpyJamChannelDto(
-                  id: '${serverId}_chill_chat',
-                  serverId: serverId,
-                  name: 'chill-chat',
-                  kind: 'text',
-                ),
-                SpyJamChannelDto(
-                  id: '${serverId}_nhac_hay',
-                  serverId: serverId,
-                  name: 'nhạc-hay',
-                  kind: 'text',
-                ),
-                SpyJamChannelDto(
-                  id: '${serverId}_study',
-                  serverId: serverId,
-                  name: 'Phòng Học Tập & Chill',
-                  kind: 'voice',
-                ),
-                SpyJamChannelDto(
-                  id: '${serverId}_lounge',
-                  serverId: serverId,
-                  name: 'Lounge',
-                  kind: 'voice',
-                ),
-              ];
+        spyChannels = [
+          SpyJamChannelDto(
+            id: '${serverId}_general',
+            serverId: serverId,
+            name: 'trò-chuyện-chung',
+            kind: 'text',
+          ),
+          SpyJamChannelDto(
+            id: '${serverId}_voice',
+            serverId: serverId,
+            name: 'Phòng thoại chung',
+            kind: 'voice',
+          ),
+        ];
       }
       if (activeChannelId == null ||
           !spyChannels.any((ch) => ch.id == activeChannelId)) {
         activeChannelId = spyChannels.first.id;
-      }
-      if (spyMessages.isEmpty) {
-        if (activeServerId == 'srv_community') {
-          spyMessages = [
-            SpyJamMessageDto(
-              id: 'comm_welcome',
-              channelId: activeChannelId!,
-              senderName: 'Spytify Administration',
-              body:
-                  'Chào mừng bạn đến với Cộng đồng Spytify!\n\n'
-                  'Cảm ơn bạn thật nhiều vì đã tải xuống, tin tưởng và sử dụng Spytify để nghe nhạc mỗi ngày ❤️\n'
-                  'Mỗi lượt cài đặt, góp ý sửa lỗi hay chia sẻ một bài hát từ bạn đều là động lực rất lớn giúp mình tiếp tục cải thiện ứng dụng tốt hơn từng bản cập nhật.\n\n'
-                  'Tại đây bạn có thể:\n'
-                  '• Ghé #trò-chuyện-chung để giao lưu, báo lỗi hoặc đề xuất tính năng mới\n'
-                  '• Ghé #chia-sẻ-nhạc để giới thiệu bài hát/album tâm đắc hoặc mở nhạc cùng nhau qua /p\n'
-                  '• Vào Phòng Nghe Nhạc & Giao Lưu nếu muốn nghe nhạc chung theo thời gian thực\n\n'
-                  '💡 Lưu ý nhỏ: Đây hoàn toàn là một máy chủ Spy Jam bình thường dành cho cộng đồng — nếu bạn thích không gian riêng tư hơn, bạn có thể bấm "Rời máy chủ" bất kỳ lúc nào và app sẽ không tự động thêm lại đâu nhé.\n\n'
-                  '— Thank you so much for using Spytify! Enjoy your music — you can freely leave this server anytime if you prefer. —',
-              reactions: const ['❤️ 2'],
-              sharedAlbumCount: 0,
-              createdAt: '12:46 PM',
-            ),
-          ];
-        } else {
-          spyMessages = [
-            SpyJamMessageDto(
-              id: 'm1',
-              channelId: activeChannelId!,
-              senderName: 'Minh Anh',
-              body: 'Chào cả nhà, hôm nay mọi người đang nghe gì vậy?',
-              reactions: const ['❤️ 2'],
-              sharedAlbumCount: 0,
-              createdAt: '10:00 AM',
-            ),
-            SpyJamMessageDto(
-              id: 'm2',
-              channelId: activeChannelId!,
-              senderName: 'Mai Linh',
-              body: 'Mình đang cày lại album mới, chill lắm luôn ☕',
-              reactions: const [],
-              sharedAlbumCount: 0,
-              createdAt: '10:03 AM',
-            ),
-            SpyJamMessageDto(
-              id: 'm3',
-              channelId: activeChannelId!,
-              senderName: 'Tuấn',
-              body: 'Cho mình xin vài playlist lofi để code buổi tối với!',
-              replyPreview:
-                  'Mai Linh: Mình đang cày lại album mới, chill lắm luôn ☕',
-              reactions: const ['🔥 2'],
-              sharedAlbumCount: 0,
-              createdAt: '10:06 AM',
-            ),
-            SpyJamMessageDto(
-              id: 'm4',
-              channelId: activeChannelId!,
-              senderName: 'Linh',
-              body: 'Mình vừa tạo phòng Học Tập & Chill, vào nghe chung không?',
-              reactions: const ['🔥 2'],
-              sharedAlbumCount: 0,
-              createdAt: '10:12 AM',
-            ),
-            SpyJamMessageDto(
-              id: 'm5',
-              channelId: activeChannelId!,
-              senderName: 'Minh Anh',
-              body: 'Nghe hay quá! Mình vào phòng ngay đây 🎧',
-              reactions: const [],
-              sharedAlbumCount: 0,
-              createdAt: '10:37 AM',
-            ),
-            SpyJamMessageDto(
-              id: 'm6',
-              channelId: activeChannelId!,
-              senderName: 'Tuấn',
-              body: 'Đã vào phòng thoại ✅',
-              reactions: const [],
-              sharedAlbumCount: 0,
-              createdAt: '10:53 AM',
-            ),
-          ];
-        }
       }
       notifyListeners();
       return;
     }
     try {
       spyServers = await rust.spyjamFetchServers();
-      if (spyServers.isNotEmpty) {
-        activeServerId ??= spyServers.first.id;
+      for (final srv in spyServers) {
+        if (srv.description != null && srv.description!.trim().isNotEmpty) {
+          spyServerDescriptions.putIfAbsent(srv.id, () => srv.description!.trim());
+        }
+        if (srv.accentColor != null && srv.accentColor!.trim().isNotEmpty) {
+          spyServerAccents.putIfAbsent(srv.id, () => srv.accentColor!.trim());
+        }
+      }
+      if (spyServers.isEmpty) {
+        activeServerId = null;
+        activeChannelId = null;
+        spyChannels = [];
+        spyMessages = [];
+      } else {
+        if (activeServerId == null ||
+            !spyServers.any((s) => s.id == activeServerId)) {
+          activeServerId = spyServers.first.id;
+        }
         await selectServer(activeServerId!);
       }
     } catch (e) {
@@ -1638,8 +1990,84 @@ class FerrumController extends ChangeNotifier {
     spyChannels = await rust.spyjamFetchChannels(serverId: serverId);
     if (spyChannels.isNotEmpty) {
       await selectChannel(spyChannels.first.id);
+    } else {
+      activeChannelId = null;
+      spyMessages = [];
     }
     notifyListeners();
+  }
+
+  void createSpyJamChannel({required String name, required String kind}) {
+    final clean = name.trim();
+    if (clean.isEmpty) return;
+    final serverId = activeServerId ?? 'srv_lofi';
+    final channelId =
+        '${serverId}_${kind}_${DateTime.now().millisecondsSinceEpoch}';
+    final created = SpyJamChannelDto(
+      id: channelId,
+      serverId: serverId,
+      name: clean,
+      kind: kind,
+    );
+    spyChannels = [...spyChannels, created];
+    if (kind == 'voice') {
+      toggleVoiceCall(roomName: clean);
+    } else {
+      activeChannelId = channelId;
+      spyMessages = [];
+    }
+    statusNotice = kind == 'voice'
+        ? 'Đã tạo phòng thoại "$clean".'
+        : 'Đã tạo kênh #$clean.';
+    notifyListeners();
+  }
+
+  Future<bool> joinSpyJamByInvite(String rawLink) async {
+    final trimmed = rawLink.trim();
+    if (trimmed.isEmpty) return false;
+    final slug = trimmed
+        .replaceFirst(RegExp(r'^spytify://station/join/'), '')
+        .replaceAll('/', '')
+        .trim();
+    if (slug.isEmpty) return false;
+
+    for (final s in spyServers) {
+      if (s.id.toLowerCase() == slug.toLowerCase() ||
+          s.name.toLowerCase() == slug.toLowerCase()) {
+        await selectServer(s.id);
+        return true;
+      }
+    }
+
+    final pretty = slug.startsWith('srv_')
+        ? slug.substring(4).replaceAll('_', ' ').trim()
+        : slug;
+    final serverName = pretty.isEmpty ? 'Trạm Spy Jam' : pretty;
+    final id = 'srv_join_${DateTime.now().millisecondsSinceEpoch}';
+    spyServers = [
+      ...spyServers,
+      SpyJamServerDto(id: id, name: serverName, iconText: '🎧'),
+    ];
+    activeServerId = id;
+    spyChannels = [
+      SpyJamChannelDto(
+        id: '${id}_general',
+        serverId: id,
+        name: 'trò-chuyện-chung',
+        kind: 'text',
+      ),
+      SpyJamChannelDto(
+        id: '${id}_voice',
+        serverId: id,
+        name: 'Phòng thoại chung',
+        kind: 'voice',
+      ),
+    ];
+    activeChannelId = spyChannels.first.id;
+    spyMessages = [];
+    statusNotice = 'Đã tham gia máy chủ "$serverName".';
+    notifyListeners();
+    return true;
   }
 
   Future<void> selectChannel(String channelId) async {
@@ -1705,9 +2133,41 @@ class FerrumController extends ChangeNotifier {
       inVoiceCall = false;
       voiceRoomName = '';
       micMuted = false;
+      livekitServerUrl = null;
+      livekitRoomToken = null;
+      livekitStatus = '';
     } else {
       inVoiceCall = true;
       voiceRoomName = roomName;
+      livekitStatus = rustReady ? 'Đang lấy token LiveKit...' : 'Preview';
+      if (rustReady) {
+        final rawRoom =
+            'spytify_srv_${activeServerId ?? 'custom'}_${activeChannelId ?? roomName}';
+        final participant = authSession.displayName.isNotEmpty
+            ? authSession.displayName
+            : 'Spytify Listener';
+        unawaited(
+          rust
+              .livekitFetchRoomToken(
+                roomName: rawRoom,
+                serverId: activeServerId,
+                participantName: participant,
+              )
+              .then((info) {
+                if (!inVoiceCall) return;
+                livekitServerUrl = info.serverUrl;
+                livekitRoomToken = info.token;
+                livekitStatus =
+                    'Đã cấp LiveKit JWT (${info.source}) · ${info.serverUrl}';
+                notifyListeners();
+              })
+              .catchError((Object e) {
+                if (!inVoiceCall) return;
+                livekitStatus = 'Chưa nối LiveKit SFU: $e';
+                notifyListeners();
+              }),
+        );
+      }
     }
     notifyListeners();
   }
@@ -1936,6 +2396,61 @@ class FerrumController extends ChangeNotifier {
     await Win32Bridge.setFloatingMiniPlayer(floatingMiniPlayer);
   }
 
+  void openKaraokeOverlay() {
+    miniTheatreOpen = false;
+    karaokeOpen = true;
+    loadLyricsForCurrentTrack();
+    notifyListeners();
+  }
+
+  void closeKaraokeOverlay() {
+    if (!karaokeOpen) return;
+    karaokeOpen = false;
+    notifyListeners();
+  }
+
+  void toggleKaraokeOverlay() {
+    if (karaokeOpen) {
+      closeKaraokeOverlay();
+    } else {
+      openKaraokeOverlay();
+    }
+  }
+
+  void openMiniTheatre() {
+    karaokeOpen = false;
+    miniTheatreOpen = true;
+    loadLyricsForCurrentTrack();
+    notifyListeners();
+  }
+
+  void closeMiniTheatre() {
+    if (!miniTheatreOpen) return;
+    miniTheatreOpen = false;
+    notifyListeners();
+  }
+
+  void toggleMiniTheatre() {
+    if (miniTheatreOpen) {
+      closeMiniTheatre();
+    } else {
+      openMiniTheatre();
+    }
+  }
+
+  void setMiniTheatreSize(MiniTheatreSize size) {
+    if (miniTheatreSize == size) return;
+    miniTheatreSize = size;
+    notifyListeners();
+  }
+
+  void cycleMiniTheatreSize() {
+    const vals = MiniTheatreSize.values;
+    final idx = vals.indexOf(miniTheatreSize);
+    miniTheatreSize = vals[(idx + 1) % vals.length];
+    notifyListeners();
+  }
+
   Future<void> startRemoteServer() async {
     if (!rustReady) {
       remoteRunning = true;
@@ -1991,134 +2506,10 @@ class FerrumController extends ChangeNotifier {
     catalogLoading = true;
     notifyListeners();
     if (!rustReady) {
-      catalogOverview = CatalogOverviewDto(
-        artistsCount: 4,
-        albums: const [
-          CatalogAlbumDto(
-            id: 'cat_alb_mong_mo',
-            title: 'Mộng Mơ',
-            artist: 'Minh Anh',
-            releaseYear: 2026,
-            description: 'Ballad & Indie',
-            trackCount: 4,
-          ),
-          CatalogAlbumDto(
-            id: 'cat_alb_sg2am',
-            title: 'Sài Gòn 2AM',
-            artist: 'Neon Lofi',
-            releaseYear: 2026,
-            description: 'Lo-Fi & Chill',
-            trackCount: 2,
-          ),
-          CatalogAlbumDto(
-            id: 'cat_alb_may_troi',
-            title: 'Mây Trôi',
-            artist: 'Mây Lang Thang',
-            releaseYear: 2025,
-            description: 'Acoustic & Chill',
-            trackCount: 2,
-          ),
-          CatalogAlbumDto(
-            id: 'cat_alb_tam_su',
-            title: 'Tâm Sự Tuổi 20',
-            artist: 'Bảo Trâm',
-            releaseYear: 2026,
-            description: 'Indie Pop',
-            trackCount: 2,
-          ),
-        ],
-        tracks: [
-          TrackItem(
-            id: 'cat_t1',
-            title: 'Mộng Mơ',
-            artist: 'Minh Anh',
-            album: 'Mộng Mơ',
-            durationSecs: BigInt.from(214),
-            pathOrUrl: 'mock_cat_1',
-            source: TrackSource.catalog,
-          ),
-          TrackItem(
-            id: 'cat_t2',
-            title: 'Gió Mùa Về',
-            artist: 'Minh Anh',
-            album: 'Mộng Mơ',
-            durationSecs: BigInt.from(198),
-            pathOrUrl: 'mock_cat_2',
-            source: TrackSource.catalog,
-          ),
-          TrackItem(
-            id: 'cat_t3',
-            title: 'Mùa Hè Cũ',
-            artist: 'Minh Anh',
-            album: 'Mộng Mơ',
-            durationSecs: BigInt.from(205),
-            pathOrUrl: 'mock_cat_3',
-            source: TrackSource.catalog,
-          ),
-          TrackItem(
-            id: 'cat_t4',
-            title: 'Đêm Nay',
-            artist: 'Minh Anh',
-            album: 'Mộng Mơ',
-            durationSecs: BigInt.from(187),
-            pathOrUrl: 'mock_cat_4',
-            source: TrackSource.catalog,
-          ),
-          TrackItem(
-            id: 'cat_t5',
-            title: 'Sài Gòn 2AM',
-            artist: 'Neon Lofi',
-            album: 'Sài Gòn 2AM',
-            durationSecs: BigInt.from(210),
-            pathOrUrl: 'mock_cat_5',
-            source: TrackSource.catalog,
-          ),
-          TrackItem(
-            id: 'cat_t6',
-            title: 'Chuyến Xe Cuối',
-            artist: 'Neon Lofi',
-            album: 'Sài Gòn 2AM',
-            durationSecs: BigInt.from(193),
-            pathOrUrl: 'mock_cat_6',
-            source: TrackSource.catalog,
-          ),
-          TrackItem(
-            id: 'cat_t7',
-            title: 'Mây Trôi',
-            artist: 'Mây Lang Thang',
-            album: 'Mây Trôi',
-            durationSecs: BigInt.from(202),
-            pathOrUrl: 'mock_cat_7',
-            source: TrackSource.catalog,
-          ),
-          TrackItem(
-            id: 'cat_t8',
-            title: 'Nắng Sớm',
-            artist: 'Mây Lang Thang',
-            album: 'Mây Trôi',
-            durationSecs: BigInt.from(176),
-            pathOrUrl: 'mock_cat_8',
-            source: TrackSource.catalog,
-          ),
-          TrackItem(
-            id: 'cat_t9',
-            title: 'Tâm Sự Tuổi 20',
-            artist: 'Bảo Trâm',
-            album: 'Tâm Sự Tuổi 20',
-            durationSecs: BigInt.from(221),
-            pathOrUrl: 'mock_cat_9',
-            source: TrackSource.catalog,
-          ),
-          TrackItem(
-            id: 'cat_t10',
-            title: 'Thanh Xuân',
-            artist: 'Bảo Trâm',
-            album: 'Tâm Sự Tuổi 20',
-            durationSecs: BigInt.from(184),
-            pathOrUrl: 'mock_cat_10',
-            source: TrackSource.catalog,
-          ),
-        ],
+      catalogOverview = const CatalogOverviewDto(
+        artistsCount: 0,
+        albums: [],
+        tracks: [],
       );
       catalogLoading = false;
       notifyListeners();
@@ -2151,10 +2542,57 @@ class FerrumController extends ChangeNotifier {
               discordRpcEnabled: discordRpcEnabled,
               discordClientId: discordClientId,
               visualizerStyle: visualizerStyle,
+              minimizeToTray: minimizeToTray,
+              launchAtStartup: launchAtStartup,
             ),
           )
           .catchError((_) {}),
     );
+  }
+
+  void setMinimizeToTray(bool enabled) {
+    if (minimizeToTray == enabled) return;
+    minimizeToTray = enabled;
+    _persistSettings();
+    statusNotice = enabled
+        ? 'Đã bật chạy nền khi đóng cửa sổ.'
+        : 'Đã tắt chế độ chạy nền.';
+    notifyListeners();
+  }
+
+  Future<void> setLaunchAtStartup(bool enabled) async {
+    if (launchAtStartup == enabled) return;
+    launchAtStartup = enabled;
+    _persistSettings();
+    if (!kIsWeb && Platform.isWindows && rustReady) {
+      try {
+        if (enabled) {
+          await Process.run('reg', [
+            'add',
+            r'HKCU\Software\Microsoft\Windows\CurrentVersion\Run',
+            '/v',
+            'SpytifyFerrum',
+            '/t',
+            'REG_SZ',
+            '/d',
+            '"${Platform.resolvedExecutable}"',
+            '/f',
+          ]);
+        } else {
+          await Process.run('reg', [
+            'delete',
+            r'HKCU\Software\Microsoft\Windows\CurrentVersion\Run',
+            '/v',
+            'SpytifyFerrum',
+            '/f',
+          ]);
+        }
+      } catch (_) {}
+    }
+    statusNotice = enabled
+        ? 'Đã bật tự khởi động cùng Windows.'
+        : 'Đã tắt tự khởi động cùng Windows.';
+    notifyListeners();
   }
 
   Future<void> testDpapiStore() async {
@@ -2201,6 +2639,7 @@ class FerrumController extends ChangeNotifier {
     _pollTimer = null;
     if (!rustReady ||
         !isAppVisible ||
+        isLiveStream ||
         (!snapshot.isPlaying && !snapshot.isLoading)) {
       return;
     }
@@ -2259,6 +2698,8 @@ class FerrumController extends ChangeNotifier {
     bool? shuffle,
     int? queueLen,
     int? queueIndex,
+    String? lastError,
+    bool clearLastError = false,
   }) {
     return PlaybackSnapshot(
       isPlaying: isPlaying ?? snapshot.isPlaying,
@@ -2284,8 +2725,202 @@ class FerrumController extends ChangeNotifier {
       queueLen: queueLen ?? snapshot.queueLen,
       queueIndex: queueIndex ?? snapshot.queueIndex,
       spectrumLevels: snapshot.spectrumLevels,
-      lastError: snapshot.lastError,
+      lastError: clearLastError ? null : (lastError ?? snapshot.lastError),
     );
+  }
+
+  String _portableUrlForTrack(TrackItem t) {
+    final p = t.pathOrUrl.trim();
+    if (p.startsWith('http://') || p.startsWith('https://')) return p;
+    if (t.source == TrackSource.youTube) {
+      final vid =
+          YoutubeVideoResolver.extractVideoId(p) ??
+          YoutubeVideoResolver.extractVideoId(t.id) ??
+          YoutubeVideoResolver.extractVideoId(t.coverArt ?? '');
+      if (vid != null) {
+        return 'https://www.youtube.com/watch?v=$vid';
+      }
+    }
+    return p;
+  }
+
+  Map<String, dynamic> _serializePortableTrack(TrackItem t) {
+    return {
+      'id': t.id,
+      'title': t.title,
+      'artist': t.artist,
+      'album': t.album,
+      'durationSecs': t.durationSecs.toInt(),
+      'source': t.source.name,
+      'url': _portableUrlForTrack(t),
+      'pathOrUrl': t.pathOrUrl,
+      'coverArt': t.coverArt,
+    };
+  }
+
+  TrackSource _parseTrackSource(String? raw) {
+    final lower = (raw ?? '').trim().toLowerCase();
+    return switch (lower) {
+      'local' => TrackSource.local,
+      'audius' => TrackSource.audius,
+      'soundcloud' => TrackSource.soundCloud,
+      'catalog' => TrackSource.catalog,
+      _ => TrackSource.youTube,
+    };
+  }
+
+  TrackItem? _deserializePortableTrack(Map<String, dynamic> raw) {
+    final id = (raw['id'] as String? ?? '').trim();
+    if (id.isEmpty) return null;
+    final url = (raw['url'] as String? ?? '').trim();
+    final pathOrUrl = (raw['pathOrUrl'] as String? ?? '').trim();
+    final resolvedPath =
+        (url.startsWith('http://') || url.startsWith('https://'))
+        ? url
+        : (pathOrUrl.isNotEmpty ? pathOrUrl : id);
+    return TrackItem(
+      id: id,
+      title: (raw['title'] as String? ?? 'Unknown Track').trim(),
+      artist: (raw['artist'] as String? ?? 'Unknown Artist').trim(),
+      album: (raw['album'] as String? ?? '').trim(),
+      durationSecs: BigInt.from((raw['durationSecs'] as num?)?.toInt() ?? 0),
+      pathOrUrl: resolvedPath,
+      coverArt: (raw['coverArt'] as String?)?.trim(),
+      source: _parseTrackSource(raw['source'] as String?),
+    );
+  }
+
+  Future<({String json, String? savedPath, int albumCount, int trackCount})>
+  exportBackupJson() async {
+    final exportedAlbums = <Map<String, dynamic>>[];
+    var totalTracks = 0;
+
+    for (final alb in albums) {
+      final tracks = rustReady
+          ? await rust.libraryAlbumGetTracks(albumId: alb.id)
+          : (_mockAlbumTracks[alb.id] ?? const <TrackItem>[]);
+      totalTracks += tracks.length;
+      exportedAlbums.add({
+        'id': alb.id,
+        'name': alb.name,
+        'coverArt': alb.coverArt,
+        'tracks': tracks.map(_serializePortableTrack).toList(),
+      });
+    }
+
+    final payload = {
+      'version': '0.0.1',
+      'exportedAt': DateTime.now().toIso8601String(),
+      'settings': {
+        'locale': locale,
+        'themeMode': themeMode.name,
+        'accentId': accentPreset.id,
+        'crossfadeSecs': crossfadeSecs,
+      },
+      'favorites': favorites.map(_serializePortableTrack).toList(),
+      'albums': exportedAlbums,
+    };
+
+    final prettyJson = const JsonEncoder.withIndent('  ').convert(payload);
+    String? savedPath;
+    if (!kIsWeb && rustReady) {
+      try {
+        final home = Platform.environment['USERPROFILE'];
+        if (home != null && home.isNotEmpty) {
+          final sep = Platform.pathSeparator;
+          final dir = Directory('$home${sep}Downloads');
+          if (!dir.existsSync()) dir.createSync(recursive: true);
+          final ts = DateTime.now().millisecondsSinceEpoch;
+          final file = File('${dir.path}${sep}spytify-ferrum-backup-$ts.json');
+          await file.writeAsString(prettyJson);
+          savedPath = file.path;
+          lastBackupFilePath = savedPath;
+        }
+      } catch (_) {}
+    }
+
+    statusNotice = savedPath != null
+        ? 'Đã xuất sao lưu ${exportedAlbums.length} album ($totalTracks bài) tới $savedPath'
+        : 'Đã sao chép JSON sao lưu ${exportedAlbums.length} album ($totalTracks bài).';
+    notifyListeners();
+    return (
+      json: prettyJson,
+      savedPath: savedPath,
+      albumCount: exportedAlbums.length,
+      trackCount: totalTracks,
+    );
+  }
+
+  Future<String> importBackupJson(String rawJson) async {
+    final decoded = jsonDecode(rawJson);
+    if (decoded is! Map<String, dynamic>) {
+      throw const FormatException('Tệp JSON sao lưu không đúng định dạng.');
+    }
+
+    var restoredAlbums = 0;
+    var restoredTracks = 0;
+    var restoredFavs = 0;
+
+    final rawAlbums = decoded['albums'];
+    if (rawAlbums is List) {
+      for (final entry in rawAlbums) {
+        if (entry is! Map) continue;
+        final map = Map<String, dynamic>.from(entry);
+        final name = (map['name'] as String? ?? map['title'] as String? ?? '')
+            .trim();
+        if (name.isEmpty) continue;
+
+        String? targetId;
+        for (final existing in albums) {
+          if (existing.name.toLowerCase() == name.toLowerCase()) {
+            targetId = existing.id;
+            break;
+          }
+        }
+        if (targetId == null) {
+          await createAlbum(name);
+          targetId = selectedAlbumId;
+          if (targetId != null) restoredAlbums++;
+        }
+        if (targetId == null) continue;
+
+        final rawTracks = map['tracks'];
+        if (rawTracks is List) {
+          for (final tRaw in rawTracks) {
+            if (tRaw is! Map) continue;
+            final track = _deserializePortableTrack(
+              Map<String, dynamic>.from(tRaw),
+            );
+            if (track != null) {
+              await addTrackToAlbum(targetId, track);
+              restoredTracks++;
+            }
+          }
+        }
+      }
+    }
+
+    final rawFavs = decoded['favorites'];
+    if (rawFavs is List) {
+      for (final fRaw in rawFavs) {
+        if (fRaw is! Map) continue;
+        final track = _deserializePortableTrack(
+          Map<String, dynamic>.from(fRaw),
+        );
+        if (track != null && !favoriteIds.contains(track.id)) {
+          await toggleFavorite(track);
+          restoredFavs++;
+        }
+      }
+    }
+
+    await loadLibrary();
+    await loadAlbums();
+    final msg =
+        'Đã khôi phục $restoredAlbums album ($restoredTracks bài hát kèm URL) và $restoredFavs bài yêu thích.';
+    statusNotice = msg;
+    notifyListeners();
+    return msg;
   }
 
   @override

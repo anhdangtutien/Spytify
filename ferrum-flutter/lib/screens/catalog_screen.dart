@@ -697,11 +697,18 @@ class _CatalogScreenState extends State<CatalogScreen> {
           ),
           const SizedBox(height: 14),
           if (visibleArtists.isEmpty)
-            Padding(
-              padding: const EdgeInsets.symmetric(vertical: 20),
+            Container(
+              padding: const EdgeInsets.all(20),
+              decoration: BoxDecoration(
+                color: p.surface.withValues(alpha: 0.6),
+                borderRadius: BorderRadius.circular(14),
+                border: Border.all(color: p.border),
+              ),
               child: Text(
-                'Không tìm thấy nghệ sĩ phù hợp.',
-                style: TextStyle(fontSize: 12, color: p.textMuted),
+                allTracks.isEmpty
+                    ? 'Chưa có nghệ sĩ nào đăng ký trên Spytify Artist. Hãy bấm "Đăng ký ngay" ở trên để gửi hồ sơ từ đầu.'
+                    : 'Không tìm thấy nghệ sĩ phù hợp.',
+                style: TextStyle(fontSize: 12.5, color: p.textSecondary),
               ),
             )
           else
@@ -883,7 +890,23 @@ class _CatalogScreenState extends State<CatalogScreen> {
             ],
           ),
           const SizedBox(height: 14),
-          LayoutBuilder(
+          if (visibleAlbums.isEmpty)
+            Container(
+              padding: const EdgeInsets.all(20),
+              decoration: BoxDecoration(
+                color: p.surface.withValues(alpha: 0.6),
+                borderRadius: BorderRadius.circular(14),
+                border: Border.all(color: p.border),
+              ),
+              child: Text(
+                albums.isEmpty
+                    ? 'Chưa có album độc quyền nào. Nghệ sĩ sau khi được duyệt có thể phát hành album tại đây.'
+                    : 'Không tìm thấy album phù hợp.',
+                style: TextStyle(fontSize: 12.5, color: p.textSecondary),
+              ),
+            )
+          else
+            LayoutBuilder(
             builder: (context, constraints) {
               final cols = constraints.maxWidth >= 900 ? 4 : 2;
               const spacing = 16.0;

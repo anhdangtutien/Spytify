@@ -1,8 +1,17 @@
+import 'dart:async';
+import 'dart:io';
+
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:material_ui/material_ui.dart';
+import 'package:spytify_ferrum/platform/win32_bridge.dart';
+import 'package:spytify_ferrum/services/youtube_embed_server.dart';
+import 'package:spytify_ferrum/services/youtube_video_resolver.dart';
+import 'package:spytify_ferrum/src/rust/library_db.dart';
 import 'package:spytify_ferrum/src/rust/spyjam.dart';
 import 'package:spytify_ferrum/state/ferrum_controller.dart';
 import 'package:spytify_ferrum/theme/spytify_theme.dart';
 import 'package:spytify_ferrum/widgets/spyjam_dialogs.dart';
+import 'package:webview_windows/webview_windows.dart';
 
 Tooltip spyJamGlassTooltip({
   required SpyPalette palette,
@@ -71,8 +80,11 @@ class _SpyJamScreenState extends State<SpyJamScreen> {
   SpyJamMessageDto? _replyingTo;
   bool _showFriends = false;
   bool _showMembers = true;
+  bool _viewingVoiceStage = false;
   bool _watchPartyOpen = false;
   bool _screenSharing = false;
+  bool _deafened = false;
+  bool _cameraOn = false;
 
   @override
   void initState() {
@@ -129,6 +141,8 @@ class _SpyJamScreenState extends State<SpyJamScreen> {
             orElse: () => c.spyChannels.first,
           );
 
+    final effectiveShowFriends = _showFriends || server == null;
+
     return Stack(
       children: [
         Column(
@@ -136,7 +150,7 @@ class _SpyJamScreenState extends State<SpyJamScreen> {
             Container(
               height: 28,
               alignment: Alignment.center,
-              child: _showFriends
+              child: effectiveShowFriends
                   ? Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [
@@ -160,13 +174,13 @@ class _SpyJamScreenState extends State<SpyJamScreen> {
                       mainAxisSize: MainAxisSize.min,
                       children: [
                         Text(
-                          server?.iconText ?? '•',
+                          server.iconText,
                           style: const TextStyle(fontSize: 11),
                         ),
                         const SizedBox(width: 6),
                         Flexible(
                           child: Text(
-                            server?.name ?? 'Spy Jam',
+                            server.name,
                             overflow: TextOverflow.ellipsis,
                             style: TextStyle(
                               fontSize: 11,
@@ -183,7 +197,7 @@ class _SpyJamScreenState extends State<SpyJamScreen> {
                         const SizedBox(width: 6),
                         Flexible(
                           child: Text(
-                            '#${channel?.name ?? 'general'}',
+                            '#${(c.inVoiceCall && _viewingVoiceStage) ? c.voiceRoomName : (channel?.name ?? 'general')}',
                             overflow: TextOverflow.ellipsis,
                             style: TextStyle(
                               fontSize: 11,
@@ -201,11 +215,19 @@ class _SpyJamScreenState extends State<SpyJamScreen> {
                   _ServerRail(
                     controller: c,
                     palette: p,
-                    showFriends: _showFriends,
-                    onToggleFriends: () =>
-                        setState(() => _showFriends = !_showFriends),
+                    showFriends: effectiveShowFriends,
+                    onToggleFriends: () => setState(() {
+                      _showFriends = c.spyServers.isEmpty ? true : !_showFriends;
+                    }),
+                    onSelectServer: (id) {
+                      setState(() {
+                        _showFriends = false;
+                        _viewingVoiceStage = false;
+                      });
+                      c.selectServer(id);
+                    },
                   ),
-                  if (_showFriends)
+                  if (effectiveShowFriends)
                     Expanded(
                       child: _FriendsView(controller: c, palette: p),
                     )
@@ -214,28 +236,40 @@ class _SpyJamScreenState extends State<SpyJamScreen> {
                       controller: c,
                       palette: p,
                       server: server,
+                      onSelectTextChannel: (id) {
+                        setState(() => _viewingVoiceStage = false);
+                        c.selectChannel(id);
+                      },
+                      onSelectVoiceChannel: (name) {
+                        if (!c.inVoiceCall || c.voiceRoomName != name) {
+                          c.toggleVoiceCall(roomName: name);
+                        }
+                        setState(() => _viewingVoiceStage = true);
+                      },
                       onUnavailable: (msg) => _notAvailable(context, msg),
                       onOpenSettings: () {
-                        if (server != null) {
-                          showSpyJamServerSettingsDialog(
-                            context,
-                            c,
-                            p,
-                            serverId: server.id,
-                          );
-                        }
+                        showSpyJamServerSettingsDialog(
+                          context,
+                          c,
+                          p,
+                          serverId: server.id,
+                        );
                       },
                     ),
                     Expanded(
                       child: _ChatPane(
                         controller: c,
                         palette: p,
+                        serverName: server.name,
                         channel: channel,
                         msgCtrl: _msgCtrl,
                         replyingTo: _replyingTo,
                         showMembers: _showMembers,
+                        viewingVoiceStage: c.inVoiceCall && _viewingVoiceStage,
                         watchPartyOpen: _watchPartyOpen,
                         screenSharing: _screenSharing,
+                        deafened: _deafened,
+                        cameraOn: _cameraOn,
                         onReply: (m) => setState(() => _replyingTo = m),
                         onCancelReply: () => setState(() => _replyingTo = null),
                         onSend: _send,
@@ -246,6 +280,14 @@ class _SpyJamScreenState extends State<SpyJamScreen> {
                         ),
                         onToggleScreenShare: () =>
                             setState(() => _screenSharing = !_screenSharing),
+                        onToggleDeafen: () =>
+                            setState(() => _deafened = !_deafened),
+                        onToggleCamera: () =>
+                            setState(() => _cameraOn = !_cameraOn),
+                        onOpenVoiceStage: () =>
+                            setState(() => _viewingVoiceStage = true),
+                        onMinimizeVoiceStage: () =>
+                            setState(() => _viewingVoiceStage = false),
                         onUnavailable: (msg) => _notAvailable(context, msg),
                       ),
                     ),
@@ -253,7 +295,7 @@ class _SpyJamScreenState extends State<SpyJamScreen> {
                       _MemberSidebar(
                         controller: c,
                         palette: p,
-                        serverName: server?.name ?? 'Spy Jam',
+                        serverName: server.name,
                         onClose: () => setState(() => _showMembers = false),
                         onMessageMember: (name) =>
                             setState(() => _showFriends = true),
@@ -281,12 +323,14 @@ class _ServerRail extends StatelessWidget {
     required this.palette,
     required this.showFriends,
     required this.onToggleFriends,
+    required this.onSelectServer,
   });
 
   final FerrumController controller;
   final SpyPalette palette;
   final bool showFriends;
   final VoidCallback onToggleFriends;
+  final ValueChanged<String> onSelectServer;
 
   @override
   Widget build(BuildContext context) {
@@ -332,7 +376,8 @@ class _ServerRail extends StatelessWidget {
           child: Column(
             children: [
               SizedBox(
-                height: 47,
+                height: 54,
+                width: double.infinity,
                 child: Center(
                   child: spyJamGlassTooltip(
                     palette: p,
@@ -341,7 +386,7 @@ class _ServerRail extends StatelessWidget {
                     hint: 'Bạn bè & tin nhắn trực tiếp',
                     child: InkWell(
                       onTap: onToggleFriends,
-                      borderRadius: BorderRadius.circular(16),
+                      borderRadius: BorderRadius.circular(14),
                       child: Container(
                         width: 40,
                         height: 40,
@@ -349,7 +394,7 @@ class _ServerRail extends StatelessWidget {
                           color: showFriends
                               ? p.accent.withValues(alpha: 0.16)
                               : p.surfaceElevated,
-                          borderRadius: BorderRadius.circular(16),
+                          borderRadius: BorderRadius.circular(14),
                           border: Border.all(
                             color: showFriends ? p.accent : p.border,
                           ),
@@ -365,10 +410,10 @@ class _ServerRail extends StatelessWidget {
                   ),
                 ),
               ),
-              Container(width: 32, height: 1, color: p.border),
+              Container(width: 28, height: 1, color: p.border),
               Expanded(
                 child: ListView(
-                  padding: const EdgeInsets.fromLTRB(0, 8, 0, 10),
+                  padding: const EdgeInsets.symmetric(vertical: 8),
                   children: [
                     for (final srv in c.spyServers)
                       Padding(
@@ -377,32 +422,38 @@ class _ServerRail extends StatelessWidget {
                           controller: c,
                           palette: p,
                           server: srv,
+                          showFriends: showFriends,
+                          onSelect: () => onSelectServer(srv.id),
                         ),
                       ),
-                    Center(
-                      child: spyJamGlassTooltip(
-                        palette: p,
-                        message: 'Tạo Server Spy Jam mới',
-                        hint: 'Chuột phải để tùy chọn',
-                        child: InkWell(
-                          key: const ValueKey('spyjam-create-server'),
-                          onTap: () {
-                            showCreateSpyJamServerDialog(context, c, p);
-                          },
-                          borderRadius: BorderRadius.circular(22),
-                          child: Container(
-                            width: 44,
-                            height: 44,
-                            decoration: BoxDecoration(
-                              color: p.surfaceElevated,
-                              borderRadius: BorderRadius.circular(22),
-                              border: Border.all(color: p.border),
-                            ),
-                            alignment: Alignment.center,
-                            child: Icon(
-                              Icons.add_rounded,
-                              size: 20,
-                              color: p.textMuted,
+                    SizedBox(
+                      height: 44,
+                      width: double.infinity,
+                      child: Center(
+                        child: spyJamGlassTooltip(
+                          palette: p,
+                          message: 'Tạo Server Spy Jam mới',
+                          hint: 'Chuột phải để tùy chọn',
+                          child: InkWell(
+                            key: const ValueKey('spyjam-create-server'),
+                            onTap: () {
+                              showCreateSpyJamServerDialog(context, c, p);
+                            },
+                            borderRadius: BorderRadius.circular(20),
+                            child: Container(
+                              width: 40,
+                              height: 40,
+                              decoration: BoxDecoration(
+                                color: p.surfaceElevated,
+                                borderRadius: BorderRadius.circular(20),
+                                border: Border.all(color: p.border),
+                              ),
+                              alignment: Alignment.center,
+                              child: Icon(
+                                Icons.add_rounded,
+                                size: 20,
+                                color: p.textMuted,
+                              ),
                             ),
                           ),
                         ),
@@ -424,40 +475,50 @@ class _ServerButton extends StatelessWidget {
     required this.controller,
     required this.palette,
     required this.server,
+    required this.showFriends,
+    required this.onSelect,
   });
 
   final FerrumController controller;
   final SpyPalette palette;
   final SpyJamServerDto server;
+  final bool showFriends;
+  final VoidCallback onSelect;
 
   @override
   Widget build(BuildContext context) {
     final p = palette;
-    final active = server.id == controller.activeServerId;
+    final active = !showFriends && server.id == controller.activeServerId;
+    final hasR2Icon =
+        server.iconUrl != null &&
+        (server.iconUrl!.startsWith('http://') ||
+            server.iconUrl!.startsWith('https://'));
     return spyJamGlassTooltip(
       palette: p,
       message: server.name,
       hint: 'Chuột phải để tắt tiếng / tùy chọn',
       child: InkWell(
-        onTap: () {
-          controller.selectServer(server.id);
-        },
+        onTap: onSelect,
         child: SizedBox(
           height: 44,
-          child: Row(
+          width: double.infinity,
+          child: Stack(
+            alignment: Alignment.center,
             children: [
-              AnimatedContainer(
-                duration: const Duration(milliseconds: 160),
-                width: 4,
-                height: active ? 32 : 0,
-                decoration: BoxDecoration(
-                  color: active ? p.accent : Colors.transparent,
-                  borderRadius: const BorderRadius.horizontal(
-                    right: Radius.circular(4),
+              Positioned(
+                left: 0,
+                child: AnimatedContainer(
+                  duration: const Duration(milliseconds: 160),
+                  width: 3.5,
+                  height: active ? 26 : 0,
+                  decoration: BoxDecoration(
+                    color: active ? p.accent : Colors.transparent,
+                    borderRadius: const BorderRadius.horizontal(
+                      right: Radius.circular(4),
+                    ),
                   ),
                 ),
               ),
-              const SizedBox(width: 8),
               Container(
                 width: 40,
                 height: 40,
@@ -468,15 +529,32 @@ class _ServerButton extends StatelessWidget {
                   borderRadius: BorderRadius.circular(active ? 12 : 20),
                   border: Border.all(color: active ? p.accent : p.border),
                 ),
+                clipBehavior: Clip.antiAlias,
                 alignment: Alignment.center,
-                child: Text(
-                  server.iconText,
-                  style: TextStyle(
-                    fontSize: 15,
-                    fontWeight: FontWeight.w700,
-                    color: active ? p.accent : p.textPrimary,
-                  ),
-                ),
+                child: hasR2Icon
+                    ? Image.network(
+                        server.iconUrl!,
+                        width: 40,
+                        height: 40,
+                        fit: BoxFit.cover,
+                        filterQuality: FilterQuality.high,
+                        errorBuilder: (_, _, _) => Text(
+                          server.iconText,
+                          style: TextStyle(
+                            fontSize: 15,
+                            fontWeight: FontWeight.w700,
+                            color: active ? p.accent : p.textPrimary,
+                          ),
+                        ),
+                      )
+                    : Text(
+                        server.iconText,
+                        style: TextStyle(
+                          fontSize: 15,
+                          fontWeight: FontWeight.w700,
+                          color: active ? p.accent : p.textPrimary,
+                        ),
+                      ),
               ),
             ],
           ),
@@ -491,6 +569,8 @@ class _ChannelSidebar extends StatelessWidget {
     required this.controller,
     required this.palette,
     required this.server,
+    required this.onSelectTextChannel,
+    required this.onSelectVoiceChannel,
     required this.onUnavailable,
     required this.onOpenSettings,
   });
@@ -498,6 +578,8 @@ class _ChannelSidebar extends StatelessWidget {
   final FerrumController controller;
   final SpyPalette palette;
   final SpyJamServerDto? server;
+  final ValueChanged<String> onSelectTextChannel;
+  final ValueChanged<String> onSelectVoiceChannel;
   final ValueChanged<String> onUnavailable;
   final VoidCallback onOpenSettings;
 
@@ -511,9 +593,12 @@ class _ChannelSidebar extends StatelessWidget {
     final voiceChannels = c.spyChannels
         .where((ch) => ch.kind == 'voice')
         .toList();
-    final description = (server?.name ?? '') == 'Lofi Chill Hub'
-        ? 'Không gian thư thái, học tập, đọc sách và tập trung cao độ.'
-        : 'Cùng nhau nghe nhạc và trò chuyện.';
+    final description = (server != null &&
+            (c.spyServerDescriptions[server!.id]?.isNotEmpty ?? false))
+        ? c.spyServerDescriptions[server!.id]!
+        : ((server?.description?.isNotEmpty ?? false)
+              ? server!.description!
+              : 'Cùng nhau nghe nhạc và trò chuyện.');
 
     return ClipRRect(
       borderRadius: const BorderRadius.only(topLeft: Radius.circular(16)),
@@ -591,8 +676,12 @@ class _ChannelSidebar extends StatelessWidget {
                   _ChannelGroupHeader(
                     palette: p,
                     label: 'KÊNH TRÒ CHUYỆN',
-                    onAdd: () =>
-                        onUnavailable('Thêm kênh chat cần backend SpyJam.'),
+                    onAdd: () => _showCreateChannelDialog(
+                      context,
+                      c,
+                      p,
+                      kind: 'text',
+                    ),
                     addTooltip: 'Thêm kênh chat mới',
                   ),
                   for (final ch in textChannels)
@@ -601,27 +690,224 @@ class _ChannelSidebar extends StatelessWidget {
                       name: ch.name,
                       icon: Icons.tag_rounded,
                       selected: ch.id == c.activeChannelId,
-                      onTap: () => c.selectChannel(ch.id),
+                      onTap: () => onSelectTextChannel(ch.id),
                     ),
                   const SizedBox(height: 16),
                   _ChannelGroupHeader(
                     palette: p,
                     label: 'KÊNH ĐÀM THOẠI',
-                    onAdd: () =>
-                        onUnavailable('Thêm phòng thoại cần backend SpyJam.'),
+                    onAdd: () => _showCreateChannelDialog(
+                      context,
+                      c,
+                      p,
+                      kind: 'voice',
+                    ),
                     addTooltip: 'Thêm phòng thoại mới',
                   ),
-                  for (final ch in voiceChannels)
+                  for (final ch in voiceChannels) ...[
                     _ChannelRow(
                       palette: p,
                       name: ch.name,
                       icon: Icons.volume_up_rounded,
                       selected: c.inVoiceCall && c.voiceRoomName == ch.name,
-                      onTap: () => c.toggleVoiceCall(roomName: ch.name),
+                      activeDot: c.inVoiceCall && c.voiceRoomName == ch.name,
+                      onTap: () => onSelectVoiceChannel(ch.name),
                     ),
+                    if (c.inVoiceCall && c.voiceRoomName == ch.name)
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(26, 2, 8, 6),
+                        child: Row(
+                          children: [
+                            CircleAvatar(
+                              radius: 8,
+                              backgroundColor: p.accent.withValues(alpha: 0.2),
+                              child: Text(
+                                (c.authSession.displayName.trim().isNotEmpty
+                                        ? c.authSession.displayName.trim()
+                                        : 'Minh Anh')
+                                    .substring(0, 1)
+                                    .toUpperCase(),
+                                style: TextStyle(
+                                  fontSize: 8.5,
+                                  fontWeight: FontWeight.w700,
+                                  color: p.accent,
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 6),
+                            Expanded(
+                              child: Text(
+                                '${c.authSession.displayName.trim().isNotEmpty ? c.authSession.displayName.trim() : 'Minh Anh'} (Bạn)',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  fontSize: 11,
+                                  color: p.textSecondary,
+                                  fontWeight: FontWeight.w500,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                  ],
                 ],
               ),
             ),
+            if (c.inVoiceCall)
+              Container(
+                margin: const EdgeInsets.fromLTRB(8, 0, 8, 68),
+                padding: const EdgeInsets.all(10),
+                decoration: BoxDecoration(
+                  color: p.isLight
+                      ? p.surface
+                      : const Color(0xFF101016),
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(color: p.border),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Row(
+                      children: [
+                        Icon(
+                          Icons.signal_cellular_alt_rounded,
+                          size: 14,
+                          color: p.success,
+                        ),
+                        const SizedBox(width: 6),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Row(
+                                children: [
+                                  Flexible(
+                                    child: Text(
+                                      'ĐÃ NỐI THOẠI',
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: TextStyle(
+                                        fontSize: 9.5,
+                                        fontWeight: FontWeight.w800,
+                                        letterSpacing: 0.2,
+                                        color: p.textPrimary,
+                                      ),
+                                    ),
+                                  ),
+                                  const SizedBox(width: 4),
+                                  Text(
+                                    '18ms',
+                                    style: TextStyle(
+                                      fontSize: 9.5,
+                                      color: p.textMuted,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                              Text(
+                                c.voiceRoomName,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  fontSize: 10.5,
+                                  color: p.textMuted,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        InkWell(
+                          onTap: () => c.toggleVoiceCall(),
+                          borderRadius: BorderRadius.circular(8),
+                          child: Container(
+                            width: 28,
+                            height: 28,
+                            decoration: BoxDecoration(
+                              color: p.danger.withValues(alpha: 0.16),
+                              borderRadius: BorderRadius.circular(8),
+                              border: Border.all(
+                                color: p.danger.withValues(alpha: 0.4),
+                              ),
+                            ),
+                            alignment: Alignment.center,
+                            child: Icon(
+                              Icons.call_end_rounded,
+                              size: 14,
+                              color: p.danger,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 8),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: OutlinedButton(
+                            onPressed: c.toggleMicMute,
+                            style: OutlinedButton.styleFrom(
+                              padding: const EdgeInsets.symmetric(vertical: 6),
+                              minimumSize: Size.zero,
+                              side: BorderSide(color: p.border),
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(8),
+                              ),
+                            ),
+                            child: Icon(
+                              c.micMuted
+                                  ? Icons.mic_off_rounded
+                                  : Icons.mic_none_rounded,
+                              size: 15,
+                              color: c.micMuted ? p.danger : p.textSecondary,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 6),
+                        Expanded(
+                          child: OutlinedButton(
+                            onPressed: () =>
+                                showVoiceVideoSettingsDialog(context, c, p),
+                            style: OutlinedButton.styleFrom(
+                              padding: const EdgeInsets.symmetric(vertical: 6),
+                              minimumSize: Size.zero,
+                              side: BorderSide(color: p.border),
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(8),
+                              ),
+                            ),
+                            child: Icon(
+                              Icons.headphones_rounded,
+                              size: 15,
+                              color: p.textSecondary,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 6),
+                        Expanded(
+                          child: OutlinedButton(
+                            onPressed: () =>
+                                showVoiceVideoSettingsDialog(context, c, p),
+                            style: OutlinedButton.styleFrom(
+                              padding: const EdgeInsets.symmetric(vertical: 6),
+                              minimumSize: Size.zero,
+                              side: BorderSide(color: p.border),
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(8),
+                              ),
+                            ),
+                            child: Icon(
+                              Icons.settings_outlined,
+                              size: 15,
+                              color: p.textSecondary,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
           ],
         ),
       ),
@@ -684,6 +970,7 @@ class _ChannelRow extends StatelessWidget {
     required this.icon,
     required this.selected,
     required this.onTap,
+    this.activeDot = false,
   });
 
   final SpyPalette palette;
@@ -691,6 +978,7 @@ class _ChannelRow extends StatelessWidget {
   final IconData icon;
   final bool selected;
   final VoidCallback onTap;
+  final bool activeDot;
 
   @override
   Widget build(BuildContext context) {
@@ -709,7 +997,11 @@ class _ChannelRow extends StatelessWidget {
         ),
         child: Row(
           children: [
-            Icon(icon, size: 13, color: p.textMuted),
+            Icon(
+              icon,
+              size: 13,
+              color: activeDot ? p.success : p.textMuted,
+            ),
             const SizedBox(width: 6),
             Expanded(
               child: Text(
@@ -723,6 +1015,15 @@ class _ChannelRow extends StatelessWidget {
                 ),
               ),
             ),
+            if (activeDot)
+              Container(
+                width: 6,
+                height: 6,
+                decoration: BoxDecoration(
+                  color: p.success,
+                  shape: BoxShape.circle,
+                ),
+              ),
           ],
         ),
       ),
@@ -734,42 +1035,106 @@ class _ChatPane extends StatelessWidget {
   const _ChatPane({
     required this.controller,
     required this.palette,
+    required this.serverName,
     required this.channel,
     required this.msgCtrl,
     required this.replyingTo,
     required this.showMembers,
+    required this.viewingVoiceStage,
     required this.watchPartyOpen,
     required this.screenSharing,
+    required this.deafened,
+    required this.cameraOn,
     required this.onReply,
     required this.onCancelReply,
     required this.onSend,
     required this.onToggleMembers,
     required this.onToggleWatchParty,
     required this.onToggleScreenShare,
+    required this.onToggleDeafen,
+    required this.onToggleCamera,
+    required this.onOpenVoiceStage,
+    required this.onMinimizeVoiceStage,
     required this.onUnavailable,
   });
 
   final FerrumController controller;
   final SpyPalette palette;
+  final String serverName;
   final SpyJamChannelDto? channel;
   final TextEditingController msgCtrl;
   final SpyJamMessageDto? replyingTo;
   final bool showMembers;
+  final bool viewingVoiceStage;
   final bool watchPartyOpen;
   final bool screenSharing;
+  final bool deafened;
+  final bool cameraOn;
   final ValueChanged<SpyJamMessageDto> onReply;
   final VoidCallback onCancelReply;
   final Future<void> Function() onSend;
   final VoidCallback onToggleMembers;
   final VoidCallback onToggleWatchParty;
   final VoidCallback onToggleScreenShare;
+  final VoidCallback onToggleDeafen;
+  final VoidCallback onToggleCamera;
+  final VoidCallback onOpenVoiceStage;
+  final VoidCallback onMinimizeVoiceStage;
   final ValueChanged<String> onUnavailable;
+
+  Future<void> _showComposerPlusMenu(
+    BuildContext buttonContext,
+    SpyPalette p,
+    List<({String value, String label})> items,
+    ValueChanged<String> onSelected,
+  ) async {
+    final box = buttonContext.findRenderObject() as RenderBox?;
+    final overlay =
+        Overlay.of(buttonContext).context.findRenderObject() as RenderBox?;
+    if (box == null || overlay == null) return;
+    final topLeft = box.localToGlobal(Offset.zero, ancestor: overlay);
+    final menuHeight = items.length * 42.0 + 16.0;
+    final top = (topLeft.dy - menuHeight - 8).clamp(8.0, overlay.size.height);
+    final bottom = (overlay.size.height - topLeft.dy + 8)
+        .clamp(8.0, overlay.size.height);
+    final choice = await showMenu<String>(
+      context: buttonContext,
+      color: p.surface,
+      elevation: 12,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(12),
+        side: BorderSide(color: p.border),
+      ),
+      position: RelativeRect.fromLTRB(
+        topLeft.dx,
+        top,
+        overlay.size.width - topLeft.dx - 240,
+        bottom,
+      ),
+      items: [
+        for (final item in items)
+          PopupMenuItem<String>(
+            value: item.value,
+            height: 40,
+            child: Text(
+              item.label,
+              style: TextStyle(fontSize: 12, color: p.textPrimary),
+            ),
+          ),
+      ],
+    );
+    if (choice != null) onSelected(choice);
+  }
 
   @override
   Widget build(BuildContext context) {
     final c = controller;
     final p = palette;
     final name = channel?.name ?? 'general';
+    final selfName =
+        c.authSession.authenticated && c.authSession.displayName.trim().isNotEmpty
+            ? c.authSession.displayName.trim()
+            : 'Minh Anh';
     final topic = switch (name) {
       'chào-mừng' => 'Lời cảm ơn chân thành & giới thiệu Cộng đồng Spytify',
       'trò-chuyện-chung' => 'Giao lưu, báo lỗi và đề xuất tính năng mới',
@@ -780,6 +1145,318 @@ class _ChatPane extends StatelessWidget {
       'Lounge' => 'Giao lưu tự do',
       _ => 'Trò chuyện cùng nhau',
     };
+
+    if (viewingVoiceStage) {
+      return Container(
+        color: p.isGlass
+            ? p.background
+            : (p.isLight ? p.background : const Color(0xFF0A0A0D)),
+        child: Column(
+          children: [
+            Container(
+              height: 48,
+              padding: const EdgeInsets.symmetric(horizontal: 16),
+              decoration: BoxDecoration(
+                color: p.isGlass
+                    ? p.chrome.withValues(alpha: 0.55)
+                    : (p.isLight ? p.surface : const Color(0xF20E0E0E)),
+                border: Border(bottom: BorderSide(color: p.border)),
+              ),
+              child: Row(
+                children: [
+                  Icon(
+                    Icons.volume_up_rounded,
+                    size: 16,
+                    color: p.textSecondary,
+                  ),
+                  const SizedBox(width: 8),
+                  Text(
+                    c.voiceRoomName,
+                    style: TextStyle(
+                      fontSize: 14,
+                      fontWeight: FontWeight.w700,
+                      color: p.textPrimary,
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Text('|', style: TextStyle(color: p.textMuted)),
+                  const SizedBox(width: 10),
+                  Flexible(
+                    child: Text(
+                      'Phòng thoại chung của $serverName',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(fontSize: 12, color: p.textSecondary),
+                    ),
+                  ),
+                  const SizedBox(width: 6),
+                  Icon(Icons.edit_outlined, size: 13, color: p.textMuted),
+                  const Spacer(),
+                  _MiniIcon(
+                    palette: p,
+                    icon: Icons.people_alt_rounded,
+                    tooltip: 'Danh sách thành viên (Discord)',
+                    selected: showMembers,
+                    onTap: onToggleMembers,
+                  ),
+                ],
+              ),
+            ),
+            Expanded(
+              child: Stack(
+                children: [
+                  Center(
+                    child: watchPartyOpen
+                        ? _WatchPartyPlayerCard(
+                            controller: c,
+                            palette: p,
+                            onClose: onToggleWatchParty,
+                          )
+                        : Padding(
+                            padding: const EdgeInsets.fromLTRB(28, 20, 28, 92),
+                            child: ConstrainedBox(
+                              constraints: const BoxConstraints(maxWidth: 520),
+                              child: AspectRatio(
+                                aspectRatio: 16 / 9,
+                                child: Container(
+                                  decoration: BoxDecoration(
+                                    color: p.isLight
+                                        ? p.surface
+                                        : const Color(0xFF20222A),
+                                    borderRadius: BorderRadius.circular(16),
+                                    border: Border.all(
+                                      color: c.micMuted
+                                          ? p.border
+                                          : p.accent.withValues(alpha: 0.35),
+                                    ),
+                                  ),
+                            child: Stack(
+                              children: [
+                                Center(
+                                  child: Column(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      CircleAvatar(
+                                        radius: 44,
+                                        backgroundColor: p.accent.withValues(
+                                          alpha: 0.22,
+                                        ),
+                                        child: Text(
+                                          selfName.substring(0, 1).toUpperCase(),
+                                          style: TextStyle(
+                                            fontSize: 30,
+                                            fontWeight: FontWeight.w800,
+                                            color: p.accent,
+                                          ),
+                                        ),
+                                      ),
+                                      if (screenSharing) ...[
+                                        const SizedBox(height: 10),
+                                        Container(
+                                          padding: const EdgeInsets.symmetric(
+                                            horizontal: 8,
+                                            vertical: 3,
+                                          ),
+                                          decoration: BoxDecoration(
+                                            color: p.danger.withValues(
+                                              alpha: 0.2,
+                                            ),
+                                            borderRadius: BorderRadius.circular(
+                                              999,
+                                            ),
+                                          ),
+                                          child: Text(
+                                            'LIVE · Đang chia sẻ màn hình',
+                                            style: TextStyle(
+                                              fontSize: 10,
+                                              fontWeight: FontWeight.w700,
+                                              color: p.danger,
+                                            ),
+                                          ),
+                                        ),
+                                      ],
+                                    ],
+                                  ),
+                                ),
+                                Positioned(
+                                  left: 12,
+                                  bottom: 12,
+                                  child: Container(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 10,
+                                      vertical: 4,
+                                    ),
+                                    decoration: BoxDecoration(
+                                      color: Colors.black.withValues(alpha: 0.65),
+                                      borderRadius: BorderRadius.circular(8),
+                                    ),
+                                    child: Row(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        Text(
+                                          '$selfName (Bạn)',
+                                          style: const TextStyle(
+                                            fontSize: 11.5,
+                                            fontWeight: FontWeight.w700,
+                                            color: Colors.white,
+                                          ),
+                                        ),
+                                        if (c.micMuted) ...[
+                                          const SizedBox(width: 6),
+                                          Icon(
+                                            Icons.mic_off_rounded,
+                                            size: 12,
+                                            color: p.danger,
+                                          ),
+                                        ],
+                                      ],
+                                    ),
+                                  ),
+                                ),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                  ),
+                  Positioned(
+                    left: 0,
+                    right: 0,
+                    bottom: 22,
+                    child: Center(
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 12,
+                          vertical: 8,
+                        ),
+                        decoration: BoxDecoration(
+                          color: p.isLight
+                              ? p.surface
+                              : const Color(0xFF16161C),
+                          borderRadius: BorderRadius.circular(18),
+                          border: Border.all(color: p.border),
+                          boxShadow: [
+                            BoxShadow(
+                              color: Colors.black.withValues(alpha: 0.45),
+                              blurRadius: 24,
+                              offset: const Offset(0, 10),
+                            ),
+                          ],
+                        ),
+                        child: Wrap(
+                          spacing: 6,
+                          crossAxisAlignment: WrapCrossAlignment.center,
+                          children: [
+                            _VoiceDockCircle(
+                              palette: p,
+                              tooltip: c.micMuted ? 'Bật mic' : 'Tắt mic',
+                              icon: c.micMuted
+                                  ? Icons.mic_off_rounded
+                                  : Icons.mic_none_rounded,
+                              active: c.micMuted,
+                              danger: c.micMuted,
+                              onTap: c.toggleMicMute,
+                            ),
+                            _VoiceDockCircle(
+                              palette: p,
+                              tooltip: deafened ? 'Bật loa' : 'Tắt tai nghe',
+                              icon: deafened
+                                  ? Icons.headset_off_rounded
+                                  : Icons.headphones_rounded,
+                              active: deafened,
+                              onTap: onToggleDeafen,
+                            ),
+                            _VoiceDockCircle(
+                              palette: p,
+                              tooltip: cameraOn ? 'Tắt camera' : 'Bật camera',
+                              icon: cameraOn
+                                  ? Icons.videocam_rounded
+                                  : Icons.videocam_off_outlined,
+                              active: cameraOn,
+                              onTap: onToggleCamera,
+                            ),
+                            _VoiceDockCircle(
+                              palette: p,
+                              tooltip: 'Chia sẻ màn hình',
+                              icon: Icons.desktop_windows_outlined,
+                              active: screenSharing,
+                              onTap: onToggleScreenShare,
+                            ),
+                            _VoiceDockCircle(
+                              palette: p,
+                              tooltip: 'Xem YouTube cùng nhau (Watch Party)',
+                              icon: Icons.tv_rounded,
+                              active: watchPartyOpen,
+                              onTap: onToggleWatchParty,
+                            ),
+                            _VoiceDockCircle(
+                              palette: p,
+                              tooltip: 'Cài đặt Thoại & Video',
+                              icon: Icons.tune_rounded,
+                              onTap: () =>
+                                  showVoiceVideoSettingsDialog(context, c, p),
+                            ),
+                            _VoiceDockCircle(
+                              palette: p,
+                              tooltip: 'Mời vào phòng thoại',
+                              icon: Icons.person_add_outlined,
+                              onTap: () => showSpyJamInviteDialog(
+                                context,
+                                c,
+                                p,
+                                isVoice: true,
+                                channelName: c.voiceRoomName,
+                              ),
+                            ),
+                            const SizedBox(width: 2),
+                            FilledButton.icon(
+                              onPressed: () {
+                                c.toggleVoiceCall();
+                                onMinimizeVoiceStage();
+                              },
+                              style: FilledButton.styleFrom(
+                                backgroundColor: p.danger,
+                                foregroundColor: Colors.white,
+                                shape: RoundedRectangleBorder(
+                                  borderRadius: BorderRadius.circular(12),
+                                ),
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 14,
+                                  vertical: 10,
+                                ),
+                                minimumSize: Size.zero,
+                              ),
+                              icon: const Icon(
+                                Icons.call_end_rounded,
+                                size: 15,
+                              ),
+                              label: const Text(
+                                'Rời phòng',
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                            ),
+                            _VoiceDockCircle(
+                              palette: p,
+                              tooltip: 'Thu nhỏ về kênh chat',
+                              icon: Icons.keyboard_arrow_down_rounded,
+                              onTap: onMinimizeVoiceStage,
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      );
+    }
 
     return Container(
       color: p.isGlass
@@ -839,7 +1516,9 @@ class _ChatPane extends StatelessWidget {
             child: c.spyMessages.isEmpty
                 ? Center(
                     child: Text(
-                      'Chưa có tin nhắn nào trong kênh này.',
+                      c.spyServers.isEmpty
+                          ? 'Chưa có máy chủ Spy Jam nào từ Supabase. Đăng nhập hoặc bấm "+" để tạo máy chủ.'
+                          : 'Chưa có tin nhắn nào trong kênh này.',
                       style: TextStyle(fontSize: 13, color: p.textSecondary),
                     ),
                   )
@@ -858,309 +1537,59 @@ class _ChatPane extends StatelessWidget {
           ),
           if (c.inVoiceCall)
             Container(
-              padding: const EdgeInsets.all(12),
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
               decoration: BoxDecoration(
-                color: p.surfaceElevated.withValues(alpha: 0.35),
+                color: p.surfaceElevated.withValues(alpha: 0.45),
                 border: Border(
                   top: BorderSide(color: p.border),
                   bottom: BorderSide(color: p.border),
                 ),
               ),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
+              child: Row(
                 children: [
-                  if (watchPartyOpen) ...[
-                    Container(
-                      width: double.infinity,
-                      padding: const EdgeInsets.all(14),
-                      decoration: BoxDecoration(
-                        color: p.surface,
-                        borderRadius: BorderRadius.circular(14),
-                        border: Border.all(color: p.border),
-                      ),
-                      child: Column(
-                        children: [
-                          Row(
-                            children: [
-                              Container(
-                                width: 8,
-                                height: 8,
-                                decoration: BoxDecoration(
-                                  color: p.danger,
-                                  shape: BoxShape.circle,
-                                ),
-                              ),
-                              const SizedBox(width: 8),
-                              Icon(Icons.tv_rounded, size: 15, color: p.textSecondary),
-                              const SizedBox(width: 6),
-                              Text(
-                                'Watch Party',
-                                style: TextStyle(
-                                  fontSize: 12.5,
-                                  fontWeight: FontWeight.w700,
-                                  color: p.textPrimary,
-                                ),
-                              ),
-                              const Spacer(),
-                              IconButton(
-                                tooltip: 'Đóng Watch Party',
-                                onPressed: onToggleWatchParty,
-                                iconSize: 16,
-                                constraints: const BoxConstraints(
-                                  minWidth: 26,
-                                  minHeight: 26,
-                                ),
-                                padding: EdgeInsets.zero,
-                                icon: Icon(Icons.close_rounded, color: p.textMuted),
-                              ),
-                            ],
-                          ),
-                          const SizedBox(height: 10),
-                          Text(
-                            'Xem YouTube cùng nhau',
-                            style: TextStyle(
-                              fontSize: 14,
-                              fontWeight: FontWeight.w700,
-                              color: p.textPrimary,
-                            ),
-                          ),
-                          const SizedBox(height: 4),
-                          Text(
-                            'Tìm video hoặc dán link YouTube bên dưới. Mọi người trong phòng đều có quyền phát, tua và thêm vào hàng đợi.',
-                            textAlign: TextAlign.center,
-                            style: TextStyle(fontSize: 11, color: p.textMuted),
-                          ),
-                          const SizedBox(height: 10),
-                          Wrap(
-                            spacing: 6,
-                            runSpacing: 6,
-                            alignment: WrapAlignment.center,
-                            children: [
-                              for (final tag in const [
-                                'Lofi Chill',
-                                'MV Vpop',
-                                'EDM Remix',
-                                'Anime OST',
-                                'Podcast',
-                              ])
-                                OutlinedButton(
-                                  onPressed: () {
-                                    c.searchQuery = tag;
-                                    c.setSection(NavSection.search);
-                                  },
-                                  style: OutlinedButton.styleFrom(
-                                    foregroundColor: p.textSecondary,
-                                    side: BorderSide(color: p.border),
-                                    padding: const EdgeInsets.symmetric(
-                                      horizontal: 10,
-                                      vertical: 5,
-                                    ),
-                                    minimumSize: Size.zero,
-                                  ),
-                                  child: Text(tag, style: const TextStyle(fontSize: 11)),
-                                ),
-                            ],
-                          ),
-                        ],
+                  Icon(Icons.volume_up_rounded, size: 15, color: p.success),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      'Đang ở phòng thoại: ${c.voiceRoomName}',
+                      style: TextStyle(
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.w600,
+                        color: p.textPrimary,
                       ),
                     ),
-                    const SizedBox(height: 10),
-                  ] else ...[
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 14,
-                            vertical: 10,
-                          ),
-                          decoration: BoxDecoration(
-                            color: p.surface,
-                            borderRadius: BorderRadius.circular(14),
-                            border: Border.all(color: p.border),
-                          ),
-                          child: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              CircleAvatar(
-                                radius: 16,
-                                backgroundColor: p.accent.withValues(alpha: 0.2),
-                                child: Icon(
-                                  Icons.volume_up_rounded,
-                                  size: 16,
-                                  color: p.accent,
-                                ),
-                              ),
-                              const SizedBox(width: 10),
-                              Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Row(
-                                    mainAxisSize: MainAxisSize.min,
-                                    children: [
-                                      Text(
-                                        'Đang ở phòng thoại: ${c.voiceRoomName}',
-                                        style: TextStyle(
-                                          fontSize: 12,
-                                          fontWeight: FontWeight.w700,
-                                          color: p.textPrimary,
-                                        ),
-                                      ),
-                                      const SizedBox(width: 8),
-                                      Container(
-                                        padding: const EdgeInsets.symmetric(
-                                          horizontal: 7,
-                                          vertical: 2,
-                                        ),
-                                        decoration: BoxDecoration(
-                                          color: p.success.withValues(alpha: 0.16),
-                                          borderRadius: BorderRadius.circular(999),
-                                          border: Border.all(
-                                            color: p.success.withValues(alpha: 0.4),
-                                          ),
-                                        ),
-                                        child: Text(
-                                          'LiveKit Ready',
-                                          style: TextStyle(
-                                            fontSize: 10,
-                                            fontWeight: FontWeight.w700,
-                                            color: p.success,
-                                          ),
-                                        ),
-                                      ),
-                                    ],
-                                  ),
-                                  const SizedBox(height: 2),
-                                  Text(
-                                    screenSharing
-                                        ? 'LIVE · Đang chia sẻ màn hình'
-                                        : (c.micMuted ? 'Đang tắt mic' : 'Đang bật mic'),
-                                    style: TextStyle(
-                                      fontSize: 10.5,
-                                      color: screenSharing ? p.danger : p.textMuted,
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ],
-                          ),
-                        ),
-                      ],
+                  ),
+                  OutlinedButton(
+                    onPressed: onOpenVoiceStage,
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: p.accent,
+                      side: BorderSide(color: p.accent.withValues(alpha: 0.45)),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 4,
+                      ),
+                      minimumSize: Size.zero,
                     ),
-                    const SizedBox(height: 10),
-                  ],
-                  Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 10,
-                      vertical: 6,
+                    child: const Text(
+                      'Mở phòng thoại',
+                      style: TextStyle(fontSize: 11),
                     ),
-                    decoration: BoxDecoration(
-                      color: p.surface,
-                      borderRadius: BorderRadius.circular(999),
-                      border: Border.all(color: p.border),
+                  ),
+                  const SizedBox(width: 8),
+                  FilledButton(
+                    onPressed: () => c.toggleVoiceCall(),
+                    style: FilledButton.styleFrom(
+                      backgroundColor: p.danger,
+                      foregroundColor: Colors.white,
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 4,
+                      ),
+                      minimumSize: Size.zero,
                     ),
-                    child: Wrap(
-                      spacing: 4,
-                      crossAxisAlignment: WrapCrossAlignment.center,
-                      children: [
-                        IconButton(
-                          tooltip: c.micMuted ? 'Bật mic' : 'Tắt mic',
-                          onPressed: c.toggleMicMute,
-                          iconSize: 16,
-                          constraints: const BoxConstraints(
-                            minWidth: 32,
-                            minHeight: 32,
-                          ),
-                          padding: EdgeInsets.zero,
-                          icon: Icon(
-                            c.micMuted
-                                ? Icons.mic_off_rounded
-                                : Icons.mic_rounded,
-                            color: c.micMuted ? p.danger : p.textPrimary,
-                          ),
-                        ),
-                        IconButton(
-                          tooltip: 'Chia sẻ màn hình',
-                          onPressed: onToggleScreenShare,
-                          iconSize: 16,
-                          constraints: const BoxConstraints(
-                            minWidth: 32,
-                            minHeight: 32,
-                          ),
-                          padding: EdgeInsets.zero,
-                          icon: Icon(
-                            Icons.screen_share_outlined,
-                            color: screenSharing ? p.accent : p.textPrimary,
-                          ),
-                        ),
-                        IconButton(
-                          tooltip: 'Xem YouTube cùng nhau (Watch Party)',
-                          onPressed: onToggleWatchParty,
-                          iconSize: 16,
-                          constraints: const BoxConstraints(
-                            minWidth: 32,
-                            minHeight: 32,
-                          ),
-                          padding: EdgeInsets.zero,
-                          icon: Icon(
-                            Icons.tv_rounded,
-                            color: watchPartyOpen ? p.accent : p.textPrimary,
-                          ),
-                        ),
-                        IconButton(
-                          tooltip: 'Cài đặt Thoại & Video',
-                          onPressed: () =>
-                              showVoiceVideoSettingsDialog(context, c, p),
-                          iconSize: 16,
-                          constraints: const BoxConstraints(
-                            minWidth: 32,
-                            minHeight: 32,
-                          ),
-                          padding: EdgeInsets.zero,
-                          icon: Icon(Icons.tune_rounded, color: p.textPrimary),
-                        ),
-                        IconButton(
-                          tooltip: 'Mời vào phòng thoại',
-                          onPressed: () => showSpyJamInviteDialog(
-                            context,
-                            c,
-                            p,
-                            isVoice: true,
-                            channelName: c.voiceRoomName,
-                          ),
-                          iconSize: 16,
-                          constraints: const BoxConstraints(
-                            minWidth: 32,
-                            minHeight: 32,
-                          ),
-                          padding: EdgeInsets.zero,
-                          icon: Icon(
-                            Icons.person_add_alt_1_rounded,
-                            color: p.textPrimary,
-                          ),
-                        ),
-                        const SizedBox(width: 4),
-                        FilledButton.icon(
-                          onPressed: () => c.toggleVoiceCall(),
-                          style: FilledButton.styleFrom(
-                            backgroundColor: p.danger,
-                            foregroundColor: Colors.white,
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 12,
-                              vertical: 6,
-                            ),
-                            minimumSize: Size.zero,
-                          ),
-                          icon: const Icon(Icons.call_end_rounded, size: 14),
-                          label: const Text(
-                            'Rời phòng',
-                            style: TextStyle(
-                              fontSize: 11.5,
-                              fontWeight: FontWeight.w700,
-                            ),
-                          ),
-                        ),
-                      ],
+                    child: const Text(
+                      'Rời phòng',
+                      style: TextStyle(fontSize: 11),
                     ),
                   ),
                 ],
@@ -1206,48 +1635,81 @@ class _ChatPane extends StatelessWidget {
               ),
               child: Row(
                 children: [
-                  PopupMenuButton<String>(
-                    tooltip: 'Đính kèm & Chia sẻ',
-                    color: p.surface,
-                    icon: Icon(Icons.add_rounded, size: 18, color: p.textMuted),
-                    padding: EdgeInsets.zero,
-                    constraints: const BoxConstraints(
-                      minWidth: 32,
-                      minHeight: 32,
+                  Builder(
+                    builder: (btnCtx) => IconButton(
+                      tooltip: 'Đính kèm & Chia sẻ',
+                      onPressed: () => _showComposerPlusMenu(
+                        btnCtx,
+                        p,
+                        const [
+                          (value: 'file', label: 'Tải Lên Tệp'),
+                          (value: 'image', label: 'Tải Lên Ảnh'),
+                          (value: 'album', label: 'Chia sẻ Album'),
+                          (
+                            value: 'track',
+                            label: 'Đính kèm bài hát bạn đang nghe',
+                          ),
+                        ],
+                        (choice) async {
+                          if (choice == 'track') {
+                            if (c.snapshot.hasTrack) {
+                              msgCtrl.text =
+                                  '🎵 Đang nghe: ${c.snapshot.title} — ${c.snapshot.artist}';
+                            } else {
+                              onUnavailable(
+                                'Chưa có bài hát đang phát để đính kèm.',
+                              );
+                            }
+                          } else if (choice == 'album') {
+                            await _showShareAlbumPicker(
+                              context,
+                              c,
+                              p,
+                              onPick: (alb) => c.sendSpyJamMessage(
+                                'Đã chia sẻ album ${alb.name}',
+                                sharedAlbumTitle: alb.name,
+                                sharedAlbumCount: alb.trackCount,
+                              ),
+                            );
+                          } else if (choice == 'image') {
+                            final path = await Win32Bridge.pickImageFile();
+                            if (path != null && path.isNotEmpty) {
+                              final nameOnly =
+                                  path.split(RegExp(r'[/\\]')).last;
+                              final scope = c.activeChannelId ?? 'chat';
+                              final cdnUrl = await c.uploadImageToR2(
+                                folder: 'chat',
+                                scope: scope,
+                                filePath: path,
+                              );
+                              msgCtrl.text = cdnUrl != null
+                                  ? '🖼️ $cdnUrl'
+                                  : '🖼️ [Ảnh] $nameOnly';
+                            }
+                          } else if (choice == 'file') {
+                            final path = await Win32Bridge.pickAudioFile();
+                            if (path != null && path.isNotEmpty) {
+                              final nameOnly =
+                                  path.split(RegExp(r'[/\\]')).last;
+                              final scope = c.activeChannelId ?? 'chat';
+                              final cdnUrl = await c.uploadFileToR2(
+                                scope: scope,
+                                filePath: path,
+                              );
+                              msgCtrl.text = cdnUrl != null
+                                  ? '📎 $nameOnly — $cdnUrl'
+                                  : '📎 [Tệp âm thanh] $nameOnly';
+                            }
+                          }
+                        },
+                      ),
+                      padding: EdgeInsets.zero,
+                      constraints: const BoxConstraints(
+                        minWidth: 32,
+                        minHeight: 32,
+                      ),
+                      icon: Icon(Icons.add_rounded, size: 18, color: p.textMuted),
                     ),
-                    onSelected: (choice) {
-                      if (choice == 'track') {
-                        if (c.snapshot.hasTrack) {
-                          msgCtrl.text =
-                              '🎵 Đang nghe: ${c.snapshot.title} — ${c.snapshot.artist}';
-                        } else {
-                          onUnavailable('Chưa có bài hát đang phát để đính kèm.');
-                        }
-                      } else {
-                        onUnavailable('Tính năng "$choice" cần kết nối SpyJam Cloud.');
-                      }
-                    },
-                    itemBuilder: (_) => const [
-                      PopupMenuItem(
-                        value: 'file',
-                        child: Text('Tải Lên Tệp', style: TextStyle(fontSize: 12)),
-                      ),
-                      PopupMenuItem(
-                        value: 'image',
-                        child: Text('Tải Lên Ảnh', style: TextStyle(fontSize: 12)),
-                      ),
-                      PopupMenuItem(
-                        value: 'album',
-                        child: Text('Chia sẻ Album', style: TextStyle(fontSize: 12)),
-                      ),
-                      PopupMenuItem(
-                        value: 'track',
-                        child: Text(
-                          'Đính kèm bài hát bạn đang nghe',
-                          style: TextStyle(fontSize: 12),
-                        ),
-                      ),
-                    ],
                   ),
                   const SizedBox(width: 6),
                   Expanded(
@@ -1416,6 +1878,42 @@ class _MessageTile extends StatelessWidget {
                     height: 1.5,
                     color: p.textPrimary.withValues(alpha: 0.88),
                   ),
+                ),
+                Builder(
+                  builder: (context) {
+                    var img =
+                        (message.imageUrl != null &&
+                            (message.imageUrl!.startsWith('http://') ||
+                                message.imageUrl!.startsWith('https://')))
+                        ? message.imageUrl
+                        : null;
+                    if (img == null && message.body.startsWith('🖼️ ')) {
+                      final candidate = message.body.substring(3).trim();
+                      if (candidate.startsWith('http://') ||
+                          candidate.startsWith('https://')) {
+                        img = candidate;
+                      }
+                    }
+                    if (img == null) return const SizedBox.shrink();
+                    return Padding(
+                      padding: const EdgeInsets.only(top: 8),
+                      child: ConstrainedBox(
+                        constraints: const BoxConstraints(
+                          maxWidth: 360,
+                          maxHeight: 240,
+                        ),
+                        child: ClipRRect(
+                          borderRadius: BorderRadius.circular(10),
+                          child: Image.network(
+                            img,
+                            fit: BoxFit.cover,
+                            filterQuality: FilterQuality.high,
+                            errorBuilder: (_, _, _) => const SizedBox.shrink(),
+                          ),
+                        ),
+                      ),
+                    );
+                  },
                 ),
                 if (message.sharedAlbumTitle != null &&
                     message.sharedAlbumTitle!.isNotEmpty) ...[
@@ -1929,40 +2427,9 @@ class _FriendsViewState extends State<_FriendsView> {
   String _autoDeleteMode = 'Tắt (Giữ vĩnh viễn)';
   final TextEditingController _dmCtrl = TextEditingController();
   final Map<String, List<({String sender, String text, String time})>>
-      _dmThreads = {
-    'Mai Linh': [
-      (
-        sender: 'Mai Linh',
-        text: 'Nghe thử bản mix tối nay chưa?',
-        time: '21:14',
-      ),
-      (
-        sender: 'Bạn',
-        text: 'Đang mở trong Spytify Ferrum rồi, âm thanh mượt cực!',
-        time: '21:15',
-      ),
-    ],
-    'Minh Anh': [
-      (
-        sender: 'Minh Anh',
-        text: 'Tối nay vào phòng thoại chill nhé.',
-        time: '20:42',
-      ),
-    ],
-    'Hoàng Nam': [
-      (
-        sender: 'Hoàng Nam',
-        text: 'Chia sẻ mình link album lo-fi hôm qua với.',
-        time: '19:08',
-      ),
-    ],
-  };
+      _dmThreads = {};
 
-  static const _onlineFriends = <({String name, String activity})>[
-    (name: 'Mai Linh', activity: 'Đang nghe Minimal Sounds Mix'),
-    (name: 'Minh Anh', activity: 'Đang hoạt động trên Spy Jam'),
-    (name: 'Hoàng Nam', activity: 'Đang nghe Lofi Chill Hub'),
-  ];
+  static const _onlineFriends = <({String name, String activity})>[];
 
   @override
   void dispose() {
@@ -2270,6 +2737,16 @@ class _FriendsViewState extends State<_FriendsView> {
                                         ? Center(
                                             child: Text(
                                               'Nhập tên người dùng để gửi lời mời kết bạn.',
+                                              style: TextStyle(
+                                                fontSize: 12,
+                                                color: p.textMuted,
+                                              ),
+                                            ),
+                                          )
+                                        : _onlineFriends.isEmpty
+                                        ? Center(
+                                            child: Text(
+                                              'Chưa có bạn bè nào trực tuyến. Chọn "Thêm bạn" để kết nối bạn bè.',
                                               style: TextStyle(
                                                 fontSize: 12,
                                                 color: p.textMuted,
@@ -2769,40 +3246,103 @@ class _FriendsViewState extends State<_FriendsView> {
           ),
           child: Row(
             children: [
-              PopupMenuButton<String>(
-                tooltip: 'Đính kèm',
-                color: p.surface,
-                icon: Icon(Icons.add_rounded, size: 18, color: p.textMuted),
-                padding: EdgeInsets.zero,
-                constraints: const BoxConstraints(
-                  minWidth: 32,
-                  minHeight: 32,
-                ),
-                onSelected: (choice) {
-                  ScaffoldMessenger.maybeOf(context)?.showSnackBar(
-                    SnackBar(
-                      content: Text(
-                        'Đã chọn "$choice" (cần kết nối SpyJam Cloud).',
-                        style: const TextStyle(fontSize: 12),
+              Builder(
+                builder: (btnCtx) => IconButton(
+                  tooltip: 'Đính kèm',
+                  onPressed: () async {
+                    final box = btnCtx.findRenderObject() as RenderBox?;
+                    final overlay =
+                        Overlay.of(btnCtx).context.findRenderObject()
+                            as RenderBox?;
+                    if (box == null || overlay == null) return;
+                    final topLeft = box.localToGlobal(
+                      Offset.zero,
+                      ancestor: overlay,
+                    );
+                    const menuHeight = 148.0;
+                    final top = (topLeft.dy - menuHeight - 8)
+                        .clamp(8.0, overlay.size.height);
+                    final bottom = (overlay.size.height - topLeft.dy + 8)
+                        .clamp(8.0, overlay.size.height);
+                    final choice = await showMenu<String>(
+                      context: btnCtx,
+                      color: p.surface,
+                      elevation: 12,
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(12),
+                        side: BorderSide(color: p.border),
                       ),
-                      duration: const Duration(seconds: 2),
-                    ),
-                  );
-                },
-                itemBuilder: (_) => const [
-                  PopupMenuItem(
-                    value: 'Tải Lên Tệp',
-                    child: Text('Tải Lên Tệp', style: TextStyle(fontSize: 12)),
+                      position: RelativeRect.fromLTRB(
+                        topLeft.dx,
+                        top,
+                        overlay.size.width - topLeft.dx - 240,
+                        bottom,
+                      ),
+                      items: [
+                        for (final label in const [
+                          'Tải Lên Tệp',
+                          'Gửi Ảnh',
+                          'Chia sẻ Album',
+                        ])
+                          PopupMenuItem<String>(
+                            value: label,
+                            height: 40,
+                            child: Text(
+                              label,
+                              style: TextStyle(
+                                fontSize: 12,
+                                color: p.textPrimary,
+                              ),
+                            ),
+                          ),
+                      ],
+                    );
+                    if (!mounted || choice == null) return;
+                    if (choice == 'Chia sẻ Album') {
+                      await _showShareAlbumPicker(
+                        context,
+                        c,
+                        p,
+                        onPick: (alb) {
+                          _dmCtrl.text =
+                              '💿 Album: ${alb.name} (${alb.trackCount} bài)';
+                          _sendDm();
+                        },
+                      );
+                    } else if (choice == 'Gửi Ảnh') {
+                      final path = await Win32Bridge.pickImageFile();
+                      if (path != null && path.isNotEmpty) {
+                        final fileName = path.split(RegExp(r'[/\\]')).last;
+                        final cdnUrl = await c.uploadImageToR2(
+                          folder: 'chat',
+                          scope: 'dm',
+                          filePath: path,
+                        );
+                        _dmCtrl.text = cdnUrl != null
+                            ? '🖼️ $cdnUrl'
+                            : '🖼️ [Ảnh] $fileName';
+                      }
+                    } else if (choice == 'Tải Lên Tệp') {
+                      final path = await Win32Bridge.pickAudioFile();
+                      if (path != null && path.isNotEmpty) {
+                        final fileName = path.split(RegExp(r'[/\\]')).last;
+                        final cdnUrl = await c.uploadFileToR2(
+                          scope: 'dm',
+                          filePath: path,
+                        );
+                        _dmCtrl.text = cdnUrl != null
+                            ? '📎 $fileName — $cdnUrl'
+                            : '📎 [Tệp] $fileName';
+                      }
+                    }
+                  },
+                  padding: EdgeInsets.zero,
+                  constraints: const BoxConstraints(
+                    minWidth: 32,
+                    minHeight: 32,
                   ),
-                  PopupMenuItem(
-                    value: 'Gửi Ảnh',
-                    child: Text('Gửi Ảnh', style: TextStyle(fontSize: 12)),
-                  ),
-                  PopupMenuItem(
-                    value: 'Chia sẻ Album',
-                    child: Text('Chia sẻ Album', style: TextStyle(fontSize: 12)),
-                  ),
-                ],
+                  icon: Icon(Icons.add_rounded, size: 18, color: p.textMuted),
+                ),
               ),
               const SizedBox(width: 6),
               Expanded(
@@ -2830,6 +3370,548 @@ class _FriendsViewState extends State<_FriendsView> {
           ),
         ),
       ],
+    );
+  }
+}
+
+class _VoiceDockCircle extends StatelessWidget {
+  const _VoiceDockCircle({
+    required this.palette,
+    required this.tooltip,
+    required this.icon,
+    required this.onTap,
+    this.active = false,
+    this.danger = false,
+  });
+
+  final SpyPalette palette;
+  final String tooltip;
+  final IconData icon;
+  final VoidCallback onTap;
+  final bool active;
+  final bool danger;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = palette;
+    final bg = danger
+        ? p.danger.withValues(alpha: 0.18)
+        : (active ? p.accent.withValues(alpha: 0.18) : p.surfaceElevated);
+    final fg = danger ? p.danger : (active ? p.accent : p.textPrimary);
+    return Tooltip(
+      message: tooltip,
+      child: InkWell(
+        onTap: onTap,
+        customBorder: const CircleBorder(),
+        child: Container(
+          width: 38,
+          height: 38,
+          decoration: BoxDecoration(
+            color: bg,
+            shape: BoxShape.circle,
+            border: Border.all(
+              color: danger
+                  ? p.danger.withValues(alpha: 0.4)
+                  : (active ? p.accent.withValues(alpha: 0.4) : p.border),
+            ),
+          ),
+          alignment: Alignment.center,
+          child: Icon(icon, size: 17, color: fg),
+        ),
+      ),
+    );
+  }
+}
+
+Future<void> _showCreateChannelDialog(
+  BuildContext context,
+  FerrumController controller,
+  SpyPalette p, {
+  required String kind,
+}) async {
+  final ctrl = TextEditingController();
+  final isVoice = kind == 'voice';
+  await showDialog<void>(
+    context: context,
+    builder: (ctx) => AlertDialog(
+      backgroundColor: p.surface,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(14),
+        side: BorderSide(color: p.border),
+      ),
+      title: Text(
+        isVoice ? 'Tạo phòng thoại mới' : 'Tạo kênh chat mới',
+        style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: p.textPrimary),
+      ),
+      content: TextField(
+        controller: ctrl,
+        autofocus: true,
+        style: TextStyle(fontSize: 13, color: p.textPrimary),
+        decoration: InputDecoration(
+          hintText: isVoice ? 'vd: Phòng nghe nhạc đêm' : 'vd: nhạc-chill',
+          hintStyle: TextStyle(fontSize: 12, color: p.textMuted),
+          isDense: true,
+          filled: true,
+          fillColor: p.background,
+          border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(ctx).pop(),
+          child: Text('Hủy', style: TextStyle(color: p.textSecondary)),
+        ),
+        FilledButton(
+          onPressed: () {
+            final name = ctrl.text.trim();
+            if (name.isNotEmpty) {
+              controller.createSpyJamChannel(name: name, kind: kind);
+            }
+            Navigator.of(ctx).pop();
+          },
+          style: FilledButton.styleFrom(
+            backgroundColor: p.accent,
+            foregroundColor: p.onAccent,
+          ),
+          child: const Text('Tạo'),
+        ),
+      ],
+    ),
+  );
+}
+
+Future<void> _showShareAlbumPicker(
+  BuildContext context,
+  FerrumController controller,
+  SpyPalette p, {
+  required ValueChanged<AlbumSummary> onPick,
+}) async {
+  if (controller.albums.isEmpty) {
+    ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+      const SnackBar(
+        content: Text(
+          'Bạn chưa có album nào để chia sẻ. Hãy tạo album trong mục Album của bạn.',
+          style: TextStyle(fontSize: 12),
+        ),
+        duration: Duration(seconds: 2),
+      ),
+    );
+    return;
+  }
+  await showDialog<void>(
+    context: context,
+    builder: (ctx) => AlertDialog(
+      backgroundColor: p.surface,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(14),
+        side: BorderSide(color: p.border),
+      ),
+      title: Text(
+        'Chọn Album để chia sẻ',
+        style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: p.textPrimary),
+      ),
+      content: SizedBox(
+        width: 340,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            for (final alb in controller.albums)
+              ListTile(
+                dense: true,
+                contentPadding: const EdgeInsets.symmetric(horizontal: 6),
+                leading: Icon(Icons.album_rounded, color: p.accent, size: 18),
+                title: Text(
+                  alb.name,
+                  style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: p.textPrimary),
+                ),
+                subtitle: Text(
+                  '${alb.trackCount} bài hát',
+                  style: TextStyle(fontSize: 11, color: p.textMuted),
+                ),
+                onTap: () {
+                  Navigator.of(ctx).pop();
+                  onPick(alb);
+                },
+              ),
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(ctx).pop(),
+          child: Text('Đóng', style: TextStyle(color: p.textSecondary)),
+        ),
+      ],
+    ),
+  );
+}
+
+class _WatchPartyPlayerCard extends StatefulWidget {
+  const _WatchPartyPlayerCard({
+    required this.controller,
+    required this.palette,
+    required this.onClose,
+  });
+
+  final FerrumController controller;
+  final SpyPalette palette;
+  final VoidCallback onClose;
+
+  @override
+  State<_WatchPartyPlayerCard> createState() => _WatchPartyPlayerCardState();
+}
+
+class _WatchPartyPlayerCardState extends State<_WatchPartyPlayerCard> {
+  final TextEditingController _urlCtrl = TextEditingController();
+  WebviewController? _webview;
+  bool _webviewReady = false;
+  bool _loading = false;
+  String? _videoId;
+  String? _statusMsg;
+
+  bool get _supportsWebview =>
+      !kIsWeb && Platform.isWindows && widget.controller.rustReady;
+
+  @override
+  void initState() {
+    super.initState();
+    _videoId = _currentTrackVideoId();
+    if (_supportsWebview) {
+      unawaited(_initWebview());
+    }
+  }
+
+  Future<void> _initWebview() async {
+    final wv = WebviewController();
+    _webview = wv;
+    try {
+      await wv.initialize();
+      await wv.setBackgroundColor(Colors.black);
+      await wv.setPopupWindowPolicy(WebviewPopupWindowPolicy.deny);
+      if (!mounted) {
+        await wv.dispose();
+        return;
+      }
+      setState(() => _webviewReady = true);
+      if (_videoId != null) {
+        await _loadVideo(_videoId!);
+      }
+    } catch (e) {
+      if (mounted) {
+        setState(() => _statusMsg = 'Không khởi tạo được WebView2: $e');
+      }
+    }
+  }
+
+  @override
+  void dispose() {
+    _urlCtrl.dispose();
+    final wv = _webview;
+    _webview = null;
+    if (wv != null) {
+      unawaited(wv.dispose());
+    }
+    super.dispose();
+  }
+
+  String? _currentTrackVideoId() {
+    final c = widget.controller;
+    final s = c.snapshot;
+    if (!s.hasTrack || s.source.toLowerCase() != 'youtube') return null;
+    return YoutubeVideoResolver.extractVideoId(s.trackId) ??
+        (s.coverArt != null
+            ? YoutubeVideoResolver.extractVideoId(s.coverArt!)
+            : null);
+  }
+
+  Future<void> _loadVideo(String vid) async {
+    setState(() {
+      _videoId = vid;
+      _loading = true;
+      _statusMsg = null;
+    });
+    final wv = _webview;
+    if (wv == null || !_webviewReady) {
+      setState(() => _loading = false);
+      return;
+    }
+    try {
+      final url = await YoutubeEmbedServer.instance.embedUrl(
+        videoId: vid,
+        startSec: 0,
+        muted: false,
+        showControls: true,
+      );
+      await wv.loadUrl(url);
+      if (!mounted) return;
+      setState(() {
+        _loading = false;
+        _statusMsg = 'Đang phát video ($vid)';
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _loading = false;
+        _statusMsg = 'Lỗi tải video: $e';
+      });
+    }
+  }
+
+  void _submitUrl() {
+    final raw = _urlCtrl.text.trim();
+    final vid = YoutubeVideoResolver.extractVideoId(raw);
+    if (vid == null) {
+      setState(
+        () => _statusMsg =
+            'Link hoặc ID YouTube không hợp lệ (ví dụ: https://youtu.be/dQw4w9WgXcQ).',
+      );
+      return;
+    }
+    unawaited(_loadVideo(vid));
+  }
+
+  Future<void> _pickTag(String query) async {
+    setState(() {
+      _loading = true;
+      _statusMsg = 'Đang tìm "$query" trên YouTube...';
+    });
+    await widget.controller.search(query);
+    if (!mounted) return;
+    for (final t in widget.controller.searchResults) {
+      final vid =
+          YoutubeVideoResolver.extractVideoId(t.id) ??
+          YoutubeVideoResolver.extractVideoId(t.pathOrUrl) ??
+          YoutubeVideoResolver.extractVideoId(t.coverArt ?? '');
+      if (vid != null) {
+        _urlCtrl.text = 'https://www.youtube.com/watch?v=$vid';
+        await _loadVideo(vid);
+        return;
+      }
+    }
+    setState(() {
+      _loading = false;
+      _statusMsg = 'Không tìm thấy video YouTube cho "$query".';
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final p = widget.palette;
+    final trackVid = _currentTrackVideoId();
+    final showWebview =
+        _supportsWebview && _webviewReady && _videoId != null && _webview != null;
+
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(24, 16, 24, 92),
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 680),
+        child: Container(
+          padding: const EdgeInsets.all(16),
+          decoration: BoxDecoration(
+            color: p.dialogSurface,
+            borderRadius: BorderRadius.circular(16),
+            border: Border.all(color: p.borderStrong),
+          ),
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Row(
+                  children: [
+                    Container(
+                      width: 8,
+                      height: 8,
+                      decoration: BoxDecoration(
+                        color: p.danger,
+                        shape: BoxShape.circle,
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Icon(Icons.tv_rounded, size: 16, color: p.textSecondary),
+                    const SizedBox(width: 6),
+                    Text(
+                      'Watch Party',
+                      style: TextStyle(
+                        fontSize: 13.5,
+                        fontWeight: FontWeight.w800,
+                        color: p.textPrimary,
+                      ),
+                    ),
+                    const Spacer(),
+                    if (trackVid != null)
+                      TextButton.icon(
+                        onPressed: () {
+                          _urlCtrl.text =
+                              'https://www.youtube.com/watch?v=$trackVid';
+                          unawaited(_loadVideo(trackVid));
+                        },
+                        icon: Icon(
+                          Icons.music_note_rounded,
+                          size: 14,
+                          color: p.accent,
+                        ),
+                        label: Text(
+                          'Bài đang phát',
+                          style: TextStyle(fontSize: 11.5, color: p.accent),
+                        ),
+                      ),
+                    IconButton(
+                      tooltip: 'Đóng Watch Party',
+                      onPressed: widget.onClose,
+                      iconSize: 16,
+                      constraints: const BoxConstraints(
+                        minWidth: 26,
+                        minHeight: 26,
+                      ),
+                      padding: EdgeInsets.zero,
+                      icon: Icon(Icons.close_rounded, color: p.textMuted),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 10),
+                Row(
+                  children: [
+                    Expanded(
+                      child: TextField(
+                        controller: _urlCtrl,
+                        onSubmitted: (_) => _submitUrl(),
+                        style: TextStyle(fontSize: 12.5, color: p.textPrimary),
+                        decoration: InputDecoration(
+                          isDense: true,
+                          hintText:
+                              'Dán link YouTube hoặc Video ID (11 ký tự)...',
+                          hintStyle: TextStyle(
+                            fontSize: 12,
+                            color: p.textMuted,
+                          ),
+                          filled: true,
+                          fillColor: p.surfaceElevated,
+                          contentPadding: const EdgeInsets.symmetric(
+                            horizontal: 12,
+                            vertical: 10,
+                          ),
+                          border: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(10),
+                            borderSide: BorderSide(color: p.border),
+                          ),
+                          enabledBorder: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(10),
+                            borderSide: BorderSide(color: p.border),
+                          ),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    FilledButton(
+                      onPressed: _submitUrl,
+                      style: FilledButton.styleFrom(
+                        backgroundColor: p.accent,
+                        foregroundColor: p.onAccent,
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 14,
+                          vertical: 11,
+                        ),
+                      ),
+                      child: const Text(
+                        'Phát',
+                        style: TextStyle(
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 12),
+                AspectRatio(
+                  aspectRatio: 16 / 9,
+                  child: Container(
+                    decoration: BoxDecoration(
+                      color: Colors.black,
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(color: p.borderStrong),
+                    ),
+                    clipBehavior: Clip.antiAlias,
+                    child: Stack(
+                      fit: StackFit.expand,
+                      children: [
+                        if (showWebview)
+                          Webview(_webview!)
+                        else
+                          Center(
+                            child: Column(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Icon(
+                                  Icons.ondemand_video_rounded,
+                                  size: 40,
+                                  color: p.textMuted,
+                                ),
+                                const SizedBox(height: 8),
+                                Text(
+                                  _videoId != null
+                                      ? 'Sẵn sàng phát YouTube ($_videoId)'
+                                      : 'Dán link YouTube hoặc chọn chủ đề bên dưới để xem cùng nhau',
+                                  textAlign: TextAlign.center,
+                                  style: TextStyle(
+                                    fontSize: 12,
+                                    color: p.textSecondary,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        if (_loading)
+                          Container(
+                            color: Colors.black.withValues(alpha: 0.45),
+                            alignment: Alignment.center,
+                            child: CircularProgressIndicator(color: p.accent),
+                          ),
+                      ],
+                    ),
+                  ),
+                ),
+                if (_statusMsg != null) ...[
+                  const SizedBox(height: 8),
+                  Text(
+                    _statusMsg!,
+                    style: TextStyle(fontSize: 11.5, color: p.textSecondary),
+                  ),
+                ],
+                const SizedBox(height: 10),
+                Wrap(
+                  spacing: 6,
+                  runSpacing: 6,
+                  alignment: WrapAlignment.center,
+                  children: [
+                    for (final tag in const [
+                      'Lofi Chill',
+                      'MV Vpop',
+                      'EDM Remix',
+                      'Anime OST',
+                      'Podcast',
+                    ])
+                      OutlinedButton(
+                        onPressed: () => unawaited(_pickTag(tag)),
+                        style: OutlinedButton.styleFrom(
+                          foregroundColor: p.textSecondary,
+                          side: BorderSide(color: p.border),
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 10,
+                            vertical: 5,
+                          ),
+                          minimumSize: Size.zero,
+                        ),
+                        child: Text(tag, style: const TextStyle(fontSize: 11)),
+                      ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
     );
   }
 }

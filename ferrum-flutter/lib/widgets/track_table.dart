@@ -74,6 +74,8 @@ Widget buildTrackArtwork({
       width: size,
       height: size,
       fit: BoxFit.cover,
+      filterQuality: FilterQuality.high,
+      isAntiAlias: true,
       errorBuilder: (_, _, _) => fallback,
     ),
   );
@@ -201,15 +203,11 @@ class SpyTrackTable extends StatelessWidget {
               ],
             ),
           ),
-          Divider(height: 1, color: palette.border),
-          ListView.separated(
+          Divider(height: 1, color: palette.border.withValues(alpha: 0.22)),
+          ListView.builder(
             shrinkWrap: true,
             physics: const NeverScrollableScrollPhysics(),
             itemCount: tracks.length,
-            separatorBuilder: (_, _) => Divider(
-              height: 1,
-              color: palette.border.withValues(alpha: 0.4),
-            ),
             itemBuilder: (context, index) {
               final track = tracks[index];
               final isPlaying = track.id == activeTrackId;
@@ -334,7 +332,7 @@ class SpyTrackTable extends StatelessWidget {
                             child: Row(
                               mainAxisSize: MainAxisSize.min,
                               children: [
-                                Icon(badgeIcon, size: 11, color: badgeColor),
+                                Icon(badgeIcon, size: 12, color: badgeColor),
                                 const SizedBox(width: 4),
                                 Flexible(
                                   child: Text(
@@ -373,7 +371,7 @@ class SpyTrackTable extends StatelessWidget {
                               track.source == TrackSource.local
                                   ? Icons.check_rounded
                                   : Icons.download_rounded,
-                              size: 15,
+                              size: 16.5,
                               color: track.source == TrackSource.local
                                   ? palette.success
                                   : palette.textMuted,
@@ -393,7 +391,7 @@ class SpyTrackTable extends StatelessWidget {
                             ),
                             icon: Icon(
                               Icons.playlist_add_rounded,
-                              size: 16,
+                              size: 17,
                               color: palette.textMuted,
                             ),
                           ),
@@ -412,7 +410,7 @@ class SpyTrackTable extends StatelessWidget {
                             isFav
                                 ? Icons.favorite_rounded
                                 : Icons.favorite_border_rounded,
-                            size: 15,
+                            size: 16.5,
                             color: isFav ? palette.accent : palette.textMuted,
                           ),
                         ),

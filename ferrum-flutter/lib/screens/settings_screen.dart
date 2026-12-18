@@ -1,5 +1,4 @@
-﻿import 'dart:convert';
-import 'dart:io';
+﻿import 'dart:io';
 
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
@@ -23,22 +22,54 @@ class SettingsScreen extends StatefulWidget {
 }
 
 class _SettingsScreenState extends State<SettingsScreen> {
-  late final TextEditingController _discordController;
   final TextEditingController _totpCodeController = TextEditingController();
   final TextEditingController _settingsSearchCtrl = TextEditingController();
   String _settingsQuery = '';
   int _selectedCategory = 1;
+  final ScrollController _scrollController = ScrollController();
+  final GlobalKey _scrollViewportKey = GlobalKey();
+  bool _isProgrammaticScroll = false;
   final Map<int, GlobalKey> _sectionKeys = {
     for (var i = 1; i <= 10; i++) i: GlobalKey(),
   };
   bool _backgroundPlayback = true;
   bool _showGuideAfterUpdate = true;
-  bool _showCustomSupabase = false;
   String _bioText = 'Đang khám phá âm nhạc trên Spytify.';
   String _phoneText = '';
 
+  void _onScroll() {
+    if (_isProgrammaticScroll || !mounted || !_scrollController.hasClients) {
+      return;
+    }
+    final pos = _scrollController.position;
+    if (pos.maxScrollExtent > 0 && pos.pixels >= pos.maxScrollExtent - 24) {
+      if (_selectedCategory != 10) {
+        setState(() => _selectedCategory = 10);
+      }
+      return;
+    }
+    final viewportBox =
+        _scrollViewportKey.currentContext?.findRenderObject() as RenderBox?;
+    if (viewportBox == null || !viewportBox.attached) return;
+    final viewportTop = viewportBox.localToGlobal(Offset.zero).dy;
+
+    var active = 1;
+    for (var i = 1; i <= 10; i++) {
+      final box = _sectionKeys[i]?.currentContext?.findRenderObject() as RenderBox?;
+      if (box == null || !box.attached) continue;
+      final dy = box.localToGlobal(Offset.zero).dy - viewportTop;
+      if (dy <= 120) {
+        active = i;
+      }
+    }
+    if (active != _selectedCategory) {
+      setState(() => _selectedCategory = active);
+    }
+  }
+
   void _jumpToCategory(int rail) {
     setState(() => _selectedCategory = rail);
+    _isProgrammaticScroll = true;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       final ctx = _sectionKeys[rail]?.currentContext;
       if (ctx != null) {
@@ -47,7 +78,11 @@ class _SettingsScreenState extends State<SettingsScreen> {
           duration: const Duration(milliseconds: 220),
           curve: Curves.easeOutCubic,
           alignment: 0.02,
-        );
+        ).whenComplete(() {
+          if (mounted) _isProgrammaticScroll = false;
+        });
+      } else {
+        _isProgrammaticScroll = false;
       }
     });
   }
@@ -55,14 +90,13 @@ class _SettingsScreenState extends State<SettingsScreen> {
   @override
   void initState() {
     super.initState();
-    _discordController = TextEditingController(
-      text: widget.controller.discordClientId,
-    );
+    _scrollController.addListener(_onScroll);
   }
 
   @override
   void dispose() {
-    _discordController.dispose();
+    _scrollController.removeListener(_onScroll);
+    _scrollController.dispose();
     _totpCodeController.dispose();
     _settingsSearchCtrl.dispose();
     super.dispose();
@@ -245,8 +279,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
       7 => (
         isEn ? 'System & Updates' : 'Hệ thống & cập nhật',
         isEn
-            ? 'Configure Windows desktop behavior, DPAPI security and updates.'
-            : 'Thiết lập hành vi ứng dụng Windows, bảo mật DPAPI và cập nhật phiên bản.',
+            ? 'Manage app updates, background mode and Windows startup.'
+            : 'Cập nhật ứng dụng, chạy nền và khởi động cùng Windows.',
       ),
       8 => (
         isEn ? 'Language' : 'Ngôn ngữ',
@@ -268,7 +302,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
       ),
       _ => (
         strings.settingsTitle,
-        'Hiệu năng GPU, Spy Themes, Tài khoản Cloud DPAPI, Cập nhật & Spytify Recap.',
+        'Hiệu năng GPU, Spy Themes, Tài khoản Cloud, Cập nhật & Spytify Recap.',
       ),
     };
   }
@@ -293,7 +327,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
   Widget build(BuildContext context) {
     final c = widget.controller;
     final p = c.palette;
-    final core = c.coreInfo;
     final sess = c.authSession;
     final strings = AppStrings.of(c.locale);
     final displayName = sess.authenticated && sess.displayName.trim().isNotEmpty
@@ -354,9 +387,12 @@ class _SettingsScreenState extends State<SettingsScreen> {
       );
     }
 
-    final listContent = SingleChildScrollView(
+    final listContent = KeyedSubtree(
       key: const ValueKey('settings-list'),
-      padding: const EdgeInsets.fromLTRB(16, 8, 16, 28),
+      child: SingleChildScrollView(
+        key: _scrollViewportKey,
+        controller: _scrollController,
+        padding: const EdgeInsets.fromLTRB(16, 8, 16, 28),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -371,7 +407,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 : 'Minh Anh',
             email: sess.authenticated && sess.email.trim().isNotEmpty
                 ? sess.email.trim()
-                : 'Chế độ cục bộ · Windows DPAPI',
+                : 'Chế độ cục bộ',
             authenticated: sess.authenticated,
             onEditTap: () => showAuthModal(context, c),
           ),
@@ -1443,7 +1479,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                       child: Text(
                         sess.authenticated
                             ? 'Đang bật đồng bộ cho ${sess.email}'
-                            : 'Đăng nhập để bật đồng bộ đám mây qua Windows DPAPI.',
+                            : 'Đăng nhập để bật đồng bộ đám mây.',
                         style: TextStyle(
                           fontSize: 12.5,
                           fontWeight: FontWeight.w600,
@@ -1477,39 +1513,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
                         sess.authenticated ? 'Đồng bộ ngay' : 'Đăng nhập',
                       ),
                     ),
-                    OutlinedButton.icon(
-                      onPressed: () => setState(
-                        () => _showCustomSupabase = !_showCustomSupabase,
-                      ),
-                      style: OutlinedButton.styleFrom(
-                        foregroundColor: p.textPrimary,
-                        side: BorderSide(color: p.border),
-                      ),
-                      icon: Icon(
-                        _showCustomSupabase
-                            ? Icons.expand_less_rounded
-                            : Icons.expand_more_rounded,
-                        size: 16,
-                      ),
-                      label: const Text('Cài đặt Supabase riêng'),
-                    ),
                   ],
                 ),
-                if (_showCustomSupabase) ...[
-                  const SizedBox(height: 12),
-                  Container(
-                    padding: const EdgeInsets.all(12),
-                    decoration: BoxDecoration(
-                      color: p.surfaceElevated.withValues(alpha: 0.45),
-                      borderRadius: BorderRadius.circular(10),
-                      border: Border.all(color: p.border),
-                    ),
-                    child: Text(
-                      'Kết nối Supabase được quản lý an toàn trong lõi Rust (ferrum_core) với phiên mã hóa Windows DPAPI. Không lưu khóa plaintext phía Flutter.',
-                      style: TextStyle(fontSize: 12, color: p.textSecondary),
-                    ),
-                  ),
-                ],
               ],
             ),
           ),
@@ -1517,7 +1522,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
           _SectionCard(
             palette: p,
             title: 'Sao lưu & Khôi phục dữ liệu (Local Vault)',
-            subtitle: 'Xuất tệp JSON để chuyển sang máy khác hoặc khôi phục dữ liệu.',
+            subtitle:
+                'Xuất tệp JSON kèm URL bài hát để chuyển album sang máy khác vẫn mở phát bình thường.',
             child: Row(
               children: [
                 Expanded(
@@ -1525,21 +1531,16 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     palette: p,
                     icon: Icons.download_rounded,
                     title: 'Xuất tệp sao lưu (.json)',
-                    subtitle: 'Sao chép JSON album, yêu thích & cài đặt.',
-                    onTap: () {
-                      final payload = jsonEncode({
-                        'version': '0.0.1',
-                        'locale': c.locale,
-                        'themeMode': c.themeMode.name,
-                        'accentId': c.accentPreset.id,
-                        'crossfadeSecs': c.crossfadeSecs,
-                        'favoritesCount': c.favorites.length,
-                        'albumsCount': c.albums.length,
-                      });
-                      Clipboard.setData(ClipboardData(text: payload));
+                    subtitle: 'Lưu JSON album (kèm URL), yêu thích & cài đặt.',
+                    onTap: () async {
+                      final res = await c.exportBackupJson();
+                      await Clipboard.setData(ClipboardData(text: res.json));
+                      if (!context.mounted) return;
                       _toast(
                         context,
-                        'Đã sao chép JSON sao lưu Local Vault vào Clipboard.',
+                        res.savedPath != null
+                            ? 'Đã lưu ${res.albumCount} album (${res.trackCount} bài) vào ${res.savedPath} & Clipboard.'
+                            : 'Đã sao chép JSON ${res.albumCount} album (${res.trackCount} bài) vào Clipboard.',
                       );
                     },
                   ),
@@ -1550,8 +1551,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     palette: p,
                     icon: Icons.upload_file_rounded,
                     title: 'Khôi phục từ tệp (.json)',
-                    subtitle: 'Đồng bộ lại dữ liệu từ tệp sao lưu.',
-                    onTap: () => c.syncFavoritesToCloud(),
+                    subtitle: 'Nhập lại album & URL bài hát từ JSON/tệp sao lưu.',
+                    onTap: () => _openRestoreBackupDialog(context, c, p),
                   ),
                 ),
               ],
@@ -1568,14 +1569,14 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 palette: p,
                 leadingIcon: Icons.cloud_done_outlined,
                 leadingColor: p.success,
-                title: 'Spytify Ferrum v0.0.1 (Ref v${core?.referenceVersion ?? '1.5.8'})',
+                title: 'Spytify Ferrum v0.0.1',
                 badge: _PillBadge(
-                  label: 'Tự động đồng bộ GitHub',
+                  label: 'Tự động đồng bộ',
                   color: p.success,
                 ),
                 subtitle: c.updateInfo != null
-                    ? 'GitHub mới nhất: ${c.updateInfo!.tagName} · Cập nhật trực tiếp từ GitHub Releases.'
-                    : 'Kiểm tra bản phát hành GitHub Releases (v1.5.8) hoặc ép tải lại bản vá bằng Repair App.',
+                    ? 'Bản mới nhất: ${c.updateInfo!.tagName} · Cập nhật trực tiếp.'
+                    : 'Kiểm tra bản phát hành mới (v1.5.8) hoặc tải lại bản sửa lỗi.',
                 trailing: Wrap(
                   spacing: 8,
                   runSpacing: 6,
@@ -1666,51 +1667,34 @@ class _SettingsScreenState extends State<SettingsScreen> {
           ),
           const SizedBox(height: 14),
 
-          // Rust Core & DPAPI Security
+          // Background Mode & Windows Startup (Ferrum-only)
           _SectionCard(
             palette: p,
-            title: 'Lõi Rust & Bảo mật DPAPI',
-            subtitle: 'Mã hóa token phiên bằng Windows CryptProtectData tại %APPDATA%\\snutify\\secure-store.json.',
-            child: Row(
+            title: 'Chạy nền & Khởi động',
+            subtitle: 'Cài đặt riêng cho ứng dụng Spytify Ferrum trên Windows.',
+            child: Column(
               children: [
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        c.rustReady
-                            ? 'FFI Connected · ferrum_core v${core?.version ?? '0.1.0'} (${core?.platform ?? 'windows'})'
-                            : 'Chưa nạp ferrum_core.dll (UI Preview / Test Mode)',
-                        style: TextStyle(
-                          fontSize: 13,
-                          fontWeight: FontWeight.w600,
-                          color: p.textPrimary,
-                        ),
-                      ),
-                      if (c.dpapiStatus != null) ...[
-                        const SizedBox(height: 4),
-                        Text(
-                          c.dpapiStatus!,
-                          style: TextStyle(fontSize: 12, color: p.success),
-                        ),
-                      ],
-                    ],
+                _SettingsRowTile(
+                  palette: p,
+                  title: 'Chạy nền khi đóng cửa sổ',
+                  subtitle:
+                      'Thu nhỏ ứng dụng xuống thanh tác vụ để tiếp tục phát nhạc khi bấm nút đóng.',
+                  trailing: Switch(
+                    value: c.minimizeToTray,
+                    activeThumbColor: p.accent,
+                    onChanged: c.setMinimizeToTray,
                   ),
                 ),
-                OutlinedButton.icon(
-                  onPressed: c.testDpapiStore,
-                  style: OutlinedButton.styleFrom(
-                    foregroundColor: p.textPrimary,
-                    side: BorderSide(color: p.border),
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(8),
-                    ),
+                _SettingsRowTile(
+                  palette: p,
+                  title: 'Khởi động cùng Windows',
+                  subtitle:
+                      'Tự động mở Spytify Ferrum mỗi khi bật máy tính.',
+                  trailing: Switch(
+                    value: c.launchAtStartup,
+                    activeThumbColor: p.accent,
+                    onChanged: (v) => c.setLaunchAtStartup(v),
                   ),
-                  icon: const Icon(
-                    Icons.check_circle_outline_rounded,
-                    size: 16,
-                  ),
-                  label: const Text('Kiểm tra DPAPI'),
                 ),
               ],
             ),
@@ -1721,34 +1705,13 @@ class _SettingsScreenState extends State<SettingsScreen> {
           _SectionCard(
             palette: p,
             title: 'Discord Rich Presence',
-            subtitle: r'Kết nối trực tiếp Discord Desktop IPC named-pipe (\\.\pipe\discord-ipc-0..9) từ Rust.',
+            subtitle: 'Hiển thị bài hát bạn đang nghe trên hồ sơ Discord.',
             child: Row(
               children: [
                 Expanded(
-                  child: TextField(
-                    controller: _discordController,
-                    style: TextStyle(fontSize: 13, color: p.textPrimary),
-                    decoration: InputDecoration(
-                      labelText: 'Discord Application Client ID',
-                      labelStyle: TextStyle(
-                        color: p.textSecondary,
-                        fontSize: 12,
-                      ),
-                      filled: true,
-                      fillColor: p.background,
-                      contentPadding: const EdgeInsets.symmetric(
-                        horizontal: 12,
-                        vertical: 10,
-                      ),
-                      enabledBorder: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(8),
-                        borderSide: BorderSide(color: p.border),
-                      ),
-                      focusedBorder: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(8),
-                        borderSide: BorderSide(color: p.accent),
-                      ),
-                    ),
+                  child: Text(
+                    'Tự động hiển thị tên bài hát và nghệ sĩ bạn đang phát trên trạng thái Discord Desktop.',
+                    style: TextStyle(fontSize: 12.5, color: p.textSecondary),
                   ),
                 ),
                 const SizedBox(width: 14),
@@ -1756,7 +1719,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   value: c.discordRpcEnabled,
                   activeThumbColor: p.accent,
                   onChanged: (val) =>
-                      c.setDiscordRpc(val, _discordController.text),
+                      c.setDiscordRpc(val, c.discordClientId),
                 ),
               ],
             ),
@@ -2046,10 +2009,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
                                   runSpacing: 6,
                                   children: [
                                     FilledButton.icon(
-                                      onPressed: () => _toast(
-                                        context,
-                                        'Đã mở mẫu gửi ticket tới spytifycorp@gmail.com',
-                                      ),
+                                      onPressed: () =>
+                                          _openSupportTicketDialog(context, c, p),
                                       style: FilledButton.styleFrom(
                                         backgroundColor: p.accent,
                                         foregroundColor: p.onAccent,
@@ -2129,8 +2090,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                                 ),
                                 const SizedBox(height: 10),
                                 OutlinedButton.icon(
-                                  onPressed: () => _toast(
-                                    context,
+                                  onPressed: () => Win32Bridge.openExternalUrl(
                                     'https://github.com/anhdangtutien/Spytify',
                                   ),
                                   style: OutlinedButton.styleFrom(
@@ -2168,8 +2128,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     Row(
                       children: [
                         InkWell(
-                          onTap: () =>
-                              _toast(context, 'https://www.spytify.stream'),
+                          onTap: () => Win32Bridge.openExternalUrl(
+                            'https://www.spytify.stream',
+                          ),
                           child: Text(
                             'www.spytify.stream ↗',
                             style: TextStyle(
@@ -2205,6 +2166,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
           ),
           const SizedBox(height: 14),
         ],
+      ),
       ),
     );
 
@@ -2328,13 +2290,19 @@ class _SettingsScreenState extends State<SettingsScreen> {
                               ),
                               clipBehavior: Clip.antiAlias,
                               alignment: Alignment.center,
-                              child: c.profileAvatarPath != null &&
-                                      File(c.profileAvatarPath!).existsSync()
-                                  ? Image.file(
-                                      File(c.profileAvatarPath!),
+                              child: _hasProfileMedia(c.profileAvatarPath)
+                                  ? _buildProfileMediaImage(
+                                      c.profileAvatarPath!,
                                       width: 34,
                                       height: 34,
-                                      fit: BoxFit.cover,
+                                      fallback: Text(
+                                        displayName[0].toUpperCase(),
+                                        style: TextStyle(
+                                          fontSize: 13,
+                                          fontWeight: FontWeight.w800,
+                                          color: p.onAccent,
+                                        ),
+                                      ),
                                     )
                                   : Text(
                                       displayName[0].toUpperCase(),
@@ -2742,12 +2710,10 @@ class _HeroStudioProfileCardState extends State<_HeroStudioProfileCard> {
             child: Stack(
               fit: StackFit.expand,
               children: [
-                if (c.profileBannerPath != null &&
-                    File(c.profileBannerPath!).existsSync())
-                  Image.file(
-                    File(c.profileBannerPath!),
-                    fit: BoxFit.cover,
-                    errorBuilder: (_, _, _) => const _DefaultHeroBannerBg(),
+                if (_hasProfileMedia(c.profileBannerPath))
+                  _buildProfileMediaImage(
+                    c.profileBannerPath!,
+                    fallback: const _DefaultHeroBannerBg(),
                   )
                 else
                   const _DefaultHeroBannerBg(),
@@ -2827,16 +2793,13 @@ class _HeroStudioProfileCardState extends State<_HeroStudioProfileCard> {
                       ),
                     ),
                     alignment: Alignment.center,
-                    child:
-                        c.profileAvatarPath != null &&
-                            File(c.profileAvatarPath!).existsSync()
+                    child: _hasProfileMedia(c.profileAvatarPath)
                         ? ClipOval(
-                            child: Image.file(
-                              File(c.profileAvatarPath!),
+                            child: _buildProfileMediaImage(
+                              c.profileAvatarPath!,
                               width: 58,
                               height: 58,
-                              fit: BoxFit.cover,
-                              errorBuilder: (_, _, _) => Center(
+                              fallback: Center(
                                 child: Text(
                                   displayName.isNotEmpty
                                       ? displayName[0].toUpperCase()
@@ -3010,14 +2973,16 @@ class _HeroStudioProfileCardState extends State<_HeroStudioProfileCard> {
                           ),
                           alignment: Alignment.center,
                           clipBehavior: Clip.antiAlias,
-                          child:
-                              c.profileAvatarPath != null &&
-                                  File(c.profileAvatarPath!).existsSync()
-                              ? Image.file(
-                                  File(c.profileAvatarPath!),
+                          child: _hasProfileMedia(c.profileAvatarPath)
+                              ? _buildProfileMediaImage(
+                                  c.profileAvatarPath!,
                                   width: 34,
                                   height: 34,
-                                  fit: BoxFit.cover,
+                                  fallback: Icon(
+                                    Icons.add_photo_alternate_outlined,
+                                    size: 16,
+                                    color: p.textSecondary,
+                                  ),
                                 )
                               : Icon(
                                   Icons.add_photo_alternate_outlined,
@@ -3624,4 +3589,377 @@ class _DefaultHeroBannerBg extends StatelessWidget {
       ),
     );
   }
+}
+
+bool _isNetworkMediaUrl(String? raw) {
+  if (raw == null) return false;
+  return raw.startsWith('http://') || raw.startsWith('https://');
+}
+
+bool _hasProfileMedia(String? source) {
+  if (source == null || source.trim().isEmpty) return false;
+  if (_isNetworkMediaUrl(source)) return true;
+  return File(source).existsSync();
+}
+
+Widget _buildProfileMediaImage(
+  String source, {
+  double? width,
+  double? height,
+  required Widget fallback,
+}) {
+  if (_isNetworkMediaUrl(source)) {
+    return Image.network(
+      source,
+      width: width,
+      height: height,
+      fit: BoxFit.cover,
+      errorBuilder: (_, _, _) => fallback,
+    );
+  }
+  return Image.file(
+    File(source),
+    width: width,
+    height: height,
+    fit: BoxFit.cover,
+    errorBuilder: (_, _, _) => fallback,
+  );
+}
+
+Future<void> _openSupportTicketDialog(
+  BuildContext context,
+  FerrumController c,
+  SpyPalette p,
+) async {
+  final emailCtrl = TextEditingController(
+    text: c.authSession.email.isNotEmpty ? c.authSession.email : '',
+  );
+  final titleCtrl = TextEditingController();
+  final descCtrl = TextEditingController();
+  var category = 'bug';
+  String? errorMsg;
+  var sending = false;
+
+  InputDecoration fieldDeco(String hint) => InputDecoration(
+    hintText: hint,
+    hintStyle: TextStyle(fontSize: 12.5, color: p.textMuted),
+    filled: true,
+    fillColor: p.surface,
+    isDense: true,
+    contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
+    border: OutlineInputBorder(
+      borderRadius: BorderRadius.circular(10),
+      borderSide: BorderSide(color: p.border),
+    ),
+    enabledBorder: OutlineInputBorder(
+      borderRadius: BorderRadius.circular(10),
+      borderSide: BorderSide(color: p.border),
+    ),
+    focusedBorder: OutlineInputBorder(
+      borderRadius: BorderRadius.circular(10),
+      borderSide: BorderSide(color: p.accent, width: 1.4),
+    ),
+  );
+
+  Widget fieldLabel(String text) => Padding(
+    padding: const EdgeInsets.only(bottom: 6),
+    child: Text(
+      text,
+      style: TextStyle(
+        fontSize: 11.5,
+        fontWeight: FontWeight.w700,
+        color: p.textSecondary,
+      ),
+    ),
+  );
+
+  await showDialog<void>(
+    context: context,
+    barrierColor: Colors.black.withValues(alpha: 0.72),
+    builder: (ctx) => StatefulBuilder(
+      builder: (ctx, setState) => AlertDialog(
+        backgroundColor: p.dialogSurface,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(16),
+          side: BorderSide(color: p.borderStrong),
+        ),
+        titlePadding: const EdgeInsets.fromLTRB(20, 18, 12, 8),
+        contentPadding: const EdgeInsets.fromLTRB(20, 8, 20, 14),
+        actionsPadding: const EdgeInsets.fromLTRB(20, 0, 20, 16),
+        title: Row(
+          children: [
+            Container(
+              width: 30,
+              height: 30,
+              decoration: BoxDecoration(
+                color: p.accent.withValues(alpha: 0.16),
+                borderRadius: BorderRadius.circular(9),
+              ),
+              alignment: Alignment.center,
+              child: Icon(Icons.send_rounded, size: 15, color: p.accent),
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Text(
+                'Gửi Ticket Hỗ trợ Spytify',
+                style: TextStyle(
+                  fontSize: 15,
+                  fontWeight: FontWeight.w800,
+                  color: p.textPrimary,
+                ),
+              ),
+            ),
+            IconButton(
+              onPressed: sending ? null : () => Navigator.of(ctx).pop(),
+              iconSize: 16,
+              color: p.textMuted,
+              icon: const Icon(Icons.close_rounded),
+            ),
+          ],
+        ),
+        content: SizedBox(
+          width: 440,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              fieldLabel('Email liên hệ'),
+              TextField(
+                controller: emailCtrl,
+                style: TextStyle(fontSize: 13, color: p.textPrimary),
+                decoration: fieldDeco('you@example.com'),
+              ),
+              const SizedBox(height: 12),
+              fieldLabel('Phân loại'),
+              DropdownButtonFormField<String>(
+                initialValue: category,
+                dropdownColor: p.dialogSurface,
+                style: TextStyle(fontSize: 13, color: p.textPrimary),
+                decoration: fieldDeco('Chọn phân loại'),
+                items: const [
+                  DropdownMenuItem(value: 'bug', child: Text('Lỗi ứng dụng')),
+                  DropdownMenuItem(
+                    value: 'account',
+                    child: Text('Tài khoản / OTP'),
+                  ),
+                  DropdownMenuItem(value: 'security', child: Text('Bảo mật')),
+                  DropdownMenuItem(
+                    value: 'feature',
+                    child: Text('Đề xuất tính năng'),
+                  ),
+                  DropdownMenuItem(value: 'other', child: Text('Khác')),
+                ],
+                onChanged: (v) => setState(() => category = v ?? 'bug'),
+              ),
+              const SizedBox(height: 12),
+              fieldLabel('Tiêu đề'),
+              TextField(
+                controller: titleCtrl,
+                style: TextStyle(fontSize: 13, color: p.textPrimary),
+                decoration: fieldDeco('Tóm tắt vấn đề (tối thiểu 4 ký tự)...'),
+              ),
+              const SizedBox(height: 12),
+              fieldLabel('Nội dung chi tiết'),
+              TextField(
+                controller: descCtrl,
+                maxLines: 4,
+                style: TextStyle(fontSize: 13, color: p.textPrimary),
+                decoration: fieldDeco(
+                  'Mô tả chi tiết lỗi hoặc đề xuất của bạn (tối thiểu 10 ký tự)...',
+                ),
+              ),
+              if (errorMsg != null) ...[
+                const SizedBox(height: 10),
+                Text(
+                  errorMsg!,
+                  style: TextStyle(fontSize: 11.5, color: p.danger),
+                ),
+              ],
+            ],
+          ),
+        ),
+        actions: [
+          OutlinedButton(
+            onPressed: sending ? null : () => Navigator.of(ctx).pop(),
+            style: OutlinedButton.styleFrom(
+              foregroundColor: p.textSecondary,
+              side: BorderSide(color: p.border),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(10),
+              ),
+            ),
+            child: const Text('Hủy'),
+          ),
+          FilledButton.icon(
+            onPressed: sending
+                ? null
+                : () async {
+                    setState(() {
+                      sending = true;
+                      errorMsg = null;
+                    });
+                    final ticketId = await c.submitSupportTicket(
+                      email: emailCtrl.text,
+                      category: category,
+                      title: titleCtrl.text,
+                      description: descCtrl.text,
+                    );
+                    if (!ctx.mounted) return;
+                    if (ticketId != null) {
+                      Navigator.of(ctx).pop();
+                    } else {
+                      setState(() {
+                        sending = false;
+                        errorMsg = c.statusNotice ?? 'Không gửi được ticket.';
+                      });
+                    }
+                  },
+            style: FilledButton.styleFrom(
+              backgroundColor: p.accent,
+              foregroundColor: p.onAccent,
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(10),
+              ),
+            ),
+            icon: const Icon(Icons.send_rounded, size: 14),
+            label: Text(sending ? 'Đang gửi...' : 'Gửi Ticket'),
+          ),
+        ],
+      ),
+    ),
+  );
+  emailCtrl.dispose();
+  titleCtrl.dispose();
+  descCtrl.dispose();
+}
+
+Future<void> _openRestoreBackupDialog(
+  BuildContext context,
+  FerrumController c,
+  SpyPalette p,
+) async {
+  final jsonCtrl = TextEditingController();
+  final pathCtrl = TextEditingController(text: c.lastBackupFilePath ?? '');
+  String? errorMsg;
+  var restoring = false;
+
+  await showDialog<void>(
+    context: context,
+    barrierColor: Colors.black.withValues(alpha: 0.72),
+    builder: (ctx) => StatefulBuilder(
+      builder: (ctx, setState) => AlertDialog(
+        backgroundColor: p.dialogSurface,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(14),
+          side: BorderSide(color: p.borderStrong),
+        ),
+        title: Text(
+          'Khôi phục Album & Bài hát từ JSON',
+          style: TextStyle(
+            fontSize: 15,
+            fontWeight: FontWeight.w800,
+            color: p.textPrimary,
+          ),
+        ),
+        content: SizedBox(
+          width: 460,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              TextField(
+                controller: pathCtrl,
+                decoration: const InputDecoration(
+                  labelText: 'Đường dẫn tệp .json (tùy chọn)',
+                  hintText: r'C:\Users\...\Downloads\spytify-ferrum-backup.json',
+                  isDense: true,
+                ),
+              ),
+              const SizedBox(height: 10),
+              TextField(
+                controller: jsonCtrl,
+                maxLines: 6,
+                decoration: InputDecoration(
+                  labelText: 'Hoặc dán nội dung JSON sao lưu vào đây',
+                  alignLabelWithHint: true,
+                  suffixIcon: IconButton(
+                    tooltip: 'Dán từ Clipboard',
+                    icon: const Icon(Icons.content_paste_rounded, size: 17),
+                    onPressed: () async {
+                      final data = await Clipboard.getData(Clipboard.kTextPlain);
+                      if (data?.text != null) {
+                        jsonCtrl.text = data!.text!;
+                      }
+                    },
+                  ),
+                ),
+              ),
+              if (errorMsg != null) ...[
+                const SizedBox(height: 8),
+                Text(
+                  errorMsg!,
+                  style: TextStyle(fontSize: 11.5, color: p.danger),
+                ),
+              ],
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: restoring ? null : () => Navigator.of(ctx).pop(),
+            child: const Text('Hủy'),
+          ),
+          FilledButton(
+            onPressed: restoring
+                ? null
+                : () async {
+                    setState(() {
+                      restoring = true;
+                      errorMsg = null;
+                    });
+                    try {
+                      var raw = jsonCtrl.text.trim();
+                      final filePath = pathCtrl.text.trim();
+                      if (raw.isEmpty && filePath.isNotEmpty) {
+                        raw = await File(filePath).readAsString();
+                      }
+                      if (raw.isEmpty) {
+                        throw const FormatException(
+                          'Vui lòng nhập đường dẫn .json hoặc dán nội dung JSON.',
+                        );
+                      }
+                      final msg = await c.importBackupJson(raw);
+                      if (!ctx.mounted) return;
+                      Navigator.of(ctx).pop();
+                      if (context.mounted) {
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          SnackBar(
+                            content: Text(
+                              msg,
+                              style: const TextStyle(fontSize: 12),
+                            ),
+                            duration: const Duration(seconds: 3),
+                          ),
+                        );
+                      }
+                    } catch (e) {
+                      if (!ctx.mounted) return;
+                      setState(() {
+                        restoring = false;
+                        errorMsg = 'Lỗi khôi phục: $e';
+                      });
+                    }
+                  },
+            style: FilledButton.styleFrom(
+              backgroundColor: p.accent,
+              foregroundColor: p.onAccent,
+            ),
+            child: Text(restoring ? 'Đang khôi phục...' : 'Khôi phục ngay'),
+          ),
+        ],
+      ),
+    ),
+  );
+  jsonCtrl.dispose();
+  pathCtrl.dispose();
 }

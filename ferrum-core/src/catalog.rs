@@ -131,162 +131,10 @@ pub fn parse_catalog_json(raw: &str) -> Option<CatalogOverviewDto> {
 }
 
 pub fn fallback_catalog_overview() -> CatalogOverviewDto {
-    let albums = vec![
-        CatalogAlbumDto {
-            id: "cat_alb_mong_mo".to_string(),
-            title: "Mộng Mơ".to_string(),
-            artist: "Minh Anh".to_string(),
-            release_year: Some(2026),
-            cover_url: None,
-            description: "Ballad & Indie".to_string(),
-            track_count: 4,
-        },
-        CatalogAlbumDto {
-            id: "cat_alb_sg2am".to_string(),
-            title: "Sài Gòn 2AM".to_string(),
-            artist: "Neon Lofi".to_string(),
-            release_year: Some(2026),
-            cover_url: None,
-            description: "Lo-Fi & Chill".to_string(),
-            track_count: 2,
-        },
-        CatalogAlbumDto {
-            id: "cat_alb_may_troi".to_string(),
-            title: "Mây Trôi".to_string(),
-            artist: "Mây Lang Thang".to_string(),
-            release_year: Some(2025),
-            cover_url: None,
-            description: "Acoustic & Chill".to_string(),
-            track_count: 2,
-        },
-        CatalogAlbumDto {
-            id: "cat_alb_tam_su".to_string(),
-            title: "Tâm Sự Tuổi 20".to_string(),
-            artist: "Bảo Trâm".to_string(),
-            release_year: Some(2026),
-            cover_url: None,
-            description: "Indie Pop".to_string(),
-            track_count: 2,
-        },
-    ];
-
-    let tracks = vec![
-        TrackItem {
-            id: "cat_t1".to_string(),
-            title: "Mộng Mơ".to_string(),
-            artist: "Minh Anh".to_string(),
-            album: "Mộng Mơ".to_string(),
-            duration_secs: 214,
-            path_or_url: "https://api.audius.co/v1/tracks/D7KyD/stream?app_name=Spytify".to_string(),
-            cover_art: None,
-            source: TrackSource::Catalog,
-            file_size_bytes: None,
-        },
-        TrackItem {
-            id: "cat_t2".to_string(),
-            title: "Gió Mùa Về".to_string(),
-            artist: "Minh Anh".to_string(),
-            album: "Mộng Mơ".to_string(),
-            duration_secs: 198,
-            path_or_url: "https://api.audius.co/v1/tracks/D7KyD/stream?app_name=Spytify".to_string(),
-            cover_art: None,
-            source: TrackSource::Catalog,
-            file_size_bytes: None,
-        },
-        TrackItem {
-            id: "cat_t3".to_string(),
-            title: "Mùa Hè Cũ".to_string(),
-            artist: "Minh Anh".to_string(),
-            album: "Mộng Mơ".to_string(),
-            duration_secs: 205,
-            path_or_url: "https://api.audius.co/v1/tracks/D7KyD/stream?app_name=Spytify".to_string(),
-            cover_art: None,
-            source: TrackSource::Catalog,
-            file_size_bytes: None,
-        },
-        TrackItem {
-            id: "cat_t4".to_string(),
-            title: "Đêm Nay".to_string(),
-            artist: "Minh Anh".to_string(),
-            album: "Mộng Mơ".to_string(),
-            duration_secs: 187,
-            path_or_url: "https://api.audius.co/v1/tracks/D7KyD/stream?app_name=Spytify".to_string(),
-            cover_art: None,
-            source: TrackSource::Catalog,
-            file_size_bytes: None,
-        },
-        TrackItem {
-            id: "cat_t5".to_string(),
-            title: "Sài Gòn 2AM".to_string(),
-            artist: "Neon Lofi".to_string(),
-            album: "Sài Gòn 2AM".to_string(),
-            duration_secs: 210,
-            path_or_url: "https://api.audius.co/v1/tracks/D7KyD/stream?app_name=Spytify".to_string(),
-            cover_art: None,
-            source: TrackSource::Catalog,
-            file_size_bytes: None,
-        },
-        TrackItem {
-            id: "cat_t6".to_string(),
-            title: "Chuyến Xe Cuối".to_string(),
-            artist: "Neon Lofi".to_string(),
-            album: "Sài Gòn 2AM".to_string(),
-            duration_secs: 193,
-            path_or_url: "https://api.audius.co/v1/tracks/D7KyD/stream?app_name=Spytify".to_string(),
-            cover_art: None,
-            source: TrackSource::Catalog,
-            file_size_bytes: None,
-        },
-        TrackItem {
-            id: "cat_t7".to_string(),
-            title: "Mây Trôi".to_string(),
-            artist: "Mây Lang Thang".to_string(),
-            album: "Mây Trôi".to_string(),
-            duration_secs: 202,
-            path_or_url: "https://api.audius.co/v1/tracks/D7KyD/stream?app_name=Spytify".to_string(),
-            cover_art: None,
-            source: TrackSource::Catalog,
-            file_size_bytes: None,
-        },
-        TrackItem {
-            id: "cat_t8".to_string(),
-            title: "Nắng Sớm".to_string(),
-            artist: "Mây Lang Thang".to_string(),
-            album: "Mây Trôi".to_string(),
-            duration_secs: 176,
-            path_or_url: "https://api.audius.co/v1/tracks/D7KyD/stream?app_name=Spytify".to_string(),
-            cover_art: None,
-            source: TrackSource::Catalog,
-            file_size_bytes: None,
-        },
-        TrackItem {
-            id: "cat_t9".to_string(),
-            title: "Tâm Sự Tuổi 20".to_string(),
-            artist: "Bảo Trâm".to_string(),
-            album: "Tâm Sự Tuổi 20".to_string(),
-            duration_secs: 221,
-            path_or_url: "https://api.audius.co/v1/tracks/D7KyD/stream?app_name=Spytify".to_string(),
-            cover_art: None,
-            source: TrackSource::Catalog,
-            file_size_bytes: None,
-        },
-        TrackItem {
-            id: "cat_t10".to_string(),
-            title: "Thanh Xuân".to_string(),
-            artist: "Bảo Trâm".to_string(),
-            album: "Tâm Sự Tuổi 20".to_string(),
-            duration_secs: 184,
-            path_or_url: "https://api.audius.co/v1/tracks/D7KyD/stream?app_name=Spytify".to_string(),
-            cover_art: None,
-            source: TrackSource::Catalog,
-            file_size_bytes: None,
-        },
-    ];
-
     CatalogOverviewDto {
-        artists_count: 4,
-        albums,
-        tracks,
+        artists_count: 0,
+        albums: Vec::new(),
+        tracks: Vec::new(),
     }
 }
 
@@ -333,13 +181,8 @@ mod tests {
     #[test]
     fn fallback_matches_reference_catalog() {
         let overview = fallback_catalog_overview();
-        assert_eq!(overview.artists_count, 4);
-        assert_eq!(overview.albums.len(), 4);
-        assert_eq!(overview.tracks.len(), 10);
-        assert_eq!(overview.albums[0].title, "Mộng Mơ");
-        assert_eq!(overview.albums[0].artist, "Minh Anh");
-        assert_eq!(overview.albums[3].title, "Tâm Sự Tuổi 20");
-        assert_eq!(overview.albums[3].artist, "Bảo Trâm");
-        assert!(overview.tracks.iter().all(|t| t.source == TrackSource::Catalog));
+        assert_eq!(overview.artists_count, 0);
+        assert!(overview.albums.is_empty());
+        assert!(overview.tracks.is_empty());
     }
 }

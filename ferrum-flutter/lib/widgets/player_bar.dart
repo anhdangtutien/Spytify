@@ -1,15 +1,15 @@
 import 'dart:async';
+import 'dart:ui' as ui;
 
 import 'package:material_ui/material_ui.dart';
+import 'package:spytify_ferrum/screens/library_screen.dart';
 import 'package:spytify_ferrum/src/rust/models.dart';
 import 'package:spytify_ferrum/state/ferrum_controller.dart';
 import 'package:spytify_ferrum/theme/spytify_theme.dart';
 import 'package:spytify_ferrum/widgets/download_options_modal.dart';
 import 'package:spytify_ferrum/widgets/equalizer_modal.dart';
-import 'package:spytify_ferrum/widgets/karaoke_modal.dart';
 import 'package:spytify_ferrum/widgets/queue_modal.dart';
 import 'package:spytify_ferrum/widgets/spy_icon.dart';
-import 'package:spytify_ferrum/widgets/theater_modal.dart';
 import 'package:spytify_ferrum/widgets/track_table.dart';
 
 class PlayerBar extends StatefulWidget {
@@ -39,12 +39,12 @@ class _PlayerBarState extends State<PlayerBar> {
   }
 
   String _sourceLabel(String raw) {
-    return switch (raw) {
-      'youtube' => 'YT STREAM',
-      'audius' => '320K',
-      'soundcloud' => 'SC',
-      'local' => 'LOCAL',
-      'catalog' => 'ARTIST',
+    return switch (raw.toLowerCase()) {
+      'youtube' => 'YOUTUBE',
+      'audius' => 'AUDIUS',
+      'soundcloud' => 'SOUNDCLOUD',
+      'local' => 'LOSSLESS',
+      'catalog' => 'SPYTIFY',
       _ => raw.toUpperCase(),
     };
   }
@@ -376,24 +376,42 @@ class _PlayerBarState extends State<PlayerBar> {
                         ),
                         if (snap.source.isNotEmpty) ...[
                           const SizedBox(width: 6),
-                          Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 7,
-                              vertical: 2,
-                            ),
-                            decoration: BoxDecoration(
-                              color: p.accent.withValues(alpha: 0.16),
+                          Tooltip(
+                            message: 'Phát chế độ Rạp hát (3 chế độ phóng to)',
+                            child: InkWell(
+                              onTap: controller.toggleMiniTheatre,
                               borderRadius: BorderRadius.circular(6),
-                              border: Border.all(
-                                color: p.accent.withValues(alpha: 0.45),
-                              ),
-                            ),
-                            child: Text(
-                              _sourceLabel(snap.source),
-                              style: TextStyle(
-                                fontSize: 9.5,
-                                fontWeight: FontWeight.w700,
-                                color: p.accent,
+                              child: Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 7,
+                                  vertical: 2,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: p.accent.withValues(alpha: 0.16),
+                                  borderRadius: BorderRadius.circular(6),
+                                  border: Border.all(
+                                    color: p.accent.withValues(alpha: 0.45),
+                                  ),
+                                ),
+                                child: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Icon(
+                                      Icons.live_tv_rounded,
+                                      size: 11,
+                                      color: p.accent,
+                                    ),
+                                    const SizedBox(width: 4),
+                                    Text(
+                                      _sourceLabel(snap.source),
+                                      style: TextStyle(
+                                        fontSize: 9.5,
+                                        fontWeight: FontWeight.w700,
+                                        color: p.accent,
+                                      ),
+                                    ),
+                                  ],
+                                ),
                               ),
                             ),
                           ),
@@ -433,7 +451,7 @@ class _PlayerBarState extends State<PlayerBar> {
       );
     }
 
-    return Container(
+    final barBody = Container(
       height: 52,
       decoration: BoxDecoration(
         color: p.chrome,
@@ -541,12 +559,36 @@ class _PlayerBarState extends State<PlayerBar> {
                                 style: IconButton.styleFrom(
                                   tapTargetSize:
                                       MaterialTapTargetSize.shrinkWrap,
-                                  minimumSize: const Size(26, 26),
+                                  minimumSize: const Size(28, 28),
                                   padding: EdgeInsets.zero,
                                 ),
                                 icon: Icon(
                                   Icons.download_rounded,
-                                  size: 15,
+                                  size: 16,
+                                  color: p.textMuted,
+                                ),
+                              ),
+                              IconButton(
+                                tooltip: 'Thêm vào Album',
+                                onPressed: () {
+                                  final item = currentTrackItem();
+                                  if (item != null) {
+                                    showAddToAlbumDialog(
+                                      context,
+                                      controller,
+                                      item,
+                                    );
+                                  }
+                                },
+                                style: IconButton.styleFrom(
+                                  tapTargetSize:
+                                      MaterialTapTargetSize.shrinkWrap,
+                                  minimumSize: const Size(28, 28),
+                                  padding: EdgeInsets.zero,
+                                ),
+                                icon: Icon(
+                                  Icons.create_new_folder_outlined,
+                                  size: 16,
                                   color: p.textMuted,
                                 ),
                               ),
@@ -563,7 +605,7 @@ class _PlayerBarState extends State<PlayerBar> {
                         palette: p,
                         tooltip: 'Trộn bài',
                         icon: 'shuffle',
-                        size: 14,
+                        size: 15,
                         color: snap.shuffle ? p.accent : p.textMuted,
                         onPressed: controller.toggleShuffle,
                       ),
@@ -571,7 +613,7 @@ class _PlayerBarState extends State<PlayerBar> {
                         palette: p,
                         tooltip: 'Bài trước',
                         icon: 'skip-back',
-                        size: 16,
+                        size: 17,
                         onPressed: snap.queueLen > 1
                             ? controller.prevTrack
                             : null,
@@ -609,7 +651,7 @@ class _PlayerBarState extends State<PlayerBar> {
                         icon: snap.repeatMode == 'one'
                             ? 'repeat-one'
                             : 'repeat',
-                        size: 14,
+                        size: 15,
                         color: snap.repeatMode == 'off'
                             ? p.textMuted
                             : p.accent,
@@ -697,8 +739,10 @@ class _PlayerBarState extends State<PlayerBar> {
                             tooltip: 'Lời bài hát & Karaoke',
                             icon: 'lyrics',
                             size: 16,
-                            onPressed: () =>
-                                showKaraokeModal(context, controller),
+                            color: controller.karaokeOpen
+                                ? p.accent
+                                : p.textSecondary,
+                            onPressed: controller.toggleKaraokeOverlay,
                           ),
                           _playerIconButton(
                             palette: p,
@@ -709,7 +753,7 @@ class _PlayerBarState extends State<PlayerBar> {
                                 showQueueModal(context, controller),
                           ),
                           IconButton(
-                            tooltip: 'Mini Player nổi (Luôn ghim trên cùng màn hình)',
+                            tooltip: 'Mini Player nổi',
                             onPressed: controller.toggleFloatingMiniPlayer,
                             iconSize: 16,
                             padding: EdgeInsets.zero,
@@ -717,32 +761,59 @@ class _PlayerBarState extends State<PlayerBar> {
                               minWidth: 30,
                               minHeight: 30,
                             ),
-                            color: p.textSecondary,
+                            color: controller.floatingMiniPlayer
+                                ? p.accent
+                                : p.textSecondary,
                             icon: const Icon(
                               Icons.picture_in_picture_alt_rounded,
                             ),
                           ),
-                          IconButton(
-                            tooltip: 'Chế độ Rạp hát (Theater)',
-                            onPressed: () =>
-                                showTheaterModal(context, controller),
-                            iconSize: 16,
-                            padding: EdgeInsets.zero,
-                            constraints: const BoxConstraints(
-                              minWidth: 30,
-                              minHeight: 30,
+                          if (snap.hasTrack && snap.source.isNotEmpty) ...[
+                            const SizedBox(width: 4),
+                            Tooltip(
+                              message: 'Phát chế độ Rạp hát (3 chế độ phóng to)',
+                              child: InkWell(
+                                onTap: controller.toggleMiniTheatre,
+                                borderRadius: BorderRadius.circular(6),
+                                child: Container(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 8,
+                                    vertical: 4,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: controller.miniTheatreOpen
+                                        ? p.accent.withValues(alpha: 0.24)
+                                        : p.accent.withValues(alpha: 0.14),
+                                    borderRadius: BorderRadius.circular(6),
+                                    border: Border.all(
+                                      color: p.accent.withValues(alpha: 0.48),
+                                    ),
+                                  ),
+                                  child: Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      Icon(
+                                        Icons.live_tv_rounded,
+                                        size: 12,
+                                        color: p.accent,
+                                      ),
+                                      const SizedBox(width: 5),
+                                      Text(
+                                        _sourceLabel(snap.source),
+                                        style: TextStyle(
+                                          fontSize: 10,
+                                          fontWeight: FontWeight.w800,
+                                          letterSpacing: 0.4,
+                                          color: p.accent,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ),
                             ),
-                            color: p.textSecondary,
-                            icon: const Icon(Icons.open_in_full_rounded),
-                          ),
-                          _playerIconButton(
-                            palette: p,
-                            tooltip: 'Thu gọn Mini Player',
-                            icon: 'mini-player',
-                            size: 16,
-                            onPressed: controller.toggleMiniPlayerMode,
-                          ),
-                          const SizedBox(width: 2),
+                          ],
+                          const SizedBox(width: 4),
                           _playerIconButton(
                             palette: p,
                             tooltip: snap.volume <= 0.01
@@ -779,6 +850,13 @@ class _PlayerBarState extends State<PlayerBar> {
             ),
           ),
         ],
+      ),
+    );
+    if (!p.isGlass) return barBody;
+    return ClipRect(
+      child: BackdropFilter(
+        filter: ui.ImageFilter.blur(sigmaX: 20, sigmaY: 20),
+        child: barBody,
       ),
     );
   }

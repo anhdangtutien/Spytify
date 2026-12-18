@@ -17,6 +17,8 @@ pub struct AppSettingsDto {
     pub discord_rpc_enabled: bool,
     pub discord_client_id: String,
     pub visualizer_style: String,
+    pub minimize_to_tray: bool,
+    pub launch_at_startup: bool,
 }
 
 impl Default for AppSettingsDto {
@@ -33,6 +35,8 @@ impl Default for AppSettingsDto {
             discord_rpc_enabled: false,
             discord_client_id: "1324567890123456789".to_string(),
             visualizer_style: "bars".to_string(),
+            minimize_to_tray: false,
+            launch_at_startup: false,
         }
     }
 }

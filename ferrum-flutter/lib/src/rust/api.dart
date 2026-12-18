@@ -4,6 +4,7 @@
 // ignore_for_file: invalid_use_of_internal_member, unused_import, unnecessary_import
 
 import 'audio_engine.dart';
+import 'backend_api.dart';
 import 'catalog.dart';
 import 'cloud_auth.dart';
 import 'frb_generated.dart';
@@ -15,6 +16,7 @@ import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
 import 'playback_extras.dart';
 import 'playlist_import.dart';
+import 'r2_storage.dart';
 import 'remote_server.dart';
 import 'settings_store.dart';
 import 'spyjam.dart';
@@ -372,6 +374,59 @@ Future<void> remoteStop() => RustLib.instance.api.crateApiRemoteStop();
 
 Future<RemoteServerInfoDto> remoteStatus() =>
     RustLib.instance.api.crateApiRemoteStatus();
+
+Future<R2UploadResultDto> r2UploadImage({
+  required String folder,
+  required String scope,
+  required String filePath,
+}) => RustLib.instance.api.crateApiR2UploadImage(
+  folder: folder,
+  scope: scope,
+  filePath: filePath,
+);
+
+Future<R2UploadResultDto> r2UploadFile({
+  required String scope,
+  required String filePath,
+}) =>
+    RustLib.instance.api.crateApiR2UploadFile(scope: scope, filePath: filePath);
+
+Future<AuthSessionDto> authSignInGoogle() =>
+    RustLib.instance.api.crateApiAuthSignInGoogle();
+
+Future<void> authSendOtp({required String email, required bool createUser}) =>
+    RustLib.instance.api.crateApiAuthSendOtp(
+      email: email,
+      createUser: createUser,
+    );
+
+Future<LiveKitJoinInfoDto> livekitFetchRoomToken({
+  required String roomName,
+  String? serverId,
+  required String participantName,
+}) => RustLib.instance.api.crateApiLivekitFetchRoomToken(
+  roomName: roomName,
+  serverId: serverId,
+  participantName: participantName,
+);
+
+Future<CloudLibrarySyncDto> librarySyncCloud() =>
+    RustLib.instance.api.crateApiLibrarySyncCloud();
+
+Future<String> supportSubmitTicket({
+  required String email,
+  required String category,
+  required String title,
+  required String description,
+}) => RustLib.instance.api.crateApiSupportSubmitTicket(
+  email: email,
+  category: category,
+  title: title,
+  description: description,
+);
+
+Future<String> adminFetchConfigJson() =>
+    RustLib.instance.api.crateApiAdminFetchConfigJson();
 
 class ClientAttestation {
   final String timestamp;

@@ -8,6 +8,7 @@ Future<void> showAuthModal(
 ) async {
   await showDialog<void>(
     context: context,
+    barrierColor: Colors.black.withValues(alpha: 0.72),
     builder: (ctx) => _AuthDialog(controller: controller),
   );
 }
@@ -33,7 +34,7 @@ class _AuthDialogState extends State<_AuthDialog> {
   bool _rememberDevice = false;
   int _accountMode = 1; // 0: Tài khoản trên máy, 1: Tài khoản khác
 
-  void _sendResetLink() {
+  Future<void> _sendResetLink() async {
     final target = _emailCtrl.text.trim();
     if (target.isEmpty) {
       setState(() {
@@ -42,9 +43,15 @@ class _AuthDialogState extends State<_AuthDialog> {
       });
       return;
     }
+    final ok = target.contains('@')
+        ? await widget.controller.sendOtpEmail(target, createUser: false)
+        : true;
+    if (!mounted) return;
     setState(() {
-      _forgotError = null;
-      _resetSent = true;
+      _forgotError = ok
+          ? null
+          : (widget.controller.statusNotice ?? 'Không gửi được email OTP.');
+      _resetSent = ok;
     });
   }
 
@@ -83,10 +90,10 @@ class _AuthDialogState extends State<_AuthDialog> {
         final savedCount = c.authSession.authenticated ? 1 : 0;
 
         return Dialog(
-          backgroundColor: p.surface,
+          backgroundColor: p.dialogSurface,
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(18),
-            side: BorderSide(color: p.border),
+            side: BorderSide(color: p.borderStrong),
           ),
           child: ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 440),
@@ -248,17 +255,14 @@ class _AuthDialogState extends State<_AuthDialog> {
                     width: double.infinity,
                     height: 40,
                     child: FilledButton(
-                      onPressed: () {
-                        ScaffoldMessenger.of(context).showSnackBar(
-                          const SnackBar(
-                            content: Text(
-                              'Google OAuth đang đồng bộ qua Spytify Cloud DPAPI — dùng Email & Mật khẩu bên dưới nếu ngoại tuyến.',
-                              style: TextStyle(fontSize: 12),
-                            ),
-                            duration: Duration(seconds: 2),
-                          ),
-                        );
-                      },
+                      onPressed: c.googleAuthPending
+                          ? null
+                          : () async {
+                              final ok = await c.signInWithGoogle();
+                              if (ok && context.mounted) {
+                                Navigator.of(context).pop();
+                              }
+                            },
                       style: FilledButton.styleFrom(
                         backgroundColor: p.isLight
                             ? const Color(0xFF111827)
@@ -270,17 +274,28 @@ class _AuthDialogState extends State<_AuthDialog> {
                           borderRadius: BorderRadius.circular(10),
                         ),
                       ),
-                      child: const Row(
+                      child: Row(
                         mainAxisAlignment: MainAxisAlignment.center,
                         children: [
-                          Icon(Icons.g_mobiledata_rounded, size: 22),
-                          SizedBox(width: 6),
+                          if (c.googleAuthPending) ...[
+                            const SizedBox(
+                              width: 14,
+                              height: 14,
+                              child: CircularProgressIndicator(strokeWidth: 2),
+                            ),
+                            const SizedBox(width: 8),
+                          ] else ...[
+                            const Icon(Icons.g_mobiledata_rounded, size: 22),
+                            const SizedBox(width: 6),
+                          ],
                           Flexible(
                             child: Text(
-                              'Đăng nhập với tài khoản Google',
+                              c.googleAuthPending
+                                  ? 'Đang chờ Google OAuth...'
+                                  : 'Đăng nhập với tài khoản Google',
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
-                              style: TextStyle(
+                              style: const TextStyle(
                                 fontSize: 12.5,
                                 fontWeight: FontWeight.w700,
                               ),
@@ -624,7 +639,7 @@ class _AuthDialogState extends State<_AuthDialog> {
                               const SizedBox(width: 8),
                               Expanded(
                                 child: Text(
-                                  'Lưu mật khẩu trên thiết bị này (DPAPI)',
+                                  'Lưu mật khẩu trên thiết bị này',
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
                                   style: TextStyle(
@@ -709,31 +724,6 @@ class _AuthDialogState extends State<_AuthDialog> {
                     ),
                   ),
                   const SizedBox(height: 10),
-                  SizedBox(
-                    width: double.infinity,
-                    child: OutlinedButton.icon(
-                      onPressed: () {
-                        c.signInLocalDemo();
-                        Navigator.of(context).pop();
-                      },
-                      style: OutlinedButton.styleFrom(
-                        foregroundColor: p.accent,
-                        side: BorderSide(color: p.accent.withValues(alpha: 0.4)),
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(10),
-                        ),
-                      ),
-                      icon: const Icon(Icons.bolt_rounded, size: 15),
-                      label: const Text(
-                        'Dùng tài khoản Demo cục bộ (@minhanh)',
-                        style: TextStyle(
-                          fontSize: 12,
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
-                    ),
-                  ),
-                  const SizedBox(height: 8),
                   SizedBox(
                     width: double.infinity,
                     child: OutlinedButton.icon(

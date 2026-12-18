@@ -335,14 +335,20 @@ class _CreateServerDialogState extends State<_CreateServerDialog> {
                           SizedBox(
                             height: 34,
                             child: FilledButton(
-                              onPressed: () {
-                                if (_joinCtrl.text.trim().isEmpty) {
+                              onPressed: () async {
+                                final link = _joinCtrl.text.trim();
+                                if (link.isEmpty) {
                                   _snack('Hãy dán link mời để tham gia.');
                                   return;
                                 }
-                                _snack(
-                                  'Cần backend SpyJam để tham gia bằng link mời.',
-                                );
+                                final ok = await widget.controller
+                                    .joinSpyJamByInvite(link);
+                                if (!context.mounted) return;
+                                if (ok) {
+                                  Navigator.of(context).pop();
+                                } else {
+                                  _snack('Link mời không hợp lệ.');
+                                }
                               },
                               style: FilledButton.styleFrom(
                                 backgroundColor:
@@ -894,14 +900,45 @@ class _ServerSettingsDialogState extends State<_ServerSettingsDialog> {
   late final TextEditingController _accentCtrl;
   final TextEditingController _newTagCtrl = TextEditingController();
   int _tab = 0;
+  final ScrollController _serverScrollController = ScrollController();
+  final GlobalKey _serverViewportKey = GlobalKey();
+  bool _isProgrammaticServerScroll = false;
   final List<GlobalKey> _serverSectionKeys = List.generate(
     5,
     (_) => GlobalKey(),
   );
   int _logoIndex = 0;
 
+  void _onServerScroll() {
+    if (_isProgrammaticServerScroll ||
+        !mounted ||
+        !_serverScrollController.hasClients) {
+      return;
+    }
+    final pos = _serverScrollController.position;
+    if (pos.maxScrollExtent > 0 && pos.pixels >= pos.maxScrollExtent - 24) {
+      if (_tab != 4) setState(() => _tab = 4);
+      return;
+    }
+    final viewportBox =
+        _serverViewportKey.currentContext?.findRenderObject() as RenderBox?;
+    if (viewportBox == null || !viewportBox.attached) return;
+    final viewportTop = viewportBox.localToGlobal(Offset.zero).dy;
+
+    var active = 0;
+    for (var i = 0; i < _serverSectionKeys.length; i++) {
+      final box =
+          _serverSectionKeys[i].currentContext?.findRenderObject() as RenderBox?;
+      if (box == null || !box.attached) continue;
+      final dy = box.localToGlobal(Offset.zero).dy - viewportTop;
+      if (dy <= 120) active = i;
+    }
+    if (active != _tab) setState(() => _tab = active);
+  }
+
   void _jumpToServerSection(int idx) {
     setState(() => _tab = idx);
+    _isProgrammaticServerScroll = true;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       final ctx = _serverSectionKeys[idx].currentContext;
       if (ctx != null) {
@@ -910,7 +947,11 @@ class _ServerSettingsDialogState extends State<_ServerSettingsDialog> {
           duration: const Duration(milliseconds: 220),
           curve: Curves.easeOutCubic,
           alignment: 0.02,
-        );
+        ).whenComplete(() {
+          if (mounted) _isProgrammaticServerScroll = false;
+        });
+      } else {
+        _isProgrammaticServerScroll = false;
       }
     });
   }
@@ -946,10 +987,13 @@ class _ServerSettingsDialogState extends State<_ServerSettingsDialog> {
     _allowInvites = c.spyServerAllowInvites[id] ?? true;
     final logoIdx = _logoChoices.indexOf(widget.server.iconText);
     _logoIndex = logoIdx >= 0 ? logoIdx : 0;
+    _serverScrollController.addListener(_onServerScroll);
   }
 
   @override
   void dispose() {
+    _serverScrollController.removeListener(_onServerScroll);
+    _serverScrollController.dispose();
     _nameCtrl.dispose();
     _descCtrl.dispose();
     _nickCtrl.dispose();
@@ -1073,16 +1117,15 @@ class _ServerSettingsDialogState extends State<_ServerSettingsDialog> {
                         ),
                       ),
                       OutlinedButton(
-                        onPressed: () =>
-                            ScaffoldMessenger.of(context).showSnackBar(
-                              const SnackBar(
-                                content: Text(
-                                  'Tải logo riêng cần backend SpyJam.',
-                                  style: TextStyle(fontSize: 12),
-                                ),
-                                duration: Duration(seconds: 2),
-                              ),
-                            ),
+                        onPressed: () async {
+                          final img = await Win32Bridge.pickImageFile();
+                          if (!context.mounted) return;
+                          _toast(
+                            img != null
+                                ? 'Đã chọn ảnh logo: $img'
+                                : 'Chưa chọn tệp ảnh nào.',
+                          );
+                        },
                         style: OutlinedButton.styleFrom(
                           foregroundColor: p.textPrimary,
                           side: BorderSide(color: p.border),
@@ -2146,6 +2189,8 @@ class _ServerSettingsDialogState extends State<_ServerSettingsDialog> {
                   ),
                   Expanded(
                     child: SingleChildScrollView(
+                      key: _serverViewportKey,
+                      controller: _serverScrollController,
                       padding: const EdgeInsets.fromLTRB(20, 16, 20, 20),
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -2808,10 +2853,54 @@ class _VoiceVideoSettingsDialog extends StatefulWidget {
 
 class _VoiceVideoSettingsDialogState extends State<_VoiceVideoSettingsDialog> {
   int _tab = 0; // 0: Microphone, 1: Loa & Tai nghe, 2: Lọc tạp âm, 3: Chia sẻ màn hình
+  final ScrollController _voiceScrollController = ScrollController();
+  final GlobalKey _voiceViewportKey = GlobalKey();
+  bool _isProgrammaticVoiceScroll = false;
   final List<GlobalKey> _voiceSectionKeys = List.generate(4, (_) => GlobalKey());
+
+  @override
+  void initState() {
+    super.initState();
+    _voiceScrollController.addListener(_onVoiceScroll);
+  }
+
+  @override
+  void dispose() {
+    _voiceScrollController.removeListener(_onVoiceScroll);
+    _voiceScrollController.dispose();
+    super.dispose();
+  }
+
+  void _onVoiceScroll() {
+    if (_isProgrammaticVoiceScroll ||
+        !mounted ||
+        !_voiceScrollController.hasClients) {
+      return;
+    }
+    final pos = _voiceScrollController.position;
+    if (pos.maxScrollExtent > 0 && pos.pixels >= pos.maxScrollExtent - 24) {
+      if (_tab != 3) setState(() => _tab = 3);
+      return;
+    }
+    final viewportBox =
+        _voiceViewportKey.currentContext?.findRenderObject() as RenderBox?;
+    if (viewportBox == null || !viewportBox.attached) return;
+    final viewportTop = viewportBox.localToGlobal(Offset.zero).dy;
+
+    var active = 0;
+    for (var i = 0; i < _voiceSectionKeys.length; i++) {
+      final box =
+          _voiceSectionKeys[i].currentContext?.findRenderObject() as RenderBox?;
+      if (box == null || !box.attached) continue;
+      final dy = box.localToGlobal(Offset.zero).dy - viewportTop;
+      if (dy <= 120) active = i;
+    }
+    if (active != _tab) setState(() => _tab = active);
+  }
 
   void _jumpToVoiceSection(int idx) {
     setState(() => _tab = idx);
+    _isProgrammaticVoiceScroll = true;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       final ctx = _voiceSectionKeys[idx].currentContext;
       if (ctx != null) {
@@ -2820,7 +2909,11 @@ class _VoiceVideoSettingsDialogState extends State<_VoiceVideoSettingsDialog> {
           duration: const Duration(milliseconds: 220),
           curve: Curves.easeOutCubic,
           alignment: 0.02,
-        );
+        ).whenComplete(() {
+          if (mounted) _isProgrammaticVoiceScroll = false;
+        });
+      } else {
+        _isProgrammaticVoiceScroll = false;
       }
     });
   }
@@ -2992,6 +3085,8 @@ class _VoiceVideoSettingsDialogState extends State<_VoiceVideoSettingsDialog> {
                   ),
                   Expanded(
                     child: SingleChildScrollView(
+                      key: _voiceViewportKey,
+                      controller: _voiceScrollController,
                       padding: const EdgeInsets.all(18),
                       child: _buildVoiceTabContent(p),
                     ),

@@ -1,9 +1,10 @@
 use crate::cloud_auth::load_access_token;
-use crate::env_config::{supabase_anon_key, supabase_url};
+use crate::env_config::{api_origin, supabase_anon_key, supabase_url};
+use crate::security::sign_client_attestation_with_secret;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
-use std::time::Duration;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 pub const MESSAGE_ENVELOPE_V2_PREFIX: &str = "\u{001f}spytify-msg-v2:";
 pub const MAX_REACTION_EMOJIS: usize = 12;
@@ -14,6 +15,9 @@ pub struct SpyJamServerDto {
     pub id: String,
     pub name: String,
     pub icon_text: String,
+    pub icon_url: Option<String>,
+    pub description: Option<String>,
+    pub accent_color: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -35,6 +39,7 @@ pub struct SpyJamMessageDto {
     pub reactions: Vec<String>,
     pub shared_album_title: Option<String>,
     pub shared_album_count: u32,
+    pub image_url: Option<String>,
     pub created_at: String,
 }
 
@@ -108,6 +113,7 @@ pub fn decode_message_envelope_v2(raw: &str) -> SpyJamMessageDto {
         reactions: Vec::new(),
         shared_album_title: None,
         shared_album_count: 0,
+        image_url: None,
         created_at: String::new(),
     };
 
@@ -149,114 +155,280 @@ pub fn decode_message_envelope_v2(raw: &str) -> SpyJamMessageDto {
     out
 }
 
-pub async fn fetch_spyjam_servers() -> Result<Vec<SpyJamServerDto>, String> {
-    let Some((token, _, _)) = load_access_token() else {
-        return Ok(default_servers());
+fn parse_server_data_value(row: &Value) -> Option<Value> {
+    let raw = row.get("server_data")?;
+    if raw.is_object() {
+        Some(raw.clone())
+    } else if let Some(s) = raw.as_str() {
+        serde_json::from_str::<Value>(s).ok()
+    } else {
+        None
+    }
+}
+
+fn value_contains_str(arr: Option<&Value>, needle: &str) -> bool {
+    arr.and_then(|v| v.as_array())
+        .map(|items| {
+            items
+                .iter()
+                .any(|item| item.as_str().map(|s| s == needle).unwrap_or(false))
+        })
+        .unwrap_or(false)
+}
+
+fn parse_server_row(row: &Value, current_user_id: Option<&str>) -> Option<SpyJamServerDto> {
+    if row.get("deleted").and_then(|v| v.as_bool()).unwrap_or(false) {
+        return None;
+    }
+    let data = parse_server_data_value(row)?;
+    if data.get("deleted").and_then(|v| v.as_bool()).unwrap_or(false) {
+        return None;
+    }
+
+    let id = data
+        .get("id")
+        .and_then(|v| v.as_str())
+        .or_else(|| row.get("id").and_then(|v| v.as_str()))?
+        .trim()
+        .to_string();
+    if id.is_empty() || id == "srv_none" {
+        return None;
+    }
+
+    let is_official = data
+        .get("is_official")
+        .and_then(|v| v.as_bool())
+        .unwrap_or(false);
+    let owner_id = data
+        .get("owner_id")
+        .and_then(|v| v.as_str())
+        .or_else(|| row.get("owner_id").and_then(|v| v.as_str()))
+        .unwrap_or("")
+        .trim();
+
+    if let Some(uid) = current_user_id.filter(|s| !s.trim().is_empty()) {
+        let is_kicked = value_contains_str(data.get("kicked_ids"), uid);
+        if is_kicked && owner_id != uid {
+            return None;
+        }
+        let is_owner = owner_id == uid;
+        let is_member = value_contains_str(data.get("member_ids"), uid)
+            || value_contains_str(data.get("members"), uid);
+        let is_mod = value_contains_str(data.get("moderator_ids"), uid);
+        if !is_official && !is_owner && !is_member && !is_mod {
+            return None;
+        }
+    } else if !is_official {
+        return None;
+    }
+
+    let name = data
+        .get("name")
+        .and_then(|v| v.as_str())
+        .unwrap_or("SpyJam Server")
+        .trim()
+        .to_string();
+    if name.is_empty() {
+        return None;
+    }
+
+    let raw_icon_url = data
+        .get("icon_url")
+        .or_else(|| data.get("iconUrl"))
+        .and_then(|v| v.as_str())
+        .map(str::trim)
+        .filter(|s| s.starts_with("http://") || s.starts_with("https://"))
+        .map(str::to_string);
+    let raw_icon = data
+        .get("icon")
+        .and_then(|v| v.as_str())
+        .map(str::trim)
+        .unwrap_or("");
+    let icon_url = raw_icon_url.or_else(|| {
+        if raw_icon.starts_with("http://") || raw_icon.starts_with("https://") {
+            Some(raw_icon.to_string())
+        } else {
+            None
+        }
+    });
+    let fallback_initials = name.chars().take(2).collect::<String>().to_uppercase();
+    let icon_text = if !raw_icon.is_empty()
+        && !raw_icon.starts_with("http://")
+        && !raw_icon.starts_with("https://")
+    {
+        raw_icon.to_string()
+    } else {
+        fallback_initials
     };
+
+    let description = data
+        .get("description")
+        .and_then(|v| v.as_str())
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_string);
+    let accent_color = data
+        .get("accent_color")
+        .or_else(|| data.get("accentColor"))
+        .and_then(|v| v.as_str())
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_string);
+
+    Some(SpyJamServerDto {
+        id,
+        name,
+        icon_text,
+        icon_url,
+        description,
+        accent_color,
+    })
+}
+
+pub async fn fetch_spyjam_servers() -> Result<Vec<SpyJamServerDto>, String> {
     let client = reqwest::Client::builder()
-        .timeout(Duration::from_secs(8))
+        .timeout(Duration::from_secs(9))
         .build()
         .map_err(|e| e.to_string())?;
-    let url = format!("{}/rest/v1/community_servers?select=id,name&limit=20", supabase_url());
+    let session = load_access_token();
+    let current_uid = session.as_ref().map(|(_, uid, _)| uid.as_str());
+
+    if let Some((token, _, _)) = session.as_ref() {
+        let now_secs = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|d| d.as_secs())
+            .ok();
+        let mut req = client
+            .post(format!("{}/api/community", api_origin()))
+            .header("Content-Type", "application/json")
+            .bearer_auth(token)
+            .json(&json!({ "action": "fetch_servers_audit" }));
+        if let Some((ts, sig)) =
+            sign_client_attestation_with_secret("POST", "/api/community", None, now_secs)
+        {
+            req = req
+                .header("x-spytify-client-ts", ts)
+                .header("x-spytify-client-sig", sig);
+        }
+        if let Ok(resp) = req.send().await {
+            if resp.status().is_success() {
+                if let Ok(val) = resp.json::<Value>().await {
+                    if let Some(rows) = val.get("communityRows").and_then(|v| v.as_array()) {
+                        let parsed: Vec<SpyJamServerDto> = rows
+                            .iter()
+                            .filter_map(|r| parse_server_row(r, current_uid))
+                            .collect();
+                        return Ok(parsed);
+                    }
+                }
+            }
+        }
+    }
+
+    let url = format!(
+        "{}/rest/v1/spytify_community_servers?select=id,owner_id,server_data,deleted,updated_at&deleted=eq.false&order=updated_at.asc&limit=50",
+        supabase_url()
+    );
+    let anon = supabase_anon_key();
     let Ok(resp) = client
         .get(&url)
-        .header("apikey", supabase_anon_key())
-        .header("Authorization", format!("Bearer {token}"))
+        .header("apikey", &anon)
+        .header("Authorization", format!("Bearer {anon}"))
         .send()
         .await
     else {
-        return Ok(default_servers());
+        return Ok(Vec::new());
     };
     if !resp.status().is_success() {
-        return Ok(default_servers());
+        return Ok(Vec::new());
     }
     let rows: Vec<Value> = resp.json().await.unwrap_or_default();
     let parsed: Vec<SpyJamServerDto> = rows
-        .into_iter()
-        .filter_map(|r| {
-            let id = r.get("id")?.as_str()?.to_string();
-            let name = r.get("name")?.as_str()?.to_string();
-            let icon_text = name.chars().take(2).collect::<String>().to_uppercase();
-            Some(SpyJamServerDto { id, name, icon_text })
-        })
+        .iter()
+        .filter_map(|r| parse_server_row(r, current_uid))
         .collect();
-    if parsed.is_empty() {
-        Ok(default_servers())
-    } else {
-        Ok(parsed)
-    }
+    Ok(parsed)
 }
 
 pub async fn fetch_spyjam_channels(server_id: &str) -> Result<Vec<SpyJamChannelDto>, String> {
-    let Some((token, _, _)) = load_access_token() else {
-        return Ok(default_channels(server_id));
-    };
     let client = reqwest::Client::builder()
-        .timeout(Duration::from_secs(8))
+        .timeout(Duration::from_secs(9))
         .build()
         .map_err(|e| e.to_string())?;
+    let anon = supabase_anon_key();
     let url = format!(
-        "{}/rest/v1/community_channels?server_id=eq.{server_id}&select=id,server_id,name,type&limit=30",
+        "{}/rest/v1/spytify_community_servers?id=eq.{server_id}&select=server_data&limit=1",
         supabase_url()
     );
     let Ok(resp) = client
         .get(&url)
-        .header("apikey", supabase_anon_key())
-        .header("Authorization", format!("Bearer {token}"))
+        .header("apikey", &anon)
+        .header("Authorization", format!("Bearer {anon}"))
         .send()
         .await
     else {
-        return Ok(default_channels(server_id));
+        return Ok(Vec::new());
     };
     if !resp.status().is_success() {
-        return Ok(default_channels(server_id));
+        return Ok(Vec::new());
     }
     let rows: Vec<Value> = resp.json().await.unwrap_or_default();
-    let parsed: Vec<SpyJamChannelDto> = rows
-        .into_iter()
-        .filter_map(|r| {
-            Some(SpyJamChannelDto {
-                id: r.get("id")?.as_str()?.to_string(),
-                server_id: r
-                    .get("server_id")
-                    .and_then(|v| v.as_str())
-                    .unwrap_or(server_id)
-                    .to_string(),
-                name: r.get("name")?.as_str()?.to_string(),
-                kind: r
-                    .get("type")
-                    .and_then(|v| v.as_str())
-                    .unwrap_or("text")
-                    .to_string(),
-            })
+    let Some(first) = rows.first() else {
+        return Ok(Vec::new());
+    };
+    let Some(data) = parse_server_data_value(first) else {
+        return Ok(Vec::new());
+    };
+    let channels = data
+        .get("channels")
+        .and_then(|v| v.as_array())
+        .map(|arr| {
+            arr.iter()
+                .filter_map(|c| {
+                    let id = c.get("id")?.as_str()?.trim().to_string();
+                    let name = c.get("name")?.as_str()?.trim().to_string();
+                    let kind = c
+                        .get("type")
+                        .or_else(|| c.get("kind"))
+                        .and_then(|v| v.as_str())
+                        .unwrap_or("text")
+                        .trim()
+                        .to_string();
+                    if id.is_empty() || name.is_empty() {
+                        return None;
+                    }
+                    Some(SpyJamChannelDto {
+                        id,
+                        server_id: server_id.to_string(),
+                        name,
+                        kind,
+                    })
+                })
+                .collect::<Vec<_>>()
         })
-        .collect();
-    if parsed.is_empty() {
-        Ok(default_channels(server_id))
-    } else {
-        Ok(parsed)
-    }
+        .unwrap_or_default();
+    Ok(channels)
 }
 
 pub async fn fetch_spyjam_messages(channel_id: &str) -> Result<Vec<SpyJamMessageDto>, String> {
-    let Some((token, _, _)) = load_access_token() else {
-        return Ok(default_messages(channel_id));
-    };
     let client = reqwest::Client::builder()
-        .timeout(Duration::from_secs(8))
+        .timeout(Duration::from_secs(9))
         .build()
         .map_err(|e| e.to_string())?;
+    let anon = supabase_anon_key();
     let url = format!(
-        "{}/rest/v1/community_messages?channel_id=eq.{channel_id}&order=created_at.asc&limit=50",
+        "{}/rest/v1/spytify_community_messages?channel_id=eq.{channel_id}&select=id,server_id,channel_id,sender_id,sender_username,sender_display_name,content,image_url,created_at,sent_at&order=sent_at.asc&limit=50",
         supabase_url()
     );
-    let resp = client
+    let Ok(resp) = client
         .get(&url)
-        .header("apikey", supabase_anon_key())
-        .header("Authorization", format!("Bearer {token}"))
+        .header("apikey", &anon)
+        .header("Authorization", format!("Bearer {anon}"))
         .send()
         .await
-        .map_err(|e| e.to_string())?;
+    else {
+        return Ok(Vec::new());
+    };
     if !resp.status().is_success() {
         return Ok(Vec::new());
     }
@@ -269,13 +441,23 @@ pub async fn fetch_spyjam_messages(channel_id: &str) -> Result<Vec<SpyJamMessage
             decoded.id = r.get("id").and_then(|v| v.as_str()).unwrap_or("").to_string();
             decoded.channel_id = channel_id.to_string();
             decoded.sender_name = r
-                .get("sender_name")
+                .get("sender_display_name")
+                .or_else(|| r.get("sender_username"))
+                .or_else(|| r.get("sender_name"))
                 .or_else(|| r.get("author_name"))
                 .and_then(|v| v.as_str())
+                .filter(|s| !s.trim().is_empty())
                 .unwrap_or("Agent")
                 .to_string();
+            decoded.image_url = r
+                .get("image_url")
+                .and_then(|v| v.as_str())
+                .map(str::trim)
+                .filter(|s| s.starts_with("http://") || s.starts_with("https://"))
+                .map(str::to_string);
             decoded.created_at = r
-                .get("created_at")
+                .get("sent_at")
+                .or_else(|| r.get("created_at"))
                 .and_then(|v| v.as_str())
                 .unwrap_or("")
                 .to_string();
@@ -301,35 +483,43 @@ pub async fn send_spyjam_message(
         shared_album_count,
     );
     let mut local_msg = decode_message_envelope_v2(&envelope);
-    local_msg.id = format!(
-        "msg_{}",
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map(|d| d.as_millis())
-            .unwrap_or(0)
-    );
+    let now_ms = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_millis())
+        .unwrap_or(0);
+    local_msg.id = format!("msg_{now_ms}");
     local_msg.channel_id = channel_id.to_string();
     local_msg.sender_name = "Bạn".to_string();
     local_msg.created_at = "Vừa xong".to_string();
 
-    let Some((token, user_id, display_name)) = load_access_token() else {
+    let Some((_, user_id, display_name)) = load_access_token() else {
         return Ok(local_msg);
     };
     local_msg.sender_name = display_name.clone();
 
     let client = reqwest::Client::builder()
-        .timeout(Duration::from_secs(8))
+        .timeout(Duration::from_secs(9))
         .build()
         .map_err(|e| e.to_string())?;
+    let anon = supabase_anon_key();
+    let sent_at = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_secs().to_string())
+        .unwrap_or_else(|_| "0".to_string());
     let resp = client
-        .post(format!("{}/rest/v1/community_messages", supabase_url()))
-        .header("apikey", supabase_anon_key())
-        .header("Authorization", format!("Bearer {token}"))
+        .post(format!("{}/rest/v1/spytify_community_messages", supabase_url()))
+        .header("apikey", &anon)
+        .header("Authorization", format!("Bearer {anon}"))
+        .header("Prefer", "return=minimal")
         .json(&json!({
+            "id": local_msg.id,
+            "server_id": "",
             "channel_id": channel_id,
-            "user_id": user_id,
-            "sender_name": display_name,
+            "sender_id": user_id,
+            "sender_username": display_name,
+            "sender_display_name": display_name,
             "content": envelope,
+            "sent_at": sent_at,
         }))
         .send()
         .await
@@ -339,227 +529,6 @@ pub async fn send_spyjam_message(
         return Err(format!("SpyJam server trả về HTTP {}", resp.status()));
     }
     Ok(local_msg)
-}
-
-fn default_servers() -> Vec<SpyJamServerDto> {
-    vec![
-        SpyJamServerDto {
-            id: "srv_lofi".to_string(),
-            name: "Lofi Chill Hub".to_string(),
-            icon_text: "☕".to_string(),
-        },
-        SpyJamServerDto {
-            id: "srv_community".to_string(),
-            name: "Cộng đồng Spytify".to_string(),
-            icon_text: "🎧".to_string(),
-        },
-    ]
-}
-
-fn default_channels(server_id: &str) -> Vec<SpyJamChannelDto> {
-    if server_id == "srv_community" {
-        vec![
-            SpyJamChannelDto {
-                id: format!("{server_id}_chao_mung"),
-                server_id: server_id.to_string(),
-                name: "chào-mừng".to_string(),
-                kind: "text".to_string(),
-            },
-            SpyJamChannelDto {
-                id: format!("{server_id}_tro_chuyen_chung"),
-                server_id: server_id.to_string(),
-                name: "trò-chuyện-chung".to_string(),
-                kind: "text".to_string(),
-            },
-            SpyJamChannelDto {
-                id: format!("{server_id}_chia_se_nhac"),
-                server_id: server_id.to_string(),
-                name: "chia-sẻ-nhạc".to_string(),
-                kind: "text".to_string(),
-            },
-            SpyJamChannelDto {
-                id: format!("{server_id}_phong_nghe"),
-                server_id: server_id.to_string(),
-                name: "Phòng Nghe Nhạc & Giao Lưu".to_string(),
-                kind: "voice".to_string(),
-            },
-        ]
-    } else {
-        vec![
-            SpyJamChannelDto {
-                id: format!("{server_id}_chill_chat"),
-                server_id: server_id.to_string(),
-                name: "chill-chat".to_string(),
-                kind: "text".to_string(),
-            },
-            SpyJamChannelDto {
-                id: format!("{server_id}_nhac_hay"),
-                server_id: server_id.to_string(),
-                name: "nhạc-hay".to_string(),
-                kind: "text".to_string(),
-            },
-            SpyJamChannelDto {
-                id: format!("{server_id}_study"),
-                server_id: server_id.to_string(),
-                name: "Phòng Học Tập & Chill".to_string(),
-                kind: "voice".to_string(),
-            },
-            SpyJamChannelDto {
-                id: format!("{server_id}_lounge"),
-                server_id: server_id.to_string(),
-                name: "Lounge".to_string(),
-                kind: "voice".to_string(),
-            },
-        ]
-    }
-}
-
-fn default_message(
-    id: &str,
-    channel_id: &str,
-    sender: &str,
-    body: &str,
-    reply_preview: Option<&str>,
-    reactions: &[&str],
-    shared_album_title: Option<&str>,
-    shared_album_count: u32,
-    created_at: &str,
-) -> SpyJamMessageDto {
-    SpyJamMessageDto {
-        id: id.to_string(),
-        channel_id: channel_id.to_string(),
-        sender_name: sender.to_string(),
-        body: body.to_string(),
-        reply_to_id: None,
-        reply_preview: reply_preview.map(|s| s.to_string()),
-        reactions: reactions.iter().map(|s| s.to_string()).collect(),
-        shared_album_title: shared_album_title.map(|s| s.to_string()),
-        shared_album_count,
-        created_at: created_at.to_string(),
-    }
-}
-
-fn default_messages(channel_id: &str) -> Vec<SpyJamMessageDto> {
-    if channel_id.ends_with("_chao_mung") {
-        vec![default_message(
-            "comm_welcome",
-            channel_id,
-            "Spytify Administration",
-            "Chào mừng bạn đến với Cộng đồng Spytify!\n\nCảm ơn bạn thật nhiều vì đã tải xuống, tin tưởng và sử dụng Spytify để nghe nhạc mỗi ngày ❤️\nMỗi lượt cài đặt, góp ý sửa lỗi hay chia sẻ một bài hát từ bạn đều là động lực rất lớn giúp mình tiếp tục cải thiện ứng dụng tốt hơn từng bản cập nhật.\n\nTại đây bạn có thể:\n• Ghé #trò-chuyện-chung để giao lưu, báo lỗi hoặc đề xuất tính năng mới\n• Ghé #chia-sẻ-nhạc để giới thiệu bài hát/album tâm đắc hoặc mở nhạc cùng nhau qua /p\n• Vào Phòng Nghe Nhạc & Giao Lưu nếu muốn nghe nhạc chung theo thời gian thực\n\n💡 Lưu ý nhỏ: Đây hoàn toàn là một máy chủ Spy Jam bình thường dành cho cộng đồng — nếu bạn thích không gian riêng tư hơn, bạn có thể bấm \"Rời máy chủ\" bất kỳ lúc nào và app sẽ không tự động thêm lại đâu nhé.\n\n— Thank you so much for using Spytify! Enjoy your music — you can freely leave this server anytime if you prefer. —",
-            None,
-            &["❤️ 2"],
-            None,
-            0,
-            "12:46 PM",
-        )]
-    } else if channel_id.ends_with("_tro_chuyen_chung") {
-        vec![default_message(
-            "comm_chat_1",
-            channel_id,
-            "Mai Linh",
-            "Chào mọi người! Hôm nay mọi người đang nghe album gì vậy?",
-            None,
-            &[],
-            None,
-            0,
-            "12:50 PM",
-        )]
-    } else if channel_id.ends_with("_chia_se_nhac") {
-        vec![default_message(
-            "comm_share_1",
-            channel_id,
-            "Spytify Administration",
-            "Chia sẻ album tâm đắc của bạn cho cộng đồng nhé 🎧",
-            None,
-            &[],
-            Some("Mộng Mơ"),
-            4,
-            "12:55 PM",
-        )]
-    } else if channel_id.ends_with("_chill_chat") {
-        vec![
-            default_message(
-                "m1",
-                channel_id,
-                "Minh Anh",
-                "Chào cả nhà, hôm nay mọi người đang nghe gì vậy?",
-                None,
-                &["❤️ 2"],
-                None,
-                0,
-                "10:00 AM",
-            ),
-            default_message(
-                "m2",
-                channel_id,
-                "Mai Linh",
-                "Mình đang cày lại album mới, chill lắm luôn ☕",
-                None,
-                &[],
-                None,
-                0,
-                "10:03 AM",
-            ),
-            default_message(
-                "m3",
-                channel_id,
-                "Tuấn",
-                "Cho mình xin vài playlist lofi để code buổi tối với!",
-                Some("Mai Linh: Mình đang cày lại album mới, chill lắm luôn ☕"),
-                &["🔥 2"],
-                None,
-                0,
-                "10:06 AM",
-            ),
-            default_message(
-                "m4",
-                channel_id,
-                "Linh",
-                "Mình vừa tạo phòng Học Tập & Chill, vào nghe chung không?",
-                None,
-                &["🔥 2"],
-                None,
-                0,
-                "10:12 AM",
-            ),
-            default_message(
-                "m5",
-                channel_id,
-                "Minh Anh",
-                "Nghe hay quá! Mình vào phòng ngay đây 🎧",
-                None,
-                &[],
-                None,
-                0,
-                "10:37 AM",
-            ),
-            default_message(
-                "m6",
-                channel_id,
-                "Tuấn",
-                "Đã vào phòng thoại ✅",
-                None,
-                &[],
-                None,
-                0,
-                "10:53 AM",
-            ),
-        ]
-    } else if channel_id.ends_with("_nhac_hay") {
-        vec![default_message(
-            "lofi_share_1",
-            channel_id,
-            "Minh Anh",
-            "Nghe thử album Mộng Mơ nhé, rất hợp để chill buổi tối 🌙",
-            None,
-            &["❤️ 2"],
-            Some("Mộng Mơ"),
-            4,
-            "10:15 AM",
-        )]
-    } else {
-        Vec::new()
-    }
 }
 
 #[cfg(test)]
@@ -597,26 +566,30 @@ mod tests {
     }
 
     #[test]
-    fn defaults_match_reference_servers_channels_and_messages() {
-        let servers = default_servers();
-        assert_eq!(servers.len(), 2);
-        assert_eq!(servers[0].name, "Lofi Chill Hub");
-        assert_eq!(servers[0].icon_text, "☕");
-        assert_eq!(servers[1].name, "Cộng đồng Spytify");
-        assert_eq!(servers[1].icon_text, "🎧");
-
-        let community = default_channels("srv_community");
-        assert_eq!(community.len(), 4);
-        assert_eq!(community[0].name, "chào-mừng");
-        assert_eq!(community[0].kind, "text");
-        let welcome = default_messages(&community[0].id);
-        assert_eq!(welcome.len(), 1);
-        assert_eq!(welcome[0].sender_name, "Spytify Administration");
-        assert!(welcome[0].body.contains("Chào mừng bạn đến với Cộng đồng Spytify!"),
-            "unexpected welcome body: {}", welcome[0].body);
-
-        let lofi = default_channels("srv_lofi");
-        assert_eq!(lofi[0].name, "chill-chat");
-        assert_eq!(default_messages(&lofi[0].id).len(), 6);
+    fn parses_supabase_server_with_r2_icon_and_channels() {
+        let row = json!({
+            "id": "srv_spytify_official",
+            "owner_id": "usr_admin",
+            "deleted": false,
+            "server_data": {
+                "id": "srv_spytify_official",
+                "name": "Cộng đồng Spytify",
+                "description": "Kênh cộng đồng chính thức",
+                "icon": "https://cdn.spytify.stream/servers/icon.png",
+                "accent_color": "#FF2A55",
+                "is_official": true,
+                "owner_id": "usr_admin",
+                "member_ids": ["usr_me_real"]
+            }
+        });
+        let parsed = parse_server_row(&row, Some("usr_me_real")).expect("should parse official server");
+        assert_eq!(parsed.id, "srv_spytify_official");
+        assert_eq!(parsed.name, "Cộng đồng Spytify");
+        assert_eq!(
+            parsed.icon_url.as_deref(),
+            Some("https://cdn.spytify.stream/servers/icon.png")
+        );
+        assert_eq!(parsed.accent_color.as_deref(), Some("#FF2A55"));
+        assert_eq!(parsed.description.as_deref(), Some("Kênh cộng đồng chính thức"));
     }
 }

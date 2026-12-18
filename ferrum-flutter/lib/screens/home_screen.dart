@@ -5,6 +5,8 @@ import 'package:spytify_ferrum/src/rust/models.dart';
 import 'package:spytify_ferrum/state/ferrum_controller.dart';
 import 'package:spytify_ferrum/theme/spytify_theme.dart';
 import 'package:spytify_ferrum/theme/ref_art.dart';
+import 'package:spytify_ferrum/widgets/album_mix_modal.dart';
+import 'package:spytify_ferrum/widgets/cover_image.dart';
 import 'package:spytify_ferrum/widgets/shelf_carousel.dart';
 import 'package:spytify_ferrum/widgets/spy_icon.dart';
 
@@ -232,30 +234,18 @@ class _HomeScreenState extends State<HomeScreen> {
     }
     final out = <_ArtistStat>[];
     for (final name in order) {
+      if (out.length >= 10) break;
       final key = name.toLowerCase();
       final seed =
           loweredSeeds[key] ?? _kArtistSeeds[out.length % _kArtistSeeds.length];
       out.add(
         _ArtistStat(
           name: name,
-          plays: counts[key] ?? seed.plays,
+          plays: counts[key] ?? 1,
           topSong: songs[key] ?? seed.song,
           accent: seed.accent,
           mood: seed.mood,
           artUrl: art[key],
-        ),
-      );
-    }
-    for (final seed in _kArtistSeeds) {
-      if (out.length >= 10) break;
-      if (counts.containsKey(seed.name.toLowerCase())) continue;
-      out.add(
-        _ArtistStat(
-          name: seed.name,
-          plays: seed.plays,
-          topSong: seed.song,
-          accent: seed.accent,
-          mood: seed.mood,
         ),
       );
     }
@@ -294,14 +284,65 @@ class _HomeScreenState extends State<HomeScreen> {
     }
   }
 
-  void _onArtistTap(FerrumController c, _ArtistStat stat) {
-    final tracks = _artistTracks(c, stat.name);
-    if (tracks.isNotEmpty) {
-      c.playTrack(tracks.first, queue: tracks);
-    } else {
-      c.search(stat.name);
-      c.setSection(NavSection.search);
-    }
+  void _openArtistModal(FerrumController c, _ArtistStat stat) {
+    final own = _artistTracks(c, stat.name);
+    final tracks = own.isNotEmpty
+        ? own
+        : c.history.take(12).toList();
+    showAlbumMixModal(
+      context,
+      c,
+      badgeLabel: 'ALBUM MIX',
+      title: '${stat.name} Mix',
+      subtitle: 'Tuyển tập những bài hát được nghe nhiều nhất của ${stat.name}',
+      artistName: stat.name,
+      accent: stat.accent,
+      coverUrl: stat.artUrl ?? (tracks.isNotEmpty ? tracks.first.coverArt : null),
+      tracks: tracks,
+    );
+  }
+
+  void _openTopMixModal(
+    FerrumController c,
+    _ArtistStat artist,
+    List<String> sideArtists,
+  ) {
+    final own = _artistTracks(c, artist.name);
+    final sideSet = sideArtists.map((e) => e.toLowerCase()).toSet();
+    final extra = c.history
+        .where((t) => sideSet.contains(t.artist.trim().toLowerCase()))
+        .toList();
+    final combined = <TrackItem>[...own, ...extra];
+    final tracks = combined.isNotEmpty ? combined : c.history.take(15).toList();
+    showAlbumMixModal(
+      context,
+      c,
+      badgeLabel: 'SPY MIX',
+      title: '${artist.name} Mix',
+      subtitle: '${artist.name}, ${sideArtists.join(', ')} và nhiều hơn nữa',
+      artistName: artist.name,
+      accent: artist.accent,
+      coverUrl: artist.artUrl ?? (tracks.isNotEmpty ? tracks.first.coverArt : null),
+      tracks: tracks,
+    );
+  }
+
+  void _openDailyMixModal(FerrumController c, _DailyMixSpec spec) {
+    final tracks = <TrackItem>[
+      ...c.history.take(12),
+      ...c.smartDjTracks.where((t) => !c.history.any((h) => h.id == t.id)).take(8),
+    ];
+    showAlbumMixModal(
+      context,
+      c,
+      badgeLabel: 'DAILY MIX ${spec.number}',
+      title: spec.title,
+      subtitle: spec.artists,
+      artistName: spec.mood,
+      accent: spec.accent,
+      coverUrl: tracks.isNotEmpty ? tracks.first.coverArt : null,
+      tracks: tracks,
+    );
   }
 
   String _moodLabel(String mood) {
@@ -327,8 +368,11 @@ class _HomeScreenState extends State<HomeScreen> {
     final c = widget.controller;
     final p = c.palette;
     final artists = _buildArtists(c);
-    final heroIndex = _heroIndex.clamp(0, artists.length - 1);
-    final hero = artists[heroIndex];
+    final hasHistory = artists.isNotEmpty;
+    final hero = hasHistory
+        ? artists[_heroIndex.clamp(0, artists.length - 1)]
+        : null;
+    final heroIndex = hasHistory ? _heroIndex.clamp(0, artists.length - 1) : 0;
     final handle = _handle(c);
     final trending = _trendingTracks(c);
 
@@ -386,11 +430,74 @@ class _HomeScreenState extends State<HomeScreen> {
           ),
         ),
         const SizedBox(height: 14),
+        if (!hasHistory)
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 18),
+            decoration: BoxDecoration(
+              color: p.surface.withValues(alpha: 0.72),
+              borderRadius: BorderRadius.circular(18),
+              border: Border.all(color: p.border),
+            ),
+            child: Row(
+              children: [
+                Container(
+                  width: 44,
+                  height: 44,
+                  decoration: BoxDecoration(
+                    color: p.accent.withValues(alpha: 0.14),
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(color: p.accent.withValues(alpha: 0.3)),
+                  ),
+                  alignment: Alignment.center,
+                  child: SpyIcon('headphones', size: 20, color: p.accent),
+                ),
+                const SizedBox(width: 14),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'Chưa có đề xuất cá nhân hóa',
+                        style: TextStyle(
+                          fontSize: 14.5,
+                          fontWeight: FontWeight.w800,
+                          color: p.textPrimary,
+                        ),
+                      ),
+                      const SizedBox(height: 3),
+                      Text(
+                        'Hãy nghe bài hát đầu tiên để Spytify tạo Your Top Artists, Top Mix và Daily Mix dành riêng cho bạn.',
+                        style: TextStyle(
+                          fontSize: 12,
+                          color: p.textSecondary,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(width: 12),
+                FilledButton.icon(
+                  onPressed: () => c.setSection(NavSection.search),
+                  style: FilledButton.styleFrom(
+                    backgroundColor: p.accent,
+                    foregroundColor: p.onAccent,
+                    shape: const StadiumBorder(),
+                  ),
+                  icon: SpyIcon('search', size: 14, color: p.onAccent),
+                  label: const Text(
+                    'Tìm nhạc ngay',
+                    style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700),
+                  ),
+                ),
+              ],
+            ),
+          )
+        else ...[
         SizedBox(
           height: 296,
           child: _HeroBillboard(
             palette: p,
-            accentColor: hero.accent,
+            accentColor: hero!.accent,
             blurEnabled: p.isGlass && !c.profile.lowPowerEffects,
             child: Row(
               children: [
@@ -552,10 +659,7 @@ class _HomeScreenState extends State<HomeScreen> {
                           ),
                           const SizedBox(width: 10),
                           OutlinedButton(
-                            onPressed: () {
-                              c.search(hero.name);
-                              c.setSection(NavSection.search);
-                            },
+                            onPressed: () => _openArtistModal(c, hero),
                             style: OutlinedButton.styleFrom(
                               foregroundColor: p.textPrimary,
                               backgroundColor: p.isLight
@@ -608,13 +712,15 @@ class _HomeScreenState extends State<HomeScreen> {
         SpyShelf(
           palette: p,
           height: 258,
-          itemCount: artists.length,
+          itemCount: artists.length.clamp(0, 10),
           itemBuilder: (context, index) {
             final artist = artists[index];
-            return _TopArtistCard(
-              palette: p,
-              artist: artist,
-              onTap: () => _onArtistTap(c, artist),
+            return _HoverZoomCard(
+              child: _TopArtistCard(
+                palette: p,
+                artist: artist,
+                onTap: () => _openArtistModal(c, artist),
+              ),
             );
           },
         ),
@@ -628,22 +734,28 @@ class _HomeScreenState extends State<HomeScreen> {
         SpyShelf(
           palette: p,
           height: 246,
-          itemCount: artists.length,
+          itemCount: artists.length.clamp(0, 10),
           itemBuilder: (context, index) {
             final artist = artists[index];
-            final next = [
+            final sideEntries = [
               for (var i = 1; i <= 3; i++)
-                artists[(index + i) % artists.length].name,
+                artists[(index + i) % artists.length],
             ];
-            return _TopMixCard(
-              palette: p,
-              artist: artist,
-              sideArtists: next,
-              caption: '${artist.name}, ${next.join(', ')} và hơn thế nữa',
-              onTap: () => _playArtistMix(c, artist),
+            final next = sideEntries.map((e) => e.name).toList();
+            final sideArts = sideEntries.map((e) => e.artUrl).toList();
+            return _HoverZoomCard(
+              child: _TopMixCard(
+                palette: p,
+                artist: artist,
+                sideArtists: next,
+                sideArtUrls: sideArts,
+                caption: '${artist.name}, ${next.join(', ')} và hơn thế nữa',
+                onTap: () => _openTopMixModal(c, artist, next),
+              ),
             );
           },
         ),
+        ],
         const SizedBox(height: 28),
         Row(
           children: [
@@ -749,6 +861,7 @@ class _HomeScreenState extends State<HomeScreen> {
             );
           },
         ),
+        if (hasHistory) ...[
         const SizedBox(height: 28),
         Row(
           crossAxisAlignment: CrossAxisAlignment.end,
@@ -828,10 +941,11 @@ class _HomeScreenState extends State<HomeScreen> {
             return _DailyMixCard(
               palette: p,
               spec: spec,
-              onTap: () => _playMood(c, spec.mood),
+              onTap: () => _openDailyMixModal(c, spec),
             );
           },
         ),
+        ],
       ],
     );
   }
@@ -1111,11 +1225,40 @@ class _TopArtistCard extends StatelessWidget {
   }
 }
 
+class _HoverZoomCard extends StatefulWidget {
+  const _HoverZoomCard({required this.child});
+
+  final Widget child;
+
+  @override
+  State<_HoverZoomCard> createState() => _HoverZoomCardState();
+}
+
+class _HoverZoomCardState extends State<_HoverZoomCard> {
+  bool _hovered = false;
+
+  @override
+  Widget build(BuildContext context) {
+    return MouseRegion(
+      cursor: SystemMouseCursors.click,
+      onEnter: (_) => setState(() => _hovered = true),
+      onExit: (_) => setState(() => _hovered = false),
+      child: AnimatedScale(
+        scale: _hovered ? 1.035 : 1.0,
+        duration: const Duration(milliseconds: 160),
+        curve: Curves.easeOutCubic,
+        child: widget.child,
+      ),
+    );
+  }
+}
+
 class _TopMixCard extends StatelessWidget {
   const _TopMixCard({
     required this.palette,
     required this.artist,
     required this.sideArtists,
+    this.sideArtUrls = const [],
     required this.caption,
     required this.onTap,
   });
@@ -1123,6 +1266,7 @@ class _TopMixCard extends StatelessWidget {
   final SpyPalette palette;
   final _ArtistStat artist;
   final List<String> sideArtists;
+  final List<String?> sideArtUrls;
   final String caption;
   final VoidCallback onTap;
 
@@ -1199,8 +1343,14 @@ class _TopMixCard extends StatelessWidget {
                                       child: _CollageCircle(
                                         diameter: side,
                                         colors: [left, accent],
+                                        label: sideArtists.isNotEmpty
+                                            ? sideArtists[0]
+                                            : null,
                                         imageAsset: sideArtists.isNotEmpty
                                             ? refArtFor(sideArtists[0])
+                                            : null,
+                                        imageUrl: sideArtUrls.isNotEmpty
+                                            ? sideArtUrls[0]
                                             : null,
                                       ),
                                     ),
@@ -1209,8 +1359,14 @@ class _TopMixCard extends StatelessWidget {
                                       child: _CollageCircle(
                                         diameter: side,
                                         colors: [accent, right],
+                                        label: sideArtists.length > 1
+                                            ? sideArtists[1]
+                                            : null,
                                         imageAsset: sideArtists.length > 1
                                             ? refArtFor(sideArtists[1])
+                                            : null,
+                                        imageUrl: sideArtUrls.length > 1
+                                            ? sideArtUrls[1]
                                             : null,
                                       ),
                                     ),
@@ -1219,6 +1375,7 @@ class _TopMixCard extends StatelessWidget {
                                       colors: [center, accent],
                                       label: artist.name,
                                       imageAsset: refArtFor(artist.name),
+                                      imageUrl: artist.artUrl,
                                     ),
                                   ],
                                 );
@@ -1286,16 +1443,35 @@ class _CollageCircle extends StatelessWidget {
     required this.colors,
     this.label,
     this.imageAsset,
+    this.imageUrl,
   });
 
   final double diameter;
   final List<Color> colors;
   final String? label;
   final String? imageAsset;
+  final String? imageUrl;
 
   @override
   Widget build(BuildContext context) {
-    final circle = Container(
+    final Widget fallbackLabel = label == null
+        ? const SizedBox.shrink()
+        : Center(
+            child: Text(
+              label!.isEmpty ? '?' : label!.substring(0, 1).toUpperCase(),
+              style: const TextStyle(
+                fontSize: 20,
+                fontWeight: FontWeight.w900,
+                color: Colors.white70,
+              ),
+            ),
+          );
+    final hasAsset = imageAsset != null && imageAsset!.isNotEmpty;
+    final hasUrl =
+        imageUrl != null &&
+        (imageUrl!.startsWith('http://') || imageUrl!.startsWith('https://'));
+
+    return Container(
       width: diameter,
       height: diameter,
       decoration: BoxDecoration(
@@ -1314,21 +1490,18 @@ class _CollageCircle extends StatelessWidget {
           ),
         ],
       ),
-      alignment: Alignment.center,
-      child: imageAsset != null
-          ? ClipOval(child: Image.asset(imageAsset!, fit: BoxFit.cover))
-          : label == null
-          ? null
-          : Text(
-              label!.isEmpty ? '?' : label!.substring(0, 1).toUpperCase(),
-              style: const TextStyle(
-                fontSize: 20,
-                fontWeight: FontWeight.w900,
-                color: Colors.white70,
+      clipBehavior: Clip.antiAlias,
+      child: (hasAsset || hasUrl)
+          ? ClipOval(
+              child: SpyCoverImage(
+                assetPath: hasAsset ? imageAsset : null,
+                url: hasUrl ? imageUrl : null,
+                fit: BoxFit.cover,
+                fallback: fallbackLabel,
               ),
-            ),
+            )
+          : fallbackLabel,
     );
-    return circle;
   }
 }
 
@@ -1356,9 +1529,10 @@ class _TrendCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final p = palette;
-    return SizedBox(
-      width: 190,
-      child: Material(
+    return _HoverZoomCard(
+      child: SizedBox(
+        width: 190,
+        child: Material(
         color: Colors.transparent,
         child: InkWell(
           onTap: onTap,
@@ -1504,6 +1678,7 @@ class _TrendCard extends StatelessWidget {
           ),
         ),
       ),
+      ),
     );
   }
 }
@@ -1522,9 +1697,10 @@ class _DailyMixCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final p = palette;
-    return SizedBox(
-      width: 190,
-      child: Material(
+    return _HoverZoomCard(
+      child: SizedBox(
+        width: 190,
+        child: Material(
         color: Colors.transparent,
         child: InkWell(
           onTap: onTap,
@@ -1667,6 +1843,7 @@ class _DailyMixCard extends StatelessWidget {
             ),
           ),
         ),
+      ),
       ),
     );
   }

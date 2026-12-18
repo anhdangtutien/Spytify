@@ -45,6 +45,7 @@ class SpyJamMessageDto {
   final List<String> reactions;
   final String? sharedAlbumTitle;
   final int sharedAlbumCount;
+  final String? imageUrl;
   final String createdAt;
 
   const SpyJamMessageDto({
@@ -57,6 +58,7 @@ class SpyJamMessageDto {
     required this.reactions,
     this.sharedAlbumTitle,
     required this.sharedAlbumCount,
+    this.imageUrl,
     required this.createdAt,
   });
 
@@ -71,6 +73,7 @@ class SpyJamMessageDto {
       reactions.hashCode ^
       sharedAlbumTitle.hashCode ^
       sharedAlbumCount.hashCode ^
+      imageUrl.hashCode ^
       createdAt.hashCode;
 
   @override
@@ -87,6 +90,7 @@ class SpyJamMessageDto {
           reactions == other.reactions &&
           sharedAlbumTitle == other.sharedAlbumTitle &&
           sharedAlbumCount == other.sharedAlbumCount &&
+          imageUrl == other.imageUrl &&
           createdAt == other.createdAt;
 }
 
@@ -94,15 +98,27 @@ class SpyJamServerDto {
   final String id;
   final String name;
   final String iconText;
+  final String? iconUrl;
+  final String? description;
+  final String? accentColor;
 
   const SpyJamServerDto({
     required this.id,
     required this.name,
     required this.iconText,
+    this.iconUrl,
+    this.description,
+    this.accentColor,
   });
 
   @override
-  int get hashCode => id.hashCode ^ name.hashCode ^ iconText.hashCode;
+  int get hashCode =>
+      id.hashCode ^
+      name.hashCode ^
+      iconText.hashCode ^
+      iconUrl.hashCode ^
+      description.hashCode ^
+      accentColor.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -111,5 +127,8 @@ class SpyJamServerDto {
           runtimeType == other.runtimeType &&
           id == other.id &&
           name == other.name &&
-          iconText == other.iconText;
+          iconText == other.iconText &&
+          iconUrl == other.iconUrl &&
+          description == other.description &&
+          accentColor == other.accentColor;
 }

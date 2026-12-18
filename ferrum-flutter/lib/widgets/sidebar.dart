@@ -1,3 +1,5 @@
+import 'dart:ui' as ui;
+
 import 'package:material_ui/material_ui.dart';
 import 'package:spytify_ferrum/l10n/app_strings.dart';
 import 'package:spytify_ferrum/state/ferrum_controller.dart';
@@ -48,7 +50,7 @@ class SpySidebar extends StatelessWidget {
     final width = expanded ? 224.0 : 64.0;
     final showExpanded = expanded;
 
-    return AnimatedContainer(
+    final sideBarBody = AnimatedContainer(
       duration: const Duration(milliseconds: 180),
       curve: Curves.easeOutCubic,
       width: width,
@@ -296,6 +298,13 @@ class SpySidebar extends StatelessWidget {
             ),
           );
         },
+      ),
+    );
+    if (!palette.isGlass) return sideBarBody;
+    return ClipRect(
+      child: BackdropFilter(
+        filter: ui.ImageFilter.blur(sigmaX: 20, sigmaY: 20),
+        child: sideBarBody,
       ),
     );
   }

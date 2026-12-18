@@ -272,6 +272,36 @@ class _LibrarySourceScreenState extends State<LibrarySourceScreen> {
     );
   }
 
+  List<TrackItem> _recentFourTracks(
+    FerrumController c,
+    List<TrackItem> fallbackTracks,
+  ) {
+    bool matchesKind(TrackItem t) => switch (widget.kind) {
+      'youtube' => t.source == TrackSource.youTube,
+      'soundcloud' => t.source == TrackSource.soundCloud,
+      'audius' => t.source == TrackSource.audius,
+      'local' => t.source == TrackSource.local,
+      'favorites' => c.favoriteIds.contains(t.id),
+      _ => true,
+    };
+
+    final seen = <String>{};
+    final out = <TrackItem>[];
+    for (final t in c.history) {
+      if (matchesKind(t) && seen.add(t.id)) {
+        out.add(t);
+        if (out.length >= 4) return out;
+      }
+    }
+    for (final t in fallbackTracks) {
+      if (seen.add(t.id)) {
+        out.add(t);
+        if (out.length >= 4) return out;
+      }
+    }
+    return out;
+  }
+
   Widget _heroArt(List<TrackItem> tracks, SpyPalette p) {
     Widget cell(TrackItem? t) {
       if (t == null) {
@@ -289,18 +319,8 @@ class _LibrarySourceScreenState extends State<LibrarySourceScreen> {
         );
       }
       final asset = _assetFor(t);
-      if (asset.isNotEmpty) {
-        return SpyCoverImage(
-          assetPath: asset,
-          fit: BoxFit.cover,
-          fallback: Container(
-            color: p.surfaceElevated,
-            alignment: Alignment.center,
-            child: SpyIcon('music', size: 28, color: p.textMuted),
-          ),
-        );
-      }
-      return DecoratedBox(
+      final url = t.coverArt?.trim() ?? '';
+      final fallbackBox = DecoratedBox(
         decoration: BoxDecoration(
           gradient: LinearGradient(
             begin: Alignment.topLeft,
@@ -311,12 +331,29 @@ class _LibrarySourceScreenState extends State<LibrarySourceScreen> {
             ],
           ),
         ),
-        child: Center(child: SpyIcon('music', size: 34, color: Colors.white70)),
+        child: Center(child: SpyIcon('music', size: 30, color: Colors.white70)),
       );
+      if (asset.isNotEmpty || url.isNotEmpty) {
+        return SpyCoverImage(
+          assetPath: asset.isEmpty ? null : asset,
+          url: url.isEmpty ? null : url,
+          fit: BoxFit.cover,
+          fallback: fallbackBox,
+        );
+      }
+      return fallbackBox;
     }
 
+    final hasLocalArt =
+        widget.kind == 'local' &&
+        tracks.any(
+          (t) =>
+              (t.coverArt?.trim().isNotEmpty ?? false) ||
+              _assetFor(t).isNotEmpty,
+        );
+
     Widget child;
-    if (widget.kind == 'local') {
+    if (widget.kind == 'local' && !hasLocalArt) {
       child = DecoratedBox(
         decoration: BoxDecoration(
           gradient: LinearGradient(
@@ -331,30 +368,8 @@ class _LibrarySourceScreenState extends State<LibrarySourceScreen> {
         ),
         child: Center(child: SpyIcon('hard-drive', size: 72, color: p.accent)),
       );
-    } else if (widget.kind == 'soundcloud' || widget.kind == 'audius') {
-      child = Stack(
-        fit: StackFit.expand,
-        children: [
-          cell(tracks.isEmpty ? null : tracks.first),
-          if (tracks.isNotEmpty)
-            Positioned(
-              right: 10,
-              bottom: 10,
-              child: Container(
-                width: 26,
-                height: 26,
-                decoration: BoxDecoration(
-                  color: _sourceAccent(tracks.first.source, p),
-                  shape: BoxShape.circle,
-                ),
-                alignment: Alignment.center,
-                child: SpyIcon(widget.kind, size: 13, color: Colors.white),
-              ),
-            ),
-        ],
-      );
     } else {
-      child = Column(
+      final collage = Column(
         children: [
           Expanded(
             child: Row(
@@ -374,6 +389,31 @@ class _LibrarySourceScreenState extends State<LibrarySourceScreen> {
           ),
         ],
       );
+      if (widget.kind == 'soundcloud' || widget.kind == 'audius') {
+        child = Stack(
+          fit: StackFit.expand,
+          children: [
+            collage,
+            if (tracks.isNotEmpty)
+              Positioned(
+                right: 10,
+                bottom: 10,
+                child: Container(
+                  width: 26,
+                  height: 26,
+                  decoration: BoxDecoration(
+                    color: _sourceAccent(tracks.first.source, p),
+                    shape: BoxShape.circle,
+                  ),
+                  alignment: Alignment.center,
+                  child: SpyIcon(widget.kind, size: 13, color: Colors.white),
+                ),
+              ),
+          ],
+        );
+      } else {
+        child = collage;
+      }
     }
 
     Widget art = ClipRRect(
@@ -454,6 +494,8 @@ class _LibrarySourceScreenState extends State<LibrarySourceScreen> {
         widget.kind == 'audius';
     final chips = _chips;
 
+    final recentFour = _recentFourTracks(c, all);
+
     return ListView(
       padding: const EdgeInsets.fromLTRB(28, 0, 28, 20),
       children: [
@@ -474,7 +516,7 @@ class _LibrarySourceScreenState extends State<LibrarySourceScreen> {
                 padding: const EdgeInsets.fromLTRB(28, 28, 28, 20),
                 child: Row(
                   children: [
-                    _heroArt(all, p),
+                    _heroArt(recentFour, p),
                     const SizedBox(width: 40),
                     Expanded(
                       child: Column(

@@ -1,4 +1,5 @@
 use crate::audio_engine::{self, PlaybackSnapshot};
+use crate::backend_api::{self, CloudLibrarySyncDto, LiveKitJoinInfoDto};
 use crate::catalog::{self, CatalogOverviewDto};
 use crate::cloud_auth::{self, AuthSessionDto};
 use crate::discord_rpc;
@@ -10,6 +11,7 @@ use crate::offline_dl;
 use crate::performance::{self, PerformanceMode};
 use crate::playback_extras::{self, EqPresetDto, RecapSummaryDto};
 use crate::playlist_import::{self, ExternalPlaylistResult};
+use crate::r2_storage::{self, R2UploadResultDto};
 use crate::remote_server::{self, RemoteServerInfoDto};
 use crate::security;
 use crate::settings_store::{self, AppSettingsDto};
@@ -425,4 +427,52 @@ pub fn remote_stop() -> Result<(), String> {
 
 pub fn remote_status() -> RemoteServerInfoDto {
     remote_server::remote_server_status()
+}
+
+pub async fn r2_upload_image(
+    folder: String,
+    scope: String,
+    file_path: String,
+) -> Result<R2UploadResultDto, String> {
+    r2_storage::upload_image_to_r2(&folder, &scope, &file_path).await
+}
+
+pub async fn r2_upload_file(
+    scope: String,
+    file_path: String,
+) -> Result<R2UploadResultDto, String> {
+    r2_storage::upload_file_to_r2(&scope, &file_path).await
+}
+
+pub async fn auth_sign_in_google() -> Result<AuthSessionDto, String> {
+    cloud_auth::sign_in_with_google_oauth().await
+}
+
+pub async fn auth_send_otp(email: String, create_user: bool) -> Result<(), String> {
+    cloud_auth::send_otp_email(&email, create_user).await
+}
+
+pub async fn livekit_fetch_room_token(
+    room_name: String,
+    server_id: Option<String>,
+    participant_name: String,
+) -> Result<LiveKitJoinInfoDto, String> {
+    backend_api::fetch_livekit_room_token(&room_name, server_id.as_deref(), &participant_name).await
+}
+
+pub async fn library_sync_cloud() -> Result<CloudLibrarySyncDto, String> {
+    backend_api::sync_library_with_cloud().await
+}
+
+pub async fn support_submit_ticket(
+    email: String,
+    category: String,
+    title: String,
+    description: String,
+) -> Result<String, String> {
+    backend_api::submit_support_ticket(&email, &category, &title, &description, "0.0.1").await
+}
+
+pub async fn admin_fetch_config_json() -> Result<String, String> {
+    backend_api::fetch_admin_config_json().await
 }

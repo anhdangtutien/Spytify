@@ -1,6 +1,9 @@
+import 'dart:math' as math;
+
 import 'package:material_ui/material_ui.dart';
 import 'package:spytify_ferrum/platform/win32_bridge.dart';
 import 'package:spytify_ferrum/screens/library_source_screen.dart';
+import 'package:spytify_ferrum/src/rust/library_db.dart';
 import 'package:spytify_ferrum/src/rust/models.dart';
 import 'package:spytify_ferrum/state/ferrum_controller.dart';
 import 'package:spytify_ferrum/theme/spytify_theme.dart';
@@ -462,13 +465,6 @@ class _LibraryScreenState extends State<LibraryScreen> {
           ),
           const SizedBox(height: 14),
         ],
-        if (c.statusNotice != null) ...[
-          Text(
-            c.statusNotice!,
-            style: TextStyle(fontSize: 12, color: p.accent),
-          ),
-          const SizedBox(height: 10),
-        ],
         if (tab == 0)
           SpyTrackTable(
             palette: p,
@@ -712,153 +708,14 @@ class _AlbumsView extends StatelessWidget {
                 final accent = index.isEven
                     ? p.accent
                     : Color.lerp(p.accent, const Color(0xFF6366F1), 0.55)!;
-                return SizedBox(
+                return _AlbumVinylCard(
                   width: cardW,
-                  child: InkWell(
-                    onTap: () => c.openAlbum(alb.id),
-                    borderRadius: BorderRadius.circular(16),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        AspectRatio(
-                          aspectRatio: 1,
-                          child: ClipRRect(
-                            borderRadius: BorderRadius.circular(16),
-                            child: Stack(
-                              fit: StackFit.expand,
-                              children: [
-                                DecoratedBox(
-                                  decoration: BoxDecoration(
-                                    gradient: LinearGradient(
-                                      begin: Alignment.topLeft,
-                                      end: Alignment.bottomRight,
-                                      colors: [
-                                        Color.lerp(accent, Colors.white, 0.22)!,
-                                        Color.lerp(accent, Colors.black, 0.62)!,
-                                      ],
-                                    ),
-                                  ),
-                                ),
-                                if (alb.coverArt != null &&
-                                    alb.coverArt!.isNotEmpty)
-                                  Positioned.fill(
-                                    child: SpyCoverImage(
-                                      url: alb.coverArt,
-                                      filePath: alb.coverArt,
-                                      fit: BoxFit.cover,
-                                      fallback: const SizedBox.shrink(),
-                                    ),
-                                  ),
-                                const DecoratedBox(
-                                  decoration: BoxDecoration(
-                                    gradient: LinearGradient(
-                                      begin: Alignment.topCenter,
-                                      end: Alignment.bottomCenter,
-                                      colors: [
-                                        Color(0x00000000),
-                                        Color(0x99000000),
-                                      ],
-                                    ),
-                                  ),
-                                ),
-                                if (alb.coverArt == null ||
-                                    alb.coverArt!.isEmpty)
-                                  Center(
-                                    child: Icon(
-                                      Icons.album_rounded,
-                                      size: cardW * 0.30,
-                                      color: const Color(0x66FFFFFF),
-                                    ),
-                                  ),
-                                Positioned(
-                                  left: 0,
-                                  right: 0,
-                                  bottom: 14,
-                                  child: Row(
-                                    children: [
-                                      Container(
-                                        width: 6,
-                                        height: 26,
-                                        color: Colors.white,
-                                      ),
-                                      const SizedBox(width: 6),
-                                      Expanded(
-                                        child: Container(
-                                          padding: const EdgeInsets.symmetric(
-                                            horizontal: 8,
-                                            vertical: 4,
-                                          ),
-                                          color: const Color(0xDB0D0D12),
-                                          child: Text(
-                                            alb.name,
-                                            maxLines: 1,
-                                            overflow: TextOverflow.ellipsis,
-                                            style: const TextStyle(
-                                              fontSize: 13,
-                                              fontWeight: FontWeight.w800,
-                                              color: Colors.white,
-                                            ),
-                                          ),
-                                        ),
-                                      ),
-                                    ],
-                                  ),
-                                ),
-                                if (selected)
-                                  Positioned(
-                                    top: 10,
-                                    left: 10,
-                                    child: Container(
-                                      width: 26,
-                                      height: 26,
-                                      decoration: BoxDecoration(
-                                        color: p.accent,
-                                        shape: BoxShape.circle,
-                                      ),
-                                      alignment: Alignment.center,
-                                      child: Icon(
-                                        Icons.check_rounded,
-                                        size: 15,
-                                        color: p.onAccent,
-                                      ),
-                                    ),
-                                  ),
-                                Positioned(
-                                  top: 4,
-                                  right: 4,
-                                  child: IconButton(
-                                    tooltip: 'Xóa Album',
-                                    onPressed: () => c.deleteAlbum(alb.id),
-                                    iconSize: 15,
-                                    color: Colors.white70,
-                                    icon: const Icon(
-                                      Icons.delete_outline_rounded,
-                                    ),
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                        ),
-                        const SizedBox(height: 8),
-                        Text(
-                          alb.name,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            fontSize: 13,
-                            fontWeight: FontWeight.w700,
-                            color: p.textPrimary,
-                          ),
-                        ),
-                        const SizedBox(height: 2),
-                        Text(
-                          '${alb.trackCount} bài hát',
-                          style: TextStyle(fontSize: 11, color: p.textMuted),
-                        ),
-                      ],
-                    ),
-                  ),
+                  album: alb,
+                  accent: accent,
+                  palette: p,
+                  selected: selected,
+                  onTap: () => c.openAlbum(alb.id),
+                  onDelete: () => c.deleteAlbum(alb.id),
                 );
               }),
             );
@@ -908,4 +765,576 @@ class _AlbumsView extends StatelessWidget {
       ],
     );
   }
+}
+
+class _AlbumVinylCard extends StatefulWidget {
+  const _AlbumVinylCard({
+    required this.width,
+    required this.album,
+    required this.accent,
+    required this.palette,
+    required this.selected,
+    required this.onTap,
+    required this.onDelete,
+  });
+
+  final double width;
+  final AlbumSummary album;
+  final Color accent;
+  final SpyPalette palette;
+  final bool selected;
+  final VoidCallback onTap;
+  final VoidCallback onDelete;
+
+  @override
+  State<_AlbumVinylCard> createState() => _AlbumVinylCardState();
+}
+
+class _AlbumVinylCardState extends State<_AlbumVinylCard>
+    with SingleTickerProviderStateMixin {
+  bool _hovered = false;
+  late final AnimationController _spinCtrl;
+
+  @override
+  void initState() {
+    super.initState();
+    _spinCtrl = AnimationController(
+      vsync: this,
+      duration: const Duration(seconds: 5),
+    );
+  }
+
+  @override
+  void dispose() {
+    _spinCtrl.dispose();
+    super.dispose();
+  }
+
+  void _setHover(bool value) {
+    if (_hovered == value) return;
+    setState(() => _hovered = value);
+    if (value) {
+      _spinCtrl.repeat();
+    } else {
+      _spinCtrl.stop();
+    }
+  }
+
+  Widget _coverGraphic({double dimOpacity = 1.0}) {
+    final hasArt =
+        widget.album.coverArt != null && widget.album.coverArt!.isNotEmpty;
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        DecoratedBox(
+          decoration: BoxDecoration(
+            gradient: LinearGradient(
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight,
+              colors: [
+                Color.lerp(widget.accent, Colors.white, 0.22)!,
+                Color.lerp(widget.accent, Colors.black, 0.62)!,
+              ],
+            ),
+          ),
+        ),
+        if (hasArt)
+          Opacity(
+            opacity: dimOpacity,
+            child: SpyCoverImage(
+              url: widget.album.coverArt,
+              filePath: widget.album.coverArt,
+              fit: BoxFit.cover,
+              fallback: const SizedBox.shrink(),
+            ),
+          ),
+      ],
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final w = widget.width;
+    final p = widget.palette;
+    final alb = widget.album;
+    final vinylSize = w * 0.86;
+    final hasArt = alb.coverArt != null && alb.coverArt!.isNotEmpty;
+    const dur = Duration(milliseconds: 300);
+    const vinylDur = Duration(milliseconds: 460);
+
+    return MouseRegion(
+      cursor: SystemMouseCursors.click,
+      onEnter: (_) => _setHover(true),
+      onExit: (_) => _setHover(false),
+      child: GestureDetector(
+        onTap: widget.onTap,
+        behavior: HitTestBehavior.opaque,
+        child: Container(
+          width: w,
+          padding: const EdgeInsets.fromLTRB(6, 28, 6, 8),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(18),
+            color: _hovered
+                ? p.surfaceElevated.withValues(alpha: 0.35)
+                : Colors.transparent,
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              AspectRatio(
+                aspectRatio: 1,
+                child: Stack(
+                  clipBehavior: Clip.none,
+                  children: [
+                    // Layer 3: Back tilted obsidian sleeve
+                    Positioned.fill(
+                      child: AnimatedOpacity(
+                        duration: dur,
+                        curve: Curves.easeOut,
+                        opacity: _hovered ? 0.85 : 0.0,
+                        child: AnimatedContainer(
+                          duration: dur,
+                          curve: Curves.easeOut,
+                          transformAlignment: Alignment.center,
+                          transform: Matrix4.identity()
+                            ..translateByDouble(
+                              _hovered ? 12.0 : 0.0,
+                              _hovered ? -8.0 : 0.0,
+                              0.0,
+                              1.0,
+                            )
+                            ..rotateZ(_hovered ? 4.5 * math.pi / 180.0 : 0.0)
+                            ..scaleByDouble(
+                              _hovered ? 1.0 : 0.96,
+                              _hovered ? 1.0 : 0.96,
+                              1.0,
+                              1.0,
+                            ),
+                          decoration: BoxDecoration(
+                            borderRadius: BorderRadius.circular(16),
+                            color: const Color(0xFF181820),
+                            border: Border.all(
+                              color: Colors.white.withValues(alpha: 0.14),
+                            ),
+                            boxShadow: const [
+                              BoxShadow(
+                                color: Color(0x73000000),
+                                blurRadius: 24,
+                                offset: Offset(0, 10),
+                              ),
+                            ],
+                          ),
+                          child: ClipRRect(
+                            borderRadius: BorderRadius.circular(16),
+                            child: _coverGraphic(dimOpacity: 0.45),
+                          ),
+                        ),
+                      ),
+                    ),
+
+                    // Layer 2: Middle tilted obsidian sleeve
+                    Positioned.fill(
+                      child: AnimatedOpacity(
+                        duration: dur,
+                        curve: Curves.easeOut,
+                        opacity: _hovered ? 0.95 : 0.0,
+                        child: AnimatedContainer(
+                          duration: dur,
+                          curve: Curves.easeOut,
+                          transformAlignment: Alignment.center,
+                          transform: Matrix4.identity()
+                            ..translateByDouble(
+                              _hovered ? 7.0 : 0.0,
+                              _hovered ? -4.0 : 0.0,
+                              0.0,
+                              1.0,
+                            )
+                            ..rotateZ(_hovered ? 2.2 * math.pi / 180.0 : 0.0)
+                            ..scaleByDouble(
+                              _hovered ? 1.0 : 0.98,
+                              _hovered ? 1.0 : 0.98,
+                              1.0,
+                              1.0,
+                            ),
+                          decoration: BoxDecoration(
+                            borderRadius: BorderRadius.circular(16),
+                            color: const Color(0xFF121219),
+                            border: Border.all(
+                              color: Colors.white.withValues(alpha: 0.16),
+                            ),
+                            boxShadow: const [
+                              BoxShadow(
+                                color: Color(0x8C000000),
+                                blurRadius: 28,
+                                offset: Offset(0, 12),
+                              ),
+                            ],
+                          ),
+                          child: ClipRRect(
+                            borderRadius: BorderRadius.circular(16),
+                            child: _coverGraphic(dimOpacity: 0.70),
+                          ),
+                        ),
+                      ),
+                    ),
+
+                    // Rising & Spinning Glossy Vinyl Disc
+                    Positioned(
+                      top: 0,
+                      left: (w - 12 - vinylSize) / 2,
+                      width: vinylSize,
+                      height: vinylSize,
+                      child: IgnorePointer(
+                        child: AnimatedOpacity(
+                          duration: vinylDur,
+                          curve: Curves.easeOut,
+                          opacity: _hovered ? 1.0 : 0.0,
+                          child: AnimatedContainer(
+                            duration: vinylDur,
+                            curve: Curves.easeOut,
+                            transformAlignment: Alignment.center,
+                            transform: Matrix4.identity()
+                              ..translateByDouble(
+                                0.0,
+                                _hovered ? -w * 0.30 : 8.0,
+                                0.0,
+                                1.0,
+                              )
+                              ..scaleByDouble(
+                                _hovered ? 1.0 : 0.90,
+                                _hovered ? 1.0 : 0.90,
+                                1.0,
+                                1.0,
+                              ),
+                            decoration: const BoxDecoration(
+                              shape: BoxShape.circle,
+                              boxShadow: [
+                                BoxShadow(
+                                  color: Color(0xEB000000),
+                                  blurRadius: 28,
+                                  offset: Offset(0, 12),
+                                ),
+                              ],
+                            ),
+                            child: Stack(
+                              fit: StackFit.expand,
+                              children: [
+                                RotationTransition(
+                                  turns: _spinCtrl,
+                                  child: ClipOval(
+                                    child: Stack(
+                                      fit: StackFit.expand,
+                                      children: [
+                                        const ColoredBox(
+                                          color: Color(0xFF08080C),
+                                        ),
+                                        if (hasArt)
+                                          Opacity(
+                                            opacity: 0.22,
+                                            child: SpyCoverImage(
+                                              url: alb.coverArt,
+                                              filePath: alb.coverArt,
+                                              fit: BoxFit.cover,
+                                              fallback: const SizedBox.shrink(),
+                                            ),
+                                          ),
+                                        CustomPaint(
+                                          painter: _VinylGroovePainter(
+                                            showSheen: false,
+                                          ),
+                                        ),
+                                        Center(
+                                          child: Container(
+                                            width: vinylSize * 0.50,
+                                            height: vinylSize * 0.50,
+                                            decoration: BoxDecoration(
+                                              shape: BoxShape.circle,
+                                              gradient: RadialGradient(
+                                                center: const Alignment(
+                                                  -0.3,
+                                                  -0.4,
+                                                ),
+                                                radius: 0.95,
+                                                colors: [
+                                                  widget.accent,
+                                                  const Color(0xFF14141C),
+                                                ],
+                                              ),
+                                              border: Border.all(
+                                                color: Colors.white.withValues(
+                                                  alpha: 0.22,
+                                                ),
+                                                width: 1.5,
+                                              ),
+                                              boxShadow: const [
+                                                BoxShadow(
+                                                  color: Color(0xE0000000),
+                                                  blurRadius: 4,
+                                                  spreadRadius: 1,
+                                                ),
+                                              ],
+                                            ),
+                                            child: ClipOval(
+                                              child: Stack(
+                                                fit: StackFit.expand,
+                                                children: [
+                                                  if (hasArt)
+                                                    SpyCoverImage(
+                                                      url: alb.coverArt,
+                                                      filePath: alb.coverArt,
+                                                      fit: BoxFit.cover,
+                                                      fallback: const SizedBox
+                                                          .shrink(),
+                                                    ),
+                                                  Center(
+                                                    child: Container(
+                                                      width: vinylSize * 0.085,
+                                                      height: vinylSize * 0.085,
+                                                      decoration: BoxDecoration(
+                                                        shape: BoxShape.circle,
+                                                        color: const Color(
+                                                          0xFF09090C,
+                                                        ),
+                                                        border: Border.all(
+                                                          color: Colors.white
+                                                              .withValues(
+                                                                alpha: 0.35,
+                                                              ),
+                                                        ),
+                                                      ),
+                                                    ),
+                                                  ),
+                                                ],
+                                              ),
+                                            ),
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                ),
+                                IgnorePointer(
+                                  child: CustomPaint(
+                                    painter: _VinylGroovePainter(
+                                      showSheen: true,
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+
+                    // Layer 1: Front Square Cover
+                    Positioned.fill(
+                      child: AnimatedContainer(
+                        duration: dur,
+                        curve: Curves.easeOut,
+                        transformAlignment: Alignment.center,
+                        transform: Matrix4.identity()
+                          ..translateByDouble(
+                            _hovered ? -4.0 : 0.0,
+                            _hovered ? 2.0 : 0.0,
+                            0.0,
+                            1.0,
+                          )
+                          ..scaleByDouble(
+                            _hovered ? 1.01 : 1.0,
+                            _hovered ? 1.01 : 1.0,
+                            1.0,
+                            1.0,
+                          ),
+                        decoration: BoxDecoration(
+                          borderRadius: BorderRadius.circular(16),
+                          color: const Color(0xFF0E0E0E),
+                          border: Border.all(
+                            color: Colors.white.withValues(alpha: 0.14),
+                          ),
+                          boxShadow: [
+                            BoxShadow(
+                              color: Colors.black.withValues(
+                                alpha: _hovered ? 0.68 : 0.48,
+                              ),
+                              blurRadius: _hovered ? 34 : 24,
+                              offset: Offset(0, _hovered ? 16 : 10),
+                            ),
+                          ],
+                        ),
+                        child: ClipRRect(
+                          borderRadius: BorderRadius.circular(16),
+                          child: Stack(
+                            fit: StackFit.expand,
+                            children: [
+                              _coverGraphic(),
+                              const DecoratedBox(
+                                decoration: BoxDecoration(
+                                  gradient: LinearGradient(
+                                    begin: Alignment.topCenter,
+                                    end: Alignment.bottomCenter,
+                                    colors: [
+                                      Color(0x00000000),
+                                      Color(0x99000000),
+                                    ],
+                                  ),
+                                ),
+                              ),
+                              if (!hasArt)
+                                Center(
+                                  child: Icon(
+                                    Icons.album_rounded,
+                                    size: w * 0.28,
+                                    color: const Color(0x66FFFFFF),
+                                  ),
+                                ),
+                              Positioned(
+                                left: 0,
+                                right: 0,
+                                bottom: 14,
+                                child: Row(
+                                  children: [
+                                    Container(
+                                      width: 6,
+                                      height: 26,
+                                      color: Colors.white,
+                                    ),
+                                    const SizedBox(width: 6),
+                                    Expanded(
+                                      child: Container(
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 8,
+                                          vertical: 4,
+                                        ),
+                                        color: const Color(0xDB0D0D12),
+                                        child: Text(
+                                          alb.name,
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: const TextStyle(
+                                            fontSize: 13,
+                                            fontWeight: FontWeight.w800,
+                                            color: Colors.white,
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                              if (widget.selected)
+                                Positioned(
+                                  top: 10,
+                                  left: 10,
+                                  child: Container(
+                                    width: 26,
+                                    height: 26,
+                                    decoration: BoxDecoration(
+                                      color: p.accent,
+                                      shape: BoxShape.circle,
+                                    ),
+                                    alignment: Alignment.center,
+                                    child: Icon(
+                                      Icons.check_rounded,
+                                      size: 15,
+                                      color: p.onAccent,
+                                    ),
+                                  ),
+                                ),
+                              Positioned(
+                                top: 4,
+                                right: 4,
+                                child: IconButton(
+                                  tooltip: 'Xóa Album',
+                                  onPressed: widget.onDelete,
+                                  iconSize: 16,
+                                  color: Colors.white70,
+                                  icon: const Icon(
+                                    Icons.delete_outline_rounded,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 10),
+              Text(
+                alb.name,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w700,
+                  color: p.textPrimary,
+                ),
+              ),
+              const SizedBox(height: 2),
+              Text(
+                '${alb.trackCount} bài hát',
+                style: TextStyle(fontSize: 11, color: p.textMuted),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _VinylGroovePainter extends CustomPainter {
+  _VinylGroovePainter({required this.showSheen});
+
+  final bool showSheen;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final center = Offset(size.width / 2, size.height / 2);
+    final radius = size.width / 2;
+    if (!showSheen) {
+      final groovePaint = Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 0.85
+        ..color = Colors.white.withValues(alpha: 0.08);
+      for (var r = radius * 0.56; r < radius * 0.96; r += 3.5) {
+        canvas.drawCircle(center, r, groovePaint);
+      }
+      final ringPaint = Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1.0
+        ..color = Colors.white.withValues(alpha: 0.14);
+      canvas.drawCircle(center, radius * 0.72, ringPaint);
+      return;
+    }
+
+    final sheenRect = Rect.fromCircle(center: center, radius: radius);
+    final sheenPaint = Paint()
+      ..shader = const SweepGradient(
+        startAngle: 0.55,
+        colors: [
+          Color(0x00FFFFFF),
+          Color(0x3DFFFFFF),
+          Color(0x00FFFFFF),
+          Color(0x00FFFFFF),
+          Color(0x24FFFFFF),
+          Color(0x00FFFFFF),
+        ],
+        stops: [0.0, 0.09, 0.19, 0.54, 0.63, 0.74],
+      ).createShader(sheenRect);
+    canvas.drawCircle(center, radius, sheenPaint);
+
+    final rimPaint = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1.1
+      ..color = Colors.white.withValues(alpha: 0.22);
+    canvas.drawCircle(center, radius - 0.5, rimPaint);
+  }
+
+  @override
+  bool shouldRepaint(covariant _VinylGroovePainter oldDelegate) =>
+      oldDelegate.showSheen != showSheen;
 }

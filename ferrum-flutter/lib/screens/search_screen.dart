@@ -109,13 +109,6 @@ class SearchScreen extends StatelessWidget {
         ),
         const SizedBox(height: 20),
         if (c.searchQuery.trim().isNotEmpty) ...[
-          if (c.statusNotice != null) ...[
-            Text(
-              c.statusNotice!,
-              style: TextStyle(fontSize: 12, color: p.accent),
-            ),
-            const SizedBox(height: 8),
-          ],
           if (c.searchLoading)
             Padding(
               padding: const EdgeInsets.symmetric(vertical: 48),

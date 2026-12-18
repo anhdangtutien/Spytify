@@ -19,6 +19,8 @@ class AppSettingsDto {
   final bool discordRpcEnabled;
   final String discordClientId;
   final String visualizerStyle;
+  final bool minimizeToTray;
+  final bool launchAtStartup;
 
   const AppSettingsDto({
     required this.themeMode,
@@ -32,6 +34,8 @@ class AppSettingsDto {
     required this.discordRpcEnabled,
     required this.discordClientId,
     required this.visualizerStyle,
+    required this.minimizeToTray,
+    required this.launchAtStartup,
   });
 
   @override
@@ -46,7 +50,9 @@ class AppSettingsDto {
       snowMeltEnabled.hashCode ^
       discordRpcEnabled.hashCode ^
       discordClientId.hashCode ^
-      visualizerStyle.hashCode;
+      visualizerStyle.hashCode ^
+      minimizeToTray.hashCode ^
+      launchAtStartup.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -63,5 +69,7 @@ class AppSettingsDto {
           snowMeltEnabled == other.snowMeltEnabled &&
           discordRpcEnabled == other.discordRpcEnabled &&
           discordClientId == other.discordClientId &&
-          visualizerStyle == other.visualizerStyle;
+          visualizerStyle == other.visualizerStyle &&
+          minimizeToTray == other.minimizeToTray &&
+          launchAtStartup == other.launchAtStartup;
 }

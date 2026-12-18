@@ -4,6 +4,13 @@
 
 ## Latest Session Updates (2026-12-16)
 
+- **Latest Parity & Native Video Updates (2026-12-16 — v0.0.1 Ferrum):**
+  - **ScrollSpy Settings & Dialogs:** Đồng bộ highlight sidebar khi lướt qua 10 mục `SettingsScreen`, 5 mục `Server Settings` và 4 mục `Voice & Video Settings`.
+  - **SpyJam Voice Stage, Kênh & Chia sẻ thực:** Khi vào phòng thoại mở sân khấu toàn vùng giữa (`ĐÃ NỐI THOẠI 18ms`, card thành viên, 9 nút dock nổi), sửa menu `+` bung lên trên thanh nhập, hỗ trợ tạo kênh chat/phòng thoại mới (`createSpyJamChannel`), tham gia bằng link mời (`joinSpyJamByInvite`), đính kèm ảnh/tệp & chia sẻ Album vào chat/DM.
+  - **Home Caps, Album Mix & Clean Catalog:** `Your Top Artists` và `Your top mix` chỉ lấy từ lịch sử nghe tối đa 10 mục (ẩn kèm Hero & Daily Mix khi `history` rỗng); bấm thẻ hoặc `Xem Mix` mở `album_mix_modal.dart`; dọn sạch dữ liệu mẫu trong `Spytify Artist` (`catalog.rs`, `catalog_screen.dart`).
+  - **Native YouTube Video (`media_kit`), Drag Window & `Escape`:** Thay nút Pin trên `PlayerBar` bằng Mini Player nổi; bấm badge nguồn (`📺 YOUTUBE` / `LOSSLESS`) mở `MiniTheatreOverlay` kéo thả tự do ở 3 chế độ (Nhỏ / Trung bình / Toàn màn hình) kèm giải luồng MP4/HLS đồng bộ thời gian thực qua `media_kit` (`YoutubeVideoResolver`); `KaraokeOverlay` phủ toàn vùng trên `PlayerBar` + phím `Escape` đóng nhanh.
+  - **Exact Main App Palette, Font & 3-Mode Visualizer:** Nền đen trung tính `#060608`, font `Plus Jakarta Sans`, và port 1:1 3 kiểu sóng `AudioVisualizer.tsx` (`bars`, `dots`, `ribbon`) vào `visualizer_strip.dart`.
+
 - **130-Screen Reference Parity & Extra Modals (`v0.0.1` Ferrum):**
   - **Version `0.0.1`:** Đặt version bản Ferrum về `0.0.1` (`pubspec.yaml`, `Cargo.toml`, `sidebar.dart`, `main.dart`, `settings_screen.dart`).
   - **7 Extra Desktop/SpyJam Modals & Flows:** `download_options_modal.dart`, `Tạo Album từ hàng đợi` (`queue_modal.dart`), `onboarding_modal.dart` (12 bước), `Khôi phục mật khẩu` (`auth_modal.dart`), `showBotCustomizerDialog` & `showSpyJamInviteDialog` chat/voice (`spyjam_dialogs.dart`), `DM riêng` & nút mời + Voice Stage/Watch Party/Call Stage/menu `+` & `Cài đặt đoạn chat` (`spyjam_screen.dart`).

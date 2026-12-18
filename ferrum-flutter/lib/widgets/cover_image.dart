@@ -278,6 +278,8 @@ class _SpyCoverImageState extends State<SpyCoverImage> {
         File(filePath),
         fit: widget.fit,
         alignment: widget.alignment,
+        filterQuality: FilterQuality.high,
+        isAntiAlias: true,
         errorBuilder: (_, _, _) => fallback,
       );
     } else if (hasUrl) {
@@ -285,6 +287,8 @@ class _SpyCoverImageState extends State<SpyCoverImage> {
         url,
         fit: widget.fit,
         alignment: widget.alignment,
+        filterQuality: FilterQuality.high,
+        isAntiAlias: true,
         errorBuilder: (_, _, _) => fallback,
       );
     } else if (widget.assetPath != null && widget.assetPath!.isNotEmpty) {
@@ -292,6 +296,8 @@ class _SpyCoverImageState extends State<SpyCoverImage> {
         widget.assetPath!,
         fit: widget.fit,
         alignment: widget.alignment,
+        filterQuality: FilterQuality.high,
+        isAntiAlias: true,
         errorBuilder: (_, _, _) => fallback,
       );
     }

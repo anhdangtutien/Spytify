@@ -619,6 +619,122 @@ pub fn open_folder_in_explorer(dir: &str) -> Result<(), String> {
     }
 }
 
+pub fn pick_json_save_path_native(default_name: &str) -> Option<String> {
+    #[cfg(target_os = "windows")]
+    {
+        let clean_name = default_name.replace('\'', "''");
+        let script = format!(
+            "[Console]::OutputEncoding = [System.Text.Encoding]::UTF8; \
+             Add-Type -AssemblyName System.Windows.Forms; \
+             $d = New-Object System.Windows.Forms.SaveFileDialog; \
+             $d.Filter = 'Spytify Vault (*.json)|*.json'; \
+             $d.DefaultExt = 'json'; \
+             $d.AddExtension = $true; \
+             $d.FileName = '{clean_name}'; \
+             if ($d.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) {{ Write-Output $d.FileName }}"
+        );
+        let utf16_le: Vec<u8> = script.encode_utf16().flat_map(|u| u.to_le_bytes()).collect();
+        let encoded = BASE64.encode(utf16_le);
+        let out = hidden_sync_cmd("powershell.exe")
+            .args(["-NoProfile", "-STA", "-EncodedCommand", &encoded])
+            .output()
+            .ok()?;
+        if !out.status.success() {
+            return None;
+        }
+        let picked = String::from_utf8_lossy(&out.stdout).trim().to_string();
+        if picked.is_empty() {
+            None
+        } else {
+            Some(picked)
+        }
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        let _ = default_name;
+        None
+    }
+}
+
+pub fn pick_json_open_path_native() -> Option<String> {
+    #[cfg(target_os = "windows")]
+    {
+        let script = "[Console]::OutputEncoding = [System.Text.Encoding]::UTF8; \
+             Add-Type -AssemblyName System.Windows.Forms; \
+             $d = New-Object System.Windows.Forms.OpenFileDialog; \
+             $d.Filter = 'Spytify Vault (*.json)|*.json'; \
+             if ($d.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) { Write-Output $d.FileName }";
+        let utf16_le: Vec<u8> = script.encode_utf16().flat_map(|u| u.to_le_bytes()).collect();
+        let encoded = BASE64.encode(utf16_le);
+        let out = hidden_sync_cmd("powershell.exe")
+            .args(["-NoProfile", "-STA", "-EncodedCommand", &encoded])
+            .output()
+            .ok()?;
+        if !out.status.success() {
+            return None;
+        }
+        let picked = String::from_utf8_lossy(&out.stdout).trim().to_string();
+        if picked.is_empty() {
+            None
+        } else {
+            Some(picked)
+        }
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        None
+    }
+}
+
+pub fn get_windows_autostart_enabled() -> bool {
+    #[cfg(target_os = "windows")]
+    {
+        hidden_sync_cmd("reg.exe")
+            .args([
+                "query",
+                r"HKCU\Software\Microsoft\Windows\CurrentVersion\Run",
+                "/v",
+                "Spytify",
+            ])
+            .output()
+            .map(|o| o.status.success())
+            .unwrap_or(false)
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        false
+    }
+}
+
+pub fn set_windows_autostart_enabled(enable: bool) -> Result<(), String> {
+    #[cfg(target_os = "windows")]
+    {
+        const RUN_KEY: &str = r"HKCU\Software\Microsoft\Windows\CurrentVersion\Run";
+        if enable {
+            let exe = std::env::current_exe()
+                .map_err(|e| format!("Không tìm thấy đường dẫn thực thi: {e}"))?;
+            let val = format!("\"{}\"", exe.to_string_lossy());
+            let out = hidden_sync_cmd("reg.exe")
+                .args(["add", RUN_KEY, "/v", "Spytify", "/t", "REG_SZ", "/d", &val, "/f"])
+                .output()
+                .map_err(|e| format!("Lỗi chạy reg.exe: {e}"))?;
+            if !out.status.success() {
+                return Err(String::from_utf8_lossy(&out.stderr).trim().to_string());
+            }
+        } else {
+            let _ = hidden_sync_cmd("reg.exe")
+                .args(["delete", RUN_KEY, "/v", "Spytify", "/f"])
+                .output();
+        }
+        Ok(())
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        let _ = enable;
+        Ok(())
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
