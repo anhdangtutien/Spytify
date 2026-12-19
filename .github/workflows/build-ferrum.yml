@@ -109,7 +109,7 @@ jobs:
         if: startsWith(github.ref, 'refs/tags/ferrum-v')
         run: |
           $tag = '${{ github.ref_name }}'
-          $version = $tag -replace '^ferrum-', ''
+          $version = $tag -replace '^ferrum-v', ''
           $isPrerelease = $version -match '-(alpha|beta|rc)'
           $label = if ($isPrerelease) { ' · Beta' } else { '' }
           "name=Spytify Ferrum v$version$label" >> $env:GITHUB_OUTPUT
@@ -133,7 +133,7 @@ jobs:
 
             Kiểm tra toàn vẹn bằng file `.zip.sha256` đi kèm.
 
-            > Đây là bản beta thử nghiệm. Bản ổn định Tauri v1.1.5 vẫn được phát hành tại [trang Releases](https://github.com/anhdangtutien/Spytify/releases).
+            > Bản ổn định Tauri v1.1.5 vẫn được phát hành tại [trang Releases](https://github.com/anhdangtutien/Spytify/releases).
           prerelease: ${{ steps.release.outputs.prerelease }}
           make_latest: 'false'
           files: dist-ferrum/*
