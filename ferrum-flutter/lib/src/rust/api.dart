@@ -145,6 +145,17 @@ Future<List<TrackItem>> audioGetQueue() =>
 Future<PlaybackSnapshot> audioRemoveFromQueue({required int index}) =>
     RustLib.instance.api.crateApiAudioRemoveFromQueue(index: index);
 
+Future<PlaybackSnapshot> audioAppendToQueue({required TrackItem track}) =>
+    RustLib.instance.api.crateApiAudioAppendToQueue(track: track);
+
+Future<PlaybackSnapshot> audioMoveQueueItem({
+  required int fromIndex,
+  required int toIndex,
+}) => RustLib.instance.api.crateApiAudioMoveQueueItem(
+  fromIndex: fromIndex,
+  toIndex: toIndex,
+);
+
 Future<PlaybackSnapshot> audioCycleRepeatMode() =>
     RustLib.instance.api.crateApiAudioCycleRepeatMode();
 

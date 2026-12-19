@@ -1,4 +1,5 @@
 import 'package:material_ui/material_ui.dart';
+import 'package:spytify_ferrum/app_version.dart';
 import 'package:spytify_ferrum/src/rust/models.dart';
 import 'package:spytify_ferrum/state/ferrum_controller.dart';
 import 'package:spytify_ferrum/theme/ref_art.dart';
@@ -81,7 +82,7 @@ class SpyMobileShell extends StatelessWidget {
                     border: Border.all(color: p.border),
                   ),
                   child: Text(
-                    'v0.0.1',
+                    kSpytifyFerrumMobileBadge,
                     style: TextStyle(
                       fontSize: 9.5,
                       fontWeight: FontWeight.w700,
@@ -99,10 +100,7 @@ class SpyMobileShell extends StatelessWidget {
                     minWidth: 32,
                     minHeight: 32,
                   ),
-                  icon: Icon(
-                    Icons.phonelink_rounded,
-                    color: p.textSecondary,
-                  ),
+                  icon: Icon(Icons.phonelink_rounded, color: p.textSecondary),
                 ),
                 IconButton(
                   tooltip: 'Đổi giao diện',
@@ -147,10 +145,7 @@ class SpyMobileShell extends StatelessWidget {
             ),
           ),
           Expanded(
-            child: ColoredBox(
-              color: p.background,
-              child: _buildBody(),
-            ),
+            child: ColoredBox(color: p.background, child: _buildBody()),
           ),
           if (snap.hasTrack)
             Container(
@@ -372,7 +367,10 @@ class _MobileHomeBody extends StatelessWidget {
                   foregroundColor: p.onAccent,
                 ),
                 icon: const Icon(Icons.play_arrow_rounded, size: 17),
-                label: const Text('Phát Album Mix', style: TextStyle(fontSize: 12)),
+                label: const Text(
+                  'Phát Album Mix',
+                  style: TextStyle(fontSize: 12),
+                ),
               ),
             ],
           ),
@@ -491,7 +489,11 @@ class _MobileSearchBodyState extends State<_MobileSearchBody> {
           decoration: InputDecoration(
             hintText: 'Tìm bài hát, nghệ sĩ...',
             hintStyle: TextStyle(fontSize: 12.5, color: p.textMuted),
-            prefixIcon: Icon(Icons.search_rounded, size: 18, color: p.textMuted),
+            prefixIcon: Icon(
+              Icons.search_rounded,
+              size: 18,
+              color: p.textMuted,
+            ),
             isDense: true,
           ),
         ),
@@ -686,9 +688,7 @@ class _MobileSpyJamBodyState extends State<_MobileSpyJamBody> {
                 onPressed: () => c.toggleVoiceCall(roomName: 'Phòng Chill'),
                 style: OutlinedButton.styleFrom(
                   foregroundColor: c.inVoiceCall ? p.success : p.textPrimary,
-                  side: BorderSide(
-                    color: c.inVoiceCall ? p.success : p.border,
-                  ),
+                  side: BorderSide(color: c.inVoiceCall ? p.success : p.border),
                   padding: const EdgeInsets.symmetric(
                     horizontal: 10,
                     vertical: 6,
@@ -707,10 +707,7 @@ class _MobileSpyJamBodyState extends State<_MobileSpyJamBody> {
                 onPressed: () => showVoiceVideoSettingsDialog(context, c, p),
                 iconSize: 18,
                 padding: EdgeInsets.zero,
-                constraints: const BoxConstraints(
-                  minWidth: 30,
-                  minHeight: 30,
-                ),
+                constraints: const BoxConstraints(minWidth: 30, minHeight: 30),
                 icon: Icon(Icons.tune_rounded, color: p.textSecondary),
               ),
             ],
@@ -770,7 +767,10 @@ class _MobileSpyJamBodyState extends State<_MobileSpyJamBody> {
                           const SizedBox(height: 3),
                           Text(
                             m.body,
-                            style: TextStyle(fontSize: 12, color: p.textPrimary),
+                            style: TextStyle(
+                              fontSize: 12,
+                              color: p.textPrimary,
+                            ),
                           ),
                         ],
                       ),
@@ -956,7 +956,10 @@ class _MobileProfileBody extends StatelessWidget {
             OutlinedButton.icon(
               onPressed: () => showRecapModal(context, c),
               icon: const Icon(Icons.auto_awesome_rounded, size: 15),
-              label: const Text('Spytify Recap', style: TextStyle(fontSize: 11.5)),
+              label: const Text(
+                'Spytify Recap',
+                style: TextStyle(fontSize: 11.5),
+              ),
             ),
             OutlinedButton.icon(
               onPressed: () => showOnboardingModal(context, c),

@@ -1,13 +1,56 @@
 use crate::models::{SearchResultItem, TrackSource};
 use serde_json::Value;
-use std::collections::HashSet;
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::collections::{HashMap, HashSet};
+use std::sync::{Mutex, OnceLock};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 #[derive(Debug, Clone)]
 pub struct YoutubeAudioStream {
     pub stream_url: Option<String>,
     pub resolved_video_id: String,
     pub duration_secs: u64,
+}
+
+fn youtube_stream_cache() -> &'static Mutex<HashMap<String, (String, u64, Instant)>> {
+    static CACHE: OnceLock<Mutex<HashMap<String, (String, u64, Instant)>>> = OnceLock::new();
+    CACHE.get_or_init(|| Mutex::new(HashMap::new()))
+}
+
+fn cached_youtube_stream(video_id: &str) -> Option<YoutubeAudioStream> {
+    let cache = youtube_stream_cache().lock().ok()?;
+    let (url, duration, resolved_at) = cache.get(video_id)?;
+    if resolved_at.elapsed() > Duration::from_secs(20 * 60) {
+        return None;
+    }
+    Some(YoutubeAudioStream {
+        stream_url: Some(url.clone()),
+        resolved_video_id: video_id.to_string(),
+        duration_secs: *duration,
+    })
+}
+
+fn remember_youtube_stream(video_id: &str, stream: &YoutubeAudioStream) {
+    let Some(url) = stream.stream_url.as_ref() else {
+        return;
+    };
+    if video_id.trim().is_empty() {
+        return;
+    }
+    if let Ok(mut cache) = youtube_stream_cache().lock() {
+        cache.insert(
+            video_id.to_string(),
+            (url.clone(), stream.duration_secs, Instant::now()),
+        );
+        if cache.len() > 96 {
+            let oldest = cache
+                .iter()
+                .min_by_key(|(_, (_, _, at))| *at)
+                .map(|(key, _)| key.clone());
+            if let Some(key) = oldest {
+                cache.remove(&key);
+            }
+        }
+    }
 }
 
 fn current_calendar_year() -> i32 {
@@ -561,14 +604,22 @@ pub async fn resolve_youtube_music_stream(
     let clean_vid = extract_clean_video_id(video_id);
 
     if !clean_vid.is_empty() {
+        if let Some(cached) = cached_youtube_stream(&clean_vid) {
+            return Ok(cached);
+        }
+    }
+
+    if !clean_vid.is_empty() {
         if let Ok(Some((stream_url, dur))) =
             fetch_visionos_audio_stream(&client, &clean_vid, "").await
         {
-            return Ok(YoutubeAudioStream {
+            let stream = YoutubeAudioStream {
                 stream_url: Some(stream_url),
                 resolved_video_id: clean_vid,
                 duration_secs: dur,
-            });
+            };
+            remember_youtube_stream(&stream.resolved_video_id, &stream);
+            return Ok(stream);
         }
     }
 
@@ -584,7 +635,7 @@ pub async fn resolve_youtube_music_stream(
     let visitor_data = visitor_opt.unwrap_or_default();
     let mut candidate_ids: Vec<String> = Vec::new();
     if !clean_vid.is_empty() && !visitor_data.is_empty() {
-        candidate_ids.push(clean_vid);
+        candidate_ids.push(clean_vid.clone());
     }
     let matching_ytm: Vec<_> = ytm_tracks
         .iter()
@@ -601,11 +652,16 @@ pub async fn resolve_youtube_music_stream(
         if let Ok(Some((stream_url, dur))) =
             fetch_visionos_audio_stream(&client, cid, &visitor_data).await
         {
-            return Ok(YoutubeAudioStream {
+            let stream = YoutubeAudioStream {
                 stream_url: Some(stream_url),
                 resolved_video_id: cid.clone(),
                 duration_secs: dur,
-            });
+            };
+            remember_youtube_stream(cid, &stream);
+            if !clean_vid.is_empty() {
+                remember_youtube_stream(&clean_vid, &stream);
+            }
+            return Ok(stream);
         }
     }
 

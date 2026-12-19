@@ -47,19 +47,6 @@ class _QueueDialog extends StatelessWidget {
     return '$m:${s.toString().padLeft(2, '0')}';
   }
 
-  Future<void> _enqueueOrPlay(TrackItem track) async {
-    final currentQueue = List<TrackItem>.from(controller.queue);
-    if (currentQueue.isEmpty) {
-      await controller.playTrack(track, queue: [track]);
-    } else if (!currentQueue.any((t) => t.id == track.id)) {
-      currentQueue.add(track);
-      await controller.playTrack(
-        controller.snapshot.hasTrack ? currentQueue.first : track,
-        queue: currentQueue,
-      );
-    }
-  }
-
   @override
   Widget build(BuildContext context) {
     return ListenableBuilder(
@@ -71,8 +58,9 @@ class _QueueDialog extends StatelessWidget {
         final items = c.queue;
         final suggestions = c.smartDjTracks;
         final featured = suggestions.isNotEmpty ? suggestions.first : null;
-        final restSuggestions =
-            suggestions.length > 1 ? suggestions.sublist(1) : <TrackItem>[];
+        final restSuggestions = suggestions.length > 1
+            ? suggestions.sublist(1)
+            : <TrackItem>[];
         final repeatLabel = switch (snap.repeatMode) {
           'one' => 'Lặp 1',
           'off' => 'Không lặp',
@@ -342,58 +330,73 @@ class _QueueDialog extends StatelessWidget {
                             borderRadius: BorderRadius.circular(12),
                             border: Border.all(color: p.border),
                           ),
-                          child: Column(
-                            children: [
-                              for (var index = 0;
-                                  index < items.length;
-                                  index++) ...[
-                                if (index > 0)
-                                  Divider(height: 1, color: p.border),
-                                Builder(
-                                  builder: (context) {
-                                    final track = items[index];
-                                    final active =
-                                        index == snap.queueIndex &&
-                                        track.id == snap.trackId;
-                                    return Material(
-                                      type: MaterialType.transparency,
-                                      child: ListTile(
-                                        dense: true,
-                                        onTap: () => c.playQueueIndex(index),
-                                      leading: active
-                                          ? Icon(
-                                              Icons.graphic_eq_rounded,
-                                              size: 17,
-                                              color: p.accent,
-                                            )
-                                          : Text(
-                                              '${index + 1}',
-                                              style: TextStyle(
-                                                fontSize: 11.5,
-                                                color: p.textMuted,
-                                              ),
-                                            ),
-                                      title: Text(
-                                        track.title,
-                                        style: TextStyle(
-                                          fontSize: 12.5,
-                                          fontWeight: active
-                                              ? FontWeight.w700
-                                              : FontWeight.w500,
-                                          color:
-                                              active ? p.accent : p.textPrimary,
+                          child: ReorderableListView.builder(
+                            shrinkWrap: true,
+                            physics: const NeverScrollableScrollPhysics(),
+                            buildDefaultDragHandles: false,
+                            itemCount: items.length,
+                            onReorderItem: (oldIndex, newIndex) {
+                              if (newIndex == oldIndex) return;
+                              c.reorderQueue(oldIndex, newIndex);
+                            },
+                            itemBuilder: (context, index) {
+                              final track = items[index];
+                              final active =
+                                  index == snap.queueIndex &&
+                                  track.id == snap.trackId;
+                              return Material(
+                                key: ValueKey('queue_item_${track.id}_$index'),
+                                type: MaterialType.transparency,
+                                child: ListTile(
+                                  dense: true,
+                                  onTap: () => c.playQueueIndex(index),
+                                  leading: active
+                                      ? Icon(
+                                          Icons.graphic_eq_rounded,
+                                          size: 17,
+                                          color: p.accent,
+                                        )
+                                      : Text(
+                                          '${index + 1}',
+                                          style: TextStyle(
+                                            fontSize: 11.5,
+                                            color: p.textMuted,
+                                          ),
                                         ),
-                                        overflow: TextOverflow.ellipsis,
-                                      ),
-                                      subtitle: Text(
-                                        '${track.artist} · ${sourceBadgeText(track.source, album: track.album)}',
-                                        style: TextStyle(
-                                          fontSize: 11,
-                                          color: p.textSecondary,
+                                  title: Text(
+                                    track.title,
+                                    style: TextStyle(
+                                      fontSize: 12.5,
+                                      fontWeight: active
+                                          ? FontWeight.w700
+                                          : FontWeight.w500,
+                                      color: active ? p.accent : p.textPrimary,
+                                    ),
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
+                                  subtitle: Text(
+                                    '${track.artist} · ${sourceBadgeText(track.source, album: track.album)}',
+                                    style: TextStyle(
+                                      fontSize: 11,
+                                      color: p.textSecondary,
+                                    ),
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
+                                  trailing: Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      ReorderableDragStartListener(
+                                        index: index,
+                                        child: Padding(
+                                          padding: const EdgeInsets.all(6),
+                                          child: Icon(
+                                            Icons.drag_indicator_rounded,
+                                            size: 16,
+                                            color: p.textMuted,
+                                          ),
                                         ),
-                                        overflow: TextOverflow.ellipsis,
                                       ),
-                                      trailing: IconButton(
+                                      IconButton(
                                         tooltip: 'Xóa khỏi hàng chờ',
                                         onPressed: () =>
                                             c.removeFromQueue(index),
@@ -403,12 +406,11 @@ class _QueueDialog extends StatelessWidget {
                                           color: p.textMuted,
                                         ),
                                       ),
-                                    ),
-                                    );
-                                  },
+                                    ],
+                                  ),
                                 ),
-                              ],
-                            ],
+                              );
+                            },
                           ),
                         ),
                       const SizedBox(height: 16),
@@ -433,10 +435,11 @@ class _QueueDialog extends StatelessWidget {
                           ),
                           if (suggestions.isNotEmpty)
                             OutlinedButton(
-                              onPressed: () => c.playTrack(
-                                suggestions.first,
-                                queue: suggestions,
-                              ),
+                              onPressed: () async {
+                                for (final s in suggestions) {
+                                  await c.enqueueTrack(s);
+                                }
+                              },
                               style: OutlinedButton.styleFrom(
                                 foregroundColor: p.textPrimary,
                                 side: BorderSide(color: p.border),
@@ -472,7 +475,8 @@ class _QueueDialog extends StatelessWidget {
                                       height: 48,
                                       child: SpyCoverImage(
                                         url: featured.coverArt,
-                                        assetPath: refArtFor(featured.title) ??
+                                        assetPath:
+                                            refArtFor(featured.title) ??
                                             refArtFor(featured.artist),
                                         fallback: Container(
                                           color: p.surfaceElevated,
@@ -576,7 +580,7 @@ class _QueueDialog extends StatelessWidget {
                                   const SizedBox(width: 8),
                                   Expanded(
                                     child: OutlinedButton(
-                                      onPressed: () => _enqueueOrPlay(featured),
+                                      onPressed: () => c.enqueueTrack(featured),
                                       style: OutlinedButton.styleFrom(
                                         foregroundColor: p.textPrimary,
                                         side: BorderSide(color: p.border),
@@ -610,97 +614,101 @@ class _QueueDialog extends StatelessWidget {
                           ),
                         ),
                         const SizedBox(height: 8),
-                        ...restSuggestions.take(10).map(
-                          (track) => InkWell(
-                            onTap: () => c.playTrack(track, queue: suggestions),
-                            borderRadius: BorderRadius.circular(10),
-                            child: Padding(
-                              padding: const EdgeInsets.symmetric(
-                                vertical: 6,
-                                horizontal: 4,
-                              ),
-                              child: Row(
-                                children: [
-                                  ClipRRect(
-                                    borderRadius: BorderRadius.circular(8),
-                                    child: SizedBox(
-                                      width: 34,
-                                      height: 34,
-                                      child: SpyCoverImage(
-                                        url: track.coverArt,
-                                        assetPath: refArtFor(track.title) ??
-                                            refArtFor(track.artist),
-                                        fallback: Container(
-                                          color: p.surfaceElevated,
+                        ...restSuggestions
+                            .take(10)
+                            .map(
+                              (track) => InkWell(
+                                onTap: () =>
+                                    c.playTrack(track, queue: suggestions),
+                                borderRadius: BorderRadius.circular(10),
+                                child: Padding(
+                                  padding: const EdgeInsets.symmetric(
+                                    vertical: 6,
+                                    horizontal: 4,
+                                  ),
+                                  child: Row(
+                                    children: [
+                                      ClipRRect(
+                                        borderRadius: BorderRadius.circular(8),
+                                        child: SizedBox(
+                                          width: 34,
+                                          height: 34,
+                                          child: SpyCoverImage(
+                                            url: track.coverArt,
+                                            assetPath:
+                                                refArtFor(track.title) ??
+                                                refArtFor(track.artist),
+                                            fallback: Container(
+                                              color: p.surfaceElevated,
+                                              alignment: Alignment.center,
+                                              child: Icon(
+                                                Icons.music_note_rounded,
+                                                size: 16,
+                                                color: p.textMuted,
+                                              ),
+                                            ),
+                                          ),
+                                        ),
+                                      ),
+                                      const SizedBox(width: 10),
+                                      Expanded(
+                                        child: Column(
+                                          crossAxisAlignment:
+                                              CrossAxisAlignment.start,
+                                          children: [
+                                            Text(
+                                              track.title,
+                                              maxLines: 1,
+                                              overflow: TextOverflow.ellipsis,
+                                              style: TextStyle(
+                                                fontSize: 12.5,
+                                                fontWeight: FontWeight.w600,
+                                                color: p.textPrimary,
+                                              ),
+                                            ),
+                                            Text(
+                                              track.artist,
+                                              maxLines: 1,
+                                              overflow: TextOverflow.ellipsis,
+                                              style: TextStyle(
+                                                fontSize: 11,
+                                                color: p.textMuted,
+                                              ),
+                                            ),
+                                          ],
+                                        ),
+                                      ),
+                                      Text(
+                                        _fmtDuration(track.durationSecs),
+                                        style: TextStyle(
+                                          fontSize: 11,
+                                          color: p.textMuted,
+                                        ),
+                                      ),
+                                      const SizedBox(width: 8),
+                                      InkWell(
+                                        onTap: () => c.enqueueTrack(track),
+                                        customBorder: const CircleBorder(),
+                                        child: Container(
+                                          width: 24,
+                                          height: 24,
+                                          decoration: BoxDecoration(
+                                            shape: BoxShape.circle,
+                                            border: Border.all(color: p.border),
+                                          ),
                                           alignment: Alignment.center,
                                           child: Icon(
-                                            Icons.music_note_rounded,
-                                            size: 16,
-                                            color: p.textMuted,
+                                            Icons.add_rounded,
+                                            size: 14,
+                                            color: p.textSecondary,
                                           ),
                                         ),
                                       ),
-                                    ),
+                                    ],
                                   ),
-                                  const SizedBox(width: 10),
-                                  Expanded(
-                                    child: Column(
-                                      crossAxisAlignment:
-                                          CrossAxisAlignment.start,
-                                      children: [
-                                        Text(
-                                          track.title,
-                                          maxLines: 1,
-                                          overflow: TextOverflow.ellipsis,
-                                          style: TextStyle(
-                                            fontSize: 12.5,
-                                            fontWeight: FontWeight.w600,
-                                            color: p.textPrimary,
-                                          ),
-                                        ),
-                                        Text(
-                                          track.artist,
-                                          maxLines: 1,
-                                          overflow: TextOverflow.ellipsis,
-                                          style: TextStyle(
-                                            fontSize: 11,
-                                            color: p.textMuted,
-                                          ),
-                                        ),
-                                      ],
-                                    ),
-                                  ),
-                                  Text(
-                                    _fmtDuration(track.durationSecs),
-                                    style: TextStyle(
-                                      fontSize: 11,
-                                      color: p.textMuted,
-                                    ),
-                                  ),
-                                  const SizedBox(width: 8),
-                                  InkWell(
-                                    onTap: () => _enqueueOrPlay(track),
-                                    customBorder: const CircleBorder(),
-                                    child: Container(
-                                      width: 24,
-                                      height: 24,
-                                      decoration: BoxDecoration(
-                                        shape: BoxShape.circle,
-                                        border: Border.all(color: p.border),
-                                      ),
-                                      alignment: Alignment.center,
-                                      child: Icon(
-                                        Icons.add_rounded,
-                                        size: 14,
-                                        color: p.textSecondary,
-                                      ),
-                                    ),
-                                  ),
-                                ],
+                                ),
                               ),
                             ),
-                          ),
-                        ),
                       ],
                     ],
                   ),

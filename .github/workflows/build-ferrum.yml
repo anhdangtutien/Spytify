@@ -1,0 +1,141 @@
+name: Build & Release Spytify Ferrum (Windows)
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - ferrum
+    tags:
+      - 'ferrum-v*'
+    paths:
+      - 'ferrum-core/**'
+      - 'ferrum-flutter/**'
+      - 'README.md'
+      - '.github/workflows/build-ferrum.yml'
+
+permissions:
+  contents: write
+
+env:
+  CARGO_TERM_COLOR: always
+
+concurrency:
+  group: ferrum-build-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build-windows:
+    name: Build Spytify Ferrum for Windows
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: pwsh
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.50.3'
+          channel: stable
+          cache: true
+
+      - name: Setup Rust stable
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Rust cache
+        uses: swatinem/rust-cache@v2
+        with:
+          workspaces: './ferrum-core -> target'
+          cache-targets: true
+
+      - name: Show toolchain versions
+        run: |
+          flutter --version
+          rustc --version
+          cargo --version
+
+      - name: Get Flutter dependencies
+        working-directory: ferrum-flutter
+        run: flutter pub get
+
+      - name: Build Spytify Ferrum (Windows Release)
+        working-directory: ferrum-flutter
+        run: flutter build windows --release
+
+      - name: Verify build output
+        run: |
+          $release = 'ferrum-flutter/build/windows/x64/runner/Release'
+          $exe = Join-Path $release 'spytify_ferrum.exe'
+          $dll = Join-Path $release 'ferrum_core.dll'
+          foreach ($file in @($exe, $dll)) {
+            if (-not (Test-Path -LiteralPath $file)) {
+              throw "Missing build artifact: $file"
+            }
+          }
+          Get-ChildItem -LiteralPath $release | Select-Object Name, Length, LastWriteTime
+
+      - name: Package Windows release
+        run: |
+          $release = 'ferrum-flutter/build/windows/x64/runner/Release'
+          $version = (Select-String -Path 'ferrum-flutter/pubspec.yaml' -Pattern '^version:\s*(.+)$').Matches[0].Groups[1].Value.Trim()
+          $safeVersion = $version -replace '[^A-Za-z0-9._+-]', '-'
+          New-Item -ItemType Directory -Force -Path 'dist-ferrum' | Out-Null
+          $zip = "dist-ferrum/Spytify-Ferrum-Windows-x64-$safeVersion.zip"
+          if (Test-Path -LiteralPath $zip) { Remove-Item -LiteralPath $zip -Force }
+          Compress-Archive -Path "$release/*" -DestinationPath $zip -CompressionLevel Optimal
+          $hash = Get-FileHash -Algorithm SHA256 -LiteralPath $zip
+          "$($hash.Hash)  $([System.IO.Path]::GetFileName($zip))" | Set-Content -Encoding ASCII "$zip.sha256"
+          Get-ChildItem -LiteralPath 'dist-ferrum' | Select-Object Name, Length
+
+      - name: Upload Windows package
+        uses: actions/upload-artifact@v4
+        with:
+          name: Spytify-Ferrum-Windows-x64
+          path: dist-ferrum/*
+          if-no-files-found: error
+
+      - name: Upload unpacked Windows build
+        uses: actions/upload-artifact@v4
+        with:
+          name: Spytify-Ferrum-Windows-x64-unpacked
+          path: ferrum-flutter/build/windows/x64/runner/Release/
+          if-no-files-found: error
+
+      - name: Resolve release metadata
+        id: release
+        if: startsWith(github.ref, 'refs/tags/ferrum-v')
+        run: |
+          $tag = '${{ github.ref_name }}'
+          $version = $tag -replace '^ferrum-', ''
+          $isPrerelease = $version -match '-(alpha|beta|rc)'
+          $label = if ($isPrerelease) { ' · Beta' } else { '' }
+          "name=Spytify Ferrum v$version$label" >> $env:GITHUB_OUTPUT
+          "prerelease=$($isPrerelease.ToString().ToLower())" >> $env:GITHUB_OUTPUT
+
+      - name: Publish GitHub Release (ferrum tags)
+        if: startsWith(github.ref, 'refs/tags/ferrum-v')
+        uses: softprops/action-gh-release@v2
+        with:
+          name: ${{ steps.release.outputs.name }}
+          body: |
+            ## ${{ steps.release.outputs.name }}
+
+            Spytify Ferrum — giao diện Flutter Desktop và lõi Rust `ferrum_core.dll` / Flutter Desktop UI with the native Rust core.
+
+            ### 📥 Cách chạy / How to run
+
+            1. Tải file `Spytify-Ferrum-Windows-x64-*.zip` bên dưới.
+            2. Giải nén toàn bộ thư mục.
+            3. Chạy `spytify_ferrum.exe` (giữ `ferrum_core.dll` và thư mục `data` cạnh file exe).
+
+            Kiểm tra toàn vẹn bằng file `.zip.sha256` đi kèm.
+
+            > Đây là bản beta thử nghiệm. Bản ổn định Tauri v1.1.5 vẫn được phát hành tại [trang Releases](https://github.com/anhdangtutien/Spytify/releases).
+          prerelease: ${{ steps.release.outputs.prerelease }}
+          make_latest: 'false'
+          files: dist-ferrum/*
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

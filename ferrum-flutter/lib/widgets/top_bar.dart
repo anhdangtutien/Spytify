@@ -107,11 +107,11 @@ class _SpyTopBarState extends State<SpyTopBar> {
   Future<List<String>> _fetchYoutubeSuggestions(String query) async {
     final client = HttpClient()..connectionTimeout = const Duration(seconds: 4);
     try {
-      final uri = Uri.https(
-        'suggestqueries.google.com',
-        '/complete/search',
-        {'client': 'firefox', 'ds': 'yt', 'q': query},
-      );
+      final uri = Uri.https('suggestqueries.google.com', '/complete/search', {
+        'client': 'firefox',
+        'ds': 'yt',
+        'q': query,
+      });
       final req = await client.getUrl(uri);
       req.headers.set('Accept', 'application/json');
       final res = await req.close().timeout(const Duration(seconds: 4));
@@ -125,7 +125,8 @@ class _SpyTopBarState extends State<SpyTopBar> {
             .take(8)
             .toList();
       }
-    } catch (_) {} finally {
+    } catch (_) {
+    } finally {
       client.close(force: true);
     }
     return const [];
@@ -488,14 +489,20 @@ class _SpyTopBarState extends State<SpyTopBar> {
                     onDoubleTap: _toggleMaximize,
                   ),
                 ),
-                Center(
-                  child: ConstrainedBox(
-                    constraints: const BoxConstraints(maxWidth: 540),
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 8),
-                      child: SizedBox(
-                        width: double.infinity,
+                Positioned(
+                  left: MediaQuery.sizeOf(context).width / 2 - 420,
+                  top: 0,
+                  bottom: 0,
+                  child: Align(
+                    alignment: Alignment.centerLeft,
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 540),
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 8),
                         child: Row(
+                          mainAxisSize: expanded
+                              ? MainAxisSize.max
+                              : MainAxisSize.min,
                           children: [
                             _TopCircleButton(
                               palette: p,
@@ -677,27 +684,19 @@ class _SpyTopBarState extends State<SpyTopBar> {
                   color: p.surfaceElevated,
                   border: Border.all(color: p.borderStrong),
                 ),
+                clipBehavior: Clip.antiAlias,
                 alignment: Alignment.center,
-                child: sess.authenticated && sess.displayName.trim().isNotEmpty
-                    ? Text(
-                        initial,
-                        style: TextStyle(
-                          fontSize: 11,
-                          fontWeight: FontWeight.w800,
-                          color: p.textSecondary,
-                        ),
-                      )
-                    : SpyIcon('user', size: 16, color: p.textMuted),
+                child: _buildTopBarAvatar(c, p, sess, initial),
               ),
             ),
           ),
           const SizedBox(width: 8),
           _WindowControlButton(
             palette: p,
-            tooltip: 'Thu nhỏ',
+            tooltip: 'Thu nhỏ xuống khay (chạy nền)',
             icon: 'minus',
             iconSize: 14,
-            onTap: Win32Bridge.minimizeWindow,
+            onTap: Win32Bridge.hideToTray,
           ),
           _WindowControlButton(
             palette: p,
@@ -714,19 +713,71 @@ class _SpyTopBarState extends State<SpyTopBar> {
             iconSize: 16,
             danger: true,
             onTap: () => c.minimizeToTray
-                ? Win32Bridge.minimizeWindow()
+                ? Win32Bridge.hideToTray()
                 : Win32Bridge.closeWindow(),
           ),
         ],
       ),
     );
-    if (!p.isGlass) return bar;
+    final draggableBar = GestureDetector(
+      behavior: HitTestBehavior.translucent,
+      onPanStart: (_) => Win32Bridge.dragWindow(),
+      child: bar,
+    );
+    if (!p.isGlass) return draggableBar;
     return ClipRect(
       child: BackdropFilter(
         filter: ui.ImageFilter.blur(sigmaX: 20, sigmaY: 20),
-        child: bar,
+        child: draggableBar,
       ),
     );
+  }
+
+  Widget _buildTopBarAvatar(
+    FerrumController c,
+    SpyPalette p,
+    dynamic sess,
+    String initial,
+  ) {
+    final avatar = c.profileAvatarPath?.trim();
+    final fallback = sess.authenticated && sess.displayName.trim().isNotEmpty
+        ? Text(
+            initial,
+            style: TextStyle(
+              fontSize: 11,
+              fontWeight: FontWeight.w800,
+              color: p.textSecondary,
+            ),
+          )
+        : SpyIcon('user', size: 16, color: p.textMuted);
+    if (avatar != null && avatar.isNotEmpty) {
+      if (avatar.startsWith('http://') || avatar.startsWith('https://')) {
+        return ClipOval(
+          child: Image.network(
+            avatar,
+            width: 32,
+            height: 32,
+            fit: BoxFit.cover,
+            filterQuality: FilterQuality.high,
+            errorBuilder: (_, _, _) => fallback,
+          ),
+        );
+      }
+      final file = File(avatar);
+      if (file.existsSync()) {
+        return ClipOval(
+          child: Image.file(
+            file,
+            width: 32,
+            height: 32,
+            fit: BoxFit.cover,
+            filterQuality: FilterQuality.high,
+            errorBuilder: (_, _, _) => fallback,
+          ),
+        );
+      }
+    }
+    return fallback;
   }
 
   PopupMenuItem<String> _menuItem(
@@ -805,41 +856,41 @@ class _SpyTopBarState extends State<SpyTopBar> {
                 ),
               ),
             ),
-          Container(width: 1, height: 14, color: p.border),
-          SizedBox(
-            width: 24,
-            height: 24,
-            child: IconButton(
-              tooltip: 'Thu gọn ô tìm kiếm',
-              padding: EdgeInsets.zero,
-              constraints: const BoxConstraints(minWidth: 24, minHeight: 24),
-              onPressed: _collapseSearch,
-              icon: SpyIcon('x', size: 14, color: p.textMuted),
+            Container(width: 1, height: 14, color: p.border),
+            SizedBox(
+              width: 24,
+              height: 24,
+              child: IconButton(
+                tooltip: 'Thu gọn ô tìm kiếm',
+                padding: EdgeInsets.zero,
+                constraints: const BoxConstraints(minWidth: 24, minHeight: 24),
+                onPressed: _collapseSearch,
+                icon: SpyIcon('x', size: 14, color: p.textMuted),
+              ),
             ),
-          ),
-          SizedBox(
-            width: 24,
-            height: 24,
-            child: IconButton(
-              tooltip: 'Khám phá / Browse',
-              padding: EdgeInsets.zero,
-              constraints: const BoxConstraints(minWidth: 24, minHeight: 24),
-              onPressed: () {
-                widget.controller.search('');
-                widget.controller.setSection(NavSection.search);
-              },
-              icon: SpyIcon('layers', size: 14, color: p.textMuted),
+            SizedBox(
+              width: 24,
+              height: 24,
+              child: IconButton(
+                tooltip: 'Khám phá / Browse',
+                padding: EdgeInsets.zero,
+                constraints: const BoxConstraints(minWidth: 24, minHeight: 24),
+                onPressed: () {
+                  widget.controller.search('');
+                  widget.controller.setSection(NavSection.search);
+                },
+                icon: SpyIcon('layers', size: 14, color: p.textMuted),
+              ),
             ),
-          ),
-          const SizedBox(width: 6),
-        ],
-      ),
+            const SizedBox(width: 6),
+          ],
+        ),
       ),
     );
   }
 }
 
-class _TopCircleButton extends StatelessWidget {
+class _TopCircleButton extends StatefulWidget {
   const _TopCircleButton({
     required this.palette,
     required this.tooltip,
@@ -863,33 +914,64 @@ class _TopCircleButton extends StatelessWidget {
   final Color? idleBackground;
 
   @override
+  State<_TopCircleButton> createState() => _TopCircleButtonState();
+}
+
+class _TopCircleButtonState extends State<_TopCircleButton> {
+  bool _hovered = false;
+
+  @override
   Widget build(BuildContext context) {
-    final p = palette;
+    final p = widget.palette;
+    final selected = widget.selected;
+    final enabled = widget.enabled;
+    final hovered = _hovered && enabled;
     final background = selected
         ? Colors.white
-        : (idleBackground ?? Colors.transparent);
+        : (hovered
+              ? (p.isLight
+                    ? p.surfaceElevated
+                    : p.accent.withValues(alpha: 0.16))
+              : (widget.idleBackground ?? Colors.transparent));
     final foreground = selected
         ? const Color(0xFF09090B)
-        : (enabled ? p.textSecondary : p.textMuted);
+        : (enabled ? (hovered ? p.textPrimary : p.textSecondary) : p.textMuted);
     return Tooltip(
-      message: tooltip,
+      message: widget.tooltip,
       child: Opacity(
         opacity: enabled ? 1 : 0.5,
-        child: InkWell(
-          onTap: enabled ? onTap : null,
-          customBorder: const CircleBorder(),
-          hoverColor: p.isLight
-              ? const Color(0x0F000000)
-              : const Color(0x14FFFFFF),
-          child: Container(
-            width: size,
-            height: size,
-            decoration: BoxDecoration(
-              color: background,
-              shape: BoxShape.circle,
+        child: MouseRegion(
+          cursor: enabled ? SystemMouseCursors.click : SystemMouseCursors.basic,
+          onEnter: (_) => setState(() => _hovered = true),
+          onExit: (_) => setState(() => _hovered = false),
+          child: GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTap: enabled ? widget.onTap : null,
+            child: AnimatedScale(
+              scale: hovered ? 1.07 : 1.0,
+              duration: const Duration(milliseconds: 140),
+              curve: Curves.easeOutCubic,
+              child: AnimatedContainer(
+                duration: const Duration(milliseconds: 140),
+                width: widget.size,
+                height: widget.size,
+                decoration: BoxDecoration(
+                  color: background,
+                  shape: BoxShape.circle,
+                  border: Border.all(
+                    color: hovered && !selected
+                        ? p.accent.withValues(alpha: 0.42)
+                        : Colors.transparent,
+                  ),
+                ),
+                alignment: Alignment.center,
+                child: SpyIcon(
+                  widget.icon,
+                  size: widget.iconSize,
+                  color: foreground,
+                ),
+              ),
             ),
-            alignment: Alignment.center,
-            child: SpyIcon(icon, size: iconSize, color: foreground),
           ),
         ),
       ),

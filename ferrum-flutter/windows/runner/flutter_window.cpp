@@ -8,9 +8,15 @@
 #include <windowsx.h>
 
 #include "flutter/generated_plugin_registrant.h"
+#include "resource.h"
 #include <flutter/standard_method_codec.h>
 
 namespace {
+
+constexpr UINT kTrayCallbackMsg = WM_APP + 42;
+constexpr UINT kTrayIconId = 1;
+constexpr UINT kTrayMenuOpen = 1001;
+constexpr UINT kTrayMenuExit = 1002;
 
 RECT g_saved_window_rect{};
 bool g_saved_window_rect_valid = false;
@@ -124,12 +130,43 @@ bool FlutterWindow::OnCreate() {
         if (method == "windowDrag") {
           if (hwnd) {
             ReleaseCapture();
-            SendMessage(hwnd, WM_NCLBUTTONDOWN, HTCAPTION, 0);
+            PostMessage(hwnd, WM_SYSCOMMAND, SC_MOVE | 0x0002, 0);
+          }
+          result->Success();
+        } else if (method == "windowStartResize") {
+          if (hwnd && !IsZoomed(hwnd)) {
+            WPARAM hit = 0;
+            if (const auto* edge =
+                    std::get_if<std::string>(call.arguments())) {
+              if (*edge == "left") hit = HTLEFT;
+              else if (*edge == "right") hit = HTRIGHT;
+              else if (*edge == "top") hit = HTTOP;
+              else if (*edge == "bottom") hit = HTBOTTOM;
+              else if (*edge == "topLeft") hit = HTTOPLEFT;
+              else if (*edge == "topRight") hit = HTTOPRIGHT;
+              else if (*edge == "bottomLeft") hit = HTBOTTOMLEFT;
+              else if (*edge == "bottomRight") hit = HTBOTTOMRIGHT;
+            }
+            if (hit != 0) {
+              ReleaseCapture();
+              PostMessage(hwnd, WM_NCLBUTTONDOWN, hit, 0);
+            }
           }
           result->Success();
         } else if (method == "windowMinimize") {
           if (hwnd) {
             ShowWindow(hwnd, SW_MINIMIZE);
+          }
+          result->Success();
+        } else if (method == "windowSetMinimizeToTray") {
+          if (const auto* enabled = std::get_if<bool>(call.arguments())) {
+            minimize_to_tray_ = *enabled;
+          }
+          result->Success();
+        } else if (method == "windowHideToTray") {
+          if (hwnd) {
+            ShowTrayIcon(hwnd);
+            ShowWindow(hwnd, SW_HIDE);
           }
           result->Success();
         } else if (method == "windowToggleMaximize") {
@@ -201,7 +238,58 @@ bool FlutterWindow::OnCreate() {
   return true;
 }
 
+void FlutterWindow::ShowTrayIcon(HWND hwnd) {
+  if (tray_icon_visible_) return;
+  ZeroMemory(&tray_icon_, sizeof(tray_icon_));
+  tray_icon_.cbSize = sizeof(tray_icon_);
+  tray_icon_.hWnd = hwnd;
+  tray_icon_.uID = kTrayIconId;
+  tray_icon_.uFlags = NIF_ICON | NIF_MESSAGE | NIF_TIP;
+  tray_icon_.uCallbackMessage = kTrayCallbackMsg;
+  tray_icon_.hIcon =
+      LoadIcon(GetModuleHandle(nullptr), MAKEINTRESOURCE(IDI_APP_ICON));
+  wcscpy_s(tray_icon_.szTip, L"Spytify Ferrum");
+  if (Shell_NotifyIconW(NIM_ADD, &tray_icon_)) {
+    tray_icon_visible_ = true;
+  }
+}
+
+void FlutterWindow::HideTrayIcon() {
+  if (!tray_icon_visible_) return;
+  Shell_NotifyIconW(NIM_DELETE, &tray_icon_);
+  tray_icon_visible_ = false;
+}
+
+void FlutterWindow::RestoreFromTray(HWND hwnd) {
+  ShowWindow(hwnd, SW_SHOW);
+  ShowWindow(hwnd, SW_RESTORE);
+  SetForegroundWindow(hwnd);
+}
+
+void FlutterWindow::ShowTrayContextMenu(HWND hwnd) {
+  HMENU menu = CreatePopupMenu();
+  if (!menu) return;
+  AppendMenuW(menu, MF_STRING, kTrayMenuOpen, L"M\u1edf Spytify Ferrum");
+  AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
+  AppendMenuW(menu, MF_STRING, kTrayMenuExit, L"Tho\u00e1t ho\u00e0n to\u00e0n");
+  POINT pt{};
+  GetCursorPos(&pt);
+  SetForegroundWindow(hwnd);
+  const UINT cmd = TrackPopupMenu(
+      menu, TPM_RETURNCMD | TPM_NONOTIFY | TPM_RIGHTBUTTON, pt.x, pt.y, 0,
+      hwnd, nullptr);
+  DestroyMenu(menu);
+  if (cmd == kTrayMenuOpen) {
+    RestoreFromTray(hwnd);
+  } else if (cmd == kTrayMenuExit) {
+    force_exit_ = true;
+    HideTrayIcon();
+    PostMessage(hwnd, WM_CLOSE, 0, 0);
+  }
+}
+
 void FlutterWindow::OnDestroy() {
+  HideTrayIcon();
   if (flutter_controller_) {
     flutter_controller_ = nullptr;
   }
@@ -266,6 +354,31 @@ FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
   }
 
   switch (message) {
+    case kTrayCallbackMsg: {
+      if (lparam == WM_LBUTTONUP || lparam == WM_LBUTTONDBLCLK) {
+        RestoreFromTray(hwnd);
+      } else if (lparam == WM_RBUTTONUP || lparam == WM_CONTEXTMENU) {
+        ShowTrayContextMenu(hwnd);
+      }
+      return 0;
+    }
+    case WM_CLOSE: {
+      if (minimize_to_tray_ && !force_exit_) {
+        ShowTrayIcon(hwnd);
+        ShowWindow(hwnd, SW_HIDE);
+        return 0;
+      }
+      HideTrayIcon();
+      break;
+    }
+    case WM_SYSCOMMAND: {
+      if ((wparam & 0xFFF0) == SC_MINIMIZE) {
+        ShowTrayIcon(hwnd);
+        ShowWindow(hwnd, SW_HIDE);
+        return 0;
+      }
+      break;
+    }
     case WM_GETMINMAXINFO: {
       MINMAXINFO* info = reinterpret_cast<MINMAXINFO*>(lparam);
       info->ptMinTrackSize.x = g_floating_mini ? 320 : 1100;

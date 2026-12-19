@@ -1,6 +1,6 @@
 [package]
 name = "ferrum_core"
-version = "0.0.1"
+version = "0.1.0-beta.1"
 description = "Spytify Ferrum native Rust core (audio DSP, DPAPI security, Discord RPC)"
 authors = ["Spytify Team", "anhdangtutien"]
 edition = "2021"

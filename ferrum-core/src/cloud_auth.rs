@@ -49,6 +49,20 @@ pub(crate) fn load_access_token() -> Option<(String, String, String)> {
     Some((parsed.access_token, parsed.user_id, parsed.display_name))
 }
 
+pub(crate) fn load_cloud_session_identity() -> Option<(String, String, String, String)> {
+    let raw = secure_store_get(CLOUD_SESSION_KEY).ok().flatten()?;
+    let parsed: StoredCloudSession = serde_json::from_str(&raw).ok()?;
+    if parsed.access_token.is_empty() {
+        return None;
+    }
+    Some((
+        parsed.access_token,
+        parsed.user_id,
+        parsed.email,
+        parsed.display_name,
+    ))
+}
+
 pub fn restore_session() -> AuthSessionDto {
     match secure_store_get(CLOUD_SESSION_KEY) {
         Ok(Some(raw)) => match serde_json::from_str::<StoredCloudSession>(&raw) {

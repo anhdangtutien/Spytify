@@ -10,6 +10,7 @@ import 'package:spytify_ferrum/src/rust/library_db.dart';
 import 'package:spytify_ferrum/src/rust/spyjam.dart';
 import 'package:spytify_ferrum/state/ferrum_controller.dart';
 import 'package:spytify_ferrum/theme/spytify_theme.dart';
+import 'package:spytify_ferrum/widgets/spy_icon.dart';
 import 'package:spytify_ferrum/widgets/spyjam_dialogs.dart';
 import 'package:webview_windows/webview_windows.dart';
 
@@ -154,8 +155,8 @@ class _SpyJamScreenState extends State<SpyJamScreen> {
                   ? Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        Icon(
-                          Icons.people_outline_rounded,
+                        SpyIcon(
+                          'spytify_mark',
                           size: 14,
                           color: p.textSecondary,
                         ),
@@ -217,7 +218,9 @@ class _SpyJamScreenState extends State<SpyJamScreen> {
                     palette: p,
                     showFriends: effectiveShowFriends,
                     onToggleFriends: () => setState(() {
-                      _showFriends = c.spyServers.isEmpty ? true : !_showFriends;
+                      _showFriends = c.spyServers.isEmpty
+                          ? true
+                          : !_showFriends;
                     }),
                     onSelectServer: (id) {
                       setState(() {
@@ -275,9 +278,8 @@ class _SpyJamScreenState extends State<SpyJamScreen> {
                         onSend: _send,
                         onToggleMembers: () =>
                             setState(() => _showMembers = !_showMembers),
-                        onToggleWatchParty: () => setState(
-                          () => _watchPartyOpen = !_watchPartyOpen,
-                        ),
+                        onToggleWatchParty: () =>
+                            setState(() => _watchPartyOpen = !_watchPartyOpen),
                         onToggleScreenShare: () =>
                             setState(() => _screenSharing = !_screenSharing),
                         onToggleDeafen: () =>
@@ -385,6 +387,7 @@ class _ServerRail extends StatelessWidget {
                         'Spy Jam - Bạn bè & Tin nhắn trực tiếp (Friends & DMs)',
                     hint: 'Bạn bè & tin nhắn trực tiếp',
                     child: InkWell(
+                      key: const ValueKey('spyjam-toggle-friends'),
                       onTap: onToggleFriends,
                       borderRadius: BorderRadius.circular(14),
                       child: Container(
@@ -400,9 +403,9 @@ class _ServerRail extends StatelessWidget {
                           ),
                         ),
                         alignment: Alignment.center,
-                        child: Icon(
-                          Icons.groups_rounded,
-                          size: 20,
+                        child: SpyIcon(
+                          'spytify_mark',
+                          size: 22,
                           color: showFriends ? p.accent : p.textSecondary,
                         ),
                       ),
@@ -470,7 +473,7 @@ class _ServerRail extends StatelessWidget {
   }
 }
 
-class _ServerButton extends StatelessWidget {
+class _ServerButton extends StatefulWidget {
   const _ServerButton({
     required this.controller,
     required this.palette,
@@ -486,9 +489,19 @@ class _ServerButton extends StatelessWidget {
   final VoidCallback onSelect;
 
   @override
+  State<_ServerButton> createState() => _ServerButtonState();
+}
+
+class _ServerButtonState extends State<_ServerButton> {
+  bool _hovered = false;
+
+  @override
   Widget build(BuildContext context) {
-    final p = palette;
-    final active = !showFriends && server.id == controller.activeServerId;
+    final p = widget.palette;
+    final server = widget.server;
+    final active =
+        !widget.showFriends && server.id == widget.controller.activeServerId;
+    final hovered = _hovered;
     final hasR2Icon =
         server.iconUrl != null &&
         (server.iconUrl!.startsWith('http://') ||
@@ -497,66 +510,102 @@ class _ServerButton extends StatelessWidget {
       palette: p,
       message: server.name,
       hint: 'Chuột phải để tắt tiếng / tùy chọn',
-      child: InkWell(
-        onTap: onSelect,
-        child: SizedBox(
-          height: 44,
-          width: double.infinity,
-          child: Stack(
-            alignment: Alignment.center,
-            children: [
-              Positioned(
-                left: 0,
-                child: AnimatedContainer(
-                  duration: const Duration(milliseconds: 160),
-                  width: 3.5,
-                  height: active ? 26 : 0,
-                  decoration: BoxDecoration(
-                    color: active ? p.accent : Colors.transparent,
-                    borderRadius: const BorderRadius.horizontal(
-                      right: Radius.circular(4),
+      child: MouseRegion(
+        cursor: SystemMouseCursors.click,
+        onEnter: (_) => setState(() => _hovered = true),
+        onExit: (_) => setState(() => _hovered = false),
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: widget.onSelect,
+          child: SizedBox(
+            height: 44,
+            width: double.infinity,
+            child: Stack(
+              alignment: Alignment.center,
+              children: [
+                Positioned(
+                  left: 0,
+                  child: AnimatedContainer(
+                    duration: const Duration(milliseconds: 160),
+                    curve: Curves.easeOutCubic,
+                    width: 3.5,
+                    height: active ? 26 : (hovered ? 14 : 0),
+                    decoration: BoxDecoration(
+                      color: active || hovered ? p.accent : Colors.transparent,
+                      borderRadius: const BorderRadius.horizontal(
+                        right: Radius.circular(4),
+                      ),
+                      boxShadow: active || hovered
+                          ? [
+                              BoxShadow(
+                                color: p.accent.withValues(alpha: 0.5),
+                                blurRadius: 6,
+                              ),
+                            ]
+                          : null,
                     ),
                   ),
                 ),
-              ),
-              Container(
-                width: 40,
-                height: 40,
-                decoration: BoxDecoration(
-                  color: active
-                      ? p.accent.withValues(alpha: 0.145)
-                      : p.surfaceElevated,
-                  borderRadius: BorderRadius.circular(active ? 12 : 20),
-                  border: Border.all(color: active ? p.accent : p.border),
-                ),
-                clipBehavior: Clip.antiAlias,
-                alignment: Alignment.center,
-                child: hasR2Icon
-                    ? Image.network(
-                        server.iconUrl!,
-                        width: 40,
-                        height: 40,
-                        fit: BoxFit.cover,
-                        filterQuality: FilterQuality.high,
-                        errorBuilder: (_, _, _) => Text(
-                          server.iconText,
-                          style: TextStyle(
-                            fontSize: 15,
-                            fontWeight: FontWeight.w700,
-                            color: active ? p.accent : p.textPrimary,
-                          ),
-                        ),
-                      )
-                    : Text(
-                        server.iconText,
-                        style: TextStyle(
-                          fontSize: 15,
-                          fontWeight: FontWeight.w700,
-                          color: active ? p.accent : p.textPrimary,
-                        ),
+                AnimatedScale(
+                  scale: hovered && !active ? 1.06 : 1.0,
+                  duration: const Duration(milliseconds: 150),
+                  curve: Curves.easeOutCubic,
+                  child: AnimatedContainer(
+                    duration: const Duration(milliseconds: 160),
+                    curve: Curves.easeOutCubic,
+                    width: 40,
+                    height: 40,
+                    decoration: BoxDecoration(
+                      color: active
+                          ? p.accent.withValues(alpha: 0.16)
+                          : (hovered
+                                ? p.accent.withValues(alpha: 0.10)
+                                : p.surfaceElevated),
+                      borderRadius: BorderRadius.circular(
+                        active || hovered ? 12 : 20,
                       ),
-              ),
-            ],
+                      border: Border.all(
+                        color: active
+                            ? p.accent
+                            : (hovered
+                                  ? p.accent.withValues(alpha: 0.55)
+                                  : p.border),
+                      ),
+                    ),
+                    clipBehavior: Clip.antiAlias,
+                    alignment: Alignment.center,
+                    child: hasR2Icon
+                        ? Image.network(
+                            server.iconUrl!,
+                            width: 40,
+                            height: 40,
+                            fit: BoxFit.cover,
+                            filterQuality: FilterQuality.high,
+                            errorBuilder: (_, _, _) => Text(
+                              server.iconText,
+                              style: TextStyle(
+                                fontSize: 15,
+                                fontWeight: FontWeight.w700,
+                                color: active || hovered
+                                    ? p.accent
+                                    : p.textPrimary,
+                              ),
+                            ),
+                          )
+                        : Text(
+                            server.iconText,
+                            style: TextStyle(
+                              fontSize: 15,
+                              fontWeight: FontWeight.w700,
+                              color: active || hovered
+                                  ? p.accent
+                                  : p.textPrimary,
+                            ),
+                          ),
+                  ),
+                ),
+              ],
+            ),
           ),
         ),
       ),
@@ -593,7 +642,8 @@ class _ChannelSidebar extends StatelessWidget {
     final voiceChannels = c.spyChannels
         .where((ch) => ch.kind == 'voice')
         .toList();
-    final description = (server != null &&
+    final description =
+        (server != null &&
             (c.spyServerDescriptions[server!.id]?.isNotEmpty ?? false))
         ? c.spyServerDescriptions[server!.id]!
         : ((server?.description?.isNotEmpty ?? false)
@@ -676,12 +726,8 @@ class _ChannelSidebar extends StatelessWidget {
                   _ChannelGroupHeader(
                     palette: p,
                     label: 'KÊNH TRÒ CHUYỆN',
-                    onAdd: () => _showCreateChannelDialog(
-                      context,
-                      c,
-                      p,
-                      kind: 'text',
-                    ),
+                    onAdd: () =>
+                        _showCreateChannelDialog(context, c, p, kind: 'text'),
                     addTooltip: 'Thêm kênh chat mới',
                   ),
                   for (final ch in textChannels)
@@ -696,12 +742,8 @@ class _ChannelSidebar extends StatelessWidget {
                   _ChannelGroupHeader(
                     palette: p,
                     label: 'KÊNH ĐÀM THOẠI',
-                    onAdd: () => _showCreateChannelDialog(
-                      context,
-                      c,
-                      p,
-                      kind: 'voice',
-                    ),
+                    onAdd: () =>
+                        _showCreateChannelDialog(context, c, p, kind: 'voice'),
                     addTooltip: 'Thêm phòng thoại mới',
                   ),
                   for (final ch in voiceChannels) ...[
@@ -759,9 +801,7 @@ class _ChannelSidebar extends StatelessWidget {
                 margin: const EdgeInsets.fromLTRB(8, 0, 8, 68),
                 padding: const EdgeInsets.all(10),
                 decoration: BoxDecoration(
-                  color: p.isLight
-                      ? p.surface
-                      : const Color(0xFF101016),
+                  color: p.isLight ? p.surface : const Color(0xFF101016),
                   borderRadius: BorderRadius.circular(12),
                   border: Border.all(color: p.border),
                 ),
@@ -997,11 +1037,7 @@ class _ChannelRow extends StatelessWidget {
         ),
         child: Row(
           children: [
-            Icon(
-              icon,
-              size: 13,
-              color: activeDot ? p.success : p.textMuted,
-            ),
+            Icon(icon, size: 13, color: activeDot ? p.success : p.textMuted),
             const SizedBox(width: 6),
             Expanded(
               child: Text(
@@ -1095,8 +1131,10 @@ class _ChatPane extends StatelessWidget {
     final topLeft = box.localToGlobal(Offset.zero, ancestor: overlay);
     final menuHeight = items.length * 42.0 + 16.0;
     final top = (topLeft.dy - menuHeight - 8).clamp(8.0, overlay.size.height);
-    final bottom = (overlay.size.height - topLeft.dy + 8)
-        .clamp(8.0, overlay.size.height);
+    final bottom = (overlay.size.height - topLeft.dy + 8).clamp(
+      8.0,
+      overlay.size.height,
+    );
     final choice = await showMenu<String>(
       context: buttonContext,
       color: p.surface,
@@ -1132,9 +1170,10 @@ class _ChatPane extends StatelessWidget {
     final p = palette;
     final name = channel?.name ?? 'general';
     final selfName =
-        c.authSession.authenticated && c.authSession.displayName.trim().isNotEmpty
-            ? c.authSession.displayName.trim()
-            : 'Minh Anh';
+        c.authSession.authenticated &&
+            c.authSession.displayName.trim().isNotEmpty
+        ? c.authSession.displayName.trim()
+        : 'Minh Anh';
     final topic = switch (name) {
       'chào-mừng' => 'Lời cảm ơn chân thành & giới thiệu Cộng đồng Spytify',
       'trò-chuyện-chung' => 'Giao lưu, báo lỗi và đề xuất tính năng mới',
@@ -1230,95 +1269,102 @@ class _ChatPane extends StatelessWidget {
                                           : p.accent.withValues(alpha: 0.35),
                                     ),
                                   ),
-                            child: Stack(
-                              children: [
-                                Center(
-                                  child: Column(
-                                    mainAxisSize: MainAxisSize.min,
+                                  child: Stack(
                                     children: [
-                                      CircleAvatar(
-                                        radius: 44,
-                                        backgroundColor: p.accent.withValues(
-                                          alpha: 0.22,
+                                      Center(
+                                        child: Column(
+                                          mainAxisSize: MainAxisSize.min,
+                                          children: [
+                                            CircleAvatar(
+                                              radius: 44,
+                                              backgroundColor: p.accent
+                                                  .withValues(alpha: 0.22),
+                                              child: Text(
+                                                selfName
+                                                    .substring(0, 1)
+                                                    .toUpperCase(),
+                                                style: TextStyle(
+                                                  fontSize: 30,
+                                                  fontWeight: FontWeight.w800,
+                                                  color: p.accent,
+                                                ),
+                                              ),
+                                            ),
+                                            if (screenSharing) ...[
+                                              const SizedBox(height: 10),
+                                              Container(
+                                                padding:
+                                                    const EdgeInsets.symmetric(
+                                                      horizontal: 8,
+                                                      vertical: 3,
+                                                    ),
+                                                decoration: BoxDecoration(
+                                                  color: p.danger.withValues(
+                                                    alpha: 0.2,
+                                                  ),
+                                                  borderRadius:
+                                                      BorderRadius.circular(
+                                                        999,
+                                                      ),
+                                                ),
+                                                child: Text(
+                                                  'LIVE · Đang chia sẻ màn hình',
+                                                  style: TextStyle(
+                                                    fontSize: 10,
+                                                    fontWeight: FontWeight.w700,
+                                                    color: p.danger,
+                                                  ),
+                                                ),
+                                              ),
+                                            ],
+                                          ],
                                         ),
-                                        child: Text(
-                                          selfName.substring(0, 1).toUpperCase(),
-                                          style: TextStyle(
-                                            fontSize: 30,
-                                            fontWeight: FontWeight.w800,
-                                            color: p.accent,
+                                      ),
+                                      Positioned(
+                                        left: 12,
+                                        bottom: 12,
+                                        child: Container(
+                                          padding: const EdgeInsets.symmetric(
+                                            horizontal: 10,
+                                            vertical: 4,
+                                          ),
+                                          decoration: BoxDecoration(
+                                            color: Colors.black.withValues(
+                                              alpha: 0.65,
+                                            ),
+                                            borderRadius: BorderRadius.circular(
+                                              8,
+                                            ),
+                                          ),
+                                          child: Row(
+                                            mainAxisSize: MainAxisSize.min,
+                                            children: [
+                                              Text(
+                                                '$selfName (Bạn)',
+                                                style: const TextStyle(
+                                                  fontSize: 11.5,
+                                                  fontWeight: FontWeight.w700,
+                                                  color: Colors.white,
+                                                ),
+                                              ),
+                                              if (c.micMuted) ...[
+                                                const SizedBox(width: 6),
+                                                Icon(
+                                                  Icons.mic_off_rounded,
+                                                  size: 12,
+                                                  color: p.danger,
+                                                ),
+                                              ],
+                                            ],
                                           ),
                                         ),
                                       ),
-                                      if (screenSharing) ...[
-                                        const SizedBox(height: 10),
-                                        Container(
-                                          padding: const EdgeInsets.symmetric(
-                                            horizontal: 8,
-                                            vertical: 3,
-                                          ),
-                                          decoration: BoxDecoration(
-                                            color: p.danger.withValues(
-                                              alpha: 0.2,
-                                            ),
-                                            borderRadius: BorderRadius.circular(
-                                              999,
-                                            ),
-                                          ),
-                                          child: Text(
-                                            'LIVE · Đang chia sẻ màn hình',
-                                            style: TextStyle(
-                                              fontSize: 10,
-                                              fontWeight: FontWeight.w700,
-                                              color: p.danger,
-                                            ),
-                                          ),
-                                        ),
-                                      ],
                                     ],
                                   ),
                                 ),
-                                Positioned(
-                                  left: 12,
-                                  bottom: 12,
-                                  child: Container(
-                                    padding: const EdgeInsets.symmetric(
-                                      horizontal: 10,
-                                      vertical: 4,
-                                    ),
-                                    decoration: BoxDecoration(
-                                      color: Colors.black.withValues(alpha: 0.65),
-                                      borderRadius: BorderRadius.circular(8),
-                                    ),
-                                    child: Row(
-                                      mainAxisSize: MainAxisSize.min,
-                                      children: [
-                                        Text(
-                                          '$selfName (Bạn)',
-                                          style: const TextStyle(
-                                            fontSize: 11.5,
-                                            fontWeight: FontWeight.w700,
-                                            color: Colors.white,
-                                          ),
-                                        ),
-                                        if (c.micMuted) ...[
-                                          const SizedBox(width: 6),
-                                          Icon(
-                                            Icons.mic_off_rounded,
-                                            size: 12,
-                                            color: p.danger,
-                                          ),
-                                        ],
-                                      ],
-                                    ),
-                                  ),
-                                ),
-                                ],
                               ),
                             ),
                           ),
-                        ),
-                      ),
                   ),
                   Positioned(
                     left: 0,
@@ -1674,8 +1720,9 @@ class _ChatPane extends StatelessWidget {
                           } else if (choice == 'image') {
                             final path = await Win32Bridge.pickImageFile();
                             if (path != null && path.isNotEmpty) {
-                              final nameOnly =
-                                  path.split(RegExp(r'[/\\]')).last;
+                              final nameOnly = path
+                                  .split(RegExp(r'[/\\]'))
+                                  .last;
                               final scope = c.activeChannelId ?? 'chat';
                               final cdnUrl = await c.uploadImageToR2(
                                 folder: 'chat',
@@ -1689,8 +1736,9 @@ class _ChatPane extends StatelessWidget {
                           } else if (choice == 'file') {
                             final path = await Win32Bridge.pickAudioFile();
                             if (path != null && path.isNotEmpty) {
-                              final nameOnly =
-                                  path.split(RegExp(r'[/\\]')).last;
+                              final nameOnly = path
+                                  .split(RegExp(r'[/\\]'))
+                                  .last;
                               final scope = c.activeChannelId ?? 'chat';
                               final cdnUrl = await c.uploadFileToR2(
                                 scope: scope,
@@ -1708,7 +1756,11 @@ class _ChatPane extends StatelessWidget {
                         minWidth: 32,
                         minHeight: 32,
                       ),
-                      icon: Icon(Icons.add_rounded, size: 18, color: p.textMuted),
+                      icon: Icon(
+                        Icons.add_rounded,
+                        size: 18,
+                        color: p.textMuted,
+                      ),
                     ),
                   ),
                   const SizedBox(width: 6),
@@ -2151,55 +2203,55 @@ class _MemberSidebar extends StatelessWidget {
     final rowBody = Padding(
       padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 5),
       child: Row(
-          children: [
-            Container(
-              width: 30,
-              height: 30,
-              decoration: BoxDecoration(
-                shape: BoxShape.circle,
-                color: isBot
-                    ? p.accent.withValues(alpha: 0.18)
-                    : p.surfaceElevated,
-                border: Border.all(color: p.border),
-              ),
-              alignment: Alignment.center,
-              child: icon != null
-                  ? Icon(icon, size: 15, color: p.accent)
-                  : Text(
-                      (initial ?? name).isEmpty
-                          ? '?'
-                          : (initial ?? name).substring(0, 1).toUpperCase(),
-                      style: TextStyle(
-                        fontSize: 11,
-                        fontWeight: FontWeight.w700,
-                        color: online ? p.accent : p.textSecondary,
-                      ),
-                    ),
+        children: [
+          Container(
+            width: 30,
+            height: 30,
+            decoration: BoxDecoration(
+              shape: BoxShape.circle,
+              color: isBot
+                  ? p.accent.withValues(alpha: 0.18)
+                  : p.surfaceElevated,
+              border: Border.all(color: p.border),
             ),
-            const SizedBox(width: 8),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    name,
+            alignment: Alignment.center,
+            child: icon != null
+                ? Icon(icon, size: 15, color: p.accent)
+                : Text(
+                    (initial ?? name).isEmpty
+                        ? '?'
+                        : (initial ?? name).substring(0, 1).toUpperCase(),
                     style: TextStyle(
-                      fontSize: 12,
-                      fontWeight: FontWeight.w600,
-                      color: p.textPrimary,
+                      fontSize: 11,
+                      fontWeight: FontWeight.w700,
+                      color: online ? p.accent : p.textSecondary,
                     ),
-                    overflow: TextOverflow.ellipsis,
                   ),
-                  if (subtitle != null)
-                    Text(
-                      subtitle,
-                      style: TextStyle(fontSize: 10.5, color: p.textMuted),
-                    ),
-                ],
-              ),
+          ),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  name,
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                    color: p.textPrimary,
+                  ),
+                  overflow: TextOverflow.ellipsis,
+                ),
+                if (subtitle != null)
+                  Text(
+                    subtitle,
+                    style: TextStyle(fontSize: 10.5, color: p.textMuted),
+                  ),
+              ],
             ),
-          ],
-        ),
+          ),
+        ],
+      ),
     );
     return spyJamGlassTooltip(
       palette: p,
@@ -2231,6 +2283,46 @@ class _VoiceProfileCard extends StatelessWidget {
 
   final FerrumController controller;
   final SpyPalette palette;
+
+  Widget _buildDockAvatar(FerrumController c, SpyPalette p, String name) {
+    final fallback = Text(
+      name.substring(0, 1).toUpperCase(),
+      style: TextStyle(
+        fontSize: 12,
+        fontWeight: FontWeight.w600,
+        color: p.accent,
+      ),
+    );
+    final avatar = c.profileAvatarPath?.trim();
+    if (avatar != null && avatar.isNotEmpty) {
+      if (avatar.startsWith('http://') || avatar.startsWith('https://')) {
+        return ClipOval(
+          child: Image.network(
+            avatar,
+            width: 34,
+            height: 34,
+            fit: BoxFit.cover,
+            filterQuality: FilterQuality.high,
+            errorBuilder: (_, _, _) => fallback,
+          ),
+        );
+      }
+      final file = File(avatar);
+      if (file.existsSync()) {
+        return ClipOval(
+          child: Image.file(
+            file,
+            width: 34,
+            height: 34,
+            fit: BoxFit.cover,
+            filterQuality: FilterQuality.high,
+            errorBuilder: (_, _, _) => fallback,
+          ),
+        );
+      }
+    }
+    return fallback;
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -2268,15 +2360,9 @@ class _VoiceProfileCard extends StatelessWidget {
                   color: p.accent.withValues(alpha: 0.125),
                   shape: BoxShape.circle,
                 ),
+                clipBehavior: Clip.antiAlias,
                 alignment: Alignment.center,
-                child: Text(
-                  name.substring(0, 1).toUpperCase(),
-                  style: TextStyle(
-                    fontSize: 12,
-                    fontWeight: FontWeight.w600,
-                    color: p.accent,
-                  ),
-                ),
+                child: _buildDockAvatar(c, p, name),
               ),
               Positioned(
                 right: -1,
@@ -2427,7 +2513,7 @@ class _FriendsViewState extends State<_FriendsView> {
   String _autoDeleteMode = 'Tắt (Giữ vĩnh viễn)';
   final TextEditingController _dmCtrl = TextEditingController();
   final Map<String, List<({String sender, String text, String time})>>
-      _dmThreads = {};
+  _dmThreads = {};
 
   static const _onlineFriends = <({String name, String activity})>[];
 
@@ -2767,23 +2853,26 @@ class _FriendsViewState extends State<_FriendsView> {
                                               final f = _onlineFriends[idx];
                                               return InkWell(
                                                 onTap: () => setState(
-                                                  () => _activeDmFriend = f.name,
+                                                  () =>
+                                                      _activeDmFriend = f.name,
                                                 ),
                                                 borderRadius:
                                                     BorderRadius.circular(12),
                                                 child: Container(
                                                   padding:
                                                       const EdgeInsets.symmetric(
-                                                    horizontal: 12,
-                                                    vertical: 10,
-                                                  ),
+                                                        horizontal: 12,
+                                                        vertical: 10,
+                                                      ),
                                                   decoration: BoxDecoration(
                                                     color: p.surfaceElevated
-                                                        .withValues(alpha: 0.45),
+                                                        .withValues(
+                                                          alpha: 0.45,
+                                                        ),
                                                     borderRadius:
                                                         BorderRadius.circular(
-                                                      12,
-                                                    ),
+                                                          12,
+                                                        ),
                                                     border: Border.all(
                                                       color: p.border,
                                                     ),
@@ -2795,8 +2884,8 @@ class _FriendsViewState extends State<_FriendsView> {
                                                         backgroundColor: p
                                                             .accent
                                                             .withValues(
-                                                          alpha: 0.2,
-                                                        ),
+                                                              alpha: 0.2,
+                                                            ),
                                                         child: Text(
                                                           f.name[0],
                                                           style: TextStyle(
@@ -2821,8 +2910,8 @@ class _FriendsViewState extends State<_FriendsView> {
                                                                 fontWeight:
                                                                     FontWeight
                                                                         .w700,
-                                                                color:
-                                                                    p.textPrimary,
+                                                                color: p
+                                                                    .textPrimary,
                                                               ),
                                                             ),
                                                             Text(
@@ -2841,24 +2930,22 @@ class _FriendsViewState extends State<_FriendsView> {
                                                         ),
                                                       ),
                                                       OutlinedButton.icon(
-                                                        onPressed: () =>
-                                                            setState(
-                                                          () => _activeDmFriend =
-                                                              f.name,
+                                                        onPressed: () => setState(
+                                                          () =>
+                                                              _activeDmFriend =
+                                                                  f.name,
                                                         ),
-                                                        style: OutlinedButton
-                                                            .styleFrom(
+                                                        style: OutlinedButton.styleFrom(
                                                           foregroundColor:
                                                               p.textPrimary,
                                                           side: BorderSide(
                                                             color: p.border,
                                                           ),
                                                           padding:
-                                                              const EdgeInsets
-                                                                  .symmetric(
-                                                            horizontal: 10,
-                                                            vertical: 6,
-                                                          ),
+                                                              const EdgeInsets.symmetric(
+                                                                horizontal: 10,
+                                                                vertical: 6,
+                                                              ),
                                                           minimumSize:
                                                               Size.zero,
                                                         ),
@@ -3040,10 +3127,7 @@ class _FriendsViewState extends State<_FriendsView> {
                   color: p.textSecondary,
                 ),
                 padding: EdgeInsets.zero,
-                constraints: const BoxConstraints(
-                  minWidth: 30,
-                  minHeight: 30,
-                ),
+                constraints: const BoxConstraints(minWidth: 30, minHeight: 30),
                 onSelected: (value) {
                   if (value == 'clear') {
                     setState(() => _dmThreads[friend]?.clear());
@@ -3064,10 +3148,17 @@ class _FriendsViewState extends State<_FriendsView> {
                       child: Row(
                         children: [
                           Expanded(
-                            child: Text(opt, style: const TextStyle(fontSize: 12)),
+                            child: Text(
+                              opt,
+                              style: const TextStyle(fontSize: 12),
+                            ),
                           ),
                           if (_autoDeleteMode == opt)
-                            Icon(Icons.check_rounded, size: 14, color: p.accent),
+                            Icon(
+                              Icons.check_rounded,
+                              size: 14,
+                              color: p.accent,
+                            ),
                         ],
                       ),
                     ),
@@ -3179,8 +3270,7 @@ class _FriendsViewState extends State<_FriendsView> {
               final m = messages[idx];
               final isMe = m.sender == 'Bạn';
               return Align(
-                alignment:
-                    isMe ? Alignment.centerRight : Alignment.centerLeft,
+                alignment: isMe ? Alignment.centerRight : Alignment.centerLeft,
                 child: ConstrainedBox(
                   constraints: const BoxConstraints(maxWidth: 380),
                   child: Container(
@@ -3226,10 +3316,7 @@ class _FriendsViewState extends State<_FriendsView> {
                         const SizedBox(height: 3),
                         Text(
                           m.text,
-                          style: TextStyle(
-                            fontSize: 12,
-                            color: p.textPrimary,
-                          ),
+                          style: TextStyle(fontSize: 12, color: p.textPrimary),
                         ),
                       ],
                     ),
@@ -3260,10 +3347,14 @@ class _FriendsViewState extends State<_FriendsView> {
                       ancestor: overlay,
                     );
                     const menuHeight = 148.0;
-                    final top = (topLeft.dy - menuHeight - 8)
-                        .clamp(8.0, overlay.size.height);
-                    final bottom = (overlay.size.height - topLeft.dy + 8)
-                        .clamp(8.0, overlay.size.height);
+                    final top = (topLeft.dy - menuHeight - 8).clamp(
+                      8.0,
+                      overlay.size.height,
+                    );
+                    final bottom = (overlay.size.height - topLeft.dy + 8).clamp(
+                      8.0,
+                      overlay.size.height,
+                    );
                     final choice = await showMenu<String>(
                       context: btnCtx,
                       color: p.surface,
@@ -3441,7 +3532,11 @@ Future<void> _showCreateChannelDialog(
       ),
       title: Text(
         isVoice ? 'Tạo phòng thoại mới' : 'Tạo kênh chat mới',
-        style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: p.textPrimary),
+        style: TextStyle(
+          fontSize: 15,
+          fontWeight: FontWeight.w700,
+          color: p.textPrimary,
+        ),
       ),
       content: TextField(
         controller: ctrl,
@@ -3508,7 +3603,11 @@ Future<void> _showShareAlbumPicker(
       ),
       title: Text(
         'Chọn Album để chia sẻ',
-        style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: p.textPrimary),
+        style: TextStyle(
+          fontSize: 15,
+          fontWeight: FontWeight.w700,
+          color: p.textPrimary,
+        ),
       ),
       content: SizedBox(
         width: 340,
@@ -3522,7 +3621,11 @@ Future<void> _showShareAlbumPicker(
                 leading: Icon(Icons.album_rounded, color: p.accent, size: 18),
                 title: Text(
                   alb.name,
-                  style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: p.textPrimary),
+                  style: TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w600,
+                    color: p.textPrimary,
+                  ),
                 ),
                 subtitle: Text(
                   '${alb.trackCount} bài hát',
@@ -3662,8 +3765,7 @@ class _WatchPartyPlayerCardState extends State<_WatchPartyPlayerCard> {
     final vid = YoutubeVideoResolver.extractVideoId(raw);
     if (vid == null) {
       setState(
-        () => _statusMsg =
-            'Link hoặc ID YouTube không hợp lệ (ví dụ: https://youtu.be/dQw4w9WgXcQ).',
+        () => _statusMsg = 'Link hoặc ID YouTube không hợp lệ (ví dụ: https://youtu.be/dQw4w9WgXcQ).',
       );
       return;
     }
@@ -3699,7 +3801,10 @@ class _WatchPartyPlayerCardState extends State<_WatchPartyPlayerCard> {
     final p = widget.palette;
     final trackVid = _currentTrackVideoId();
     final showWebview =
-        _supportsWebview && _webviewReady && _videoId != null && _webview != null;
+        _supportsWebview &&
+        _webviewReady &&
+        _videoId != null &&
+        _webview != null;
 
     return Padding(
       padding: const EdgeInsets.fromLTRB(24, 16, 24, 92),

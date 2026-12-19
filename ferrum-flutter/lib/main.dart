@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart'
     show ExternalLibrary;
 import 'package:material_ui/material_ui.dart';
+import 'package:spytify_ferrum/app_version.dart';
 import 'package:spytify_ferrum/screens/catalog_screen.dart';
 import 'package:spytify_ferrum/screens/home_screen.dart';
 import 'package:spytify_ferrum/screens/library_screen.dart';
@@ -104,6 +105,7 @@ class _SpytifyFerrumAppState extends State<SpytifyFerrumApp> {
       }
       el.visitChildren(visit);
     }
+
     if (ctx is Element) {
       ctx.visitChildren(visit);
     }
@@ -377,7 +379,7 @@ class _FerrumShell extends StatelessWidget {
                           libraryTab: controller.libraryTab,
                           searchFilter: controller.searchFilter,
                           inVoiceCall: controller.inVoiceCall,
-                          version: '0.0.1',
+                          version: kSpytifyFerrumVersion,
                           onToggleExpand: controller.toggleSidebar,
                           onSelect: controller.setSection,
                           onSelectLibraryTab: controller.setLibraryTab,
@@ -467,6 +469,8 @@ class _FerrumShell extends StatelessWidget {
               ),
             ),
             SplashScreen(controller: controller),
+            if (!kIsWeb && Platform.isWindows && !isMobile)
+              const _WindowResizeBorders(),
           ],
         ),
       ),
@@ -488,6 +492,115 @@ class _FerrumShell extends StatelessWidget {
       case NavSection.spyjam:
         return SpyJamScreen(controller: controller);
     }
+  }
+}
+
+class _WindowResizeBorders extends StatelessWidget {
+  const _WindowResizeBorders();
+
+  static const double _edge = 6.0;
+  static const double _corner = 12.0;
+
+  @override
+  Widget build(BuildContext context) {
+    Widget handle({
+      required String edge,
+      required MouseCursor cursor,
+      double? left,
+      double? right,
+      double? top,
+      double? bottom,
+      double? width,
+      double? height,
+    }) {
+      return Positioned(
+        left: left,
+        right: right,
+        top: top,
+        bottom: bottom,
+        width: width,
+        height: height,
+        child: MouseRegion(
+          cursor: cursor,
+          opaque: false,
+          child: Listener(
+            behavior: HitTestBehavior.translucent,
+            onPointerDown: (_) => Win32Bridge.startResize(edge),
+          ),
+        ),
+      );
+    }
+
+    return Positioned.fill(
+      child: Stack(
+        children: [
+          handle(
+            edge: 'top',
+            cursor: SystemMouseCursors.resizeUpDown,
+            left: _corner,
+            right: _corner,
+            top: 0,
+            height: _edge,
+          ),
+          handle(
+            edge: 'bottom',
+            cursor: SystemMouseCursors.resizeUpDown,
+            left: _corner,
+            right: _corner,
+            bottom: 0,
+            height: _edge,
+          ),
+          handle(
+            edge: 'left',
+            cursor: SystemMouseCursors.resizeLeftRight,
+            top: _corner,
+            bottom: _corner,
+            left: 0,
+            width: _edge,
+          ),
+          handle(
+            edge: 'right',
+            cursor: SystemMouseCursors.resizeLeftRight,
+            top: _corner,
+            bottom: _corner,
+            right: 0,
+            width: _edge,
+          ),
+          handle(
+            edge: 'topLeft',
+            cursor: SystemMouseCursors.resizeUpLeftDownRight,
+            top: 0,
+            left: 0,
+            width: _corner,
+            height: _corner,
+          ),
+          handle(
+            edge: 'topRight',
+            cursor: SystemMouseCursors.resizeUpRightDownLeft,
+            top: 0,
+            right: 0,
+            width: _corner,
+            height: _corner,
+          ),
+          handle(
+            edge: 'bottomLeft',
+            cursor: SystemMouseCursors.resizeUpRightDownLeft,
+            bottom: 0,
+            left: 0,
+            width: _corner,
+            height: _corner,
+          ),
+          handle(
+            edge: 'bottomRight',
+            cursor: SystemMouseCursors.resizeUpLeftDownRight,
+            bottom: 0,
+            right: 0,
+            width: _corner,
+            height: _corner,
+          ),
+        ],
+      ),
+    );
   }
 }
 

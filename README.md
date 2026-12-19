@@ -7,12 +7,32 @@
 ![React 19](https://img.shields.io/badge/REACT_19-CYBER_HUD-61DAFB?style=for-the-badge&logo=react&logoColor=black)
 ![Rust Engine](https://img.shields.io/badge/RUST_ENGINE-NATIVE_AUDIO_&_OTA-DEA584?style=for-the-badge&logo=rust&logoColor=black)
 ![Multiplatform](https://img.shields.io/badge/PLATFORMS-WINDOWS%20%7C%20MACOS-00E5FF?style=for-the-badge)
+![Spytify Ferrum Beta](https://img.shields.io/badge/SPYTIFY_FERRUM-v0.1.0--beta.1-8B5CF6?style=for-the-badge&logo=flutter&logoColor=white)
 
 **Ultra-lightweight Hi-Fi Music Player & Real-time Community Voice Hub.**
 
 [Download Releases](https://github.com/anhdangtutien/Spytify/releases) • [English](#-english) • [Tiếng Việt](#-tiếng-việt)
 
 </div>
+
+---
+
+## 🧪 Spytify Ferrum Beta `v0.1.0-beta.1` (Flutter + Rust)
+
+Bản viết lại giao diện bằng **Flutter Desktop** và lõi **Rust `ferrum_core.dll`**, đang được thử nghiệm song song với bản Tauri ổn định.
+
+**[📥 Tải Spytify Ferrum v0.1.0-beta.1 (Windows 10/11 x64)](https://github.com/anhdangtutien/Spytify/releases/tag/ferrum-v0.1.0-beta.1)**
+
+> Ferrum beta is a rewrite of the desktop UI in **Flutter** on top of the native **Rust core** (`ferrum_core.dll`).
+> Download the Windows x64 `.zip`, extract it, and run `spytify_ferrum.exe` (keep `ferrum_core.dll` and the `data` folder next to the executable).
+
+- 🎨 Giao diện Liquid Glass, thanh tìm kiếm mở rộng căn giữa, sidebar thu gọn/mở rộng.
+- 🎧 Phát nhạc đa nguồn, hàng đợi kéo-thả, thêm bài hát vào cuối hàng đợi, tải nhạc offline và lời bài hát.
+- 👥 SpyJam (phòng nghe cộng đồng), hồ sơ cá nhân với avatar/banner được lưu bền vững.
+- 🪟 Cửa sổ frameless: kéo di chuyển, đổi kích thước, thu nhỏ xuống khay hệ thống và menu khay "Thoát hoàn toàn".
+- 🤖 Tự động build và phát hành GitHub Release (gắn nhãn pre-release cho bản beta) qua workflow [`build-ferrum.yml`](.github/workflows/build-ferrum.yml).
+
+> ⚠️ Đây là bản **beta thử nghiệm**. Bản ổn định hiện tại vẫn là Spytify Tauri **v1.1.5** được mô tả bên dưới.
 
 ---
 
@@ -75,6 +95,7 @@ Spytify **v1.1.5** delivers seamless in-place silent updates, Desktop theater MV
 | :--- | :--- | :--- |
 | **Windows 10 / 11** | `.exe` (NSIS Setup) / `.msi` | [📥 GitHub Releases (v1.1.4)](https://github.com/anhdangtutien/Spytify/releases/latest) |
 | **macOS (Apple Silicon & Intel)** | `.dmg` (Universal) | [🍏 GitHub Releases (v1.1.4)](https://github.com/anhdangtutien/Spytify/releases/latest) |
+| **Windows 10 / 11 x64 — Spytify Ferrum Beta** | `.zip` (portable) | [🧪 Spytify Ferrum v0.1.0-beta.1](https://github.com/anhdangtutien/Spytify/releases/tag/ferrum-v0.1.0-beta.1) |
 
 ## 🛠️ Build từ mã nguồn (Development)
 
@@ -83,5 +104,24 @@ npm install
 npm run tauri dev      # Chạy môi trường phát triển
 npm run tauri build    # Đóng gói bản cài đặt tại src-tauri/target/release/bundle/
 ```
+
+### Spytify Ferrum (Flutter + Rust)
+
+Yêu cầu: Flutter `3.50.3` (stable), Rust stable và Visual Studio C++ build tools trên Windows.
+
+```powershell
+# Kiểm thử lõi Rust
+cargo test --manifest-path ferrum-core/Cargo.toml
+
+# Kiểm thử và build giao diện Flutter
+cd ferrum-flutter
+flutter pub get
+flutter test
+flutter build windows --release
+```
+
+Thành phẩm nằm tại `ferrum-flutter\build\windows\x64\runner\Release\` (gồm `spytify_ferrum.exe`, `ferrum_core.dll` và thư mục `data`).
+
+Workflow [`.github/workflows/build-ferrum.yml`](.github/workflows/build-ferrum.yml) tự build bản Windows x64 và upload artifact khi có thay đổi ở `ferrum-core/`, `ferrum-flutter/`, `README.md` hoặc chính workflow. Khi push tag dạng `ferrum-v*` (ví dụ `ferrum-v0.1.0-beta.1`), workflow tạo GitHub Release kèm file zip và mã SHA256; tag chứa `-alpha`, `-beta` hoặc `-rc` được đánh dấu là pre-release.
 
 Phát hành theo giấy phép [MIT](LICENSE).

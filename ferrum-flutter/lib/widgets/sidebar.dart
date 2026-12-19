@@ -1,6 +1,7 @@
 import 'dart:ui' as ui;
 
 import 'package:material_ui/material_ui.dart';
+import 'package:spytify_ferrum/app_version.dart';
 import 'package:spytify_ferrum/l10n/app_strings.dart';
 import 'package:spytify_ferrum/state/ferrum_controller.dart';
 import 'package:spytify_ferrum/theme/spytify_theme.dart';
@@ -24,7 +25,7 @@ class SpySidebar extends StatelessWidget {
     this.searchFilter = 'all',
     this.onSourceFilter,
     this.inVoiceCall = false,
-    this.version = '0.0.1',
+    this.version = kSpytifyFerrumVersion,
   });
 
   final SpyPalette palette;
@@ -99,6 +100,7 @@ class SpySidebar extends StatelessWidget {
                         label: s.spyjam,
                         selected: activeSection == NavSection.spyjam,
                         liveBadge: inVoiceCall,
+                        groupBadge: true,
                         onTap: () => onSelect(NavSection.spyjam),
                       ),
                     ],
@@ -310,7 +312,7 @@ class SpySidebar extends StatelessWidget {
   }
 }
 
-class _BrandHeader extends StatelessWidget {
+class _BrandHeader extends StatefulWidget {
   const _BrandHeader({
     required this.palette,
     required this.expanded,
@@ -322,27 +324,54 @@ class _BrandHeader extends StatelessWidget {
   final VoidCallback onToggleExpand;
 
   @override
+  State<_BrandHeader> createState() => _BrandHeaderState();
+}
+
+class _BrandHeaderState extends State<_BrandHeader> {
+  bool _logoHovered = false;
+
+  @override
   Widget build(BuildContext context) {
+    final palette = widget.palette;
+    final expanded = widget.expanded;
+    final onToggleExpand = widget.onToggleExpand;
     final boxSize = expanded ? 36.0 : 40.0;
     final markSize = boxSize * 0.74;
-    final logo = Container(
-      width: boxSize,
-      height: boxSize,
-      decoration: BoxDecoration(
-        color: palette.isLight
-            ? palette.surfaceElevated
-            : const Color(0xD914141E),
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: palette.accent.withValues(alpha: 0.35)),
-        boxShadow: [
-          BoxShadow(
-            color: palette.accent.withValues(alpha: 0.22),
-            blurRadius: 14,
+    final logo = MouseRegion(
+      cursor: SystemMouseCursors.click,
+      onEnter: (_) => setState(() => _logoHovered = true),
+      onExit: (_) => setState(() => _logoHovered = false),
+      child: AnimatedScale(
+        scale: _logoHovered ? 1.07 : 1.0,
+        duration: const Duration(milliseconds: 150),
+        curve: Curves.easeOutCubic,
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 160),
+          width: boxSize,
+          height: boxSize,
+          decoration: BoxDecoration(
+            color: palette.isLight
+                ? palette.surfaceElevated
+                : const Color(0xD914141E),
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(
+              color: palette.accent.withValues(
+                alpha: _logoHovered ? 0.72 : 0.35,
+              ),
+            ),
+            boxShadow: [
+              BoxShadow(
+                color: palette.accent.withValues(
+                  alpha: _logoHovered ? 0.42 : 0.22,
+                ),
+                blurRadius: _logoHovered ? 18 : 14,
+              ),
+            ],
           ),
-        ],
+          alignment: Alignment.center,
+          child: SpyIcon('spytify_mark', size: markSize, color: palette.accent),
+        ),
       ),
-      alignment: Alignment.center,
-      child: SpyIcon('spytify_mark', size: markSize, color: palette.accent),
     );
 
     if (!expanded) {
@@ -439,7 +468,7 @@ class _BrandHeader extends StatelessWidget {
   }
 }
 
-class _NavItem extends StatelessWidget {
+class _NavItem extends StatefulWidget {
   const _NavItem({
     required this.palette,
     required this.expanded,
@@ -449,6 +478,7 @@ class _NavItem extends StatelessWidget {
     required this.onTap,
     this.count,
     this.liveBadge = false,
+    this.groupBadge = false,
   });
 
   final SpyPalette palette;
@@ -459,104 +489,243 @@ class _NavItem extends StatelessWidget {
   final VoidCallback onTap;
   final int? count;
   final bool liveBadge;
+  final bool groupBadge;
+
+  @override
+  State<_NavItem> createState() => _NavItemState();
+}
+
+class _NavItemState extends State<_NavItem> {
+  bool _hovered = false;
 
   @override
   Widget build(BuildContext context) {
-    final content = Container(
-      height: 36,
-      padding: EdgeInsets.symmetric(horizontal: expanded ? 12 : 0),
-      decoration: BoxDecoration(
-        color: selected
-            ? (palette.isLight
-                  ? palette.surfaceElevated
-                  : palette.surfaceElevated.withValues(alpha: 0.85))
-            : Colors.transparent,
-        borderRadius: BorderRadius.circular(10),
-        border: selected
-            ? Border.all(color: palette.borderStrong)
-            : Border.all(color: Colors.transparent),
-      ),
-      child: Row(
-        mainAxisAlignment: expanded
-            ? MainAxisAlignment.start
-            : MainAxisAlignment.center,
-        children: [
-          Stack(
-            clipBehavior: Clip.none,
-            children: [
-              SpyIcon(
-                icon,
-                size: icon == 'spytify_mark' ? 18 : 16,
-                color: selected ? palette.accent : palette.textMuted,
-              ),
-              if (!expanded && liveBadge)
-                Positioned(
-                  right: -3,
-                  top: -2,
-                  child: Container(
-                    width: 7,
-                    height: 7,
-                    decoration: BoxDecoration(
-                      color: palette.success,
-                      shape: BoxShape.circle,
-                      border: Border.all(color: palette.sidebarBg, width: 1.2),
-                    ),
-                  ),
-                ),
+    final palette = widget.palette;
+    final expanded = widget.expanded;
+    final selected = widget.selected;
+    final hovered = _hovered;
+    final activeOrHover = selected || hovered;
+
+    final Gradient? bgGradient = selected
+        ? LinearGradient(
+            begin: Alignment.centerLeft,
+            end: Alignment.centerRight,
+            colors: [
+              palette.accent.withValues(alpha: 0.22),
+              palette.surfaceElevated.withValues(alpha: 0.88),
             ],
-          ),
-          if (expanded) ...[
-            const SizedBox(width: 10),
-            Expanded(
-              child: Text(
-                label,
-                style: TextStyle(
-                  fontSize: 12.5,
-                  fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
-                  color: selected ? palette.textPrimary : palette.textSecondary,
-                ),
-                overflow: TextOverflow.ellipsis,
+          )
+        : (hovered
+              ? LinearGradient(
+                  begin: Alignment.centerLeft,
+                  end: Alignment.centerRight,
+                  colors: [
+                    palette.accent.withValues(alpha: 0.14),
+                    palette.surfaceElevated.withValues(
+                      alpha: palette.isLight ? 0.85 : 0.62,
+                    ),
+                  ],
+                )
+              : null);
+
+    final Color borderColor = selected
+        ? palette.accent.withValues(alpha: 0.48)
+        : (hovered
+              ? palette.accent.withValues(alpha: 0.34)
+              : Colors.transparent);
+
+    final List<BoxShadow>? shadows = selected
+        ? [
+            BoxShadow(
+              color: palette.accent.withValues(alpha: 0.18),
+              blurRadius: 12,
+            ),
+          ]
+        : (hovered
+              ? [
+                  BoxShadow(
+                    color: palette.accent.withValues(alpha: 0.12),
+                    blurRadius: 10,
+                  ),
+                ]
+              : null);
+
+    final content = AnimatedContainer(
+      duration: const Duration(milliseconds: 150),
+      curve: Curves.easeOutCubic,
+      height: 36,
+      decoration: BoxDecoration(
+        gradient: bgGradient,
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: borderColor),
+        boxShadow: shadows,
+      ),
+      child: Stack(
+        alignment: Alignment.centerLeft,
+        children: [
+          Positioned(
+            left: 0,
+            child: AnimatedContainer(
+              duration: const Duration(milliseconds: 150),
+              curve: Curves.easeOutCubic,
+              width: 3,
+              height: selected ? 18 : (hovered ? 12 : 0),
+              decoration: BoxDecoration(
+                color: palette.accent,
+                borderRadius: BorderRadius.circular(99),
+                boxShadow: activeOrHover
+                    ? [
+                        BoxShadow(
+                          color: palette.accent.withValues(alpha: 0.6),
+                          blurRadius: 6,
+                        ),
+                      ]
+                    : null,
               ),
             ),
-            if (liveBadge)
-              Container(
-                margin: const EdgeInsets.only(left: 6),
-                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                decoration: BoxDecoration(
-                  color: palette.success.withValues(alpha: 0.18),
-                  borderRadius: BorderRadius.circular(999),
-                  border: Border.all(
-                    color: palette.success.withValues(alpha: 0.45),
+          ),
+          AnimatedContainer(
+            duration: const Duration(milliseconds: 150),
+            curve: Curves.easeOutCubic,
+            transform: Matrix4.translationValues(
+              expanded && hovered && !selected ? 2.5 : 0.0,
+              0.0,
+              0.0,
+            ),
+            padding: EdgeInsets.symmetric(horizontal: expanded ? 12 : 0),
+            child: Row(
+              mainAxisAlignment: expanded
+                  ? MainAxisAlignment.start
+                  : MainAxisAlignment.center,
+              children: [
+                Stack(
+                  clipBehavior: Clip.none,
+                  children: [
+                    AnimatedScale(
+                      scale: activeOrHover ? 1.10 : 1.0,
+                      duration: const Duration(milliseconds: 150),
+                      curve: Curves.easeOutCubic,
+                      child: SpyIcon(
+                        widget.icon,
+                        size: widget.icon == 'spytify_mark' ? 18 : 16,
+                        color: activeOrHover
+                            ? palette.accent
+                            : palette.textMuted,
+                      ),
+                    ),
+                    if (widget.groupBadge)
+                      Positioned(
+                        right: -4,
+                        bottom: -2,
+                        child: Container(
+                          padding: const EdgeInsets.all(1),
+                          decoration: BoxDecoration(
+                            color: palette.sidebarBg,
+                            borderRadius: BorderRadius.circular(999),
+                          ),
+                          child: Icon(
+                            Icons.groups_rounded,
+                            size: 11,
+                            color: activeOrHover
+                                ? palette.accent
+                                : palette.textSecondary,
+                          ),
+                        ),
+                      ),
+                    if (!expanded && widget.liveBadge)
+                      Positioned(
+                        right: -3,
+                        top: -2,
+                        child: Container(
+                          width: 7,
+                          height: 7,
+                          decoration: BoxDecoration(
+                            color: palette.success,
+                            shape: BoxShape.circle,
+                            border: Border.all(
+                              color: palette.sidebarBg,
+                              width: 1.2,
+                            ),
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
+                if (expanded) ...[
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Text(
+                      widget.label,
+                      style: TextStyle(
+                        fontSize: 12.5,
+                        fontWeight: selected
+                            ? FontWeight.w700
+                            : (hovered ? FontWeight.w600 : FontWeight.w500),
+                        color: activeOrHover
+                            ? palette.textPrimary
+                            : palette.textSecondary,
+                      ),
+                      overflow: TextOverflow.ellipsis,
+                    ),
                   ),
-                ),
-                child: Text(
-                  'LIVE',
-                  style: TextStyle(
-                    fontSize: 9,
-                    fontWeight: FontWeight.w800,
-                    color: palette.success,
-                  ),
-                ),
-              )
-            else if (count != null && count! > 0)
-              Padding(
-                padding: const EdgeInsets.only(left: 6),
-                child: Text(
-                  '$count',
-                  style: TextStyle(fontSize: 10, color: palette.textMuted),
-                ),
-              ),
-          ],
+                  if (widget.liveBadge)
+                    Container(
+                      margin: const EdgeInsets.only(left: 6),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 6,
+                        vertical: 2,
+                      ),
+                      decoration: BoxDecoration(
+                        color: palette.success.withValues(alpha: 0.18),
+                        borderRadius: BorderRadius.circular(999),
+                        border: Border.all(
+                          color: palette.success.withValues(alpha: 0.45),
+                        ),
+                      ),
+                      child: Text(
+                        'LIVE',
+                        style: TextStyle(
+                          fontSize: 9,
+                          fontWeight: FontWeight.w800,
+                          color: palette.success,
+                        ),
+                      ),
+                    )
+                  else if (widget.count != null && widget.count! > 0)
+                    Padding(
+                      padding: const EdgeInsets.only(left: 6),
+                      child: Text(
+                        '${widget.count}',
+                        style: TextStyle(
+                          fontSize: 10,
+                          fontWeight: activeOrHover
+                              ? FontWeight.w700
+                              : FontWeight.w500,
+                          color: activeOrHover
+                              ? palette.accent
+                              : palette.textMuted,
+                        ),
+                      ),
+                    ),
+                ],
+              ],
+            ),
+          ),
         ],
       ),
     );
 
     return Tooltip(
-      message: expanded ? '' : label,
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(10),
-        child: content,
+      message: expanded ? '' : widget.label,
+      child: MouseRegion(
+        cursor: SystemMouseCursors.click,
+        onEnter: (_) => setState(() => _hovered = true),
+        onExit: (_) => setState(() => _hovered = false),
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: widget.onTap,
+          child: content,
+        ),
       ),
     );
   }

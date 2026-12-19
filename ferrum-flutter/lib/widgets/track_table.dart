@@ -7,9 +7,10 @@ String sourceBadgeText(TrackSource source, {String? album}) {
     TrackSource.youTube => 'YT',
     TrackSource.audius => 'AUDIUS',
     TrackSource.soundCloud => 'SC',
-    TrackSource.local => (album != null && album.isNotEmpty && album != 'LOCAL')
-        ? album
-        : 'LOSSLESS',
+    TrackSource.local =>
+      (album != null && album.isNotEmpty && album != 'LOCAL')
+          ? album
+          : 'LOSSLESS',
     TrackSource.catalog => 'SPY',
   };
 }
@@ -50,8 +51,7 @@ Widget buildTrackArtwork({
   bool active = false,
 }) {
   final hasUrl =
-      url != null &&
-      (url.startsWith('http://') || url.startsWith('https://'));
+      url != null && (url.startsWith('http://') || url.startsWith('https://'));
   final fallback = Container(
     width: size,
     height: size,
@@ -92,6 +92,7 @@ class SpyTrackTable extends StatelessWidget {
     required this.onToggleFavorite,
     this.onDownloadOffline,
     this.onAddToAlbum,
+    this.onAddToQueue,
     this.emptyMessage = 'Chưa có bài hát nào.',
   });
 
@@ -103,6 +104,7 @@ class SpyTrackTable extends StatelessWidget {
   final ValueChanged<TrackItem> onToggleFavorite;
   final ValueChanged<TrackItem>? onDownloadOffline;
   final ValueChanged<TrackItem>? onAddToAlbum;
+  final ValueChanged<TrackItem>? onAddToQueue;
   final String emptyMessage;
 
   @override
@@ -189,6 +191,7 @@ class SpyTrackTable extends StatelessWidget {
                 const SizedBox(width: 36),
                 if (onAddToAlbum != null) const SizedBox(width: 32),
                 if (onDownloadOffline != null) const SizedBox(width: 32),
+                if (onAddToQueue != null) const SizedBox(width: 32),
                 SizedBox(
                   width: 52,
                   child: Align(
@@ -228,211 +231,351 @@ class SpyTrackTable extends StatelessWidget {
                       TrackSource.catalog => 'Spytify Library',
                     };
 
-              return InkWell(
-                onTap: () => onPlay(track, index),
-                child: Container(
-                  color: isPlaying
-                      ? palette.accent.withValues(alpha: 0.08)
-                      : Colors.transparent,
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 14,
-                    vertical: 9,
-                  ),
-                  child: Row(
-                    children: [
-                      SizedBox(
-                        width: 32,
-                        child: isPlaying
-                            ? Icon(
-                                Icons.graphic_eq_rounded,
-                                size: 15,
-                                color: palette.accent,
-                              )
-                            : Text(
-                                '${index + 1}',
-                                style: TextStyle(
-                                  fontSize: 12,
-                                  color: palette.textMuted,
-                                ),
-                              ),
-                      ),
-                      Expanded(
-                        flex: 4,
-                        child: Row(
-                          children: [
-                            buildTrackArtwork(
-                              url: track.coverArt,
-                              palette: palette,
-                              size: 36,
-                              radius: 6,
-                              active: isPlaying,
-                            ),
-                            const SizedBox(width: 10),
-                            Expanded(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Text(
-                                    track.title,
-                                    style: TextStyle(
-                                      fontSize: 12.5,
-                                      fontWeight: FontWeight.w600,
-                                      color: isPlaying
-                                          ? palette.accent
-                                          : palette.textPrimary,
-                                    ),
-                                    overflow: TextOverflow.ellipsis,
-                                  ),
-                                  const SizedBox(height: 2),
-                                  Text(
-                                    track.artist,
-                                    style: TextStyle(
-                                      fontSize: 11,
-                                      color: palette.textMuted,
-                                    ),
-                                    overflow: TextOverflow.ellipsis,
-                                  ),
-                                ],
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                      Expanded(
-                        flex: 2,
-                        child: Padding(
-                          padding: const EdgeInsets.only(left: 10, right: 8),
-                          child: Text(
-                            subtitleMeta,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              fontSize: 11.5,
-                              color: palette.textMuted,
-                            ),
-                          ),
-                        ),
-                      ),
-                      SizedBox(
-                        width: 104,
-                        child: Align(
-                          alignment: Alignment.centerLeft,
-                          child: Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 8,
-                              vertical: 3,
-                            ),
-                            decoration: BoxDecoration(
-                              color: badgeColor.withValues(alpha: 0.14),
-                              borderRadius: BorderRadius.circular(6),
-                              border: Border.all(
-                                color: badgeColor.withValues(alpha: 0.45),
-                              ),
-                            ),
-                            child: Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                Icon(badgeIcon, size: 12, color: badgeColor),
-                                const SizedBox(width: 4),
-                                Flexible(
-                                  child: Text(
-                                    badgeText,
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: TextStyle(
-                                      fontSize: 9.5,
-                                      fontWeight: FontWeight.w800,
-                                      letterSpacing: 0.4,
-                                      color: badgeColor,
-                                    ),
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                        ),
-                      ),
-                      if (onDownloadOffline != null)
-                        SizedBox(
-                          width: 32,
-                          child: IconButton(
-                            tooltip: track.source == TrackSource.local
-                                ? 'Đã lưu Offline'
-                                : 'Tải Offline',
-                            onPressed: track.source == TrackSource.local
-                                ? null
-                                : () => onDownloadOffline!(track),
-                            style: IconButton.styleFrom(
-                              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                              minimumSize: const Size(28, 28),
-                              padding: EdgeInsets.zero,
-                            ),
-                            icon: Icon(
-                              track.source == TrackSource.local
-                                  ? Icons.check_rounded
-                                  : Icons.download_rounded,
-                              size: 16.5,
-                              color: track.source == TrackSource.local
-                                  ? palette.success
-                                  : palette.textMuted,
-                            ),
-                          ),
-                        ),
-                      if (onAddToAlbum != null)
-                        SizedBox(
-                          width: 32,
-                          child: IconButton(
-                            tooltip: 'Thêm vào Album',
-                            onPressed: () => onAddToAlbum!(track),
-                            style: IconButton.styleFrom(
-                              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                              minimumSize: const Size(28, 28),
-                              padding: EdgeInsets.zero,
-                            ),
-                            icon: Icon(
-                              Icons.playlist_add_rounded,
-                              size: 17,
-                              color: palette.textMuted,
-                            ),
-                          ),
-                        ),
-                      SizedBox(
-                        width: 36,
-                        child: IconButton(
-                          tooltip: isFav ? 'Bỏ yêu thích' : 'Yêu thích',
-                          onPressed: () => onToggleFavorite(track),
-                          style: IconButton.styleFrom(
-                            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                            minimumSize: const Size(28, 28),
-                            padding: EdgeInsets.zero,
-                          ),
-                          icon: Icon(
-                            isFav
-                                ? Icons.favorite_rounded
-                                : Icons.favorite_border_rounded,
-                            size: 16.5,
-                            color: isFav ? palette.accent : palette.textMuted,
-                          ),
-                        ),
-                      ),
-                      SizedBox(
-                        width: 52,
-                        child: Text(
-                          formatTrackDuration(track.durationSecs.toInt()),
-                          textAlign: TextAlign.right,
-                          style: TextStyle(
-                            fontSize: 12,
-                            color: palette.textMuted,
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
+              return _TrackTableRow(
+                palette: palette,
+                track: track,
+                index: index,
+                isPlaying: isPlaying,
+                isFav: isFav,
+                badgeColor: badgeColor,
+                badgeText: badgeText,
+                badgeIcon: badgeIcon,
+                subtitleMeta: subtitleMeta,
+                onPlay: () => onPlay(track, index),
+                onToggleFavorite: () => onToggleFavorite(track),
+                onDownloadOffline: onDownloadOffline == null
+                    ? null
+                    : () => onDownloadOffline!(track),
+                onAddToAlbum: onAddToAlbum == null
+                    ? null
+                    : () => onAddToAlbum!(track),
+                onAddToQueue: onAddToQueue == null
+                    ? null
+                    : () => onAddToQueue!(track),
               );
             },
           ),
         ],
+      ),
+    );
+  }
+}
+
+class _TrackTableRow extends StatefulWidget {
+  const _TrackTableRow({
+    required this.palette,
+    required this.track,
+    required this.index,
+    required this.isPlaying,
+    required this.isFav,
+    required this.badgeColor,
+    required this.badgeText,
+    required this.badgeIcon,
+    required this.subtitleMeta,
+    required this.onPlay,
+    required this.onToggleFavorite,
+    this.onDownloadOffline,
+    this.onAddToAlbum,
+    this.onAddToQueue,
+  });
+
+  final SpyPalette palette;
+  final TrackItem track;
+  final int index;
+  final bool isPlaying;
+  final bool isFav;
+  final Color badgeColor;
+  final String badgeText;
+  final IconData badgeIcon;
+  final String subtitleMeta;
+  final VoidCallback onPlay;
+  final VoidCallback onToggleFavorite;
+  final VoidCallback? onDownloadOffline;
+  final VoidCallback? onAddToAlbum;
+  final VoidCallback? onAddToQueue;
+
+  @override
+  State<_TrackTableRow> createState() => _TrackTableRowState();
+}
+
+class _TrackTableRowState extends State<_TrackTableRow> {
+  bool _hovered = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = widget.palette;
+    final track = widget.track;
+    final isPlaying = widget.isPlaying;
+    final isFav = widget.isFav;
+    final hovered = _hovered;
+
+    return MouseRegion(
+      cursor: SystemMouseCursors.click,
+      onEnter: (_) => setState(() => _hovered = true),
+      onExit: (_) => setState(() => _hovered = false),
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: widget.onPlay,
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 130),
+          curve: Curves.easeOutCubic,
+          margin: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+          decoration: BoxDecoration(
+            color: isPlaying
+                ? palette.accent.withValues(alpha: 0.12)
+                : (hovered
+                      ? palette.accent.withValues(
+                          alpha: palette.isLight ? 0.08 : 0.09,
+                        )
+                      : Colors.transparent),
+            borderRadius: BorderRadius.circular(10),
+            border: Border.all(
+              color: isPlaying
+                  ? palette.accent.withValues(alpha: 0.32)
+                  : (hovered
+                        ? palette.accent.withValues(alpha: 0.22)
+                        : Colors.transparent),
+            ),
+          ),
+          child: Row(
+            children: [
+              SizedBox(
+                width: 32,
+                child: isPlaying
+                    ? Icon(
+                        Icons.graphic_eq_rounded,
+                        size: 15,
+                        color: palette.accent,
+                      )
+                    : (hovered
+                          ? Icon(
+                              Icons.play_arrow_rounded,
+                              size: 17,
+                              color: palette.accent,
+                            )
+                          : Text(
+                              '${widget.index + 1}',
+                              style: TextStyle(
+                                fontSize: 12,
+                                color: palette.textMuted,
+                              ),
+                            )),
+              ),
+              Expanded(
+                flex: 4,
+                child: Row(
+                  children: [
+                    AnimatedScale(
+                      scale: hovered ? 1.06 : 1.0,
+                      duration: const Duration(milliseconds: 140),
+                      curve: Curves.easeOutCubic,
+                      child: buildTrackArtwork(
+                        url: track.coverArt,
+                        palette: palette,
+                        size: 36,
+                        radius: 6,
+                        active: isPlaying || hovered,
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            track.title,
+                            style: TextStyle(
+                              fontSize: 12.5,
+                              fontWeight: FontWeight.w600,
+                              color: isPlaying || hovered
+                                  ? (isPlaying
+                                        ? palette.accent
+                                        : palette.textPrimary)
+                                  : palette.textPrimary,
+                            ),
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                          const SizedBox(height: 2),
+                          Text(
+                            track.artist,
+                            style: TextStyle(
+                              fontSize: 11,
+                              color: hovered
+                                  ? palette.textSecondary
+                                  : palette.textMuted,
+                            ),
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              Expanded(
+                flex: 2,
+                child: Padding(
+                  padding: const EdgeInsets.only(left: 10, right: 8),
+                  child: Text(
+                    widget.subtitleMeta,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 11.5,
+                      color: hovered
+                          ? palette.textSecondary
+                          : palette.textMuted,
+                    ),
+                  ),
+                ),
+              ),
+              SizedBox(
+                width: 104,
+                child: Align(
+                  alignment: Alignment.centerLeft,
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 8,
+                      vertical: 3,
+                    ),
+                    decoration: BoxDecoration(
+                      color: widget.badgeColor.withValues(alpha: 0.14),
+                      borderRadius: BorderRadius.circular(6),
+                      border: Border.all(
+                        color: widget.badgeColor.withValues(alpha: 0.45),
+                      ),
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(
+                          widget.badgeIcon,
+                          size: 12,
+                          color: widget.badgeColor,
+                        ),
+                        const SizedBox(width: 4),
+                        Flexible(
+                          child: Text(
+                            widget.badgeText,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: 9.5,
+                              fontWeight: FontWeight.w800,
+                              letterSpacing: 0.4,
+                              color: widget.badgeColor,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+              if (widget.onAddToQueue != null)
+                SizedBox(
+                  width: 32,
+                  child: IconButton(
+                    tooltip: 'Thêm vào cuối danh sách',
+                    onPressed: widget.onAddToQueue,
+                    style: IconButton.styleFrom(
+                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      minimumSize: const Size(28, 28),
+                      padding: EdgeInsets.zero,
+                    ),
+                    icon: Icon(
+                      Icons.queue_music_rounded,
+                      size: 17,
+                      color: hovered
+                          ? palette.textSecondary
+                          : palette.textMuted,
+                    ),
+                  ),
+                ),
+              if (widget.onDownloadOffline != null)
+                SizedBox(
+                  width: 32,
+                  child: IconButton(
+                    tooltip: track.source == TrackSource.local
+                        ? 'Đã lưu Offline'
+                        : 'Tải Offline',
+                    onPressed: track.source == TrackSource.local
+                        ? null
+                        : widget.onDownloadOffline,
+                    style: IconButton.styleFrom(
+                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      minimumSize: const Size(28, 28),
+                      padding: EdgeInsets.zero,
+                    ),
+                    icon: Icon(
+                      track.source == TrackSource.local
+                          ? Icons.check_rounded
+                          : Icons.download_rounded,
+                      size: 16.5,
+                      color: track.source == TrackSource.local
+                          ? palette.success
+                          : (hovered
+                                ? palette.textSecondary
+                                : palette.textMuted),
+                    ),
+                  ),
+                ),
+              if (widget.onAddToAlbum != null)
+                SizedBox(
+                  width: 32,
+                  child: IconButton(
+                    tooltip: 'Thêm vào Album',
+                    onPressed: widget.onAddToAlbum,
+                    style: IconButton.styleFrom(
+                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      minimumSize: const Size(28, 28),
+                      padding: EdgeInsets.zero,
+                    ),
+                    icon: Icon(
+                      Icons.playlist_add_rounded,
+                      size: 17,
+                      color: hovered
+                          ? palette.textSecondary
+                          : palette.textMuted,
+                    ),
+                  ),
+                ),
+              SizedBox(
+                width: 36,
+                child: IconButton(
+                  tooltip: isFav ? 'Bỏ yêu thích' : 'Yêu thích',
+                  onPressed: widget.onToggleFavorite,
+                  style: IconButton.styleFrom(
+                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    minimumSize: const Size(28, 28),
+                    padding: EdgeInsets.zero,
+                  ),
+                  icon: Icon(
+                    isFav
+                        ? Icons.favorite_rounded
+                        : Icons.favorite_border_rounded,
+                    size: 16.5,
+                    color: isFav
+                        ? palette.accent
+                        : (hovered ? palette.textSecondary : palette.textMuted),
+                  ),
+                ),
+              ),
+              SizedBox(
+                width: 52,
+                child: Text(
+                  formatTrackDuration(track.durationSecs.toInt()),
+                  textAlign: TextAlign.right,
+                  style: TextStyle(
+                    fontSize: 12,
+                    color: hovered ? palette.textSecondary : palette.textMuted,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
       ),
     );
   }

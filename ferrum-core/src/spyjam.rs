@@ -1,4 +1,4 @@
-use crate::cloud_auth::load_access_token;
+use crate::cloud_auth::{load_access_token, load_cloud_session_identity};
 use crate::env_config::{api_origin, supabase_anon_key, supabase_url};
 use crate::security::sign_client_attestation_with_secret;
 use serde::{Deserialize, Serialize};
@@ -176,7 +176,120 @@ fn value_contains_str(arr: Option<&Value>, needle: &str) -> bool {
         .unwrap_or(false)
 }
 
-fn parse_server_row(row: &Value, current_user_id: Option<&str>) -> Option<SpyJamServerDto> {
+const SERVERS_REGISTRY_ROOM_ID: &str = "__spytify_servers_registry__";
+const OFFICIAL_SERVER_ID: &str = "srv_spytify_official";
+
+fn encode_query_value(raw: &str) -> String {
+    let mut out = String::with_capacity(raw.len());
+    for b in raw.as_bytes() {
+        match b {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => {
+                out.push(*b as char);
+            }
+            _ => out.push_str(&format!("%{:02X}", b)),
+        }
+    }
+    out
+}
+
+fn official_community_server_dto() -> SpyJamServerDto {
+    SpyJamServerDto {
+        id: OFFICIAL_SERVER_ID.to_string(),
+        name: "Cộng đồng Spytify".to_string(),
+        icon_text: "SP".to_string(),
+        icon_url: None,
+        description: Some("Máy chủ cộng đồng chính thức của Spytify".to_string()),
+        accent_color: Some("#FF2A55".to_string()),
+    }
+}
+
+fn official_default_channels() -> Vec<SpyJamChannelDto> {
+    vec![
+        SpyJamChannelDto {
+            id: "ch_official_welcome".to_string(),
+            server_id: OFFICIAL_SERVER_ID.to_string(),
+            name: "chào-mừng".to_string(),
+            kind: "text".to_string(),
+        },
+        SpyJamChannelDto {
+            id: "ch_official_general".to_string(),
+            server_id: OFFICIAL_SERVER_ID.to_string(),
+            name: "chung".to_string(),
+            kind: "text".to_string(),
+        },
+        SpyJamChannelDto {
+            id: "ch_official_music".to_string(),
+            server_id: OFFICIAL_SERVER_ID.to_string(),
+            name: "chia-sẻ-nhạc".to_string(),
+            kind: "text".to_string(),
+        },
+        SpyJamChannelDto {
+            id: "ch_official_voice".to_string(),
+            server_id: OFFICIAL_SERVER_ID.to_string(),
+            name: "Phòng nghe nhạc".to_string(),
+            kind: "voice".to_string(),
+        },
+    ]
+}
+
+async fn resolve_candidate_user_ids(
+    client: &reqwest::Client,
+    auth_uid: &str,
+    email: &str,
+) -> Vec<String> {
+    let mut ids: Vec<String> = Vec::new();
+    let uid = auth_uid.trim();
+    if !uid.is_empty() {
+        ids.push(uid.to_string());
+    }
+    let clean_email = email.trim();
+    let mut filters: Vec<String> = Vec::new();
+    if !uid.is_empty() {
+        let enc_uid = encode_query_value(uid);
+        filters.push(format!("id.eq.{enc_uid}"));
+        filters.push(format!("google_id.eq.{enc_uid}"));
+    }
+    if !clean_email.is_empty() {
+        let enc_email = encode_query_value(clean_email);
+        filters.push(format!("email.ilike.{enc_email}"));
+    }
+    if filters.is_empty() {
+        return ids;
+    }
+    let anon = supabase_anon_key();
+    let url = format!(
+        "{}/rest/v1/spytify_profiles?or=({})&select=id&limit=3",
+        supabase_url(),
+        filters.join(",")
+    );
+    if let Ok(resp) = client
+        .get(&url)
+        .header("apikey", &anon)
+        .header("Authorization", format!("Bearer {anon}"))
+        .send()
+        .await
+    {
+        if resp.status().is_success() {
+            if let Ok(rows) = resp.json::<Vec<Value>>().await {
+                for row in rows {
+                    if let Some(pid) = row
+                        .get("id")
+                        .and_then(|v| v.as_str())
+                        .map(str::trim)
+                        .filter(|s| !s.is_empty())
+                    {
+                        if !ids.iter().any(|existing| existing == pid) {
+                            ids.push(pid.to_string());
+                        }
+                    }
+                }
+            }
+        }
+    }
+    ids
+}
+
+fn parse_server_row(row: &Value, candidate_uids: &[String]) -> Option<SpyJamServerDto> {
     if row.get("deleted").and_then(|v| v.as_bool()).unwrap_or(false) {
         return None;
     }
@@ -206,15 +319,21 @@ fn parse_server_row(row: &Value, current_user_id: Option<&str>) -> Option<SpyJam
         .unwrap_or("")
         .trim();
 
-    if let Some(uid) = current_user_id.filter(|s| !s.trim().is_empty()) {
-        let is_kicked = value_contains_str(data.get("kicked_ids"), uid);
-        if is_kicked && owner_id != uid {
+    if !candidate_uids.is_empty() {
+        let is_owner = candidate_uids.iter().any(|u| u == owner_id);
+        let is_kicked = candidate_uids
+            .iter()
+            .any(|u| value_contains_str(data.get("kicked_ids"), u));
+        if is_kicked && !is_owner {
             return None;
         }
-        let is_owner = owner_id == uid;
-        let is_member = value_contains_str(data.get("member_ids"), uid)
-            || value_contains_str(data.get("members"), uid);
-        let is_mod = value_contains_str(data.get("moderator_ids"), uid);
+        let is_member = candidate_uids.iter().any(|u| {
+            value_contains_str(data.get("member_ids"), u)
+                || value_contains_str(data.get("members"), u)
+        });
+        let is_mod = candidate_uids
+            .iter()
+            .any(|u| value_contains_str(data.get("moderator_ids"), u));
         if !is_official && !is_owner && !is_member && !is_mod {
             return None;
         }
@@ -290,10 +409,17 @@ pub async fn fetch_spyjam_servers() -> Result<Vec<SpyJamServerDto>, String> {
         .timeout(Duration::from_secs(9))
         .build()
         .map_err(|e| e.to_string())?;
-    let session = load_access_token();
-    let current_uid = session.as_ref().map(|(_, uid, _)| uid.as_str());
+    let session = load_cloud_session_identity();
+    let candidate_uids = if let Some((_, uid, email, _)) = session.as_ref() {
+        resolve_candidate_user_ids(&client, uid, email).await
+    } else {
+        Vec::new()
+    };
 
-    if let Some((token, _, _)) = session.as_ref() {
+    let mut merged: BTreeMap<String, SpyJamServerDto> = BTreeMap::new();
+    let mut deleted_ids: std::collections::BTreeSet<String> = std::collections::BTreeSet::new();
+
+    if let Some((token, _, _, _)) = session.as_ref() {
         let now_secs = SystemTime::now()
             .duration_since(UNIX_EPOCH)
             .map(|d| d.as_secs())
@@ -314,40 +440,113 @@ pub async fn fetch_spyjam_servers() -> Result<Vec<SpyJamServerDto>, String> {
             if resp.status().is_success() {
                 if let Ok(val) = resp.json::<Value>().await {
                     if let Some(rows) = val.get("communityRows").and_then(|v| v.as_array()) {
-                        let parsed: Vec<SpyJamServerDto> = rows
-                            .iter()
-                            .filter_map(|r| parse_server_row(r, current_uid))
-                            .collect();
-                        return Ok(parsed);
+                        for r in rows {
+                            if let Some(srv) = parse_server_row(r, &candidate_uids) {
+                                merged.insert(srv.id.clone(), srv);
+                            }
+                        }
+                        if !merged.contains_key(OFFICIAL_SERVER_ID) {
+                            merged.insert(
+                                OFFICIAL_SERVER_ID.to_string(),
+                                official_community_server_dto(),
+                            );
+                        }
+                        return Ok(merged.into_values().collect());
                     }
                 }
             }
         }
     }
 
+    let anon = supabase_anon_key();
     let url = format!(
-        "{}/rest/v1/spytify_community_servers?select=id,owner_id,server_data,deleted,updated_at&deleted=eq.false&order=updated_at.asc&limit=50",
+        "{}/rest/v1/spytify_community_servers?select=id,owner_id,server_data,deleted,updated_at&order=updated_at.asc&limit=100",
         supabase_url()
     );
-    let anon = supabase_anon_key();
-    let Ok(resp) = client
+    if let Ok(resp) = client
         .get(&url)
         .header("apikey", &anon)
         .header("Authorization", format!("Bearer {anon}"))
         .send()
         .await
-    else {
-        return Ok(Vec::new());
-    };
-    if !resp.status().is_success() {
-        return Ok(Vec::new());
+    {
+        if resp.status().is_success() {
+            let rows: Vec<Value> = resp.json().await.unwrap_or_default();
+            for r in &rows {
+                let row_id = r
+                    .get("id")
+                    .and_then(|v| v.as_str())
+                    .map(str::trim)
+                    .unwrap_or("");
+                if r.get("deleted").and_then(|v| v.as_bool()).unwrap_or(false)
+                    || parse_server_data_value(r)
+                        .and_then(|d| d.get("deleted").and_then(|v| v.as_bool()))
+                        .unwrap_or(false)
+                {
+                    if !row_id.is_empty() {
+                        deleted_ids.insert(row_id.to_string());
+                    }
+                    continue;
+                }
+                if let Some(srv) = parse_server_row(r, &candidate_uids) {
+                    merged.insert(srv.id.clone(), srv);
+                }
+            }
+        }
     }
-    let rows: Vec<Value> = resp.json().await.unwrap_or_default();
-    let parsed: Vec<SpyJamServerDto> = rows
-        .iter()
-        .filter_map(|r| parse_server_row(r, current_uid))
-        .collect();
-    Ok(parsed)
+
+    // Legacy registry stored inside spytify_direct_messages
+    let legacy_url = format!(
+        "{}/rest/v1/spytify_direct_messages?room_id=eq.{SERVERS_REGISTRY_ROOM_ID}&select=content,sent_at&order=sent_at.asc&limit=200",
+        supabase_url()
+    );
+    if let Ok(resp) = client
+        .get(&legacy_url)
+        .header("apikey", &anon)
+        .header("Authorization", format!("Bearer {anon}"))
+        .send()
+        .await
+    {
+        if resp.status().is_success() {
+            let rows: Vec<Value> = resp.json().await.unwrap_or_default();
+            for r in &rows {
+                let Some(content) = r.get("content").and_then(|v| v.as_str()) else {
+                    continue;
+                };
+                let Ok(val) = serde_json::from_str::<Value>(content) else {
+                    continue;
+                };
+                let id = val
+                    .get("id")
+                    .and_then(|v| v.as_str())
+                    .map(str::trim)
+                    .unwrap_or("");
+                if val.get("deleted").and_then(|v| v.as_bool()).unwrap_or(false) {
+                    if !id.is_empty() {
+                        deleted_ids.insert(id.to_string());
+                        merged.remove(id);
+                    }
+                    continue;
+                }
+                if !id.is_empty() && deleted_ids.contains(id) {
+                    continue;
+                }
+                let wrapped = json!({ "id": id, "server_data": val });
+                if let Some(srv) = parse_server_row(&wrapped, &candidate_uids) {
+                    merged.entry(srv.id.clone()).or_insert(srv);
+                }
+            }
+        }
+    }
+
+    if !merged.contains_key(OFFICIAL_SERVER_ID) {
+        merged.insert(
+            OFFICIAL_SERVER_ID.to_string(),
+            official_community_server_dto(),
+        );
+    }
+
+    Ok(merged.into_values().collect())
 }
 
 pub async fn fetch_spyjam_channels(server_id: &str) -> Result<Vec<SpyJamChannelDto>, String> {
@@ -360,54 +559,54 @@ pub async fn fetch_spyjam_channels(server_id: &str) -> Result<Vec<SpyJamChannelD
         "{}/rest/v1/spytify_community_servers?id=eq.{server_id}&select=server_data&limit=1",
         supabase_url()
     );
-    let Ok(resp) = client
+    let parsed_channels = match client
         .get(&url)
         .header("apikey", &anon)
         .header("Authorization", format!("Bearer {anon}"))
         .send()
         .await
-    else {
-        return Ok(Vec::new());
-    };
-    if !resp.status().is_success() {
-        return Ok(Vec::new());
-    }
-    let rows: Vec<Value> = resp.json().await.unwrap_or_default();
-    let Some(first) = rows.first() else {
-        return Ok(Vec::new());
-    };
-    let Some(data) = parse_server_data_value(first) else {
-        return Ok(Vec::new());
-    };
-    let channels = data
-        .get("channels")
-        .and_then(|v| v.as_array())
-        .map(|arr| {
-            arr.iter()
-                .filter_map(|c| {
-                    let id = c.get("id")?.as_str()?.trim().to_string();
-                    let name = c.get("name")?.as_str()?.trim().to_string();
-                    let kind = c
-                        .get("type")
-                        .or_else(|| c.get("kind"))
-                        .and_then(|v| v.as_str())
-                        .unwrap_or("text")
-                        .trim()
-                        .to_string();
-                    if id.is_empty() || name.is_empty() {
-                        return None;
-                    }
-                    Some(SpyJamChannelDto {
-                        id,
-                        server_id: server_id.to_string(),
-                        name,
-                        kind,
+    {
+        Ok(resp) if resp.status().is_success() => {
+            let rows: Vec<Value> = resp.json().await.unwrap_or_default();
+            rows.first()
+                .and_then(parse_server_data_value)
+                .and_then(|data| {
+                    data.get("channels").and_then(|v| v.as_array()).map(|arr| {
+                        arr.iter()
+                            .filter_map(|c| {
+                                let id = c.get("id")?.as_str()?.trim().to_string();
+                                let name = c.get("name")?.as_str()?.trim().to_string();
+                                let kind = c
+                                    .get("type")
+                                    .or_else(|| c.get("kind"))
+                                    .and_then(|v| v.as_str())
+                                    .unwrap_or("text")
+                                    .trim()
+                                    .to_string();
+                                if id.is_empty() || name.is_empty() {
+                                    return None;
+                                }
+                                Some(SpyJamChannelDto {
+                                    id,
+                                    server_id: server_id.to_string(),
+                                    name,
+                                    kind,
+                                })
+                            })
+                            .collect::<Vec<_>>()
                     })
                 })
-                .collect::<Vec<_>>()
-        })
-        .unwrap_or_default();
-    Ok(channels)
+                .unwrap_or_default()
+        }
+        _ => Vec::new(),
+    };
+    if !parsed_channels.is_empty() {
+        return Ok(parsed_channels);
+    }
+    if server_id == OFFICIAL_SERVER_ID {
+        return Ok(official_default_channels());
+    }
+    Ok(Vec::new())
 }
 
 pub async fn fetch_spyjam_messages(channel_id: &str) -> Result<Vec<SpyJamMessageDto>, String> {
@@ -582,7 +781,8 @@ mod tests {
                 "member_ids": ["usr_me_real"]
             }
         });
-        let parsed = parse_server_row(&row, Some("usr_me_real")).expect("should parse official server");
+        let parsed = parse_server_row(&row, &["usr_me_real".to_string()])
+            .expect("should parse official server");
         assert_eq!(parsed.id, "srv_spytify_official");
         assert_eq!(parsed.name, "Cộng đồng Spytify");
         assert_eq!(
@@ -591,5 +791,29 @@ mod tests {
         );
         assert_eq!(parsed.accent_color.as_deref(), Some("#FF2A55"));
         assert_eq!(parsed.description.as_deref(), Some("Kênh cộng đồng chính thức"));
+    }
+
+    #[test]
+    fn matches_private_server_across_oauth_and_profile_ids() {
+        let row = json!({
+            "id": "srv_private",
+            "owner_id": "usr_owner_1",
+            "deleted": false,
+            "server_data": {
+                "id": "srv_private",
+                "name": "Phòng Nhạc Riêng",
+                "is_official": false,
+                "owner_id": "usr_owner_1",
+                "member_ids": ["usr_legacy_profile"]
+            }
+        });
+        assert!(parse_server_row(&row, &["oauth-uuid-123".to_string()]).is_none());
+        let matched = parse_server_row(
+            &row,
+            &["oauth-uuid-123".to_string(), "usr_legacy_profile".to_string()],
+        )
+        .expect("should match via resolved profile id");
+        assert_eq!(matched.id, "srv_private");
+        assert_eq!(matched.name, "Phòng Nhạc Riêng");
     }
 }

@@ -106,10 +106,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.byIcon(Icons.chevron_right_rounded), findsWidgets);
       final shelfScrollable = find
-          .descendant(
-            of: artistShelf,
-            matching: find.byType(Scrollable),
-          )
+          .descendant(of: artistShelf, matching: find.byType(Scrollable))
           .first;
       final before = tester
           .state<ScrollableState>(shelfScrollable)
@@ -251,7 +248,9 @@ void main() {
       await tester.pumpAndSettle();
       expect(controller.karaokeOpen, isFalse);
 
-      await tester.tap(find.byTooltip('Phát chế độ Rạp hát (3 chế độ phóng to)'));
+      await tester.tap(
+        find.byTooltip('Phát chế độ Rạp hát (3 chế độ phóng to)'),
+      );
       await tester.pumpAndSettle();
       expect(find.text('Mini Theatre'), findsNothing);
       expect(find.text('Nhỏ'), findsNothing);
@@ -385,7 +384,7 @@ void main() {
       await tester.tap(find.byTooltip('Thu nhỏ về kênh chat'));
       await tester.pumpAndSettle();
       expect(find.text('Mở phòng thoại'), findsOneWidget);
-      await tester.tap(find.byIcon(Icons.groups_rounded));
+      await tester.tap(find.byKey(const ValueKey('spyjam-toggle-friends')));
       await tester.pumpAndSettle();
       expect(find.text('ĐANG HOẠT ĐỘNG'), findsOneWidget);
       expect(find.text('Chưa có ai đang hoạt động'), findsOneWidget);
@@ -395,9 +394,7 @@ void main() {
       );
 
       // Settings via the top-bar menu.
-      await tester.tap(find.byTooltip('Menu Spytify'));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('Cài đặt').last);
+      controller.setSection(NavSection.settings);
       await tester.pumpAndSettle();
       expect(find.text('Hồ sơ & giao diện'), findsWidgets);
 

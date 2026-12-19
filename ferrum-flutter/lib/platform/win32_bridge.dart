@@ -8,10 +8,10 @@ import 'package:flutter/services.dart';
 class Win32Bridge {
   static const MethodChannel _channel = MethodChannel('spytify/platform');
 
-  static Future<Object?> _invoke(String method) async {
+  static Future<Object?> _invoke(String method, [Object? arguments]) async {
     if (!Platform.isWindows) return null;
     try {
-      return await _channel.invokeMethod<Object?>(method);
+      return await _channel.invokeMethod<Object?>(method, arguments);
     } on MissingPluginException {
       return null;
     } on PlatformException {
@@ -23,8 +23,20 @@ class Win32Bridge {
     await _invoke('windowDrag');
   }
 
+  static Future<void> startResize(String edge) async {
+    await _invoke('windowStartResize', edge);
+  }
+
   static Future<void> minimizeWindow() async {
     await _invoke('windowMinimize');
+  }
+
+  static Future<void> setMinimizeToTray(bool enabled) async {
+    await _invoke('windowSetMinimizeToTray', enabled);
+  }
+
+  static Future<void> hideToTray() async {
+    await _invoke('windowHideToTray');
   }
 
   static Future<bool> toggleMaximizeWindow() async {

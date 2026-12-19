@@ -174,6 +174,7 @@ class _PlayerBarState extends State<PlayerBar> {
         },
       );
     }
+
     final nextQueueIdx = snap.queueIndex + 1;
     final nextTooltip = (nextQueueIdx < controller.queue.length)
         ? 'Bài tiếp theo: ${controller.queue[nextQueueIdx].title} · ${controller.queue[nextQueueIdx].artist}'
@@ -306,13 +307,22 @@ class _PlayerBarState extends State<PlayerBar> {
                                 color: p.textPrimary,
                                 shape: BoxShape.circle,
                               ),
-                              child: Icon(
-                                snap.isPlaying
-                                    ? Icons.pause_rounded
-                                    : Icons.play_arrow_rounded,
-                                size: 17,
-                                color: p.canvas,
-                              ),
+                              child: snap.isLoading
+                                  ? SizedBox(
+                                      width: 15,
+                                      height: 15,
+                                      child: CircularProgressIndicator(
+                                        strokeWidth: 2,
+                                        color: p.canvas,
+                                      ),
+                                    )
+                                  : Icon(
+                                      snap.isPlaying
+                                          ? Icons.pause_rounded
+                                          : Icons.play_arrow_rounded,
+                                      size: 17,
+                                      color: p.canvas,
+                                    ),
                             ),
                           ),
                           const SizedBox(width: 4),
@@ -619,25 +629,11 @@ class _PlayerBarState extends State<PlayerBar> {
                             : null,
                       ),
                       const SizedBox(width: 2),
-                      InkWell(
+                      _PlayButtonHover(
+                        enabled: snap.hasTrack,
+                        isPlaying: snap.isPlaying,
+                        palette: p,
                         onTap: snap.hasTrack ? controller.togglePause : null,
-                        customBorder: const CircleBorder(),
-                        child: Container(
-                          width: 32,
-                          height: 32,
-                          decoration: BoxDecoration(
-                            color: snap.hasTrack
-                                ? p.textPrimary
-                                : p.surfaceElevated,
-                            shape: BoxShape.circle,
-                          ),
-                          alignment: Alignment.center,
-                          child: SpyIcon(
-                            snap.isPlaying ? 'pause' : 'play',
-                            size: 13,
-                            color: snap.hasTrack ? p.canvas : p.textMuted,
-                          ),
-                        ),
                       ),
                       const SizedBox(width: 2),
                       _buildNextButton(
@@ -685,166 +681,168 @@ class _PlayerBarState extends State<PlayerBar> {
                         child: Row(
                           mainAxisSize: MainAxisSize.min,
                           children: [
-                          Tooltip(
-                            message: 'Cài đặt âm thanh (EQ, Crossfade, Sóng nhạc, Hẹn giờ)',
-                            child: InkWell(
-                              onTap: () =>
-                                  showEqualizerModal(context, controller),
-                              borderRadius: BorderRadius.circular(6),
-                              child: Container(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 8,
-                                  vertical: 5,
-                                ),
-                                decoration: BoxDecoration(
-                                  color: p.surfaceElevated.withValues(
-                                    alpha: 0.6,
-                                  ),
-                                  borderRadius: BorderRadius.circular(6),
-                                  border: Border.all(
-                                    color: controller.crossfadeSecs > 0
-                                        ? p.accent.withValues(alpha: 0.45)
-                                        : p.border,
-                                  ),
-                                ),
-                                child: Row(
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    SpyIcon(
-                                      'audio-settings',
-                                      size: 15,
-                                      color: controller.crossfadeSecs > 0
-                                          ? p.accent
-                                          : p.textMuted,
-                                    ),
-                                    if (controller.crossfadeSecs > 0) ...[
-                                      const SizedBox(width: 4),
-                                      Text(
-                                        '${controller.crossfadeSecs}s',
-                                        style: TextStyle(
-                                          fontSize: 10,
-                                          fontWeight: FontWeight.w700,
-                                          color: p.accent,
-                                        ),
-                                      ),
-                                    ],
-                                  ],
-                                ),
-                              ),
-                            ),
-                          ),
-                          const SizedBox(width: 2),
-                          _playerIconButton(
-                            palette: p,
-                            tooltip: 'Lời bài hát & Karaoke',
-                            icon: 'lyrics',
-                            size: 16,
-                            color: controller.karaokeOpen
-                                ? p.accent
-                                : p.textSecondary,
-                            onPressed: controller.toggleKaraokeOverlay,
-                          ),
-                          _playerIconButton(
-                            palette: p,
-                            tooltip: 'Hàng chờ phát',
-                            icon: 'queue',
-                            size: 16,
-                            onPressed: () =>
-                                showQueueModal(context, controller),
-                          ),
-                          IconButton(
-                            tooltip: 'Mini Player nổi',
-                            onPressed: controller.toggleFloatingMiniPlayer,
-                            iconSize: 16,
-                            padding: EdgeInsets.zero,
-                            constraints: const BoxConstraints(
-                              minWidth: 30,
-                              minHeight: 30,
-                            ),
-                            color: controller.floatingMiniPlayer
-                                ? p.accent
-                                : p.textSecondary,
-                            icon: const Icon(
-                              Icons.picture_in_picture_alt_rounded,
-                            ),
-                          ),
-                          if (snap.hasTrack && snap.source.isNotEmpty) ...[
-                            const SizedBox(width: 4),
                             Tooltip(
-                              message: 'Phát chế độ Rạp hát (3 chế độ phóng to)',
+                              message: 'Cài đặt âm thanh (EQ, Crossfade, Sóng nhạc, Hẹn giờ)',
                               child: InkWell(
-                                onTap: controller.toggleMiniTheatre,
+                                onTap: () =>
+                                    showEqualizerModal(context, controller),
                                 borderRadius: BorderRadius.circular(6),
                                 child: Container(
                                   padding: const EdgeInsets.symmetric(
                                     horizontal: 8,
-                                    vertical: 4,
+                                    vertical: 5,
                                   ),
                                   decoration: BoxDecoration(
-                                    color: controller.miniTheatreOpen
-                                        ? p.accent.withValues(alpha: 0.24)
-                                        : p.accent.withValues(alpha: 0.14),
+                                    color: p.surfaceElevated.withValues(
+                                      alpha: 0.6,
+                                    ),
                                     borderRadius: BorderRadius.circular(6),
                                     border: Border.all(
-                                      color: p.accent.withValues(alpha: 0.48),
+                                      color: controller.crossfadeSecs > 0
+                                          ? p.accent.withValues(alpha: 0.45)
+                                          : p.border,
                                     ),
                                   ),
                                   child: Row(
                                     mainAxisSize: MainAxisSize.min,
                                     children: [
-                                      Icon(
-                                        Icons.live_tv_rounded,
-                                        size: 12,
-                                        color: p.accent,
+                                      SpyIcon(
+                                        'audio-settings',
+                                        size: 15,
+                                        color: controller.crossfadeSecs > 0
+                                            ? p.accent
+                                            : p.textMuted,
                                       ),
-                                      const SizedBox(width: 5),
-                                      Text(
-                                        _sourceLabel(snap.source),
-                                        style: TextStyle(
-                                          fontSize: 10,
-                                          fontWeight: FontWeight.w800,
-                                          letterSpacing: 0.4,
-                                          color: p.accent,
+                                      if (controller.crossfadeSecs > 0) ...[
+                                        const SizedBox(width: 4),
+                                        Text(
+                                          '${controller.crossfadeSecs}s',
+                                          style: TextStyle(
+                                            fontSize: 10,
+                                            fontWeight: FontWeight.w700,
+                                            color: p.accent,
+                                          ),
                                         ),
-                                      ),
+                                      ],
                                     ],
                                   ),
                                 ),
                               ),
                             ),
-                          ],
-                          const SizedBox(width: 4),
-                          _playerIconButton(
-                            palette: p,
-                            tooltip: snap.volume <= 0.01
-                                ? 'Bật tiếng (M)'
-                                : 'Tắt tiếng (M)',
-                            icon: snap.volume <= 0.01 ? 'volume-x' : 'volume',
-                            size: 16,
-                            onPressed: controller.toggleMute,
-                          ),
-                          SizedBox(
-                            width: 58,
-                            height: 24,
-                            child: Slider(
-                              min: 0,
-                              max: 1,
-                              value: snap.volume.clamp(0.0, 1.0),
-                              onChanged: controller.setVolume,
+                            const SizedBox(width: 2),
+                            _playerIconButton(
+                              palette: p,
+                              tooltip: 'Lời bài hát & Karaoke',
+                              icon: 'lyrics',
+                              size: 16,
+                              color: controller.karaokeOpen
+                                  ? p.accent
+                                  : p.textSecondary,
+                              onPressed: controller.toggleKaraokeOverlay,
                             ),
-                          ),
-                          _playerIconButton(
-                            palette: p,
-                            tooltip: 'Thu nhỏ thanh phát nhạc',
-                            icon: 'chevron-down',
-                            size: 16,
-                            onPressed: () => controller.setPlayerBarOpen(false),
-                          ),
-                        ],
+                            _playerIconButton(
+                              palette: p,
+                              tooltip: 'Hàng chờ phát',
+                              icon: 'queue',
+                              size: 16,
+                              onPressed: () =>
+                                  showQueueModal(context, controller),
+                            ),
+                            IconButton(
+                              tooltip: 'Mini Player nổi',
+                              onPressed: controller.toggleFloatingMiniPlayer,
+                              iconSize: 16,
+                              padding: EdgeInsets.zero,
+                              constraints: const BoxConstraints(
+                                minWidth: 30,
+                                minHeight: 30,
+                              ),
+                              color: controller.floatingMiniPlayer
+                                  ? p.accent
+                                  : p.textSecondary,
+                              icon: const Icon(
+                                Icons.picture_in_picture_alt_rounded,
+                              ),
+                            ),
+                            if (snap.hasTrack && snap.source.isNotEmpty) ...[
+                              const SizedBox(width: 4),
+                              Tooltip(
+                                message:
+                                    'Phát chế độ Rạp hát (3 chế độ phóng to)',
+                                child: InkWell(
+                                  onTap: controller.toggleMiniTheatre,
+                                  borderRadius: BorderRadius.circular(6),
+                                  child: Container(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 8,
+                                      vertical: 4,
+                                    ),
+                                    decoration: BoxDecoration(
+                                      color: controller.miniTheatreOpen
+                                          ? p.accent.withValues(alpha: 0.24)
+                                          : p.accent.withValues(alpha: 0.14),
+                                      borderRadius: BorderRadius.circular(6),
+                                      border: Border.all(
+                                        color: p.accent.withValues(alpha: 0.48),
+                                      ),
+                                    ),
+                                    child: Row(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        Icon(
+                                          Icons.live_tv_rounded,
+                                          size: 12,
+                                          color: p.accent,
+                                        ),
+                                        const SizedBox(width: 5),
+                                        Text(
+                                          _sourceLabel(snap.source),
+                                          style: TextStyle(
+                                            fontSize: 10,
+                                            fontWeight: FontWeight.w800,
+                                            letterSpacing: 0.4,
+                                            color: p.accent,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ],
+                            const SizedBox(width: 4),
+                            _playerIconButton(
+                              palette: p,
+                              tooltip: snap.volume <= 0.01
+                                  ? 'Bật tiếng (M)'
+                                  : 'Tắt tiếng (M)',
+                              icon: snap.volume <= 0.01 ? 'volume-x' : 'volume',
+                              size: 16,
+                              onPressed: controller.toggleMute,
+                            ),
+                            SizedBox(
+                              width: 58,
+                              height: 24,
+                              child: Slider(
+                                min: 0,
+                                max: 1,
+                                value: snap.volume.clamp(0.0, 1.0),
+                                onChanged: controller.setVolume,
+                              ),
+                            ),
+                            _playerIconButton(
+                              palette: p,
+                              tooltip: 'Thu nhỏ thanh phát nhạc',
+                              icon: 'chevron-down',
+                              size: 16,
+                              onPressed: () =>
+                                  controller.setPlayerBarOpen(false),
+                            ),
+                          ],
+                        ),
                       ),
                     ),
                   ),
-                ),
                 ],
               ),
             ),
@@ -1047,6 +1045,71 @@ class _NextTrackPopover extends StatelessWidget {
                   ],
                 ),
               ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _PlayButtonHover extends StatefulWidget {
+  const _PlayButtonHover({
+    required this.enabled,
+    required this.isPlaying,
+    required this.palette,
+    required this.onTap,
+  });
+
+  final bool enabled;
+  final bool isPlaying;
+  final SpyPalette palette;
+  final VoidCallback? onTap;
+
+  @override
+  State<_PlayButtonHover> createState() => _PlayButtonHoverState();
+}
+
+class _PlayButtonHoverState extends State<_PlayButtonHover> {
+  bool _hovered = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = widget.palette;
+    final hovered = _hovered && widget.enabled;
+    return MouseRegion(
+      cursor: widget.enabled
+          ? SystemMouseCursors.click
+          : SystemMouseCursors.basic,
+      onEnter: (_) => setState(() => _hovered = true),
+      onExit: (_) => setState(() => _hovered = false),
+      child: GestureDetector(
+        onTap: widget.onTap,
+        child: AnimatedScale(
+          scale: hovered ? 1.08 : 1.0,
+          duration: const Duration(milliseconds: 140),
+          curve: Curves.easeOutCubic,
+          child: AnimatedContainer(
+            duration: const Duration(milliseconds: 140),
+            width: 32,
+            height: 32,
+            decoration: BoxDecoration(
+              color: widget.enabled ? p.textPrimary : p.surfaceElevated,
+              shape: BoxShape.circle,
+              boxShadow: hovered
+                  ? [
+                      BoxShadow(
+                        color: p.accent.withValues(alpha: 0.45),
+                        blurRadius: 12,
+                      ),
+                    ]
+                  : null,
+            ),
+            alignment: Alignment.center,
+            child: SpyIcon(
+              widget.isPlaying ? 'pause' : 'play',
+              size: 13,
+              color: widget.enabled ? p.canvas : p.textMuted,
             ),
           ),
         ),

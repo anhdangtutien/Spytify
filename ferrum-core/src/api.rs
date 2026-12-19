@@ -172,7 +172,15 @@ pub fn audio_get_queue() -> Vec<TrackItem> {
 }
 
 pub fn audio_remove_from_queue(index: u32) -> PlaybackSnapshot {
-    audio_engine::global_audio().remove_from_queue(index as usize)
+  audio_engine::global_audio().remove_from_queue(index as usize)
+}
+
+pub fn audio_append_to_queue(track: TrackItem) -> PlaybackSnapshot {
+  audio_engine::global_audio().append_to_queue(track)
+}
+
+pub fn audio_move_queue_item(from_index: u32, to_index: u32) -> PlaybackSnapshot {
+  audio_engine::global_audio().move_queue_item(from_index as usize, to_index as usize)
 }
 
 pub fn audio_cycle_repeat_mode() -> PlaybackSnapshot {

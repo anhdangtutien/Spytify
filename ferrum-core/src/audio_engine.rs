@@ -1498,6 +1498,34 @@ impl AudioEngine {
         self.snapshot()
     }
 
+    pub fn append_to_queue(&self, track: TrackItem) -> PlaybackSnapshot {
+        if let Ok(mut q) = self.queue_state.lock() {
+            if !q.tracks.iter().any(|t| t.id == track.id) {
+                q.tracks.push(track);
+            }
+        }
+        self.snapshot()
+    }
+
+    pub fn move_queue_item(&self, from: usize, to: usize) -> PlaybackSnapshot {
+        if let Ok(mut q) = self.queue_state.lock() {
+            if from < q.tracks.len() && !q.tracks.is_empty() {
+                let active_id = q.tracks.get(q.index).map(|t| t.id.clone());
+                let item = q.tracks.remove(from);
+                let insert = to.min(q.tracks.len());
+                q.tracks.insert(insert, item);
+                if let Some(id) = active_id {
+                    q.index = q
+                        .tracks
+                        .iter()
+                        .position(|t| t.id == id)
+                        .unwrap_or_else(|| q.index.min(q.tracks.len().saturating_sub(1)));
+                }
+            }
+        }
+        self.snapshot()
+    }
+
     pub fn cycle_repeat_mode(&self) -> PlaybackSnapshot {
         if let Ok(mut q) = self.queue_state.lock() {
             q.repeat_mode = match q.repeat_mode.as_str() {

@@ -4,6 +4,7 @@ import 'dart:io';
 import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
+import 'package:spytify_ferrum/app_version.dart';
 import 'package:spytify_ferrum/platform/win32_bridge.dart';
 import 'package:spytify_ferrum/services/youtube_video_resolver.dart';
 import 'package:spytify_ferrum/src/rust/api.dart' as rust;
@@ -210,7 +211,17 @@ class FerrumController extends ChangeNotifier {
       snowMeltEnabled = saved.snowMeltEnabled;
       discordRpcEnabled = saved.discordRpcEnabled;
       minimizeToTray = saved.minimizeToTray;
+      if (!kIsWeb && Platform.isWindows) {
+        unawaited(Win32Bridge.setMinimizeToTray(minimizeToTray));
+      }
       launchAtStartup = saved.launchAtStartup;
+      profileAvatarPreset = saved.profileAvatarPreset.clamp(0, 5);
+      profileAvatarPath = saved.profileAvatarPath.trim().isEmpty
+          ? null
+          : saved.profileAvatarPath.trim();
+      profileBannerPath = saved.profileBannerPath.trim().isEmpty
+          ? null
+          : saved.profileBannerPath.trim();
       if (saved.discordClientId.trim().isNotEmpty) {
         discordClientId = saved.discordClientId.trim();
       }
@@ -291,31 +302,62 @@ class FerrumController extends ChangeNotifier {
     notifyListeners();
   }
 
+  String? _persistProfileMediaFile(String? path, String prefix) {
+    if (path == null) return null;
+    final trimmed = path.trim();
+    if (trimmed.isEmpty) return null;
+    if (trimmed.startsWith('http://') || trimmed.startsWith('https://')) {
+      return trimmed;
+    }
+    final source = File(trimmed);
+    if (!source.existsSync()) return trimmed;
+    try {
+      final base = Platform.environment['APPDATA'] ?? Directory.systemTemp.path;
+      final dir = Directory(
+        '$base${Platform.pathSeparator}snutify${Platform.pathSeparator}profile',
+      );
+      if (!dir.existsSync()) dir.createSync(recursive: true);
+      if (source.parent.path == dir.path) return trimmed;
+      final dot = trimmed.lastIndexOf('.');
+      final ext = dot >= 0 ? trimmed.substring(dot) : '.png';
+      final dest = File(
+        '${dir.path}${Platform.pathSeparator}${prefix}_${DateTime.now().millisecondsSinceEpoch}$ext',
+      );
+      source.copySync(dest.path);
+      return dest.path;
+    } catch (_) {
+      return trimmed;
+    }
+  }
+
   void setProfileAvatarPreset(int index) {
     final next = index.clamp(0, 5);
-    if (profileAvatarPreset == next) return;
+    if (profileAvatarPreset == next && profileAvatarPath == null) return;
     profileAvatarPreset = next;
+    profileAvatarPath = null;
+    _persistSettings();
     notifyListeners();
   }
 
   void setProfileAvatarPath(String? path) {
-    final next = (path == null || path.trim().isEmpty) ? null : path.trim();
+    final next = _persistProfileMediaFile(path, 'avatar');
     if (profileAvatarPath == next) return;
     profileAvatarPath = next;
     notifyListeners();
+    _persistSettings();
     if (next != null &&
         !next.startsWith('http://') &&
         !next.startsWith('https://') &&
         rustReady &&
         authSession.authenticated) {
-      final scope =
-          authSession.userId.isNotEmpty ? authSession.userId : 'me';
+      final scope = authSession.userId.isNotEmpty ? authSession.userId : 'me';
       unawaited(
         uploadImageToR2(folder: 'avatars', scope: scope, filePath: next).then((
           url,
         ) {
           if (url != null && profileAvatarPath == next) {
             profileAvatarPath = url;
+            _persistSettings();
             notifyListeners();
           }
         }),
@@ -324,23 +366,24 @@ class FerrumController extends ChangeNotifier {
   }
 
   void setProfileBannerPath(String? path) {
-    final next = (path == null || path.trim().isEmpty) ? null : path.trim();
+    final next = _persistProfileMediaFile(path, 'banner');
     if (profileBannerPath == next) return;
     profileBannerPath = next;
     notifyListeners();
+    _persistSettings();
     if (next != null &&
         !next.startsWith('http://') &&
         !next.startsWith('https://') &&
         rustReady &&
         authSession.authenticated) {
-      final scope =
-          authSession.userId.isNotEmpty ? authSession.userId : 'me';
+      final scope = authSession.userId.isNotEmpty ? authSession.userId : 'me';
       unawaited(
         uploadImageToR2(folder: 'banners', scope: scope, filePath: next).then((
           url,
         ) {
           if (url != null && profileBannerPath == next) {
             profileBannerPath = url;
+            _persistSettings();
             notifyListeners();
           }
         }),
@@ -648,9 +691,8 @@ class FerrumController extends ChangeNotifier {
 
     YoutubeVideoStreams? streams;
     try {
-      streams = await YoutubeVideoResolver.resolveVideoStreams(
-        vid,
-      ).timeout(const Duration(seconds: 7));
+      streams = await YoutubeVideoResolver.resolveVideoStreams(vid)
+          .timeout(const Duration(seconds: 7));
     } catch (_) {}
 
     final isZeroDuration = resolvedTrack.durationSecs == BigInt.zero;
@@ -768,9 +810,32 @@ class FerrumController extends ChangeNotifier {
       if (activated) return;
     }
 
-    statusNotice = 'Đang tải luồng "${resolvedTrack.title}"...';
+    this.queue = resolvedQueue;
     playerBarOpen = true;
     playerBarHidden = false;
+    snapshot = _copySnapshot(
+      isPlaying: false,
+      isLoading: true,
+      hasTrack: true,
+      trackId: resolvedTrack.id,
+      title: resolvedTrack.title,
+      artist: resolvedTrack.artist,
+      source: resolvedTrack.source.name.toLowerCase(),
+      path: resolvedTrack.pathOrUrl,
+      coverArt: resolvedTrack.coverArt,
+      durationSec: resolvedTrack.durationSecs,
+      positionSec: 0,
+      queueLen: resolvedQueue.length,
+      queueIndex: startIdx,
+      clearLastError: true,
+    );
+    _lastPolledTrackId = resolvedTrack.id;
+    _lastPolledQueueIndex = startIdx;
+    history = [
+      resolvedTrack,
+      ...history.where((t) => t.id != resolvedTrack.id),
+    ].take(80).toList();
+    statusNotice = 'Đang tải luồng "${resolvedTrack.title}"...';
     notifyListeners();
     try {
       snapshot = await rust.audioSetQueueAndPlay(
@@ -819,6 +884,11 @@ class FerrumController extends ChangeNotifier {
         return;
       }
       statusNotice = 'Không thể phát "${track.title}": $e';
+      snapshot = _copySnapshot(
+        isPlaying: false,
+        isLoading: false,
+        lastError: e.toString(),
+      );
     }
     _syncPollingTimer();
     _persistSettings();
@@ -1177,6 +1247,61 @@ class FerrumController extends ChangeNotifier {
         queueIndex: updated.isEmpty
             ? 0
             : snapshot.queueIndex.clamp(0, updated.length - 1),
+      );
+    }
+    notifyListeners();
+  }
+
+  Future<void> enqueueTrack(TrackItem track) async {
+    if (queue.any((t) => t.id == track.id)) {
+      statusNotice = 'Bài hát đã có trong danh sách.';
+      notifyListeners();
+      return;
+    }
+    var appended = false;
+    if (rustReady) {
+      try {
+        snapshot = await rust.audioAppendToQueue(track: track);
+        queue = await rust.audioGetQueue();
+        appended = queue.any((t) => t.id == track.id);
+      } catch (e) {
+        statusNotice = 'Lỗi thêm vào hàng đợi: $e';
+      }
+    }
+    if (!appended) {
+      queue = [...queue, track];
+      snapshot = _copySnapshot(queueLen: queue.length);
+    }
+    statusNotice = 'Đã thêm "${track.title}" vào cuối danh sách.';
+    notifyListeners();
+  }
+
+  Future<void> reorderQueue(int oldIndex, int newIndex) async {
+    if (oldIndex < 0 || oldIndex >= queue.length) return;
+    final target = newIndex.clamp(0, queue.length - 1);
+    if (target == oldIndex) return;
+    var moved = false;
+    if (rustReady) {
+      try {
+        snapshot = await rust.audioMoveQueueItem(
+          fromIndex: oldIndex,
+          toIndex: target,
+        );
+        queue = await rust.audioGetQueue();
+        moved = true;
+      } catch (e) {
+        statusNotice = 'Lỗi sắp xếp hàng đợi: $e';
+      }
+    }
+    if (!moved) {
+      final updated = List<TrackItem>.from(queue);
+      final item = updated.removeAt(oldIndex);
+      updated.insert(target, item);
+      queue = updated;
+      final activeIndex = updated.indexWhere((t) => t.id == snapshot.trackId);
+      snapshot = _copySnapshot(
+        queueLen: updated.length,
+        queueIndex: activeIndex < 0 ? snapshot.queueIndex : activeIndex,
       );
     }
     notifyListeners();
@@ -1552,12 +1677,14 @@ class FerrumController extends ChangeNotifier {
       maxHeight: maxHeight,
     );
     if (url == null || url.isEmpty) {
-      statusNotice = 'Không tìm thấy luồng MP4 ${maxHeight}p cho "${track.title}".';
+      statusNotice =
+          'Không tìm thấy luồng MP4 ${maxHeight}p cho "${track.title}".';
       notifyListeners();
       return null;
     }
 
-    final client = HttpClient()..connectionTimeout = const Duration(seconds: 15);
+    final client = HttpClient()
+      ..connectionTimeout = const Duration(seconds: 15);
     try {
       final home = Platform.environment['USERPROFILE'] ?? '.';
       final destDirPath = localFolderPath.trim().isNotEmpty
@@ -1610,7 +1737,7 @@ class FerrumController extends ChangeNotifier {
       updateInfo = ReleaseInfoDto(
         tagName: 'v1.5.8',
         latestVersion: '1.5.8',
-        currentVersion: coreInfo?.version ?? '0.1.0',
+        currentVersion: coreInfo?.version ?? kSpytifyFerrumVersion,
         hasUpdate: false,
         notes: 'Bản tham chiếu Spytify v1.5.8 ổn định (Liquid Glass + Visualizer HiDPI).',
         releaseUrl: 'https://github.com/anhdangtutien/Spytify/releases',
@@ -1767,7 +1894,8 @@ class FerrumController extends ChangeNotifier {
       authSession = await rust.authSignInGoogle();
       googleAuthPending = false;
       authLoading = false;
-      statusNotice = 'Đăng nhập Google thành công (${authSession.displayName}).';
+      statusNotice =
+          'Đăng nhập Google thành công (${authSession.displayName}).';
       notifyListeners();
       unawaited(syncLibraryCloud());
       unawaited(loadSpyJam());
@@ -1917,6 +2045,168 @@ class FerrumController extends ChangeNotifier {
     notifyListeners();
   }
 
+  SpyJamServerDto _fallbackOfficialServer() => const SpyJamServerDto(
+    id: 'srv_spytify_official',
+    name: 'Cộng đồng Spytify',
+    iconText: 'SP',
+    description: 'Máy chủ cộng đồng chính thức của Spytify',
+    accentColor: '#FF2A55',
+  );
+
+  SpyJamServerDto _fallbackLofiServer() => const SpyJamServerDto(
+    id: 'srv_lofi',
+    name: 'Lofi Chill Hub',
+    iconText: '☕',
+    description: 'Không gian thư thái, học tập, đọc sách và trò chuyện.',
+    accentColor: '#FF6A88',
+  );
+
+  List<SpyJamChannelDto> _fallbackChannels(String serverId) {
+    if (serverId == 'srv_spytify_official') {
+      return const [
+        SpyJamChannelDto(
+          id: 'ch_official_welcome',
+          serverId: 'srv_spytify_official',
+          name: 'chào-mừng',
+          kind: 'text',
+        ),
+        SpyJamChannelDto(
+          id: 'ch_official_general',
+          serverId: 'srv_spytify_official',
+          name: 'chung',
+          kind: 'text',
+        ),
+        SpyJamChannelDto(
+          id: 'ch_official_music',
+          serverId: 'srv_spytify_official',
+          name: 'chia-sẻ-nhạc',
+          kind: 'text',
+        ),
+        SpyJamChannelDto(
+          id: 'ch_official_voice',
+          serverId: 'srv_spytify_official',
+          name: 'Phòng nghe nhạc',
+          kind: 'voice',
+        ),
+      ];
+    }
+    if (serverId == 'srv_lofi') {
+      return const [
+        SpyJamChannelDto(
+          id: 'srv_lofi_chill_chat',
+          serverId: 'srv_lofi',
+          name: 'chill-chat',
+          kind: 'text',
+        ),
+        SpyJamChannelDto(
+          id: 'srv_lofi_nhac_hay',
+          serverId: 'srv_lofi',
+          name: 'nhạc-hay',
+          kind: 'text',
+        ),
+        SpyJamChannelDto(
+          id: 'srv_lofi_study',
+          serverId: 'srv_lofi',
+          name: 'Phòng Học Tập & Chill',
+          kind: 'voice',
+        ),
+        SpyJamChannelDto(
+          id: 'srv_lofi_lounge',
+          serverId: 'srv_lofi',
+          name: 'Lounge',
+          kind: 'voice',
+        ),
+      ];
+    }
+    return const [];
+  }
+
+  List<SpyJamMessageDto> _fallbackMessages(String channelId) {
+    if (channelId == 'ch_official_welcome' ||
+        channelId.endsWith('_chao_mung')) {
+      return [
+        SpyJamMessageDto(
+          id: 'local_welcome',
+          channelId: channelId,
+          senderName: 'Spytify Administration',
+          body:
+              'Chào mừng bạn đến với Cộng đồng Spytify!\n\n'
+              'Cảm ơn bạn thật nhiều vì đã tải xuống, tin tưởng và sử dụng Spytify để nghe nhạc mỗi ngày ❤️\n'
+              'Mỗi lượt cài đặt, góp ý sửa lỗi hay chia sẻ một bài hát từ bạn đều là động lực rất lớn giúp mình tiếp tục cải thiện ứng dụng tốt hơn từng bản cập nhật.\n\n'
+              'Tại đây bạn có thể:\n'
+              '• Ghé #chung để giao lưu, báo lỗi hoặc đề xuất tính năng mới\n'
+              '• Ghé #chia-sẻ-nhạc để giới thiệu bài hát/album tâm đắc\n'
+              '• Vào Phòng Nghe Nhạc nếu muốn nghe nhạc chung theo thời gian thực\n\n'
+              '— Thank you so much for using Spytify! Enjoy your music. —',
+          reactions: const ['❤️ 2'],
+          sharedAlbumCount: 0,
+          createdAt: '12:46 PM',
+        ),
+      ];
+    }
+    if (channelId == 'srv_lofi_chill_chat') {
+      return [
+        SpyJamMessageDto(
+          id: 'lofi_m1',
+          channelId: channelId,
+          senderName: 'Minh Anh',
+          body: 'Chào cả nhà, hôm nay mọi người đang nghe gì vậy?',
+          reactions: const ['❤️ 2'],
+          sharedAlbumCount: 0,
+          createdAt: '10:00 AM',
+        ),
+        SpyJamMessageDto(
+          id: 'lofi_m2',
+          channelId: channelId,
+          senderName: 'Mai Linh',
+          body: 'Mình đang cày lại album mới, chill lắm luôn ☕',
+          reactions: const [],
+          sharedAlbumCount: 0,
+          createdAt: '10:03 AM',
+        ),
+        SpyJamMessageDto(
+          id: 'lofi_m3',
+          channelId: channelId,
+          senderName: 'Tuấn',
+          body: 'Cho mình xin vài playlist lofi để code buổi tối với!',
+          replyPreview:
+              'Mai Linh: Mình đang cày lại album mới, chill lắm luôn ☕',
+          reactions: const ['🔥 2'],
+          sharedAlbumCount: 0,
+          createdAt: '10:06 AM',
+        ),
+      ];
+    }
+    if (channelId == 'ch_official_general') {
+      return [
+        SpyJamMessageDto(
+          id: 'official_general_1',
+          channelId: channelId,
+          senderName: 'Mai Linh',
+          body: 'Chào mọi người! Hôm nay mọi người đang nghe album gì vậy?',
+          reactions: const [],
+          sharedAlbumCount: 0,
+          createdAt: '12:50 PM',
+        ),
+      ];
+    }
+    if (channelId == 'srv_lofi_nhac_hay' || channelId == 'ch_official_music') {
+      return [
+        SpyJamMessageDto(
+          id: 'local_share_1',
+          channelId: channelId,
+          senderName: 'Spytify Administration',
+          body: 'Chia sẻ album tâm đắc của bạn cho cộng đồng nhé 🎧',
+          reactions: const ['❤️ 2'],
+          sharedAlbumTitle: 'Mộng Mơ',
+          sharedAlbumCount: 4,
+          createdAt: '12:55 PM',
+        ),
+      ];
+    }
+    return const [];
+  }
+
   Future<void> loadSpyJam() async {
     if (!rustReady) {
       if (spyServers.isEmpty) {
@@ -1954,10 +2244,19 @@ class FerrumController extends ChangeNotifier {
       return;
     }
     try {
-      spyServers = await rust.spyjamFetchServers();
+      var fetched = await rust.spyjamFetchServers();
+      if (fetched.isEmpty) {
+        fetched = [_fallbackOfficialServer(), _fallbackLofiServer()];
+      } else if (!fetched.any((s) => s.id != 'srv_spytify_official')) {
+        fetched = [...fetched, _fallbackLofiServer()];
+      }
+      spyServers = fetched;
       for (final srv in spyServers) {
         if (srv.description != null && srv.description!.trim().isNotEmpty) {
-          spyServerDescriptions.putIfAbsent(srv.id, () => srv.description!.trim());
+          spyServerDescriptions.putIfAbsent(
+            srv.id,
+            () => srv.description!.trim(),
+          );
         }
         if (srv.accentColor != null && srv.accentColor!.trim().isNotEmpty) {
           spyServerAccents.putIfAbsent(srv.id, () => srv.accentColor!.trim());
@@ -1973,10 +2272,18 @@ class FerrumController extends ChangeNotifier {
             !spyServers.any((s) => s.id == activeServerId)) {
           activeServerId = spyServers.first.id;
         }
+        notifyListeners();
         await selectServer(activeServerId!);
       }
     } catch (e) {
       statusNotice = 'Lỗi tải SpyJam: $e';
+      spyServers = [_fallbackOfficialServer(), _fallbackLofiServer()];
+      activeServerId = spyServers.first.id;
+      spyChannels = _fallbackChannels(activeServerId!);
+      activeChannelId = spyChannels.isEmpty ? null : spyChannels.first.id;
+      spyMessages = activeChannelId == null
+          ? const []
+          : _fallbackMessages(activeChannelId!);
     }
     notifyListeners();
   }
@@ -1987,7 +2294,11 @@ class FerrumController extends ChangeNotifier {
       await loadSpyJam();
       return;
     }
-    spyChannels = await rust.spyjamFetchChannels(serverId: serverId);
+    var fetchedChannels = await rust.spyjamFetchChannels(serverId: serverId);
+    if (fetchedChannels.isEmpty) {
+      fetchedChannels = _fallbackChannels(serverId);
+    }
+    spyChannels = fetchedChannels;
     if (spyChannels.isNotEmpty) {
       await selectChannel(spyChannels.first.id);
     } else {
@@ -2073,7 +2384,11 @@ class FerrumController extends ChangeNotifier {
   Future<void> selectChannel(String channelId) async {
     activeChannelId = channelId;
     if (rustReady) {
-      spyMessages = await rust.spyjamFetchMessages(channelId: channelId);
+      var fetched = await rust.spyjamFetchMessages(channelId: channelId);
+      if (fetched.isEmpty) {
+        fetched = _fallbackMessages(channelId);
+      }
+      spyMessages = fetched;
     }
     notifyListeners();
   }
@@ -2544,6 +2859,9 @@ class FerrumController extends ChangeNotifier {
               visualizerStyle: visualizerStyle,
               minimizeToTray: minimizeToTray,
               launchAtStartup: launchAtStartup,
+              profileAvatarPath: profileAvatarPath ?? '',
+              profileBannerPath: profileBannerPath ?? '',
+              profileAvatarPreset: profileAvatarPreset,
             ),
           )
           .catchError((_) {}),
@@ -2553,6 +2871,9 @@ class FerrumController extends ChangeNotifier {
   void setMinimizeToTray(bool enabled) {
     if (minimizeToTray == enabled) return;
     minimizeToTray = enabled;
+    if (!kIsWeb && Platform.isWindows) {
+      unawaited(Win32Bridge.setMinimizeToTray(enabled));
+    }
     _persistSettings();
     statusNotice = enabled
         ? 'Đã bật chạy nền khi đóng cửa sổ.'
@@ -2678,6 +2999,7 @@ class FerrumController extends ChangeNotifier {
 
   PlaybackSnapshot _copySnapshot({
     bool? isPlaying,
+    bool? isLoading,
     bool? hasTrack,
     String? trackId,
     String? title,
@@ -2703,7 +3025,7 @@ class FerrumController extends ChangeNotifier {
   }) {
     return PlaybackSnapshot(
       isPlaying: isPlaying ?? snapshot.isPlaying,
-      isLoading: false,
+      isLoading: isLoading ?? snapshot.isLoading,
       hasTrack: hasTrack ?? snapshot.hasTrack,
       trackId: trackId ?? snapshot.trackId,
       title: title ?? snapshot.title,
@@ -2809,7 +3131,7 @@ class FerrumController extends ChangeNotifier {
     }
 
     final payload = {
-      'version': '0.0.1',
+      'version': kSpytifyFerrumVersion,
       'exportedAt': DateTime.now().toIso8601String(),
       'settings': {
         'locale': locale,

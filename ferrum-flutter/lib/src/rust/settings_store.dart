@@ -21,6 +21,9 @@ class AppSettingsDto {
   final String visualizerStyle;
   final bool minimizeToTray;
   final bool launchAtStartup;
+  final String profileAvatarPath;
+  final String profileBannerPath;
+  final int profileAvatarPreset;
 
   const AppSettingsDto({
     required this.themeMode,
@@ -36,6 +39,9 @@ class AppSettingsDto {
     required this.visualizerStyle,
     required this.minimizeToTray,
     required this.launchAtStartup,
+    required this.profileAvatarPath,
+    required this.profileBannerPath,
+    required this.profileAvatarPreset,
   });
 
   @override
@@ -52,7 +58,10 @@ class AppSettingsDto {
       discordClientId.hashCode ^
       visualizerStyle.hashCode ^
       minimizeToTray.hashCode ^
-      launchAtStartup.hashCode;
+      launchAtStartup.hashCode ^
+      profileAvatarPath.hashCode ^
+      profileBannerPath.hashCode ^
+      profileAvatarPreset.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -71,5 +80,8 @@ class AppSettingsDto {
           discordClientId == other.discordClientId &&
           visualizerStyle == other.visualizerStyle &&
           minimizeToTray == other.minimizeToTray &&
-          launchAtStartup == other.launchAtStartup;
+          launchAtStartup == other.launchAtStartup &&
+          profileAvatarPath == other.profileAvatarPath &&
+          profileBannerPath == other.profileBannerPath &&
+          profileAvatarPreset == other.profileAvatarPreset;
 }

@@ -5,6 +5,7 @@
 #include <flutter/encodable_value.h>
 #include <flutter/flutter_view_controller.h>
 #include <flutter/method_channel.h>
+#include <shellapi.h>
 
 #include <memory>
 
@@ -25,6 +26,11 @@ class FlutterWindow : public Win32Window {
                          LPARAM const lparam) noexcept override;
 
  private:
+  void ShowTrayIcon(HWND hwnd);
+  void HideTrayIcon();
+  void RestoreFromTray(HWND hwnd);
+  void ShowTrayContextMenu(HWND hwnd);
+
   // The project to run.
   flutter::DartProject project_;
 
@@ -34,6 +40,11 @@ class FlutterWindow : public Win32Window {
   // Native window controls & file dialogs used by the custom title bar.
   std::unique_ptr<flutter::MethodChannel<flutter::EncodableValue>>
       platform_channel_;
+
+  NOTIFYICONDATAW tray_icon_{};
+  bool tray_icon_visible_ = false;
+  bool minimize_to_tray_ = false;
+  bool force_exit_ = false;
 };
 
 #endif  // RUNNER_FLUTTER_WINDOW_H_

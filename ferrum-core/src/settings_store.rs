@@ -19,6 +19,9 @@ pub struct AppSettingsDto {
     pub visualizer_style: String,
     pub minimize_to_tray: bool,
     pub launch_at_startup: bool,
+    pub profile_avatar_path: String,
+    pub profile_banner_path: String,
+    pub profile_avatar_preset: i32,
 }
 
 impl Default for AppSettingsDto {
@@ -37,6 +40,9 @@ impl Default for AppSettingsDto {
             visualizer_style: "bars".to_string(),
             minimize_to_tray: false,
             launch_at_startup: false,
+            profile_avatar_path: String::new(),
+            profile_banner_path: String::new(),
+            profile_avatar_preset: 0,
         }
     }
 }
