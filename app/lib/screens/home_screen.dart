@@ -9,6 +9,7 @@ import 'package:spytify_ferrum/theme/spytify_theme.dart';
 import 'package:spytify_ferrum/widgets/album_mix_modal.dart';
 import 'package:spytify_ferrum/widgets/animated_popover.dart';
 import 'package:spytify_ferrum/widgets/auth_modal.dart';
+import 'package:spytify_ferrum/widgets/queue_modal.dart';
 import 'package:spytify_ferrum/widgets/shelf_carousel.dart';
 import 'package:spytify_ferrum/widgets/spy_controls.dart';
 import 'package:spytify_ferrum/widgets/spy_glass.dart';
@@ -439,6 +440,18 @@ class _HomeScreenState extends State<HomeScreen> {
     return LayoutBuilder(
       builder: (context, box) {
         final beside = !compact && box.maxWidth >= 1040;
+        final upNext = c.snapshot.hasTrack && !c.isLiveStream
+            ? _UpNextCard(controller: c, count: beside ? 3 : 1)
+            : null;
+        final trending = _Section(
+          palette: p,
+          title: tr('Đang thịnh hành', 'Trending now'),
+          compact: compact,
+          trailing: _buildMoodPicker(),
+          child: _buildShelf(_trendingCards(cardSize), cardSize),
+        );
+        // Cột phải có thêm bài tiếp theo thì cao hơn một hàng bìa nhạc.
+        final trendingBeside = beside && upNext != null && hasHistory;
         return ListView(
           padding: EdgeInsets.fromLTRB(
             compact ? 16 : 4,
@@ -460,12 +473,38 @@ class _HomeScreenState extends State<HomeScreen> {
               Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Expanded(child: first),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        first,
+                        if (trendingBeside) ...[gap, trending],
+                      ],
+                    ),
+                  ),
                   const SizedBox(width: 24),
-                  SizedBox(width: 330, child: friends),
+                  SizedBox(
+                    width: 330,
+                    child: Column(
+                      children: [
+                        if (upNext != null) ...[
+                          upNext,
+                          const SizedBox(height: 16),
+                        ],
+                        friends,
+                      ],
+                    ),
+                  ),
                 ],
               )
             else ...[
+              if (upNext != null) ...[
+                Padding(
+                  padding: EdgeInsets.only(right: compact ? 16 : 0),
+                  child: upNext,
+                ),
+                gap,
+              ],
               first,
               gap,
               Padding(
@@ -475,14 +514,7 @@ class _HomeScreenState extends State<HomeScreen> {
             ],
             if (hasHistory) ...[
               gap,
-              _Section(
-                palette: p,
-                title: tr('Đang thịnh hành', 'Trending now'),
-                compact: compact,
-                trailing: _buildMoodPicker(),
-                child: _buildShelf(_trendingCards(cardSize), cardSize),
-              ),
-              gap,
+              if (!trendingBeside) ...[trending, gap],
               _Section(
                 palette: p,
                 title: tr('Nghệ sĩ nghe nhiều', 'Top artists'),
@@ -901,6 +933,136 @@ class _Collage extends StatelessWidget {
 }
 
 /// Bạn bè đang nghe gì ngay lúc này, chạm vào để tìm đúng bài đó.
+/// Các bài sẽ phát tiếp. Bấm vào một bài để nghe ngay.
+class _UpNextCard extends StatelessWidget {
+  const _UpNextCard({required this.controller, required this.count});
+
+  final FerrumController controller;
+  final int count;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = controller;
+    final p = c.palette;
+    final snap = c.snapshot;
+    final next = c.upcomingQueueIndexes(count);
+    final shuffled = snap.shuffle && c.queue.length > 1;
+    return SpyGlass(
+      palette: p,
+      blurEnabled: !c.profile.lowPowerEffects,
+      radius: 32,
+      child: Material(
+        type: MaterialType.transparency,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(4, 6, 4, 8),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Text(
+                      tr('Tiếp theo', 'Up next'),
+                      style: spyDisplayStyle(p, size: 26),
+                    ),
+                  ),
+                  TextButton(
+                    onPressed: () => showQueueModal(context, c),
+                    style: TextButton.styleFrom(
+                      foregroundColor: p.textPrimary,
+                      minimumSize: const Size(44, 44),
+                      textStyle: const TextStyle(
+                        fontFamily: 'Be Vietnam Pro',
+                        fontSize: 15,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                    child: Text(tr('Hàng chờ', 'Queue')),
+                  ),
+                ],
+              ),
+              if (next.isEmpty)
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(10, 2, 10, 8),
+                  child: Text(
+                    shuffled
+                        ? tr(
+                            'Đang phát ngẫu nhiên. Bài kế được chọn khi bài này hết.',
+                            'Shuffle is on. The next song is picked when this one ends.',
+                          )
+                        : tr(
+                            'Đây là bài cuối trong hàng chờ.',
+                            'This is the last song in the queue.',
+                          ),
+                    style: TextStyle(
+                      fontSize: 15,
+                      height: 1.45,
+                      color: p.textSecondary,
+                    ),
+                  ),
+                )
+              else
+                for (final index in next) _buildTrack(p, index),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildTrack(SpyPalette p, int index) {
+    final track = controller.queue[index];
+    final repeating = index == controller.snapshot.queueIndex;
+    return InkWell(
+      onTap: () => controller.playQueueIndex(index),
+      borderRadius: BorderRadius.circular(20),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+        child: Row(
+          children: [
+            SizedBox.square(
+              dimension: 48,
+              child: SpyArt(
+                palette: p,
+                url: track.coverArt,
+                label: track.artist,
+                radius: 12,
+              ),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    track.title,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 16,
+                      fontWeight: FontWeight.w600,
+                      color: p.textPrimary,
+                    ),
+                  ),
+                  Text(
+                    repeating
+                        ? tr('Đang lặp lại bài này', 'Repeating this song')
+                        : track.artist,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(fontSize: 14, color: p.textSecondary),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
 class _FriendsCard extends StatelessWidget {
   const _FriendsCard({required this.controller, required this.onFind});
 

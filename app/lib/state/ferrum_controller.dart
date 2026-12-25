@@ -2616,6 +2616,21 @@ class FerrumController extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Vị trí trong [queue] của các bài sẽ phát sau bài hiện tại, theo chế độ lặp.
+  /// Rỗng khi hết hàng chờ, hoặc khi phát ngẫu nhiên vì lúc đó app chỉ chọn bài
+  /// kế khi bài này hết.
+  List<int> upcomingQueueIndexes([int count = 3]) {
+    final at = snapshot.queueIndex;
+    if (!snapshot.hasTrack || at < 0 || at >= queue.length) return const [];
+    if (snapshot.repeatMode == 'one') return [at];
+    if (snapshot.shuffle && queue.length > 1) return const [];
+    return [
+      for (var i = at + 1; i < queue.length && i <= at + count; i++) i,
+      if (snapshot.repeatMode == 'all')
+        for (var i = 0; i < at && i < count - (queue.length - 1 - at); i++) i,
+    ];
+  }
+
   Future<void> playQueueIndex(int index) async {
     if (index < 0 || index >= queue.length) return;
     await playTrack(queue[index], queue: queue);

@@ -489,8 +489,8 @@ void main() {
       await tester.pumpAndSettle();
 
       await openCategory('Hệ thống');
-      expect(inPage('Khởi động cùng Windows'), findsOneWidget);
-      expect(inPage('Chạy ngầm ở khay hệ thống'), findsOneWidget);
+      expect(inPage('Khởi động cùng máy'), findsOneWidget);
+      expect(inPage('Hiện bài đang nghe trên Discord'), findsOneWidget);
       await tapInPage('Sửa và cài lại');
       expect(find.textContaining('bản mới nhất'), findsWidgets);
 

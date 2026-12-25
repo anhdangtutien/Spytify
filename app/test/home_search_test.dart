@@ -2,6 +2,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:spytify_ferrum/main.dart';
 import 'package:spytify_ferrum/services/realtime_presence_service.dart';
+import 'package:spytify_ferrum/src/rust/models.dart';
 import 'package:spytify_ferrum/state/ferrum_controller.dart';
 
 class _FriendsController extends FerrumController {
@@ -49,6 +50,45 @@ void main() {
       tester.widget<TextField>(find.byType(TextField).first).controller!.text,
       'Houdini — Dua Lipa',
     );
+  });
+
+  testWidgets('Home shows the songs that play next', (tester) async {
+    final controller = await pump(tester, const Size(1440, 900));
+    expect(find.text('Tiếp theo'), findsNothing);
+    final songs = [
+      for (final name in ['Một', 'Hai', 'Ba'])
+        TrackItem(
+          id: name,
+          title: 'Bài $name',
+          artist: 'Ca sĩ',
+          album: '',
+          durationSecs: BigInt.from(200),
+          pathOrUrl: name,
+          source: TrackSource.local,
+        ),
+    ];
+    await controller.playTrack(songs[1], queue: songs);
+    await tester.pumpAndSettle();
+    expect(find.text('Tiếp theo'), findsOneWidget);
+
+    // Lặp tất cả thì quay về đầu hàng chờ.
+    expect(controller.snapshot.repeatMode, 'all');
+    expect(controller.upcomingQueueIndexes(), [2, 0]);
+    expect(controller.upcomingQueueIndexes(1), [2]);
+    await controller.cycleRepeatMode();
+    expect(controller.snapshot.repeatMode, 'one');
+    expect(controller.upcomingQueueIndexes(), [1]);
+    await controller.cycleRepeatMode();
+    expect(controller.upcomingQueueIndexes(), [2]);
+    await controller.toggleShuffle();
+    expect(controller.upcomingQueueIndexes(), isEmpty);
+    await controller.toggleShuffle();
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Bài Ba').first);
+    await tester.pumpAndSettle();
+    expect(controller.snapshot.title, 'Bài Ba');
+    expect(controller.upcomingQueueIndexes(), isEmpty);
   });
 
   testWidgets('picking a mood on Home only plays when asked', (tester) async {
