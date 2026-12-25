@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:flutter/services.dart';
+import 'package:spytify_ferrum/platform/app_paths.dart';
 
 /// Bridge to the Win32 runner (`windows/runner/flutter_window.cpp`).
 /// All calls are no-ops (or null) on platforms/test environments without the
@@ -75,6 +76,9 @@ class Win32Bridge {
   }
 
   static Future<String?> pickFolder() async {
+    // iOS apps only see their own files: use the Documents folder, which the
+    // user fills from the Files app or over the cable.
+    if (Platform.isIOS) return AppPaths.userFilesDir;
     final result = await _invoke('pickFolder');
     return result is String && result.isNotEmpty ? result : null;
   }
@@ -123,6 +127,8 @@ class Win32Bridge {
           'url.dll,FileProtocolHandler',
           trimmed,
         ], mode: ProcessStartMode.detached);
+      } else if (Platform.isIOS) {
+        await _channel.invokeMethod<void>('openUrl', trimmed);
       } else if (Platform.isMacOS) {
         await Process.start('open', [trimmed], mode: ProcessStartMode.detached);
       } else if (Platform.isLinux) {

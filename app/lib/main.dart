@@ -11,6 +11,7 @@ import 'package:spytify_ferrum/screens/library_screen.dart';
 import 'package:spytify_ferrum/screens/search_screen.dart';
 import 'package:spytify_ferrum/screens/settings_screen.dart';
 import 'package:spytify_ferrum/screens/spyjam_screen.dart';
+import 'package:spytify_ferrum/platform/ios_bridge.dart';
 import 'package:spytify_ferrum/platform/win32_bridge.dart';
 import 'package:spytify_ferrum/src/rust/frb_generated.dart';
 import 'package:spytify_ferrum/state/ferrum_controller.dart';
@@ -71,6 +72,7 @@ Future<void> main(List<String> args) async {
     rustReady: rustReady,
     initError: initError,
   );
+  IosBridge.attach(controller);
   await controller.bootstrap();
   final link = args.map((arg) => arg.trim()).where(isSpytifyLink).firstOrNull;
   if (link != null) unawaited(controller.openExternalLink(link));

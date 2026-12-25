@@ -1076,6 +1076,10 @@ impl AudioEngine {
             let mut play_when_ready = true;
             let mut prefetch: Option<Prefetch> = None;
             let mut prefetch_seq: u64 = 0;
+            // iOS only: set while the system holds the audio unit (calls, Siri...).
+            let mut output_stale = false;
+            let mut resume_after_interruption = false;
+            let mut restore_playing: Option<bool> = None;
 
             let init_output = |sink_opt: &mut Option<Sink>,
                                stream_opt: &mut Option<OutputStream>,
@@ -1175,6 +1179,13 @@ impl AudioEngine {
                                 let clean = normalize_local_path(&track.path_or_url);
                                 track.cover_art = crate::library_db::extract_local_cover_path(&clean);
                             }
+                            resume_after_interruption = false;
+                            if output_stale {
+                                sink = None;
+                                _stream = None;
+                                stream_handle = None;
+                                output_stale = false;
+                            }
                             if stream_handle.is_none() {
                                 init_output(&mut sink, &mut _stream, &mut stream_handle, volume);
                             }
@@ -1246,6 +1257,15 @@ impl AudioEngine {
                                         duration_sec = prepared.duration_secs;
                                         s.set_volume(volume);
                                         s.append(prepared.source);
+                                        // Khác 0 khi iOS mở lại đầu ra giữa bài.
+                                        if elapsed_before_pause > 0.0
+                                            && s.try_seek(Duration::from_secs_f64(
+                                                elapsed_before_pause,
+                                            ))
+                                            .is_err()
+                                        {
+                                            elapsed_before_pause = 0.0;
+                                        }
                                         if play_when_ready {
                                             s.play();
                                             start_time = Some(Instant::now());
@@ -1300,6 +1320,8 @@ impl AudioEngine {
                                         reply: play_tx,
                                     });
                                 }
+                            } else if output_stale && is_paused && active_track.is_some() {
+                                restore_playing = Some(true);
                             } else if let Some(s) = &sink {
                                 if active_track.is_some() && !s.empty() {
                                     if is_paused {
@@ -1468,6 +1490,83 @@ impl AudioEngine {
                         }
                         Err(RecvTimeoutError::Timeout) => {}
                         Err(RecvTimeoutError::Disconnected) => return false,
+                    }
+
+                    match crate::ios_support::take_audio_signal() {
+                        Some(crate::ios_support::AudioSignal::Interrupted) => {
+                            output_stale = true;
+                            if loading && play_when_ready {
+                                resume_after_interruption = true;
+                                play_when_ready = false;
+                            }
+                            if active_track.is_some() && !is_paused {
+                                resume_after_interruption = true;
+                                if let Some(s) = &sink {
+                                    s.pause();
+                                }
+                                if let Some(f) = fade.take() {
+                                    f.old_sink.stop();
+                                }
+                                fade_paused_at = None;
+                                is_paused = true;
+                                if let Some(st) = start_time.take() {
+                                    elapsed_before_pause += st.elapsed().as_secs_f64();
+                                }
+                            }
+                        }
+                        Some(crate::ios_support::AudioSignal::Ended { should_resume }) => {
+                            let was_playing = resume_after_interruption
+                                || (active_track.is_some() && !is_paused);
+                            restore_playing = Some(should_resume && was_playing);
+                        }
+                        None => {}
+                    }
+
+                    if let Some(play) = restore_playing.take() {
+                        // The old audio unit stays stopped after an interruption, so
+                        // open a new output and continue from the same position.
+                        output_stale = false;
+                        resume_after_interruption = false;
+                        if let Some(st) = start_time.take() {
+                            elapsed_before_pause += st.elapsed().as_secs_f64();
+                        }
+                        fade = None;
+                        fade_paused_at = None;
+                        sink = None;
+                        _stream = None;
+                        stream_handle = None;
+                        init_output(&mut sink, &mut _stream, &mut stream_handle, volume);
+                        prefetch = None;
+                        if loading {
+                            // Bài đang tải sẽ tự gắn vào đầu ra mới khi tải xong.
+                            play_when_ready = play;
+                        } else if let (Some(track), true) = (active_track.clone(), sink.is_some()) {
+                            let generation = load_generation.fetch_add(1, Ordering::SeqCst) + 1;
+                            loading = true;
+                            play_when_ready = play;
+                            is_paused = true;
+                            if let Ok(mut guard) = thread_status.lock() {
+                                guard.is_loading = true;
+                            }
+                            let (reply, _reply_rx) = channel();
+                            let wanted = Arc::clone(&load_generation);
+                            let done_tx = thread_sender.clone();
+                            spawn_prepare(
+                                track,
+                                &eq_params,
+                                &spectrum_24,
+                                move || wanted.load(Ordering::SeqCst) == generation,
+                                move |result| {
+                                    let _ = done_tx.send(AudioCommand::TrackPrepared {
+                                        generation,
+                                        result,
+                                        reply,
+                                    });
+                                },
+                            );
+                        } else {
+                            is_paused = true;
+                        }
                     }
 
                     let fade_done = fade

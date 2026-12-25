@@ -1,0 +1,103 @@
+name: Build Spytify (iOS, unsigned IPA)
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+concurrency:
+  group: ferrum-ios-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-ios:
+    name: Build unsigned IPA
+    runs-on: macos-26
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash # enables pipefail for the tee below
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.50.3'
+          channel: stable
+          cache: true
+
+      - name: Setup Rust stable
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-ios
+
+      - name: Rust cache
+        uses: swatinem/rust-cache@v2
+        with:
+          workspaces: './core -> target'
+
+      - name: Show Rust location
+        run: |
+          echo "::notice title=Rust::$(command -v cargo) $(rustc --version) / $(xcodebuild -version | tr '\n' ' ')"
+
+      - name: Test iOS container migration
+        working-directory: core
+        run: cargo test --locked --lib ios_support 2>&1 | tee -a "$RUNNER_TEMP/build.log"
+
+      - name: Analyze and test Flutter code
+        working-directory: app
+        run: |
+          flutter pub get
+          flutter analyze 2>&1 | tee -a "$RUNNER_TEMP/build.log"
+          flutter test 2>&1 | tee -a "$RUNNER_TEMP/build.log"
+
+      - name: Build iOS app (no code signing)
+        working-directory: app
+        # -v: otherwise Flutter hides the real Xcode error behind a signing hint
+        run: flutter build ios --release --no-codesign -v 2>&1 | tee -a "$RUNNER_TEMP/build.log"
+
+      - name: Verify app bundle
+        run: |
+          app=app/build/ios/iphoneos/Runner.app
+          core="$app/Frameworks/ferrum_core.framework/ferrum_core"
+          test -f "$core"
+          lipo -info "$core"
+          otool -L "$core"
+          nm -gU "$core" > symbols.txt
+          for symbol in _ferrum_ios_audio_interrupted _ferrum_ios_audio_interruption_ended _frb_get_rust_content_hash; do
+            grep -q " $symbol$" symbols.txt || { echo "missing $symbol"; exit 1; }
+          done
+          /usr/libexec/PlistBuddy -c 'Print :UIBackgroundModes' "$app/Info.plist"
+
+      - name: Package IPA
+        run: |
+          mkdir -p Payload dist-ios
+          cp -R app/build/ios/iphoneos/Runner.app Payload/
+          version=$(sed -n 's/^version: *//p' app/pubspec.yaml | tr -d '\r')
+          zip -qry "dist-ios/Spytify-iOS-$version-unsigned.ipa" Payload
+          ls -lh dist-ios
+
+      - name: Upload IPA
+        uses: actions/upload-artifact@v4
+        with:
+          name: Spytify-iOS-unsigned
+          path: dist-ios/*.ipa
+          if-no-files-found: error
+
+      - name: Summarize failure
+        if: failure()
+        run: |
+          log="$RUNNER_TEMP/build.log"
+          [ -f "$log" ] || exit 0
+          annotate() {
+            python3 -c 'import sys; t=sys.stdin.read()[-3500:]; print("::error title="+sys.argv[1]+"::"+t.replace("%","%25").replace("\r","").replace("\n","%0A"))' "$1"
+          }
+          grep -iE -A6 'error(:|\[)|undefined symbol|panicked|no such file|not found|nonzero|BUILD FAILED|command failed' "$log" | grep -v 'IDETestOperations\|warning:' | head -45 | cut -c1-400 | annotate "First errors" || true
+          grep -v "^\[.*\] *$" "$log" | tail -40 | cut -c1-300 | annotate "End of log"
