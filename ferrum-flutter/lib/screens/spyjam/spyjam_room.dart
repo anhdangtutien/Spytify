@@ -68,7 +68,11 @@ class _ListeningRoomState extends State<_ListeningRoom> {
 
   @override
   Widget build(BuildContext context) {
-    return widget.compact ? _buildCompact(context) : _buildWide();
+    return ValueListenableBuilder(
+      valueListenable: c.voiceRoom,
+      builder: (context, _, _) =>
+          widget.compact ? _buildCompact(context) : _buildWide(),
+    );
   }
 
   Widget _buildWide() {
@@ -174,13 +178,7 @@ class _ListeningRoomState extends State<_ListeningRoom> {
         onClose: widget.onToggleWatchParty,
       );
     }
-    if (widget.screenSharing) {
-      return _LiveScreenShareView(
-        controller: c,
-        palette: p,
-        onStopShare: widget.onToggleScreenShare,
-      );
-    }
+    if (c.voiceRoom.value.videoCount > 0) return const VoiceRoomStage();
     if (c.isRadioBotActive && c.radioBotScreenSharing) {
       return _BotLiveScreenShareView(
         controller: c,
@@ -246,46 +244,93 @@ class _ListeningRoomState extends State<_ListeningRoom> {
     );
   }
 
-  /// App chỉ biết chắc bạn và bot nhạc đang ở trong phòng.
   Widget _buildPeople({required double avatarSize}) {
     final account = c.authSession;
     final accountName = account.authenticated ? account.displayName.trim() : '';
-    final selfName = accountName.isEmpty ? 'Khách' : accountName;
+    final room = c.voiceRoom.value;
     final botName = c.activeRadioBotName ?? 'DJ Bot';
-    return Row(
-      mainAxisAlignment: widget.compact
-          ? MainAxisAlignment.start
-          : MainAxisAlignment.center,
-      children: [
-        _RoomPerson(
-          palette: p,
-          avatarSize: avatarSize,
-          name: selfName,
-          url: c.profileAvatarPath,
-          status: widget.deafened
-              ? 'Đã tắt loa'
-              : c.micMuted
-              ? 'Đã tắt mic'
-              : 'Đang mở mic',
-          ringed: !c.micMuted,
-        ),
-        if (c.isRadioBotActive) ...[
-          SizedBox(width: widget.compact ? 8 : 24),
-          GestureDetector(
-            onSecondaryTapDown: (d) => _showBotMenu(d.globalPosition, botName),
-            onLongPressStart: (d) => _showBotMenu(d.globalPosition, botName),
-            child: _RoomPerson(
-              palette: p,
-              avatarSize: avatarSize,
-              name: botName,
-              url: c.activeRadioBotAvatar,
-              icon: Icons.graphic_eq_rounded,
-              status: c.radioBotMuted ? 'Đã tắt tiếng' : 'Bot nhạc',
-              ringed: !c.radioBotMuted,
-            ),
+    final gap = SizedBox(width: widget.compact ? 8 : 24);
+    final row = SingleChildScrollView(
+      scrollDirection: Axis.horizontal,
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          _RoomPerson(
+            palette: p,
+            avatarSize: avatarSize,
+            name: accountName.isEmpty ? 'Khách' : accountName,
+            url: c.profileAvatarPath,
+            status: widget.deafened
+                ? 'Đã tắt loa'
+                : c.micMuted
+                ? 'Đã tắt mic'
+                : room.selfSpeaking
+                ? 'Đang nói'
+                : 'Đang mở mic',
+            ringed: room.selfSpeaking,
           ),
+          for (final person in room.people) ...[
+            gap,
+            GestureDetector(
+              onSecondaryTapDown: (d) =>
+                  _showPersonMenu(d.globalPosition, person),
+              onLongPressStart: (d) =>
+                  _showPersonMenu(d.globalPosition, person),
+              child: _RoomPerson(
+                palette: p,
+                avatarSize: avatarSize,
+                name: person.name,
+                url: c.spyMembers
+                    .where((m) => m.id == person.id)
+                    .firstOrNull
+                    ?.avatarUrl,
+                status: c.isPeerMuted(person.id)
+                    ? 'Bạn đã tắt tiếng'
+                    : !person.micOn
+                    ? 'Đã tắt mic'
+                    : person.speaking
+                    ? 'Đang nói'
+                    : 'Đang mở mic',
+                ringed: person.speaking,
+              ),
+            ),
+          ],
+          if (c.isRadioBotActive) ...[
+            gap,
+            GestureDetector(
+              onSecondaryTapDown: (d) =>
+                  _showBotMenu(d.globalPosition, botName),
+              onLongPressStart: (d) => _showBotMenu(d.globalPosition, botName),
+              child: _RoomPerson(
+                palette: p,
+                avatarSize: avatarSize,
+                name: botName,
+                url: c.activeRadioBotAvatar,
+                icon: Icons.graphic_eq_rounded,
+                status: c.radioBotMuted ? 'Đã tắt tiếng' : 'Bot nhạc',
+                ringed: !c.radioBotMuted,
+              ),
+            ),
+          ],
         ],
-      ],
+      ),
+    );
+    return Align(
+      alignment: widget.compact ? Alignment.centerLeft : Alignment.center,
+      heightFactor: 1,
+      child: row,
+    );
+  }
+
+  void _showPersonMenu(Offset position, VoicePerson person) {
+    _showDiscordEntityContextMenu(
+      context,
+      globalPosition: position,
+      controller: c,
+      palette: p,
+      id: person.id,
+      displayName: person.name,
+      inVoice: true,
     );
   }
 
@@ -478,7 +523,7 @@ class _RoomPerson extends StatelessWidget {
   final String? url;
   final String status;
 
-  /// Vòng màu nhấn: người đang mở mic hoặc bot đang có tiếng.
+  /// Vòng màu nhấn: người đang nói hoặc bot đang có tiếng.
   final bool ringed;
   final IconData? icon;
 

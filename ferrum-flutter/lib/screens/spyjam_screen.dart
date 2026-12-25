@@ -15,7 +15,9 @@ import 'package:spytify_ferrum/src/rust/models.dart';
 import 'package:spytify_ferrum/src/rust/spyjam.dart';
 import 'package:spytify_ferrum/state/ferrum_controller.dart';
 import 'package:spytify_ferrum/theme/ref_art.dart';
+import 'package:spytify_ferrum/state/voice_room.dart';
 import 'package:spytify_ferrum/theme/spytify_theme.dart';
+import 'package:spytify_ferrum/widgets/livekit_room_host.dart';
 import 'package:spytify_ferrum/widgets/animated_popover.dart';
 import 'package:spytify_ferrum/widgets/auth_modal.dart';
 import 'package:spytify_ferrum/widgets/hover_impact.dart';
@@ -146,9 +148,6 @@ class _SpyJamScreenState extends State<SpyJamScreen> {
   bool _showFriends = false;
   bool? _showMembers;
   bool _watchPartyOpen = false;
-  bool _screenSharing = false;
-  bool _deafened = false;
-  bool _cameraOn = false;
   late final _DirectMessages _directMessages;
 
   @override
@@ -343,7 +342,7 @@ class _SpyJamScreenState extends State<SpyJamScreen> {
                       controller: c,
                       palette: p,
                       server: server,
-                      screenSharing: _screenSharing,
+                      screenSharing: c.screenSharing,
                       onSelectTextChannel: _openTextChannel,
                       onSelectVoiceChannel: _openVoiceRoom,
                       onOpenSettings: () => showSpyJamServerSettingsDialog(
@@ -531,33 +530,18 @@ class _SpyJamScreenState extends State<SpyJamScreen> {
         compact: true,
       ),
       watchPartyOpen: _watchPartyOpen,
-      screenSharing: _screenSharing,
-      deafened: _deafened,
-      cameraOn: _cameraOn,
+      screenSharing: c.screenSharing,
+      deafened: c.voiceDeafened,
+      cameraOn: c.cameraEnabled,
       onToggleWatchParty: () =>
           setState(() => _watchPartyOpen = !_watchPartyOpen),
-      onToggleScreenShare: () async {
-        if (_screenSharing) {
-          setState(() => _screenSharing = false);
-          return;
-        }
-        final started = await showScreenSharePickerDialog(context, c, p);
-        if (started && mounted) {
-          setState(() => _screenSharing = true);
-        }
-      },
-      onToggleDeafen: () {
-        final next = !_deafened;
-        setState(() => _deafened = next);
-        c.setRadioBotMuted(next);
-      },
-      onToggleCamera: () => setState(() => _cameraOn = !_cameraOn),
+      onToggleScreenShare: () => _toggleScreenShare(context, c, p),
+      onToggleDeafen: c.toggleVoiceDeafened,
+      onToggleCamera: c.toggleCamera,
       onMinimize: () => c.setListeningRoomOpen(false),
       onLeave: () {
         setState(() {
           _watchPartyOpen = false;
-          _screenSharing = false;
-          _cameraOn = false;
         });
         c
           ..setListeningRoomOpen(false)

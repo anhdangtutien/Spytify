@@ -87,7 +87,9 @@ Future<void> _limitWebviewMemory() async {
           '--js-flags=--max-old-space-size=128 '
           '--disk-cache-size=33554432 '
           '--disable-extensions '
-          '--disable-background-networking',
+          '--disable-background-networking '
+          // Tiếng trong phòng thoại phải phát được khi chưa bấm vào trang.
+          '--autoplay-policy=no-user-gesture-required',
     );
   } catch (_) {
     // Máy chưa có WebView2, các màn video tự báo khi mở.

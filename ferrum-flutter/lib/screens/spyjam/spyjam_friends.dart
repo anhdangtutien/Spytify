@@ -743,7 +743,6 @@ class _DmConversation extends StatefulWidget {
 class _DmConversationState extends State<_DmConversation> {
   final TextEditingController _input = TextEditingController();
   String _autoDeleteMode = 'Tắt (Giữ vĩnh viễn)';
-  bool _cameraOn = false;
 
   _DirectMessages get _dm => widget.messages;
 
@@ -935,7 +934,7 @@ class _DmConversationState extends State<_DmConversation> {
     final selfName = c.authSession.displayName.trim().isEmpty
         ? 'Bạn'
         : c.authSession.displayName.trim();
-    Widget person(String name, String? url, {bool camera = false}) => Column(
+    Widget person(String name, String? url) => Column(
       children: [
         _SpyAvatar(
           palette: p,
@@ -948,7 +947,7 @@ class _DmConversationState extends State<_DmConversation> {
         SizedBox(
           width: 110,
           child: Text(
-            camera ? '$name, camera bật' : name,
+            name,
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
             textAlign: TextAlign.center,
@@ -969,10 +968,22 @@ class _DmConversationState extends State<_DmConversation> {
           Row(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
-              person(selfName, c.profileAvatarPath, camera: _cameraOn),
+              person(selfName, c.profileAvatarPath),
               const SizedBox(width: 16),
               person(widget.friend, member?.avatarUrl),
             ],
+          ),
+          ValueListenableBuilder(
+            valueListenable: c.voiceRoom,
+            builder: (_, room, _) => room.videoCount == 0
+                ? const SizedBox.shrink()
+                : const Padding(
+                    padding: EdgeInsets.fromLTRB(8, 12, 8, 0),
+                    child: AspectRatio(
+                      aspectRatio: 16 / 9,
+                      child: VoiceRoomStage(),
+                    ),
+                  ),
           ),
           const SizedBox(height: 10),
           Wrap(
@@ -990,28 +1001,28 @@ class _DmConversationState extends State<_DmConversation> {
               ),
               _RoundButton(
                 palette: p,
-                icon: c.radioBotMuted
+                icon: c.voiceDeafened
                     ? Icons.headset_off_rounded
                     : Icons.headphones_outlined,
                 tooltip: 'Tai nghe',
-                onTap: c.toggleRadioBotMute,
+                onTap: c.toggleVoiceDeafened,
                 filled: false,
-                color: c.radioBotMuted ? p.danger : null,
+                color: c.voiceDeafened ? p.danger : null,
               ),
               _RoundButton(
                 palette: p,
-                icon: _cameraOn
+                icon: c.cameraEnabled
                     ? Icons.videocam_rounded
                     : Icons.videocam_off_outlined,
-                tooltip: _cameraOn ? 'Tắt Camera' : 'Bật Camera',
-                onTap: () => setState(() => _cameraOn = !_cameraOn),
+                tooltip: c.cameraEnabled ? 'Tắt Camera' : 'Bật Camera',
+                onTap: c.toggleCamera,
                 filled: false,
               ),
               _RoundButton(
                 palette: p,
                 icon: Icons.desktop_windows_outlined,
                 tooltip: 'Chia sẻ màn hình',
-                onTap: () => showScreenSharePickerDialog(context, c, p),
+                onTap: () => _toggleScreenShare(context, c, p),
                 filled: false,
               ),
               _RoundButton(

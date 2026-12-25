@@ -2730,7 +2730,7 @@ class _SpyJamInviteDialog extends StatelessWidget {
         palette: palette,
         link: c.buildRealInviteLink(
           serverId: c.activeServerId ?? 'srv_spytify_official',
-          channelId: c.activeChannelId ?? channelName,
+          channelId: isVoice ? c.voiceChannelId : c.activeChannelId,
           isVoice: isVoice,
         ),
         people: members,
@@ -4459,7 +4459,13 @@ class _MemberProfileDialog extends StatelessWidget {
                         const SizedBox(width: 6),
                         OutlinedButton(
                           onPressed: () {
-                            controller.toggleVoiceCall(roomName: 'DM · $name');
+                            final id = handle.replaceFirst('@', '');
+                            controller.startDmPrivateCall(
+                              friendName: name,
+                              member: controller.spyMembers
+                                  .where((m) => m.username == id)
+                                  .firstOrNull,
+                            );
                             Navigator.of(context).pop();
                           },
                           style: OutlinedButton.styleFrom(
