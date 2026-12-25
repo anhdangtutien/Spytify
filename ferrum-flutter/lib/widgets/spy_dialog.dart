@@ -16,6 +16,7 @@ class SpyDialog extends StatelessWidget {
     this.width = 460,
     this.scrollable = true,
     this.dismissible = true,
+    this.onClose,
   });
 
   final SpyPalette palette;
@@ -30,6 +31,9 @@ class SpyDialog extends StatelessWidget {
 
   /// Tạm khóa nút đóng trong lúc đang lưu hoặc gửi.
   final bool dismissible;
+
+  /// Việc làm khi bấm đóng, cho hộp thoại không nằm trên một route riêng.
+  final VoidCallback? onClose;
 
   @override
   Widget build(BuildContext context) {
@@ -91,7 +95,7 @@ class SpyDialog extends StatelessWidget {
                     IconButton(
                       tooltip: 'Đóng',
                       onPressed: dismissible
-                          ? () => Navigator.of(context).pop()
+                          ? onClose ?? () => Navigator.of(context).pop()
                           : null,
                       color: p.textSecondary,
                       iconSize: 22,

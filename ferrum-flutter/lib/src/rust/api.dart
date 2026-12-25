@@ -265,6 +265,12 @@ Future<TrackItem> downloadTrackOffline({
 Future<ReleaseInfoDto> updaterCheckForUpdate() =>
     RustLib.instance.api.crateApiUpdaterCheckForUpdate();
 
+/// Tải bộ cài và kiểm tra mã SHA-256, trả về đường dẫn file đã tải.
+Future<String> updaterDownloadInstaller({required String installerUrl}) =>
+    RustLib.instance.api.crateApiUpdaterDownloadInstaller(
+      installerUrl: installerUrl,
+    );
+
 Future<ReleaseInfoDto> updaterRepairApp() =>
     RustLib.instance.api.crateApiUpdaterRepairApp();
 

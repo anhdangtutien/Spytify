@@ -39,7 +39,7 @@ flutter_rust_bridge::frb_generated_boilerplate!(
     default_rust_auto_opaque = RustAutoOpaqueMoi,
 );
 pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_VERSION: &str = "2.13.0";
-pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = -211073346;
+pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = 800134609;
 
 // Section: executor
 
@@ -3140,6 +3140,43 @@ fn wire__crate__api__updater_check_for_update_impl(
         },
     )
 }
+fn wire__crate__api__updater_download_installer_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_async::<flutter_rust_bridge::for_generated::SseCodec, _, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "updater_download_installer",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_installer_url = <String>::sse_decode(&mut deserializer);
+            deserializer.end();
+            move |context| async move {
+                transform_result_sse::<_, String>(
+                    (move || async move {
+                        let output_ok =
+                            crate::api::updater_download_installer(api_installer_url).await?;
+                        std::result::Result::Ok(output_ok)
+                    })()
+                    .await,
+                )
+            }
+        },
+    )
+}
 fn wire__crate__api__updater_repair_app_impl(
     port_: flutter_rust_bridge::for_generated::MessagePort,
     ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
@@ -3902,6 +3939,7 @@ impl SseDecode for crate::updater::ReleaseInfoDto {
         let mut var_latestVersion = <String>::sse_decode(deserializer);
         let mut var_currentVersion = <String>::sse_decode(deserializer);
         let mut var_hasUpdate = <bool>::sse_decode(deserializer);
+        let mut var_mandatory = <bool>::sse_decode(deserializer);
         let mut var_notes = <String>::sse_decode(deserializer);
         let mut var_installerUrl = <Option<String>>::sse_decode(deserializer);
         let mut var_releaseUrl = <String>::sse_decode(deserializer);
@@ -3910,6 +3948,7 @@ impl SseDecode for crate::updater::ReleaseInfoDto {
             latest_version: var_latestVersion,
             current_version: var_currentVersion,
             has_update: var_hasUpdate,
+            mandatory: var_mandatory,
             notes: var_notes,
             installer_url: var_installerUrl,
             release_url: var_releaseUrl,
@@ -4209,8 +4248,9 @@ fn pde_ffi_dispatcher_primary_impl(
         85 => wire__crate__api__totp_generate_secret_impl(port, ptr, rust_vec_len, data_len),
         86 => wire__crate__api__totp_verify_code_impl(port, ptr, rust_vec_len, data_len),
         87 => wire__crate__api__updater_check_for_update_impl(port, ptr, rust_vec_len, data_len),
-        88 => wire__crate__api__updater_repair_app_impl(port, ptr, rust_vec_len, data_len),
-        89 => wire__crate__api__validate_spytify_token_impl(port, ptr, rust_vec_len, data_len),
+        88 => wire__crate__api__updater_download_installer_impl(port, ptr, rust_vec_len, data_len),
+        89 => wire__crate__api__updater_repair_app_impl(port, ptr, rust_vec_len, data_len),
+        90 => wire__crate__api__validate_spytify_token_impl(port, ptr, rust_vec_len, data_len),
         _ => unreachable!(),
     }
 }
@@ -4720,6 +4760,7 @@ impl flutter_rust_bridge::IntoDart for crate::updater::ReleaseInfoDto {
             self.latest_version.into_into_dart().into_dart(),
             self.current_version.into_into_dart().into_dart(),
             self.has_update.into_into_dart().into_dart(),
+            self.mandatory.into_into_dart().into_dart(),
             self.notes.into_into_dart().into_dart(),
             self.installer_url.into_into_dart().into_dart(),
             self.release_url.into_into_dart().into_dart(),
@@ -5414,6 +5455,7 @@ impl SseEncode for crate::updater::ReleaseInfoDto {
         <String>::sse_encode(self.latest_version, serializer);
         <String>::sse_encode(self.current_version, serializer);
         <bool>::sse_encode(self.has_update, serializer);
+        <bool>::sse_encode(self.mandatory, serializer);
         <String>::sse_encode(self.notes, serializer);
         <Option<String>>::sse_encode(self.installer_url, serializer);
         <String>::sse_encode(self.release_url, serializer);

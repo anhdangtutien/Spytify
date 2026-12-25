@@ -365,6 +365,19 @@ class FerrumController extends ChangeNotifier {
   List<TrackItem> selectedAlbumTracks = [];
   final Map<String, List<TrackItem>> _mockAlbumTracks = {};
   ReleaseInfoDto? updateInfo;
+  bool updateInstalling = false;
+  String? updateError;
+  bool _updateDismissed = false;
+  Timer? _updateTimer;
+
+  /// Chỉ khóa trên Windows, nơi app tự cài được bản mới.
+  bool get updateRequired =>
+      Platform.isWindows &&
+      (updateInfo?.mandatory ?? false) &&
+      updateInfo?.installerUrl != null;
+
+  bool get updatePromptVisible =>
+      (updateInfo?.hasUpdate ?? false) && (updateRequired || !_updateDismissed);
   bool updateChecking = false;
 
   // Chặng 5: Cloud Auth (DPAPI), SpyJam & Christmas snow
@@ -3163,7 +3176,57 @@ class FerrumController extends ChangeNotifier {
     }
   }
 
+  /// Hỏi bản mới khi mở app, rồi vài giờ một lần cho máy để app chạy cả ngày.
+  void startUpdateChecks() {
+    if (!rustReady) return;
+    unawaited(_checkForUpdateQuietly());
+    _updateTimer ??= Timer.periodic(
+      const Duration(hours: 4),
+      (_) => _checkForUpdateQuietly(),
+    );
+  }
+
+  /// Không có mạng thì im lặng, lần sau hỏi lại.
+  Future<void> _checkForUpdateQuietly() async {
+    if (updateInstalling) return;
+    try {
+      final info = await rust.updaterCheckForUpdate();
+      if (info.latestVersion != updateInfo?.latestVersion) {
+        _updateDismissed = false;
+      }
+      updateInfo = info;
+      notifyListeners();
+    } catch (_) {}
+  }
+
+  void dismissUpdate() {
+    _updateDismissed = true;
+    updateError = null;
+    notifyListeners();
+  }
+
+  /// Tải bộ cài đã đối chiếu mã, mở nó rồi thoát để bộ cài thay được file.
+  Future<void> installUpdate() async {
+    final url = updateInfo?.installerUrl;
+    if (url == null || updateInstalling) return;
+    updateInstalling = true;
+    updateError = null;
+    notifyListeners();
+    try {
+      final path = await rust.updaterDownloadInstaller(installerUrl: url);
+      await Process.start(path, const [], mode: ProcessStartMode.detached);
+      // Bỏ chế độ ẩn xuống khay để nút đóng thật sự thoát app.
+      await Win32Bridge.setMinimizeToTray(false);
+      await Win32Bridge.closeWindow();
+    } catch (e) {
+      updateError = '$e';
+      updateInstalling = false;
+      notifyListeners();
+    }
+  }
+
   Future<void> checkForUpdate({bool forceRepair = false}) async {
+    _updateDismissed = false;
     updateChecking = true;
     notifyListeners();
     if (!rustReady) {
@@ -3172,6 +3235,7 @@ class FerrumController extends ChangeNotifier {
         latestVersion: kSpytifyBuildVersion,
         currentVersion: coreInfo?.version ?? kSpytifyBuildVersion,
         hasUpdate: false,
+        mandatory: false,
         notes: '',
         releaseUrl: 'https://github.com/anhdangtutien/Spytify/releases',
       );
@@ -8168,6 +8232,7 @@ class FerrumController extends ChangeNotifier {
     _botShareIdleTimer?.cancel();
     _presenceService.dispose();
     voiceRoom.dispose();
+    _updateTimer?.cancel();
     if (rustReady) {
       unawaited(VoiceSoundService.stopRingtone());
     }
