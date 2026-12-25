@@ -19,13 +19,14 @@ class SpyPopoverItem<T> {
 
 /// Shows a smooth anchored popover dialog aligned relative to [anchorContext].
 /// Supports opening upward (e.g. composer `+` menu) or downward (e.g. top-bar
-/// language switcher) with crisp scale + fade + slide animation.
+/// language switcher), or to the right of the anchor with [beside], with crisp scale + fade + slide animation.
 Future<T?> showSpyAnchoredPopover<T>({
   required BuildContext anchorContext,
   required SpyPalette palette,
   required List<SpyPopoverItem<T>> items,
   bool openUpward = false,
   bool alignRight = false,
+  bool beside = false,
   double minWidth = 200,
   double offsetY = 6,
 }) {
@@ -38,13 +39,25 @@ Future<T?> showSpyAnchoredPopover<T>({
 
   final estHeight = items.length * 40.0 + 14.0;
   final double top = openUpward
-      ? (anchorRect.top - estHeight - offsetY).clamp(8.0, screenSize.height - estHeight - 8.0)
-      : (anchorRect.bottom + offsetY).clamp(8.0, screenSize.height - estHeight - 8.0);
+      ? (anchorRect.top - estHeight - offsetY).clamp(
+          8.0,
+          screenSize.height - estHeight - 8.0,
+        )
+      : (beside ? anchorRect.top : anchorRect.bottom + offsetY).clamp(
+          8.0,
+          screenSize.height - estHeight - 8.0,
+        );
   final double? left = alignRight
       ? null
-      : anchorRect.left.clamp(8.0, (screenSize.width - minWidth - 8.0).clamp(8.0, double.infinity));
+      : (beside ? anchorRect.right + 22 : anchorRect.left).clamp(
+          8.0,
+          (screenSize.width - minWidth - 8.0).clamp(8.0, double.infinity),
+        );
   final double? right = alignRight
-      ? (screenSize.width - anchorRect.right).clamp(8.0, (screenSize.width - minWidth - 8.0).clamp(8.0, double.infinity))
+      ? (screenSize.width - anchorRect.right).clamp(
+          8.0,
+          (screenSize.width - minWidth - 8.0).clamp(8.0, double.infinity),
+        )
       : null;
 
   final alignment = openUpward
@@ -75,7 +88,9 @@ Future<T?> showSpyAnchoredPopover<T>({
                   border: Border.all(color: palette.borderStrong),
                   boxShadow: [
                     BoxShadow(
-                      color: Colors.black.withValues(alpha: palette.isLight ? 0.14 : 0.48),
+                      color: Colors.black.withValues(
+                        alpha: palette.isLight ? 0.14 : 0.48,
+                      ),
                       blurRadius: 28,
                       offset: const Offset(0, 12),
                     ),
@@ -184,7 +199,9 @@ class _PopoverItemRowState<T> extends State<_PopoverItemRow<T>> {
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
                     fontSize: 12.5,
-                    fontWeight: item.selected ? FontWeight.w700 : FontWeight.w600,
+                    fontWeight: item.selected
+                        ? FontWeight.w700
+                        : FontWeight.w600,
                     color: item.selected
                         ? p.accent
                         : (active ? p.textPrimary : p.textSecondary),

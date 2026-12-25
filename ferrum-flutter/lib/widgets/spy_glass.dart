@@ -4,12 +4,15 @@ import 'package:material_ui/material_ui.dart';
 import 'package:spytify_ferrum/theme/spytify_theme.dart';
 
 /// Làm mờ phần nền phía sau một thanh hoặc bảng, không thêm màu hay viền.
+///
+/// Các tấm kính không chồng lên nhau trong cùng [BackdropGroup] dùng chung một
+/// lần chụp nền, đỡ tốn GPU khi sóng nền chuyển động liên tục.
 class SpyGlassBlur extends StatelessWidget {
   const SpyGlassBlur({
     super.key,
     required this.enabled,
     required this.child,
-    this.sigma = 20,
+    this.sigma = 22,
     this.borderRadius = BorderRadius.zero,
   });
 
@@ -23,7 +26,7 @@ class SpyGlassBlur extends StatelessWidget {
     if (!enabled) return child;
     return ClipRRect(
       borderRadius: borderRadius,
-      child: BackdropFilter(
+      child: BackdropFilter.grouped(
         filter: ui.ImageFilter.blur(sigmaX: sigma, sigmaY: sigma),
         child: child,
       ),
@@ -79,7 +82,6 @@ class SpyGlass extends StatelessWidget {
       ),
       child: SpyGlassBlur(
         enabled: blurEnabled,
-        sigma: 22,
         borderRadius: outer,
         child: DecoratedBox(
           decoration: BoxDecoration(

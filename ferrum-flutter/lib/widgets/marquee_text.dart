@@ -99,12 +99,14 @@ class _MarqueeTextState extends State<MarqueeText>
 
   @override
   Widget build(BuildContext context) {
+    // Đo bằng đúng font sẽ vẽ, nếu không chiều cao lệch và chữ bị cắt chân.
+    final style = DefaultTextStyle.of(context).style.merge(widget.style);
     final textDirection = Directionality.of(context);
     final textScaler = MediaQuery.textScalerOf(context);
     return LayoutBuilder(
       builder: (context, constraints) {
         final painter = TextPainter(
-          text: TextSpan(text: widget.text, style: widget.style),
+          text: TextSpan(text: widget.text, style: style),
           maxLines: 1,
           textDirection: textDirection,
           textScaler: textScaler,
@@ -122,7 +124,7 @@ class _MarqueeTextState extends State<MarqueeText>
           });
           return Text(
             widget.text,
-            style: widget.style,
+            style: style,
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
           );
@@ -130,14 +132,10 @@ class _MarqueeTextState extends State<MarqueeText>
 
         final cycleWidth = textWidth + widget.gap;
         final key =
-            '${widget.text}|${widget.style.fontSize}|${widget.style.fontWeight}|$cycleWidth';
+            '${widget.text}|${style.fontSize}|${style.fontWeight}|$cycleWidth';
         WidgetsBinding.instance.addPostFrameCallback((_) {
           if (!mounted) return;
-          _syncAnimation(
-            overflows: true,
-            cycleWidth: cycleWidth,
-            key: key,
-          );
+          _syncAnimation(overflows: true, cycleWidth: cycleWidth, key: key);
         });
 
         final lineHeight = painter.height;
@@ -151,21 +149,15 @@ class _MarqueeTextState extends State<MarqueeText>
                 final dx = -_controller.value * cycleWidth;
                 return Stack(
                   clipBehavior: Clip.none,
-                  children: [
-                    Positioned(
-                      left: dx,
-                      top: 0,
-                      child: child!,
-                    ),
-                  ],
+                  children: [Positioned(left: dx, top: 0, child: child!)],
                 );
               },
               child: Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  Text(widget.text, style: widget.style, maxLines: 1),
+                  Text(widget.text, style: style, maxLines: 1),
                   SizedBox(width: widget.gap),
-                  Text(widget.text, style: widget.style, maxLines: 1),
+                  Text(widget.text, style: style, maxLines: 1),
                 ],
               ),
             ),

@@ -9,11 +9,12 @@ import 'package:spytify_ferrum/l10n/app_strings.dart';
 import 'package:spytify_ferrum/platform/win32_bridge.dart';
 import 'package:spytify_ferrum/state/ferrum_controller.dart';
 import 'package:spytify_ferrum/theme/spytify_theme.dart';
-import 'package:spytify_ferrum/widgets/spy_glass.dart';
 import 'package:spytify_ferrum/widgets/animated_popover.dart';
 import 'package:spytify_ferrum/widgets/auth_modal.dart';
 import 'package:spytify_ferrum/widgets/hover_impact.dart';
 import 'package:spytify_ferrum/widgets/remote_modal.dart';
+import 'package:spytify_ferrum/widgets/shell_metrics.dart';
+import 'package:spytify_ferrum/widgets/spy_glass.dart';
 import 'package:spytify_ferrum/widgets/spy_icon.dart';
 
 class SpyTopBar extends StatefulWidget {
@@ -34,15 +35,11 @@ class _SpyTopBarState extends State<SpyTopBar> {
   List<String> _remoteSuggestions = [];
   int _highlightedSuggestIdx = -1;
   bool _maximized = false;
-  bool _searchExpanded = false;
-  NavSection _lastSection = NavSection.home;
 
   @override
   void initState() {
     super.initState();
-    _lastSection = widget.controller.section;
-    _searchExpanded = _lastSection == NavSection.search;
-    widget.controller.addListener(_onControllerChanged);
+    HardwareKeyboard.instance.addHandler(_handleShortcut);
     _searchFocus.addListener(_onFocusChanged);
     _searchFocus.onKeyEvent = _handleSearchKeyEvent;
     Win32Bridge.isWindowMaximized().then((value) {
@@ -52,13 +49,21 @@ class _SpyTopBarState extends State<SpyTopBar> {
     });
   }
 
-  void _onControllerChanged() {
-    final section = widget.controller.section;
-    if (section == _lastSection) return;
-    _lastSection = section;
-    if (mounted) {
-      setState(() => _searchExpanded = section == NavSection.search);
+  /// Ctrl K đưa con trỏ vào ô tìm kiếm từ bất kỳ trang nào.
+  bool _handleShortcut(KeyEvent event) {
+    if (event is! KeyDownEvent ||
+        event.logicalKey != LogicalKeyboardKey.keyK ||
+        !HardwareKeyboard.instance.isControlPressed ||
+        !mounted ||
+        !(ModalRoute.of(context)?.isCurrent ?? true)) {
+      return false;
     }
+    _searchFocus.requestFocus();
+    _searchCtrl.selection = TextSelection(
+      baseOffset: 0,
+      extentOffset: _searchCtrl.text.length,
+    );
+    return true;
   }
 
   void _onFocusChanged() {
@@ -232,11 +237,11 @@ class _SpyTopBarState extends State<SpyTopBar> {
       return const SizedBox.shrink();
     }
     return Positioned(
-      width: 480,
+      width: 420,
       child: CompositedTransformFollower(
         link: _searchLayerLink,
         showWhenUnlinked: false,
-        offset: const Offset(0, 38),
+        offset: const Offset(0, ShellMetrics.topBarHeight + 8),
         child: Material(
           color: Colors.transparent,
           child: Container(
@@ -406,19 +411,10 @@ class _SpyTopBarState extends State<SpyTopBar> {
   }
 
   @override
-  void didUpdateWidget(covariant SpyTopBar oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (oldWidget.controller != widget.controller) {
-      oldWidget.controller.removeListener(_onControllerChanged);
-      widget.controller.addListener(_onControllerChanged);
-    }
-  }
-
-  @override
   void dispose() {
     _suggestDebounce?.cancel();
     _removeSuggestOverlay();
-    widget.controller.removeListener(_onControllerChanged);
+    HardwareKeyboard.instance.removeHandler(_handleShortcut);
     _searchFocus.removeListener(_onFocusChanged);
     _searchFocus.dispose();
     _searchCtrl.dispose();
@@ -433,20 +429,18 @@ class _SpyTopBarState extends State<SpyTopBar> {
   }
 
   void _openSearch() {
-    setState(() => _searchExpanded = true);
     widget.controller.setSection(NavSection.search);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) _searchFocus.requestFocus();
     });
   }
 
-  void _collapseSearch() {
+  void _clearSearch() {
     _suggestDebounce?.cancel();
     _removeSuggestOverlay();
     _remoteSuggestions = [];
     _searchCtrl.clear();
     _searchFocus.unfocus();
-    setState(() => _searchExpanded = false);
     final c = widget.controller;
     if (c.section == NavSection.search) {
       c.search('');
@@ -493,367 +487,300 @@ class _SpyTopBarState extends State<SpyTopBar> {
     final initial = sess.authenticated && sess.displayName.trim().isNotEmpty
         ? sess.displayName.trim()[0].toUpperCase()
         : 'S';
-    final expanded = _searchExpanded || _searchFocus.hasFocus;
     if (!_searchFocus.hasFocus && _searchCtrl.text != c.searchQuery) {
       _searchCtrl.text = c.searchQuery;
     }
 
-    final bar = Container(
-      height: 48,
-      padding: const EdgeInsets.symmetric(horizontal: 12),
-      decoration: BoxDecoration(
-        color: p.chrome,
-        border: Border(bottom: BorderSide(color: p.border)),
-      ),
-      child: Row(
-        children: [
-          // Left: menu + back / forward
-          SizedBox(
-            width: 32,
-            height: 32,
-            child: PopupMenuButton<String>(
-              tooltip: 'Menu Spytify',
-              padding: EdgeInsets.zero,
-              iconSize: 16,
-              color: p.dialogSurface,
-              surfaceTintColor: Colors.transparent,
-              elevation: 16,
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(14),
-                side: BorderSide(color: p.borderStrong),
-              ),
-              onSelected: _handleMenu,
-              icon: SpyIcon('ellipsis', size: 16, color: p.textSecondary),
-              itemBuilder: (context) => [
-                _menuItem(p, 'home', 'audio-lines', strings.homeNav),
-                _menuItem(p, 'search', 'search', strings.search),
-                _menuItem(p, 'spyjam', 'spytify_mark', strings.spyjam),
-                PopupMenuItem<String>(
-                  enabled: false,
-                  height: 9,
-                  padding: const EdgeInsets.symmetric(horizontal: 10),
-                  child: Divider(height: 1, color: p.border),
-                ),
-                _menuItem(p, 'albums', 'layers', strings.myAlbums),
-                _menuItem(p, 'local', 'hard-drive', strings.localMusic),
-                _menuItem(p, 'favorites', 'heart', strings.favorites),
-                PopupMenuItem<String>(
-                  enabled: false,
-                  height: 9,
-                  padding: const EdgeInsets.symmetric(horizontal: 10),
-                  child: Divider(height: 1, color: p.border),
-                ),
-                _menuItem(p, 'settings', 'settings', strings.settings),
-                _menuItem(p, 'theme', 'palette', 'Đổi nhanh giao diện'),
-                _menuItem(
-                  p,
-                  'language',
-                  'globe',
-                  c.locale == 'vi' ? 'English (en)' : 'Tiếng Việt (vi)',
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(width: 6),
-          _TopCircleButton(
-            palette: p,
-            tooltip: 'Quay lại',
-            icon: 'chevron-left',
-            size: 28,
-            iconSize: 16,
-            idleBackground: p.isLight
-                ? const Color(0x0D000000)
-                : const Color(0x0DFFFFFF),
-            enabled: c.canGoBack,
-            onTap: c.goBack,
-          ),
-          const SizedBox(width: 4),
-          _TopCircleButton(
-            palette: p,
-            tooltip: 'Tiến lên',
-            icon: 'chevron-right',
-            size: 28,
-            iconSize: 16,
-            idleBackground: p.isLight
-                ? const Color(0x0D000000)
-                : const Color(0x0DFFFFFF),
-            enabled: c.canGoForward,
-            onTap: c.goForward,
-          ),
-          Expanded(
-            child: Stack(
-              fit: StackFit.expand,
-              children: [
-                Positioned.fill(
-                  child: GestureDetector(
-                    behavior: HitTestBehavior.translucent,
-                    onPanStart: (_) => Win32Bridge.dragWindow(),
-                    onDoubleTap: _toggleMaximize,
-                  ),
-                ),
-                Positioned(
-                  left: MediaQuery.sizeOf(context).width / 2 - 420,
-                  top: 0,
-                  bottom: 0,
-                  child: Align(
-                    alignment: Alignment.centerLeft,
-                    child: ConstrainedBox(
-                      constraints: const BoxConstraints(maxWidth: 540),
-                      child: Padding(
-                        padding: const EdgeInsets.symmetric(horizontal: 8),
-                        child: Row(
-                          mainAxisSize: expanded
-                              ? MainAxisSize.max
-                              : MainAxisSize.min,
-                          children: [
-                            _TopCircleButton(
-                              palette: p,
-                              tooltip: 'Trang chủ Spytify',
-                              icon: 'home',
-                              iconSize: 16,
-                              selected: c.section == NavSection.home,
-                              idleBackground: p.isLight
-                                  ? p.surfaceElevated
-                                  : const Color(0xFF1F1F26),
-                              onTap: () => c.setSection(NavSection.home),
-                            ),
-                            const SizedBox(width: 8),
-                            if (expanded)
-                              Expanded(
-                                child: _buildSearchPill(context, p, strings),
-                              )
-                            else
-                              _TopCircleButton(
-                                palette: p,
-                                tooltip: 'Tìm kiếm (Bấm để mở)',
-                                icon: 'search',
-                                iconSize: 15,
-                                idleBackground: p.isLight
-                                    ? p.surfaceElevated
-                                    : const Color(0xFF1F1F26),
-                                onTap: _openSearch,
-                              ),
-                          ],
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(width: 6),
-          // Right: remote / language / profile
-          SpyHoverImpact(
-            scale: 1.05,
-            glowColor: c.remoteRunning
-                ? const Color(0xFF10B981)
-                : p.textMuted,
-            glowAlpha: c.remoteRunning ? 0.24 : 0.14,
-            glowBlur: 12,
-            borderRadius: BorderRadius.circular(999),
-            child: InkWell(
-              onTap: () => showRemoteModal(context, c),
-              borderRadius: BorderRadius.circular(999),
-              child: Container(
-                height: 32,
-                padding: const EdgeInsets.symmetric(horizontal: 12),
-                decoration: BoxDecoration(
-                  color: p.isLight
-                      ? const Color(0x14000000)
-                      : const Color(0x17FFFFFF),
-                  borderRadius: BorderRadius.circular(999),
-                  border: Border.all(
-                    color: p.isLight
-                        ? const Color(0x1F000000)
-                        : const Color(0x1AFFFFFF),
-                  ),
-                ),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    _RemoteStatusDot(
-                      online: c.remoteRunning,
-                      offlineColor: p.textMuted,
-                    ),
-                    const SizedBox(width: 6),
-                    Text(
-                      'Remote',
-                      style: TextStyle(
-                        fontSize: 11,
-                        fontWeight: FontWeight.w600,
-                        color: p.textSecondary,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          ),
-          const SizedBox(width: 4),
-          Builder(
-            builder: (langCtx) => SpyHoverImpact(
-              scale: 1.08,
-              glowColor: p.accent,
-              glowAlpha: 0.25,
-              glowBlur: 12,
-              circle: true,
-              child: Tooltip(
-                message: 'Chọn ngôn ngữ',
-                child: InkWell(
-                  customBorder: const CircleBorder(),
-                  onTap: () async {
-                    final selected = await showSpyAnchoredPopover<String>(
-                      anchorContext: langCtx,
-                      palette: p,
-                      alignRight: true,
-                      minWidth: 196,
-                      items: [
-                        SpyPopoverItem<String>(
-                          value: 'vi',
-                          label: 'Tiếng Việt (VN)',
-                          selected: c.locale == 'vi',
-                          leading: Container(
-                            width: 24,
-                            height: 18,
-                            alignment: Alignment.center,
-                            decoration: BoxDecoration(
-                              color: c.locale == 'vi'
-                                  ? p.accent.withValues(alpha: 0.16)
-                                  : p.surfaceElevated,
-                              borderRadius: BorderRadius.circular(4),
-                            ),
-                            child: Text(
-                              'VN',
-                              style: TextStyle(
-                                fontSize: 10,
-                                fontWeight: FontWeight.w800,
-                                color: c.locale == 'vi'
-                                    ? p.accent
-                                    : p.textSecondary,
-                              ),
-                            ),
-                          ),
-                        ),
-                        SpyPopoverItem<String>(
-                          value: 'en',
-                          label: 'English (US)',
-                          selected: c.locale == 'en',
-                          leading: Container(
-                            width: 24,
-                            height: 18,
-                            alignment: Alignment.center,
-                            decoration: BoxDecoration(
-                              color: c.locale == 'en'
-                                  ? p.accent.withValues(alpha: 0.16)
-                                  : p.surfaceElevated,
-                              borderRadius: BorderRadius.circular(4),
-                            ),
-                            child: Text(
-                              'US',
-                              style: TextStyle(
-                                fontSize: 10,
-                                fontWeight: FontWeight.w800,
-                                color: c.locale == 'en'
-                                    ? p.accent
-                                    : p.textSecondary,
-                              ),
-                            ),
-                          ),
-                        ),
-                      ],
-                    );
-                    if (selected != null) c.setLocale(selected);
-                  },
-                  child: Container(
-                    width: 32,
-                    height: 32,
-                    decoration: BoxDecoration(
-                      shape: BoxShape.circle,
-                      color: p.isLight
-                          ? const Color(0x0D000000)
-                          : const Color(0x0DFFFFFF),
-                      border: Border.all(color: p.border),
-                    ),
-                    alignment: Alignment.center,
-                    child: SpyIcon('globe', size: 15, color: p.textSecondary),
-                  ),
-                ),
-              ),
-            ),
-          ),
-          const SizedBox(width: 4),
-          SpyHoverImpact(
-            scale: 1.08,
-            glowColor: p.accent,
-            glowAlpha: 0.30,
-            glowBlur: 14,
-            circle: true,
-            child: InkWell(
-              onTap: () {
-                if (!sess.authenticated) {
-                  showAuthModal(context, c);
-                } else {
-                  c.setSection(NavSection.settings);
-                }
-              },
-              borderRadius: BorderRadius.circular(999),
-              child: Tooltip(
-                message: sess.authenticated
-                    ? sess.displayName
-                    : 'Đăng nhập Spytify Cloud',
-                child: Container(
-                  width: 32,
-                  height: 32,
-                  decoration: BoxDecoration(
-                    shape: BoxShape.circle,
-                    color: p.surfaceElevated,
-                    border: Border.all(color: p.borderStrong),
-                  ),
-                  clipBehavior: Clip.antiAlias,
-                  alignment: Alignment.center,
-                  child: _buildTopBarAvatar(c, p, sess, initial),
-                ),
-              ),
-            ),
-          ),
-          const SizedBox(width: 8),
-          _WindowControlButton(
-            palette: p,
-            tooltip: 'Thu nhỏ xuống khay (chạy nền)',
-            icon: 'minus',
-            iconSize: 14,
-            onTap: Win32Bridge.hideToTray,
-          ),
-          _WindowControlButton(
-            palette: p,
-            tooltip: _maximized ? 'Khôi phục cửa sổ' : 'Phóng to',
-            icon: _maximized ? 'copy' : 'square',
-            iconSize: _maximized ? 12 : 12,
-            rotation: _maximized ? 3.14159 : 0,
-            onTap: _toggleMaximize,
-          ),
-          _WindowControlButton(
-            palette: p,
-            tooltip: c.minimizeToTray ? 'Thu xuống nền' : 'Đóng ứng dụng',
-            icon: 'close',
-            iconSize: 16,
-            danger: true,
-            onTap: () => c.minimizeToTray
-                ? Win32Bridge.hideToTray()
-                : Win32Bridge.closeWindow(),
-          ),
-        ],
-      ),
+    Widget capsule(List<Widget> children) => _TopCapsule(
+      controller: c,
+      child: Row(mainAxisSize: MainAxisSize.min, children: children),
     );
-    final draggableBar = GestureDetector(
+
+    return GestureDetector(
       behavior: HitTestBehavior.translucent,
       onPanStart: (_) => Win32Bridge.dragWindow(),
-      child: bar,
-    );
-    return SpyGlassBlur(
-      enabled: p.isGlass && !c.profile.lowPowerEffects,
-      child: draggableBar,
+      onDoubleTap: _toggleMaximize,
+      child: Padding(
+        padding: const EdgeInsets.only(
+          top: ShellMetrics.margin,
+          right: ShellMetrics.margin,
+          bottom: 12,
+        ),
+        child: SizedBox(
+          height: ShellMetrics.topBarHeight,
+          child: Row(
+            children: [
+              capsule([
+                SizedBox(
+                  width: 36,
+                  height: 36,
+                  child: PopupMenuButton<String>(
+                    tooltip: 'Menu Spytify',
+                    padding: EdgeInsets.zero,
+                    iconSize: 18,
+                    color: p.dialogSurface,
+                    surfaceTintColor: Colors.transparent,
+                    elevation: 16,
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(14),
+                      side: BorderSide(color: p.borderStrong),
+                    ),
+                    onSelected: _handleMenu,
+                    icon: SpyIcon('ellipsis', size: 18, color: p.textPrimary),
+                    itemBuilder: (context) => [
+                      _menuItem(p, 'home', 'audio-lines', strings.homeNav),
+                      _menuItem(p, 'search', 'search', strings.search),
+                      _menuItem(p, 'spyjam', 'spytify_mark', strings.spyjam),
+                      PopupMenuItem<String>(
+                        enabled: false,
+                        height: 9,
+                        padding: const EdgeInsets.symmetric(horizontal: 10),
+                        child: Divider(height: 1, color: p.border),
+                      ),
+                      _menuItem(p, 'albums', 'layers', strings.myAlbums),
+                      _menuItem(p, 'local', 'hard-drive', strings.localMusic),
+                      _menuItem(p, 'favorites', 'heart', strings.favorites),
+                      PopupMenuItem<String>(
+                        enabled: false,
+                        height: 9,
+                        padding: const EdgeInsets.symmetric(horizontal: 10),
+                        child: Divider(height: 1, color: p.border),
+                      ),
+                      _menuItem(p, 'settings', 'settings', strings.settings),
+                      _menuItem(p, 'theme', 'palette', 'Đổi nhanh giao diện'),
+                      _menuItem(
+                        p,
+                        'language',
+                        'globe',
+                        c.locale == 'vi' ? 'English (en)' : 'Tiếng Việt (vi)',
+                      ),
+                    ],
+                  ),
+                ),
+                _TopCircleButton(
+                  palette: p,
+                  tooltip: 'Quay lại',
+                  icon: 'chevron-left',
+                  size: 36,
+                  iconSize: 18,
+                  enabled: c.canGoBack,
+                  onTap: c.goBack,
+                ),
+                _TopCircleButton(
+                  palette: p,
+                  tooltip: 'Tiến lên',
+                  icon: 'chevron-right',
+                  size: 36,
+                  iconSize: 18,
+                  enabled: c.canGoForward,
+                  onTap: c.goForward,
+                ),
+              ]),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Align(
+                  alignment: Alignment.centerLeft,
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 420),
+                    child: _buildSearchField(p, strings),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 12),
+              capsule([
+                SpyHoverImpact(
+                  scale: 1.05,
+                  glowColor: c.remoteRunning
+                      ? const Color(0xFF10B981)
+                      : p.textMuted,
+                  glowAlpha: c.remoteRunning ? 0.24 : 0.14,
+                  glowBlur: 12,
+                  borderRadius: BorderRadius.circular(999),
+                  child: InkWell(
+                    onTap: () => showRemoteModal(context, c),
+                    borderRadius: BorderRadius.circular(999),
+                    child: Container(
+                      height: 36,
+                      padding: const EdgeInsets.symmetric(horizontal: 12),
+                      alignment: Alignment.center,
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          _RemoteStatusDot(
+                            online: c.remoteRunning,
+                            offlineColor: p.textMuted,
+                          ),
+                          const SizedBox(width: 6),
+                          Text(
+                            'Remote',
+                            style: TextStyle(
+                              fontSize: 14,
+                              fontWeight: FontWeight.w600,
+                              color: p.textPrimary,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 4),
+                Builder(
+                  builder: (langCtx) => SpyHoverImpact(
+                    scale: 1.08,
+                    glowColor: p.accent,
+                    glowAlpha: 0.25,
+                    glowBlur: 12,
+                    circle: true,
+                    child: Tooltip(
+                      message: 'Chọn ngôn ngữ',
+                      child: InkWell(
+                        customBorder: const CircleBorder(),
+                        onTap: () async {
+                          final selected = await showSpyAnchoredPopover<String>(
+                            anchorContext: langCtx,
+                            palette: p,
+                            alignRight: true,
+                            minWidth: 196,
+                            items: [
+                              SpyPopoverItem<String>(
+                                value: 'vi',
+                                label: 'Tiếng Việt (VN)',
+                                selected: c.locale == 'vi',
+                                leading: Container(
+                                  width: 24,
+                                  height: 18,
+                                  alignment: Alignment.center,
+                                  decoration: BoxDecoration(
+                                    color: c.locale == 'vi'
+                                        ? p.accent.withValues(alpha: 0.16)
+                                        : p.surfaceElevated,
+                                    borderRadius: BorderRadius.circular(4),
+                                  ),
+                                  child: Text(
+                                    'VN',
+                                    style: TextStyle(
+                                      fontSize: 10,
+                                      fontWeight: FontWeight.w800,
+                                      color: c.locale == 'vi'
+                                          ? p.accent
+                                          : p.textSecondary,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                              SpyPopoverItem<String>(
+                                value: 'en',
+                                label: 'English (US)',
+                                selected: c.locale == 'en',
+                                leading: Container(
+                                  width: 24,
+                                  height: 18,
+                                  alignment: Alignment.center,
+                                  decoration: BoxDecoration(
+                                    color: c.locale == 'en'
+                                        ? p.accent.withValues(alpha: 0.16)
+                                        : p.surfaceElevated,
+                                    borderRadius: BorderRadius.circular(4),
+                                  ),
+                                  child: Text(
+                                    'US',
+                                    style: TextStyle(
+                                      fontSize: 10,
+                                      fontWeight: FontWeight.w800,
+                                      color: c.locale == 'en'
+                                          ? p.accent
+                                          : p.textSecondary,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ],
+                          );
+                          if (selected != null) c.setLocale(selected);
+                        },
+                        child: Container(
+                          width: 36,
+                          height: 36,
+                          alignment: Alignment.center,
+                          child: SpyIcon(
+                            'globe',
+                            size: 18,
+                            color: p.textPrimary,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 4),
+                SpyHoverImpact(
+                  scale: 1.08,
+                  glowColor: p.accent,
+                  glowAlpha: 0.30,
+                  glowBlur: 14,
+                  circle: true,
+                  child: InkWell(
+                    onTap: () {
+                      if (!sess.authenticated) {
+                        showAuthModal(context, c);
+                      } else {
+                        c.setSection(NavSection.settings);
+                      }
+                    },
+                    borderRadius: BorderRadius.circular(999),
+                    child: Tooltip(
+                      message: sess.authenticated
+                          ? sess.displayName
+                          : 'Đăng nhập Spytify Cloud',
+                      child: Container(
+                        width: 32,
+                        height: 32,
+                        decoration: BoxDecoration(
+                          shape: BoxShape.circle,
+                          color: p.surfaceElevated,
+                          border: Border.all(color: p.borderStrong),
+                        ),
+                        clipBehavior: Clip.antiAlias,
+                        alignment: Alignment.center,
+                        child: _buildTopBarAvatar(c, p, sess, initial),
+                      ),
+                    ),
+                  ),
+                ),
+              ]),
+              const SizedBox(width: 12),
+              capsule([
+                _WindowControlButton(
+                  palette: p,
+                  tooltip: 'Thu nhỏ xuống khay (chạy nền)',
+                  icon: 'minus',
+                  iconSize: 14,
+                  onTap: Win32Bridge.hideToTray,
+                ),
+                _WindowControlButton(
+                  palette: p,
+                  tooltip: _maximized ? 'Khôi phục cửa sổ' : 'Phóng to',
+                  icon: _maximized ? 'copy' : 'square',
+                  iconSize: _maximized ? 12 : 12,
+                  rotation: _maximized ? 3.14159 : 0,
+                  onTap: _toggleMaximize,
+                ),
+                _WindowControlButton(
+                  palette: p,
+                  tooltip: c.minimizeToTray ? 'Thu xuống nền' : 'Đóng ứng dụng',
+                  icon: 'close',
+                  iconSize: 16,
+                  danger: true,
+                  onTap: () => c.minimizeToTray
+                      ? Win32Bridge.hideToTray()
+                      : Win32Bridge.closeWindow(),
+                ),
+              ]),
+            ],
+          ),
+        ),
+      ),
     );
   }
 
@@ -968,85 +895,84 @@ class _SpyTopBarState extends State<SpyTopBar> {
     );
   }
 
-  Widget _buildSearchPill(
-    BuildContext context,
-    SpyPalette p,
-    AppStrings strings,
-  ) {
+  Widget _buildSearchField(SpyPalette p, AppStrings strings) {
     return CompositedTransformTarget(
       link: _searchLayerLink,
-      child: Container(
-        key: const ValueKey('expanded-search'),
-        height: 32,
-        decoration: BoxDecoration(
-          color: p.isLight ? const Color(0xFFFFFFFF) : const Color(0xFF1F1F26),
-          borderRadius: BorderRadius.circular(999),
-          border: Border.all(
-            color: p.isLight ? p.border : const Color(0x1FFFFFFF),
+      child: _TopCapsule(
+        key: const ValueKey('topbar-search'),
+        controller: widget.controller,
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: _searchFocus.requestFocus,
+          // Chặn kéo cửa sổ khi người dùng bôi đen chữ trong ô.
+          onPanStart: (_) {},
+          child: Row(
+            children: [
+              const SizedBox(width: 12),
+              SpyIcon('search', size: 17, color: p.textPrimary),
+              const SizedBox(width: 12),
+              Expanded(
+                child: TextField(
+                  controller: _searchCtrl,
+                  focusNode: _searchFocus,
+                  onChanged: _onSearchTextChanged,
+                  onSubmitted: _submitSearch,
+                  style: TextStyle(fontSize: 15, color: p.textPrimary),
+                  decoration: InputDecoration(
+                    hintText: strings.searchHint,
+                    hintStyle: TextStyle(fontSize: 15, color: p.textMuted),
+                    border: InputBorder.none,
+                    isDense: true,
+                    contentPadding: EdgeInsets.zero,
+                  ),
+                ),
+              ),
+              ListenableBuilder(
+                listenable: _searchCtrl,
+                builder: (context, _) => _searchCtrl.text.isEmpty
+                    ? Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 12),
+                        child: Text(
+                          'Ctrl K',
+                          style: TextStyle(
+                            fontSize: 13,
+                            fontWeight: FontWeight.w600,
+                            color: p.textSecondary,
+                          ),
+                        ),
+                      )
+                    : IconButton(
+                        tooltip: 'Xóa ô tìm kiếm',
+                        onPressed: _clearSearch,
+                        padding: EdgeInsets.zero,
+                        icon: SpyIcon('x', size: 16, color: p.textSecondary),
+                      ),
+              ),
+            ],
           ),
         ),
-        child: Row(
-          children: [
-            SizedBox(
-              width: 32,
-              height: 32,
-              child: Center(
-                child: SpyIcon('search', size: 14, color: p.textSecondary),
-              ),
-            ),
-            Expanded(
-              child: TextField(
-                controller: _searchCtrl,
-                focusNode: _searchFocus,
-                onChanged: _onSearchTextChanged,
-                onSubmitted: _submitSearch,
-                style: TextStyle(
-                  fontSize: 12,
-                  fontWeight: FontWeight.w500,
-                  color: p.textPrimary,
-                ),
-                decoration: InputDecoration(
-                  hintText: strings.searchHint,
-                  hintStyle: TextStyle(
-                    fontSize: 12,
-                    fontWeight: FontWeight.w500,
-                    color: p.textMuted,
-                  ),
-                  border: InputBorder.none,
-                  isDense: true,
-                  contentPadding: EdgeInsets.zero,
-                ),
-              ),
-            ),
-            Container(width: 1, height: 14, color: p.border),
-            SizedBox(
-              width: 24,
-              height: 24,
-              child: IconButton(
-                tooltip: 'Thu gọn ô tìm kiếm',
-                padding: EdgeInsets.zero,
-                constraints: const BoxConstraints(minWidth: 24, minHeight: 24),
-                onPressed: _collapseSearch,
-                icon: SpyIcon('x', size: 14, color: p.textMuted),
-              ),
-            ),
-            SizedBox(
-              width: 24,
-              height: 24,
-              child: IconButton(
-                tooltip: 'Khám phá / Browse',
-                padding: EdgeInsets.zero,
-                constraints: const BoxConstraints(minWidth: 24, minHeight: 24),
-                onPressed: () {
-                  widget.controller.search('');
-                  widget.controller.setSection(NavSection.search);
-                },
-                icon: SpyIcon('layers', size: 14, color: p.textMuted),
-              ),
-            ),
-            const SizedBox(width: 6),
-          ],
-        ),
+      ),
+    );
+  }
+}
+
+/// Viên kính chứa một nhóm nút trên thanh trên.
+class _TopCapsule extends StatelessWidget {
+  const _TopCapsule({super.key, required this.controller, required this.child});
+
+  final FerrumController controller;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    return SizedBox(
+      height: ShellMetrics.topBarHeight,
+      child: SpyGlass(
+        palette: controller.palette,
+        blurEnabled: !controller.profile.lowPowerEffects,
+        radius: ShellMetrics.topBarHeight / 2,
+        rim: 6,
+        child: Material(type: MaterialType.transparency, child: child),
       ),
     );
   }
@@ -1058,22 +984,18 @@ class _TopCircleButton extends StatefulWidget {
     required this.tooltip,
     required this.icon,
     required this.onTap,
-    this.selected = false,
     this.enabled = true,
     this.size = 32,
     this.iconSize = 16,
-    this.idleBackground,
   });
 
   final SpyPalette palette;
   final String tooltip;
   final String icon;
   final VoidCallback onTap;
-  final bool selected;
   final bool enabled;
   final double size;
   final double iconSize;
-  final Color? idleBackground;
 
   @override
   State<_TopCircleButton> createState() => _TopCircleButtonState();
@@ -1085,19 +1007,10 @@ class _TopCircleButtonState extends State<_TopCircleButton> {
   @override
   Widget build(BuildContext context) {
     final p = widget.palette;
-    final selected = widget.selected;
     final enabled = widget.enabled;
     final hovered = _hovered && enabled;
-    final background = selected
-        ? Colors.white
-        : (hovered
-              ? (p.isLight
-                    ? p.surfaceElevated
-                    : p.accent.withValues(alpha: 0.16))
-              : (widget.idleBackground ?? Colors.transparent));
-    final foreground = selected
-        ? const Color(0xFF09090B)
-        : (enabled ? (hovered ? p.textPrimary : p.textSecondary) : p.textMuted);
+    final background = hovered ? p.border : Colors.transparent;
+    final foreground = enabled ? p.textPrimary : p.textMuted;
     return Tooltip(
       message: widget.tooltip,
       child: Opacity(
@@ -1120,11 +1033,6 @@ class _TopCircleButtonState extends State<_TopCircleButton> {
                 decoration: BoxDecoration(
                   color: background,
                   shape: BoxShape.circle,
-                  border: Border.all(
-                    color: hovered && !selected
-                        ? p.accent.withValues(alpha: 0.42)
-                        : Colors.transparent,
-                  ),
                 ),
                 alignment: Alignment.center,
                 child: SpyIcon(
@@ -1179,19 +1087,20 @@ class _WindowControlButtonState extends State<_WindowControlButton> {
           onTap: () {
             widget.onTap();
           },
+          borderRadius: BorderRadius.circular(20),
           hoverColor: widget.danger
               ? const Color(0xFFE81123)
               : (p.isLight ? const Color(0x14000000) : const Color(0x1AFFFFFF)),
           child: Container(
-            width: 48,
-            height: 48,
+            width: 42,
+            height: 40,
             alignment: Alignment.center,
             child: Transform.rotate(
               angle: widget.rotation,
               child: SpyIcon(
                 widget.icon,
                 size: widget.iconSize,
-                color: _hovered ? Colors.white : p.textMuted,
+                color: _hovered && widget.danger ? Colors.white : p.textPrimary,
               ),
             ),
           ),
@@ -1202,10 +1111,7 @@ class _WindowControlButtonState extends State<_WindowControlButton> {
 }
 
 class _RemoteStatusDot extends StatefulWidget {
-  const _RemoteStatusDot({
-    required this.online,
-    required this.offlineColor,
-  });
+  const _RemoteStatusDot({required this.online, required this.offlineColor});
 
   final bool online;
   final Color offlineColor;
@@ -1238,13 +1144,10 @@ class _RemoteStatusDotState extends State<_RemoteStatusDot> {
       _blinkTimer = null;
       _bright = true;
     } else {
-      _blinkTimer ??= Timer.periodic(
-        const Duration(milliseconds: 900),
-        (_) {
-          if (!mounted) return;
-          setState(() => _bright = !_bright);
-        },
-      );
+      _blinkTimer ??= Timer.periodic(const Duration(milliseconds: 900), (_) {
+        if (!mounted) return;
+        setState(() => _bright = !_bright);
+      });
     }
   }
 

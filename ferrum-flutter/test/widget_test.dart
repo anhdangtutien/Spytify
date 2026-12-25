@@ -29,12 +29,14 @@ void main() {
       await tester.pumpWidget(SpytifyFerrumApp(controller: controller));
       await tester.pumpAndSettle();
 
-      // Sidebar is expanded by default and follows the reference groups.
-      expect(controller.sidebarExpanded, isTrue);
-      expect(find.text('Trang chủ & Smart DJ'), findsWidgets);
+      // The rail is collapsed by default; expanding it lists the library.
+      expect(controller.sidebarExpanded, isFalse);
+      expect(find.text('Trang chủ'), findsOneWidget);
       expect(find.text('Tìm kiếm'), findsOneWidget);
+      expect(find.text('Kho nhạc'), findsOneWidget);
       expect(find.text('Spy Jam'), findsOneWidget);
-      expect(find.text('THƯ VIỆN'), findsOneWidget);
+      controller.toggleSidebar();
+      await tester.pumpAndSettle();
       expect(find.text('Album của bạn'), findsOneWidget);
       expect(find.text('Nhạc trên máy'), findsOneWidget);
       expect(find.text('Spytify Artist'), findsOneWidget);
@@ -42,6 +44,8 @@ void main() {
       expect(find.text('SoundCloud'), findsOneWidget);
       expect(find.text('Audius'), findsOneWidget);
       expect(find.text('Yêu thích'), findsOneWidget);
+      controller.toggleSidebar();
+      await tester.pumpAndSettle();
       expect(find.text('Remote'), findsOneWidget);
       expect(find.byTooltip('Menu Spytify'), findsOneWidget);
 
@@ -154,18 +158,18 @@ void main() {
       await tester.pumpAndSettle();
       expect(controller.remoteRunning, isFalse);
 
-      // Sidebar collapse / expand.
-      await tester.tap(find.byTooltip('Thu gọn menu'));
-      await tester.pumpAndSettle();
-      expect(controller.sidebarExpanded, isFalse);
+      // Sidebar expand / collapse.
       await tester.tap(find.byTooltip('Mở rộng menu'));
       await tester.pumpAndSettle();
       expect(controller.sidebarExpanded, isTrue);
+      await tester.tap(find.byTooltip('Thu gọn menu'));
+      await tester.pumpAndSettle();
+      expect(controller.sidebarExpanded, isFalse);
 
       // Open the player bar from the idle footer, change crossfade, mini mode.
       await tester.tap(find.text('Mở thanh phát nhạc'));
       await tester.pumpAndSettle();
-      expect(find.text('12s'), findsOneWidget);
+      expect(controller.crossfadeSecs, 12);
       await tester.tap(
         find.byTooltip('Cài đặt âm thanh (EQ, Crossfade, Sóng nhạc, Hẹn giờ)'),
       );
@@ -183,6 +187,16 @@ void main() {
       await tester.tap(find.byTooltip('Thu nhỏ thanh phát nhạc'));
       await tester.pumpAndSettle();
       expect(find.text('Chưa phát bài hát'), findsOneWidget);
+
+      // The collapsed rail keeps every library page behind one menu.
+      await tester.tap(find.text('Kho nhạc'));
+      await tester.pumpAndSettle();
+      expect(find.text('SoundCloud'), findsOneWidget);
+      await tester.tap(find.text('Yêu thích'));
+      await tester.pumpAndSettle();
+      expect(find.text('Bài hát yêu thích'), findsOneWidget);
+      await tester.tap(find.byTooltip('Mở rộng menu'));
+      await tester.pumpAndSettle();
 
       // Navigate to Spytify Artist catalog (0 seeded items; register from scratch).
       await tester.tap(find.text('Spytify Artist'));
@@ -709,19 +723,19 @@ void main() {
 
       expect(find.text('Trang chủ'), findsOneWidget);
       expect(find.text('Tìm kiếm'), findsOneWidget);
-      expect(find.text('Thư viện'), findsOneWidget);
+      expect(find.text('Kho nhạc'), findsOneWidget);
       expect(find.text('Spy Jam'), findsOneWidget);
-      expect(find.text('Hồ sơ'), findsOneWidget);
+      expect(find.byTooltip('Hồ sơ và cài đặt'), findsOneWidget);
 
       await tester.tap(find.text('Tìm kiếm'));
       await tester.pumpAndSettle();
       expect(controller.section, NavSection.search);
 
-      await tester.tap(find.text('Thư viện'));
+      await tester.tap(find.text('Kho nhạc'));
       await tester.pumpAndSettle();
       expect(controller.section, NavSection.library);
 
-      await tester.tap(find.text('Hồ sơ'));
+      await tester.tap(find.byTooltip('Hồ sơ và cài đặt'));
       await tester.pumpAndSettle();
       expect(controller.section, NavSection.settings);
 

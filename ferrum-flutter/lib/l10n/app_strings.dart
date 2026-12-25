@@ -12,7 +12,9 @@ class AppStrings {
     required this.playAlbumMix,
     required this.openLocalFile,
     required this.remoteTitle,
-    required this.librarySection,
+    required this.homeShort,
+    required this.libraryShort,
+    required this.appearance,
     required this.myAlbums,
     required this.favorites,
     required this.homeNav,
@@ -34,7 +36,9 @@ class AppStrings {
   final String playAlbumMix;
   final String openLocalFile;
   final String remoteTitle;
-  final String librarySection;
+  final String homeShort;
+  final String libraryShort;
+  final String appearance;
   final String myAlbums;
   final String favorites;
   final String homeNav;
@@ -52,13 +56,15 @@ class AppStrings {
         library: 'Library',
         spyjam: 'Spy Jam',
         settings: 'Settings',
-        searchHint: 'What do you want to listen to?',
+        searchHint: 'Search or paste a link',
         smartDjHeading: 'Discover music with Smart DJ',
         settingsTitle: 'Ferrum Desktop Settings',
         playAlbumMix: 'Play Album Mix',
         openLocalFile: 'Open local file',
         remoteTitle: 'Spytify Remote Control',
-        librarySection: 'LIBRARY',
+        homeShort: 'Home',
+        libraryShort: 'Library',
+        appearance: 'Theme',
         myAlbums: 'My Albums',
         favorites: 'Favorites',
         homeNav: 'Home & Smart DJ',
@@ -75,13 +81,15 @@ class AppStrings {
       library: 'Thư viện',
       spyjam: 'Spy Jam',
       settings: 'Cài đặt',
-      searchHint: 'Bạn muốn nghe gì?',
+      searchHint: 'Tìm bài, dán link',
       smartDjHeading: 'Khám phá âm nhạc cùng Smart DJ',
       settingsTitle: 'Cài đặt Ferrum Desktop',
       playAlbumMix: 'Phát Album Mix',
       openLocalFile: 'Mở file local',
       remoteTitle: 'Điều khiển từ xa (Spytify Remote)',
-      librarySection: 'THƯ VIỆN',
+      homeShort: 'Trang chủ',
+      libraryShort: 'Kho nhạc',
+      appearance: 'Giao diện',
       myAlbums: 'Album của bạn',
       favorites: 'Yêu thích',
       homeNav: 'Trang chủ & Smart DJ',

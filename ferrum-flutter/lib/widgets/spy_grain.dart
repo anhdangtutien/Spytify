@@ -254,7 +254,7 @@ class _WavePainter extends CustomPainter {
         frequency: 1.15,
         speed: 0.55,
         phase: 0.6,
-        alpha: (isLight ? 0.3 : 0.42) * (phone ? 0.5 : 1),
+        alpha: (isLight ? 0.2 : 0.28) * (phone ? 0.6 : 1),
         leftFade: phone ? 0.4 : 0.07,
       ),
       _Ribbon(
@@ -300,8 +300,7 @@ class _WavePainter extends CustomPainter {
             swell *
             (0.75 + 0.35 * math.sin(th * 1.7 - t * 0.8 + r.phase));
         final envelope =
-            r.leftFade +
-            (1 - r.leftFade) * ((u - 0.36) / 0.16).clamp(0.0, 1.0);
+            r.leftFade + (1 - r.leftFade) * ((u - 0.36) / 0.16).clamp(0.0, 1.0);
         final rippleX = 0.1 * math.sin(gx * 0.31 + t * 2.2);
         final first = math.max(
           0,

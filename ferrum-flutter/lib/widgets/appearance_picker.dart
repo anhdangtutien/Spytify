@@ -97,6 +97,60 @@ class SpyAppearancePicker extends StatelessWidget {
   }
 }
 
+/// Bảng Giao diện mở nhanh từ menu, cùng nội dung với trang Cài đặt.
+Future<void> showAppearanceDialog(
+  BuildContext context,
+  FerrumController controller,
+) => showDialog<void>(
+  context: context,
+  builder: (context) => ListenableBuilder(
+    listenable: controller,
+    builder: (context, _) {
+      final p = controller.palette;
+      return Dialog(
+        backgroundColor: Colors.transparent,
+        elevation: 0,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 480),
+          child: SpyGlass(
+            palette: p,
+            blurEnabled: !controller.profile.lowPowerEffects,
+            padding: const EdgeInsets.fromLTRB(20, 12, 20, 20),
+            child: Material(
+              type: MaterialType.transparency,
+              child: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            controller.locale == 'en' ? 'Theme' : 'Giao diện',
+                            style: spyDisplayStyle(p, size: 26),
+                          ),
+                        ),
+                        IconButton(
+                          tooltip: 'Đóng',
+                          onPressed: () => Navigator.of(context).pop(),
+                          color: p.textPrimary,
+                          icon: const Icon(Icons.close_rounded),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 8),
+                    SpyAppearancePicker(controller: controller),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+    },
+  ),
+);
+
 class _ThemeTile extends StatelessWidget {
   const _ThemeTile({
     required this.label,

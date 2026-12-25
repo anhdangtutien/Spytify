@@ -189,8 +189,7 @@ class SpyPalette {
 
   static SpyPalette of(SpyThemeMode mode, Color accent) {
     const ink = Color(0xFF0A0A0A);
-    final onAccent =
-        _contrast(accent, ink) >= _contrast(accent, Colors.white)
+    final onAccent = _contrast(accent, ink) >= _contrast(accent, Colors.white)
         ? ink
         : Colors.white;
     switch (mode) {
@@ -198,7 +197,7 @@ class SpyPalette {
         return SpyPalette(
           mode: mode,
           canvas: const Color(0xFF000000),
-          background: const Color(0x66000000),
+          background: const Color(0x00000000),
           chrome: const Color(0x9E101010),
           surface: const Color(0x9E101010),
           surfaceElevated: const Color(0xB81C1C1C),
@@ -218,7 +217,7 @@ class SpyPalette {
         return SpyPalette(
           mode: mode,
           canvas: const Color(0xFFFFFFFF),
-          background: const Color(0x66FFFFFF),
+          background: const Color(0x00FFFFFF),
           chrome: const Color(0xA8FFFFFF),
           surface: const Color(0xA8FFFFFF),
           surfaceElevated: const Color(0xCCF2F2F2),
@@ -340,8 +339,9 @@ ThemeData buildSpytifyThemeData(SpyPalette p) {
     dividerColor: p.border,
     dialogTheme: DialogThemeData(backgroundColor: p.dialogSurface),
     snackBarTheme: SnackBarThemeData(
-      backgroundColor:
-          p.isLight ? const Color(0xFF0A0A0A) : const Color(0xFF1C1C1C),
+      backgroundColor: p.isLight
+          ? const Color(0xFF0A0A0A)
+          : const Color(0xFF1C1C1C),
       contentTextStyle: const TextStyle(
         fontSize: 12.5,
         fontWeight: FontWeight.w600,

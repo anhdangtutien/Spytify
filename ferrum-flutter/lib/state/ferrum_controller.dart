@@ -268,7 +268,7 @@ class FerrumController extends ChangeNotifier {
 
   bool rustReady;
   NavSection section = NavSection.home;
-  bool sidebarExpanded = true;
+  bool sidebarExpanded = false;
   final List<NavSection> _navBackStack = [];
   final List<NavSection> _navForwardStack = [];
   bool get canGoBack => _navBackStack.isNotEmpty;
@@ -369,7 +369,10 @@ class FerrumController extends ChangeNotifier {
   final Set<String> spyPendingRequestUsernames = {};
 
   void sendFriendRequest(String username) {
-    final clean = username.trim().replaceFirst(RegExp(r'^@+'), '').toLowerCase();
+    final clean = username
+        .trim()
+        .replaceFirst(RegExp(r'^@+'), '')
+        .toLowerCase();
     if (clean.isEmpty) return;
     if (spyFriendUsernames.contains(clean)) return;
     spyPendingRequestUsernames.add(clean);
@@ -392,7 +395,10 @@ class FerrumController extends ChangeNotifier {
   }
 
   void acceptFriendRequest(String username) {
-    final clean = username.trim().replaceFirst(RegExp(r'^@+'), '').toLowerCase();
+    final clean = username
+        .trim()
+        .replaceFirst(RegExp(r'^@+'), '')
+        .toLowerCase();
     if (clean.isEmpty) return;
     spyPendingRequestUsernames.remove(clean);
     spyFriendUsernames.add(clean);
@@ -415,7 +421,10 @@ class FerrumController extends ChangeNotifier {
   }
 
   void removeFriendOrRequest(String username) {
-    final clean = username.trim().replaceFirst(RegExp(r'^@+'), '').toLowerCase();
+    final clean = username
+        .trim()
+        .replaceFirst(RegExp(r'^@+'), '')
+        .toLowerCase();
     if (clean.isEmpty) return;
     spyPendingRequestUsernames.remove(clean);
     spyFriendUsernames.remove(clean);
@@ -436,6 +445,7 @@ class FerrumController extends ChangeNotifier {
       );
     }
   }
+
   String? activeServerId;
   String? activeChannelId;
   bool spyJamLoading = false;
@@ -448,8 +458,11 @@ class FerrumController extends ChangeNotifier {
   List<Map<String, dynamic>>? _cachedRawProfiles;
   DateTime? _cachedRawProfilesAt;
   static const Duration _profilesCacheTtl = Duration(seconds: 45);
-  final Map<String, ({String ownerId, Set<String> modIds, Set<String> memberIds})>
-      _serverRolesById = {};
+  final Map<
+    String,
+    ({String ownerId, Set<String> modIds, Set<String> memberIds})
+  >
+  _serverRolesById = {};
   final Map<String, List<SpyJamTag>> _serverTagsById = {};
   final Map<String, Map<String, List<String>>> _memberTagIdsByServer = {};
   final Map<String, SpyJamChannelMeta> _channelMetaByKey = {};
@@ -537,7 +550,6 @@ class FerrumController extends ChangeNotifier {
   // Chặng 10-12: Settings Persistence, Catalog, Remote, Crossfade & MiniPlayer
   int crossfadeSecs = 12;
   String visualizerStyle = 'bars';
-  bool miniPlayerMode = false;
   bool floatingMiniPlayer = false;
   bool playerBarOpen = false;
   bool playerBarHidden = false;
@@ -828,7 +840,10 @@ class FerrumController extends ChangeNotifier {
   void _scheduleSpyJamUnmount() {
     if (!rustReady) return;
     _spyJamUnmountTimer?.cancel();
-    _spyJamUnmountTimer = Timer(const Duration(seconds: 60), _unmountSpyJamIdle);
+    _spyJamUnmountTimer = Timer(
+      const Duration(seconds: 60),
+      _unmountSpyJamIdle,
+    );
   }
 
   void _unmountSpyJamIdle() {
@@ -1656,10 +1671,13 @@ class FerrumController extends ChangeNotifier {
       // Refresh queue, library stats, Discord RPC, and persisted settings in
       // the background so track start/UI transition is never blocked.
       unawaited(
-        rust.audioGetQueue().then((q) {
-          queue = q;
-          notifyListeners();
-        }).catchError((_) {}),
+        rust
+            .audioGetQueue()
+            .then((q) {
+              queue = q;
+              notifyListeners();
+            })
+            .catchError((_) {}),
       );
       unawaited(loadLibrary());
       unawaited(_syncDiscordRpc());
@@ -1837,10 +1855,7 @@ class FerrumController extends ChangeNotifier {
           .map((t) => t.pathOrUrl)
           .toList();
       await file.writeAsString(
-        jsonEncode({
-          'folderPath': localFolderPath,
-          'files': standalone,
-        }),
+        jsonEncode({'folderPath': localFolderPath, 'files': standalone}),
       );
     } catch (_) {}
   }
@@ -2153,7 +2168,8 @@ class FerrumController extends ChangeNotifier {
 
   Future<void> clearUpcomingQueue() async {
     if (queue.isEmpty) return;
-    final keepIdx = snapshot.hasTrack &&
+    final keepIdx =
+        snapshot.hasTrack &&
             snapshot.queueIndex >= 0 &&
             snapshot.queueIndex < queue.length
         ? snapshot.queueIndex
@@ -2171,10 +2187,7 @@ class FerrumController extends ChangeNotifier {
     } else {
       final updated = keepIdx >= 0 ? [queue[keepIdx]] : <TrackItem>[];
       queue = updated;
-      snapshot = _copySnapshot(
-        queueLen: updated.length,
-        queueIndex: 0,
-      );
+      snapshot = _copySnapshot(queueLen: updated.length, queueIndex: 0);
     }
     notifyListeners();
   }
@@ -2428,7 +2441,9 @@ class FerrumController extends ChangeNotifier {
     await _loadAlbumMetaOverrides();
     final cleanName = name.trim();
     final cleanDesc = description?.trim() ?? '';
-    final existing = Map<String, String>.from(_albumMetaOverrides[albumId] ?? {});
+    final existing = Map<String, String>.from(
+      _albumMetaOverrides[albumId] ?? {},
+    );
     if (cleanName.isNotEmpty) {
       existing['name'] = cleanName;
     }
@@ -2687,10 +2702,7 @@ class FerrumController extends ChangeNotifier {
         final urls = decoded['sourceUrls'];
         if (urls is Map) {
           urls.forEach((k, v) {
-            if (k is String &&
-                k.isNotEmpty &&
-                v is String &&
-                v.isNotEmpty) {
+            if (k is String && k.isNotEmpty && v is String && v.isNotEmpty) {
               downloadedSourceUrls[k] = v;
             }
           });
@@ -2860,7 +2872,9 @@ class FerrumController extends ChangeNotifier {
         YoutubeVideoResolver.extractVideoId(track.id) ??
         YoutubeVideoResolver.extractVideoId(track.pathOrUrl) ??
         YoutubeVideoResolver.extractVideoId(track.coverArt ?? '') ??
-        YoutubeVideoResolver.extractVideoId(savedSourceUrlForTrack(track) ?? '');
+        YoutubeVideoResolver.extractVideoId(
+          savedSourceUrlForTrack(track) ?? '',
+        );
     if (vid == null && rustReady) {
       statusNotice =
           'Đang tìm video YouTube cho "${track.title}" (${maxHeight}p)...';
@@ -3059,7 +3073,8 @@ class FerrumController extends ChangeNotifier {
     notifyListeners();
     if (!rustReady) {
       authLoading = false;
-      statusNotice = 'Lõi xác thực chưa sẵn sàng. Vui lòng khởi động lại ứng dụng.';
+      statusNotice =
+          'Lõi xác thực chưa sẵn sàng. Vui lòng khởi động lại ứng dụng.';
       notifyListeners();
       return false;
     }
@@ -3212,7 +3227,8 @@ class FerrumController extends ChangeNotifier {
     if (!rustReady) {
       googleAuthPending = false;
       authLoading = false;
-      statusNotice = 'Lõi xác thực chưa sẵn sàng. Vui lòng khởi động lại ứng dụng.';
+      statusNotice =
+          'Lõi xác thực chưa sẵn sàng. Vui lòng khởi động lại ứng dụng.';
       notifyListeners();
       return false;
     }
@@ -3617,11 +3633,12 @@ class FerrumController extends ChangeNotifier {
           for (var i = 0; i < _savedServerOrder.length; i++)
             _savedServerOrder[i]: i,
         };
-        fetched = [...fetched]..sort((a, b) {
-          final ia = orderIndex[a.id] ?? 999999;
-          final ib = orderIndex[b.id] ?? 999999;
-          return ia.compareTo(ib);
-        });
+        fetched = [...fetched]
+          ..sort((a, b) {
+            final ia = orderIndex[a.id] ?? 999999;
+            final ib = orderIndex[b.id] ?? 999999;
+            return ia.compareTo(ib);
+          });
       }
       spyServers = fetched;
       for (final srv in spyServers) {
@@ -3769,12 +3786,14 @@ class FerrumController extends ChangeNotifier {
       final cloudId = (matched['id'] as String?)?.trim() ?? '';
       final cloudAvatar = (matched['avatar'] as String?)?.trim() ?? '';
       final cloudBanner = (matched['banner'] as String?)?.trim() ?? '';
-      final cloudBannerColor = (matched['banner_color'] as String?)?.trim() ?? '';
+      final cloudBannerColor =
+          (matched['banner_color'] as String?)?.trim() ?? '';
       final cloudUsername = (matched['username'] as String?)?.trim() ?? '';
       final cloudBio = (matched['bio'] as String?)?.trim() ?? '';
       final cloudThought = (matched['thought'] as String?)?.trim() ?? '';
       final cloudDisplay = (matched['display_name'] as String?)?.trim() ?? '';
-      final cloudLang = (matched['language'] as String?)?.trim().toLowerCase() ?? '';
+      final cloudLang =
+          (matched['language'] as String?)?.trim().toLowerCase() ?? '';
       var changed = false;
 
       if (cloudId.isNotEmpty && resolvedCloudUserId != cloudId) {
@@ -3794,7 +3813,8 @@ class FerrumController extends ChangeNotifier {
         profileThought = cloudThought;
         changed = true;
       }
-      if (cloudBannerColor.isNotEmpty && profileBannerColor != cloudBannerColor) {
+      if (cloudBannerColor.isNotEmpty &&
+          profileBannerColor != cloudBannerColor) {
         profileBannerColor = cloudBannerColor;
         changed = true;
       }
@@ -3868,8 +3888,7 @@ class FerrumController extends ChangeNotifier {
     if (res == null || res['_httpError'] == true) return;
 
     void ingestServerMap(Map<dynamic, dynamic> rawData, {String? fallbackId}) {
-      final id =
-          ((rawData['id'] as String?)?.trim().isNotEmpty ?? false)
+      final id = ((rawData['id'] as String?)?.trim().isNotEmpty ?? false)
           ? (rawData['id'] as String).trim()
           : (fallbackId?.trim() ?? '');
       if (id.isEmpty || id == 'srv_none') return;
@@ -3973,7 +3992,8 @@ class FerrumController extends ChangeNotifier {
             continue;
           }
           final meta = SpyJamChannelMeta(
-            isRadio: isRadio ||
+            isRadio:
+                isRadio ||
                 (djBotId != null && djBotId.isNotEmpty) ||
                 (streamUrl != null && streamUrl.isNotEmpty),
             djBotId: (djBotId == null || djBotId.isEmpty) ? null : djBotId,
@@ -4124,7 +4144,8 @@ class FerrumController extends ChangeNotifier {
     String? streamTitle,
     List<String> backupStreams = const [],
   }) async {
-    final existingMeta = _channelMetaByKey['$serverId::$channelId'] ??
+    final existingMeta =
+        _channelMetaByKey['$serverId::$channelId'] ??
         _channelMetaByKey['$serverId::name::${channelName.trim().toLowerCase()}'];
     final nextMeta = SpyJamChannelMeta(
       isRadio: true,
@@ -4149,7 +4170,10 @@ class FerrumController extends ChangeNotifier {
     return _saveServerToCloud(serverId, (data) {
       final rawChannels = data['channels'];
       final list = rawChannels is List
-          ? rawChannels.whereType<Map>().map((e) => Map<String, dynamic>.from(e)).toList()
+          ? rawChannels
+                .whereType<Map>()
+                .map((e) => Map<String, dynamic>.from(e))
+                .toList()
           : <Map<String, dynamic>>[];
       var updated = false;
       for (final ch in list) {
@@ -4324,8 +4348,8 @@ class FerrumController extends ChangeNotifier {
       'action': 'get_security_status',
     });
     if (res == null || res['_httpError'] == true) return;
-    final enabled = res['twoFactorEnabled'] == true ||
-        res['two_factor_enabled'] == true;
+    final enabled =
+        res['twoFactorEnabled'] == true || res['two_factor_enabled'] == true;
     if (twoFactorEnabled != enabled) {
       twoFactorEnabled = enabled;
       notifyListeners();
@@ -4714,8 +4738,7 @@ class FerrumController extends ChangeNotifier {
     } else {
       try {
         final body = await rust.supabaseGetProfiles(
-          query:
-              'select=id,username,display_name,avatar,banner,banner_color,bio,thought,updated_at&order=updated_at.desc&limit=100',
+          query: 'select=id,username,display_name,avatar,banner,banner_color,bio,thought,updated_at&order=updated_at.desc&limit=100',
         );
         final decoded = jsonDecode(body);
         if (decoded is! List) return;
@@ -4838,9 +4861,7 @@ class FerrumController extends ChangeNotifier {
         }
         final memberTags = assignedTagIds.isEmpty || srvTags.isEmpty
             ? const <SpyJamTag>[]
-            : srvTags
-                  .where((tag) => assignedTagIds.contains(tag.id))
-                  .toList();
+            : srvTags.where((tag) => assignedTagIds.contains(tag.id)).toList();
 
         parsed.add(
           SpyJamMember(
@@ -4874,7 +4895,8 @@ class FerrumController extends ChangeNotifier {
 
       parsed.sort((a, b) {
         if (a.isOnline != b.isOnline) return a.isOnline ? -1 : 1;
-        final rp = rolePriority(a.roleLabel).compareTo(rolePriority(b.roleLabel));
+        final rp = rolePriority(a.roleLabel)
+            .compareTo(rolePriority(b.roleLabel));
         if (rp != 0) return rp;
         return a.displayName.toLowerCase().compareTo(
           b.displayName.toLowerCase(),
@@ -4970,8 +4992,8 @@ class FerrumController extends ChangeNotifier {
       final meta = SpyJamChannelMeta(
         isRadio: true,
         djBotId: djBotId ?? 'usr_host',
-        botName: (customStreamTitle != null &&
-                customStreamTitle.trim().isNotEmpty)
+        botName:
+            (customStreamTitle != null && customStreamTitle.trim().isNotEmpty)
             ? customStreamTitle.trim()
             : ((resolvedBot != null && resolvedBot.id != 'custom')
                   ? resolvedBot.name
@@ -5142,10 +5164,7 @@ class FerrumController extends ChangeNotifier {
     return true;
   }
 
-  void startDmPrivateCall({
-    required String friendName,
-    SpyJamMember? member,
-  }) {
+  void startDmPrivateCall({required String friendName, SpyJamMember? member}) {
     final roomName = 'DM · $friendName';
     if (inVoiceCall && voiceRoomName == roomName) {
       toggleVoiceCall();
@@ -5231,9 +5250,7 @@ class FerrumController extends ChangeNotifier {
     } else if (uri != null && uri.scheme == 'spytify') {
       if (uri.host == 'join') {
         serverId =
-            (uri.queryParameters['server'] ??
-                    uri.queryParameters['code'] ??
-                    '')
+            (uri.queryParameters['server'] ?? uri.queryParameters['code'] ?? '')
                 .trim();
         channelId = (uri.queryParameters['ch'] ?? '').trim();
         isVoice = uri.queryParameters['voice'] == '1';
@@ -5836,9 +5853,7 @@ class FerrumController extends ChangeNotifier {
               : 'Bạn',
           body: clean.isNotEmpty
               ? clean
-              : (hasFile
-                    ? '📎 ${fileName ?? 'Tệp'} — ${fileUrl.trim()}'
-                    : ''),
+              : (hasFile ? '📎 ${fileName ?? 'Tệp'} — ${fileUrl.trim()}' : ''),
           replyToId: replyToId,
           replyPreview: replyPreview,
           reactions: const [],
@@ -6091,7 +6106,9 @@ class FerrumController extends ChangeNotifier {
       rawCmd = '/${rawCmd.substring(customBotPrefix.length)}';
     }
     final cmd = rawCmd;
-    final arg = parts.length > 1 ? clean.substring(parts.first.length).trim() : '';
+    final arg = parts.length > 1
+        ? clean.substring(parts.first.length).trim()
+        : '';
     final botName =
         (activeRadioBotName != null && activeRadioBotName!.isNotEmpty)
         ? activeRadioBotName!
@@ -6185,17 +6202,14 @@ class FerrumController extends ChangeNotifier {
               ? '${first.title} · ${first.artist}'
               : first.title;
         } catch (e) {
-          _appendLocalBotMessage(
-            chId,
-            botName,
-            'Lỗi tìm bài "$arg": $e',
-          );
+          _appendLocalBotMessage(chId, botName, 'Lỗi tìm bài "$arg": $e');
           return true;
         }
       } else {
         url = arg;
       }
-      activeRadioChannelId = activeRadioChannelId ?? activeChannelId ?? 'voice_bot';
+      activeRadioChannelId =
+          activeRadioChannelId ?? activeChannelId ?? 'voice_bot';
       activeRadioServerId = activeRadioServerId ?? activeServerId;
       activeRadioBotName = botName;
       activeRadioStreamTitle = title;
@@ -6244,8 +6258,7 @@ class FerrumController extends ChangeNotifier {
     }
 
     if (cmd == '/queue') {
-      if (radioBotQueue.isEmpty ||
-          radioBotQueueIndex >= radioBotQueue.length) {
+      if (radioBotQueue.isEmpty || radioBotQueueIndex >= radioBotQueue.length) {
         _appendLocalBotMessage(chId, botName, 'Hàng đợi bot đang trống.');
         return true;
       }
@@ -6490,10 +6503,7 @@ class FerrumController extends ChangeNotifier {
   static String _canonicalSongKey(String title, String artist) {
     var s = title.toLowerCase();
     s = s.replaceAll(
-      RegExp(
-        r'\([^)]*\)|\[[^\]]*\]',
-        caseSensitive: false,
-      ),
+      RegExp(r'\([^)]*\)|\[[^\]]*\]', caseSensitive: false),
       ' ',
     );
     final parts = s
@@ -6748,11 +6758,10 @@ class FerrumController extends ChangeNotifier {
         return bScore.compareTo(aScore);
       });
 
-      final picked = _mergeUniqueTracks(
-        seedTracks,
-        [...ownItems.take(8), ...relatedItems.take(3)],
-        limit: 15,
-      );
+      final picked = _mergeUniqueTracks(seedTracks, [
+        ...ownItems.take(8),
+        ...relatedItems.take(3),
+      ], limit: 15);
       if (picked.isNotEmpty) {
         _artistMixCache[key] = picked;
         unawaited(_saveArtistMixCache());
@@ -6785,22 +6794,21 @@ class FerrumController extends ChangeNotifier {
     }
     final ranked = counts.entries.toList()
       ..sort((a, b) => b.value.compareTo(a.value));
-    final targets = ranked
-        .take(18)
-        .map((e) => e.key)
-        .where((name) {
-          final key = _cleanArtistForSearch(name).toLowerCase();
-          final cached = _artistMixCache[key];
-          return cached == null || cached.length < 8;
-        })
-        .toList();
+    final targets = ranked.take(18).map((e) => e.key).where((name) {
+      final key = _cleanArtistForSearch(name).toLowerCase();
+      final cached = _artistMixCache[key];
+      return cached == null || cached.length < 8;
+    }).toList();
 
     for (var i = 0; i < targets.length; i += 4) {
       final batch = targets.skip(i).take(4).toList();
       await Future.wait(
         batch.map((name) {
           final key = _cleanArtistForSearch(name).toLowerCase();
-          return fetchArtistMix(name, seedTracks: seedsByArtist[key] ?? const []);
+          return fetchArtistMix(
+            name,
+            seedTracks: seedsByArtist[key] ?? const [],
+          );
         }),
       );
     }
@@ -6842,7 +6850,9 @@ class FerrumController extends ChangeNotifier {
     notifyListeners();
 
     try {
-      final seenIds = <String>{if (snapshot.trackId.isNotEmpty) snapshot.trackId};
+      final seenIds = <String>{
+        if (snapshot.trackId.isNotEmpty) snapshot.trackId,
+      };
       final seenKeys = <String>{if (seedCanon.isNotEmpty) seedCanon};
       final filtered = <TrackItem>[];
 
@@ -7117,12 +7127,6 @@ class FerrumController extends ChangeNotifier {
     const order = ['bars', 'dots', 'ribbon'];
     final idx = order.indexOf(visualizerStyle);
     setVisualizerStyle(order[(idx + 1) % order.length]);
-  }
-
-  void toggleMiniPlayerMode() {
-    miniPlayerMode = !miniPlayerMode;
-    triggerSnowMelt();
-    notifyListeners();
   }
 
   Future<void> toggleFloatingMiniPlayer() async {
@@ -7474,9 +7478,7 @@ class FerrumController extends ChangeNotifier {
         }
         if (next.hasTrack && next.isPlaying && next.trackId.isNotEmpty) {
           final durSecs = next.durationSec.toInt();
-          final threshold = (durSecs > 0 && durSecs < 10)
-              ? durSecs * 0.5
-              : 5.0;
+          final threshold = (durSecs > 0 && durSecs < 10) ? durSecs * 0.5 : 5.0;
           final hKey = '${next.trackId}|${next.queueIndex}';
           if (next.positionSec >= threshold && _recordedHistoryKey != hKey) {
             _recordedHistoryKey = hKey;
@@ -7496,10 +7498,9 @@ class FerrumController extends ChangeNotifier {
                   album: next.source.toUpperCase(),
                   durationSecs: next.durationSec,
                   pathOrUrl: next.path.isNotEmpty ? next.path : next.trackId,
-                  coverArt:
-                      (next.coverArt == null || next.coverArt!.isEmpty)
-                          ? null
-                          : next.coverArt,
+                  coverArt: (next.coverArt == null || next.coverArt!.isEmpty)
+                      ? null
+                      : next.coverArt,
                   source: switch (next.source.toLowerCase()) {
                     'youtube' => TrackSource.youTube,
                     'audius' => TrackSource.audius,
