@@ -1,4 +1,4 @@
-name: Build Spytify Ferrum (iOS, unsigned IPA)
+name: Build Spytify (iOS, unsigned IPA)
 
 on:
   workflow_dispatch:
@@ -88,13 +88,13 @@ jobs:
           mkdir -p Payload dist-ios
           cp -R ferrum-flutter/build/ios/iphoneos/Runner.app Payload/
           version=$(sed -n 's/^version: *//p' ferrum-flutter/pubspec.yaml | tr -d '\r')
-          zip -qry "dist-ios/Spytify-Ferrum-iOS-$version-unsigned.ipa" Payload
+          zip -qry "dist-ios/Spytify-iOS-$version-unsigned.ipa" Payload
           ls -lh dist-ios
 
       - name: Upload IPA
         uses: actions/upload-artifact@v4
         with:
-          name: Spytify-Ferrum-iOS-unsigned
+          name: Spytify-iOS-unsigned
           path: dist-ios/*.ipa
           if-no-files-found: error
 
