@@ -3,6 +3,7 @@ use crate::security::snutify_appdata_dir;
 use rusqlite::{params, Connection, OpenFlags, OptionalExtension};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
+use std::collections::HashMap;
 use std::fs::File;
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -80,6 +81,11 @@ fn read_legacy_rows(old: &Connection, sql: &str, user: &str) -> Result<Vec<Legac
 
 pub struct LibraryDb {
     conn: Connection,
+}
+
+/// Tên album dùng để so khớp với đám mây.
+pub fn album_key(name: &str) -> String {
+    name.trim().to_lowercase()
 }
 
 impl LibraryDb {
@@ -235,8 +241,57 @@ impl LibraryDb {
                     file_size_bytes INTEGER,
                     position INTEGER NOT NULL,
                     PRIMARY KEY (album_id, track_id)
+                );
+                CREATE TABLE IF NOT EXISTS removed_items (
+                    kind TEXT NOT NULL,
+                    id TEXT NOT NULL,
+                    sent INTEGER NOT NULL DEFAULT 0,
+                    PRIMARY KEY (kind, id)
                 );",
             )
+            .map_err(|e| e.to_string())
+    }
+
+    /// Ghi nhớ mục người dùng đã xóa, để lần đồng bộ sau không kéo nó về lại.
+    fn mark_removed(&self, kind: &str, id: &str) -> Result<(), String> {
+        self.conn
+            .execute(
+                "INSERT OR REPLACE INTO removed_items (kind, id, sent) VALUES (?1, ?2, 0)",
+                params![kind, id],
+            )
+            .map(|_| ())
+            .map_err(|e| e.to_string())
+    }
+
+    fn clear_removed(&self, kind: &str, id: &str) -> Result<(), String> {
+        self.conn
+            .execute(
+                "DELETE FROM removed_items WHERE kind = ?1 AND id = ?2",
+                params![kind, id],
+            )
+            .map(|_| ())
+            .map_err(|e| e.to_string())
+    }
+
+    /// Các mục đã xóa. Giá trị là `true` khi đám mây đã xóa theo.
+    pub fn removed_items(&self, kind: &str) -> Result<HashMap<String, bool>, String> {
+        let mut stmt = self
+            .conn
+            .prepare("SELECT id, sent FROM removed_items WHERE kind = ?1")
+            .map_err(|e| e.to_string())?;
+        let rows = stmt
+            .query_map(params![kind], |r| Ok((r.get(0)?, r.get(1)?)))
+            .map_err(|e| e.to_string())?;
+        rows.collect::<Result<_, _>>().map_err(|e| e.to_string())
+    }
+
+    pub fn mark_removed_sent(&self, kind: &str, id: &str) -> Result<(), String> {
+        self.conn
+            .execute(
+                "UPDATE removed_items SET sent = 1 WHERE kind = ?1 AND id = ?2",
+                params![kind, id],
+            )
+            .map(|_| ())
             .map_err(|e| e.to_string())
     }
 
@@ -254,6 +309,7 @@ impl LibraryDb {
             self.conn
                 .execute("DELETE FROM favorites WHERE id = ?1", params![track.id])
                 .map_err(|e| e.to_string())?;
+            self.mark_removed("favorite", &track.id)?;
             return Ok(false);
         }
 
@@ -276,6 +332,7 @@ impl LibraryDb {
                 ],
             )
             .map_err(|e| e.to_string())?;
+        self.clear_removed("favorite", &track.id)?;
         Ok(true)
     }
 
@@ -364,6 +421,7 @@ impl LibraryDb {
                 params![id, clean, ts],
             )
             .map_err(|e| e.to_string())?;
+        self.clear_removed("album", &album_key(clean))?;
         Ok(AlbumSummary {
             id,
             name: clean.to_string(),
@@ -374,6 +432,18 @@ impl LibraryDb {
     }
 
     pub fn album_delete(&self, album_id: &str) -> Result<(), String> {
+        // Album kéo từ đám mây có id khác ở máy này, nên nhớ theo tên.
+        let name: Option<String> = self
+            .conn
+            .query_row(
+                "SELECT name FROM albums WHERE id = ?1",
+                params![album_id],
+                |r| r.get(0),
+            )
+            .ok();
+        if let Some(name) = name {
+            self.mark_removed("album", &album_key(&name))?;
+        }
         self.conn
             .execute("DELETE FROM album_tracks WHERE album_id = ?1", params![album_id])
             .map_err(|e| e.to_string())?;
@@ -805,6 +875,25 @@ mod tests {
         assert!(db.get_favorites().unwrap().is_empty());
         drop(old);
         let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn removed_items_are_remembered_until_added_again() {
+        let db = LibraryDb::open_in_memory().unwrap();
+        let t = sample_track("yt_1");
+        db.toggle_favorite(&t).unwrap();
+        db.toggle_favorite(&t).unwrap();
+        assert_eq!(db.removed_items("favorite").unwrap().get("yt_1"), Some(&false));
+        db.mark_removed_sent("favorite", "yt_1").unwrap();
+        assert_eq!(db.removed_items("favorite").unwrap().get("yt_1"), Some(&true));
+        db.toggle_favorite(&t).unwrap();
+        assert!(db.removed_items("favorite").unwrap().is_empty());
+
+        let album = db.album_create("Mưa Đêm").unwrap();
+        db.album_delete(&album.id).unwrap();
+        assert!(db.removed_items("album").unwrap().contains_key("mưa đêm"));
+        db.album_create("mưa đêm").unwrap();
+        assert!(db.removed_items("album").unwrap().is_empty());
     }
 
     #[test]

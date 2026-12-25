@@ -80,6 +80,17 @@ function buildPostgrestInList(ids) {
     .join(',');
 }
 
+/** Id bài hát có thể là đường link, nên giữ nguyên ký tự và chỉ thoát dấu nháy. */
+export function quotePostgrestList(ids) {
+  return ids.map((id) => `"${String(id).replace(/[\\"]/g, '\\$&')}"`).join(',');
+}
+
+export function cleanTrackIds(raw) {
+  if (!Array.isArray(raw)) return [];
+  const ids = raw.map((id) => sanitizeText(String(id || ''), 160).trim()).filter(Boolean);
+  return Array.from(new Set(ids)).slice(0, 500);
+}
+
 export default async function handler(req, res) {
   const cors = applyCors(req, res, {
     methods: 'POST, OPTIONS',
@@ -316,6 +327,22 @@ export default async function handler(req, res) {
         ok: true,
         syncedIds: allowedAlbums.map((a) => a.id),
       });
+    }
+
+    if (action === 'delete_favorites') {
+      const cleanIds = cleanTrackIds(body?.trackIds);
+      // Chia nhỏ để địa chỉ không quá dài.
+      for (let i = 0; i < cleanIds.length; i += 50) {
+        const inList = quotePostgrestList(cleanIds.slice(i, i + 50));
+        const delRes = await supabaseServiceFetch(
+          `spytify_favorites?user_id=eq.${encodeURIComponent(verifiedUserId)}&track_id=in.(${encodeURIComponent(inList)})`,
+          { method: 'DELETE' }
+        );
+        if (!delRes.ok) {
+          return sendJson(res, 502, { ok: false, error: 'Failed to delete favorites' });
+        }
+      }
+      return sendJson(res, 200, { ok: true, deleted: cleanIds.length });
     }
 
     if (action === 'sync_favorites') {

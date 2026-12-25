@@ -1,6 +1,6 @@
 use crate::cloud_auth::load_access_token;
 use crate::env_config::{api_origin, supabase_anon_key, supabase_url};
-use crate::library_db::LibraryDb;
+use crate::library_db::{album_key, LibraryDb};
 use crate::livekit_auth::create_livekit_token;
 use crate::models::{TrackItem, TrackSource};
 use crate::security::sign_client_attestation_with_secret;
@@ -197,6 +197,15 @@ fn track_to_library_json(t: &TrackItem) -> Value {
     })
 }
 
+async fn post_library(client: &reqwest::Client, endpoint: &str, body: &Value) -> bool {
+    let request = attach_auth_and_attestation(
+        client.post(endpoint).json(body),
+        "POST",
+        "/api/library",
+    );
+    matches!(request.send().await, Ok(res) if res.status().is_success())
+}
+
 pub async fn sync_library_with_cloud() -> Result<CloudLibrarySyncDto, String> {
     let (_, _, _) =
         load_access_token().ok_or_else(|| "Cần đăng nhập tài khoản để đồng bộ Cloud.".to_string())?;
@@ -296,15 +305,26 @@ pub async fn sync_library_with_cloud() -> Result<CloudLibrarySyncDto, String> {
     }
 
     let existing_fav_ids: HashSet<String> = favorites.into_iter().map(|t| t.id).collect();
+    let mut unsent_favorites = Vec::<String>::new();
+    // (tên để so khớp, id trên đám mây)
+    let mut unsent_albums = Vec::<(String, String)>::new();
     let mut pulled_favorites = 0u32;
     if let Some(arr) = pull_val.get("favorites").and_then(|v| v.as_array()) {
         let db = LibraryDb::open_default()?;
+        let removed = db.removed_items("favorite")?;
         for row in arr {
             let raw_track = row.get("track_json").unwrap_or(row);
             let Some(id) = raw_track.get("id").and_then(|v| v.as_str()).filter(|s| !s.is_empty()) else {
                 continue;
             };
             if existing_fav_ids.contains(id) {
+                continue;
+            }
+            // Người dùng đã bỏ thích bài này trên máy, không kéo về lại.
+            if let Some(sent) = removed.get(id) {
+                if !sent {
+                    unsent_favorites.push(id.to_string());
+                }
                 continue;
             }
             let item = TrackItem {
@@ -330,6 +350,7 @@ pub async fn sync_library_with_cloud() -> Result<CloudLibrarySyncDto, String> {
     if let Some(arr) = pull_val.get("albums").and_then(|v| v.as_array()) {
         let db = LibraryDb::open_default()?;
         let mut local_albums = db.album_list()?;
+        let removed = db.removed_items("album")?;
         for alb_row in arr {
             let title = alb_row
                 .get("title")
@@ -345,7 +366,13 @@ pub async fn sync_library_with_cloud() -> Result<CloudLibrarySyncDto, String> {
                 .and_then(|v| v.as_str())
                 .map(str::trim)
                 .unwrap_or("");
-            let title_lower = title.to_lowercase();
+            let title_lower = album_key(title);
+            if let Some(sent) = removed.get(&title_lower) {
+                if !sent && !cloud_id.is_empty() {
+                    unsent_albums.push((title_lower, cloud_id.to_string()));
+                }
+                continue;
+            }
             let target_id = if let Some(existing) = local_albums.iter().find(|a| {
                 (!cloud_id.is_empty() && a.id == cloud_id)
                     || a.name.trim().to_lowercase() == title_lower
@@ -422,6 +449,28 @@ pub async fn sync_library_with_cloud() -> Result<CloudLibrarySyncDto, String> {
                 }
             }
             pulled_albums += 1;
+        }
+    }
+
+    // Lỗi ở bước này không làm hỏng lần đồng bộ: mục đã xóa vẫn được nhớ và
+    // lần sau gửi lại.
+    if !unsent_favorites.is_empty() {
+        let body = json!({ "action": "delete_favorites", "trackIds": unsent_favorites });
+        if post_library(&client, &endpoint, &body).await {
+            let db = LibraryDb::open_default()?;
+            for id in &unsent_favorites {
+                db.mark_removed_sent("favorite", id)?;
+            }
+        }
+    }
+    if !unsent_albums.is_empty() {
+        let ids: Vec<&str> = unsent_albums.iter().map(|(_, id)| id.as_str()).collect();
+        let body = json!({ "action": "delete_albums", "albumIds": ids });
+        if post_library(&client, &endpoint, &body).await {
+            let db = LibraryDb::open_default()?;
+            for (key, _) in &unsent_albums {
+                db.mark_removed_sent("album", key)?;
+            }
         }
     }
 
