@@ -263,15 +263,35 @@
 | **Linux** | Portable `tar.gz` (no FUSE) / AppImage / `.deb` | [🐧 GitHub Releases (v1.5.9)](https://github.com/anhdangtutien/Spytify/releases/latest) |
 | **iPhone / iPad / Android (Web PWA)** | Standalone PWA | [🌐 Mở Spy Jam Web](https://www.spytify.stream/app/) |
 
+## 📁 Cấu trúc thư mục
+
+| Thư mục | Nội dung |
+| :--- | :--- |
+| [`app/`](app) | Giao diện Spytify mới (Flutter), bộ cài Windows |
+| [`core/`](core) | Lõi phát nhạc, tải nhạc, tài khoản và Spy Jam (Rust) |
+| [`website/`](website) | Trang [spytify.stream](https://www.spytify.stream) đang chạy, Spy Jam Web và API |
+| [`website-next/`](website-next) | Trang giới thiệu mới, chưa đưa lên web |
+| [`supabase/`](supabase) | Các file SQL của cơ sở dữ liệu |
+| [`docs/`](docs) | Ghi chú phiên bản và tài liệu bàn giao |
+| [`legacy/`](legacy) | App 1.5.9 (React + Tauri), Spy Jam Web gốc và bản thử `ferrum-desktop` |
+
+Vercel tự đăng trang web từ thư mục `website/` mỗi khi nhánh `main` thay đổi, nên đừng đổi tên hay chuyển chỗ thư mục này.
+
 ## 🛠️ Build từ mã nguồn (Development)
 
-```bash
-npm install
-npm test               # Chạy unit test (Vitest)
-npm run build          # Kiểm tra TypeScript & build frontend
-cd src-tauri && cargo test   # Chạy unit test Rust
-npm run tauri dev      # Chạy môi trường phát triển Desktop
-npm run tauri build    # Đóng gói bản cài đặt tại src-tauri/target/release/bundle/
+Cần Flutter `3.50.3` (stable), Rust stable và Visual Studio C++ build tools trên Windows.
+
+```powershell
+cargo test --manifest-path core/Cargo.toml
+
+cd app
+flutter pub get
+flutter test
+flutter build windows --release
 ```
+
+Bản build nằm ở `app\build\windows\x64\runner\Release\`. Workflow [`build-ferrum.yml`](.github/workflows/build-ferrum.yml) tự build và đóng gói bộ cài Windows khi `app/` hoặc `core/` trên `main` thay đổi.
+
+App 1.5.9 vẫn build được trong `legacy/` bằng `npm install` rồi `npm run tauri build`.
 
 Phát hành theo giấy phép [MIT](LICENSE).

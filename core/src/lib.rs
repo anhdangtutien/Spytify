@@ -1,0 +1,26 @@
+mod frb_generated; /* AUTO INJECTED BY flutter_rust_bridge. This line may not be accurate, and you can change it according to your needs. */
+pub mod api;
+pub mod audio_dsp;
+pub mod audio_engine;
+pub mod backend_api;
+pub mod catalog;
+pub mod cloud_auth;
+pub mod discord_rpc;
+pub mod env_config;
+pub mod library_db;
+pub mod livekit_auth;
+pub mod lyrics;
+pub mod models;
+pub mod offline_dl;
+pub mod performance;
+pub mod playback_extras;
+pub mod playlist_import;
+pub mod r2_storage;
+pub mod remote_server;
+pub mod screen_capture;
+pub mod security;
+pub mod settings_store;
+pub mod sources;
+pub mod spyjam;
+pub mod totp;
+pub mod updater;

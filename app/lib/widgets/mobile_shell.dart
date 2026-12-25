@@ -1,0 +1,435 @@
+import 'package:spytify_ferrum/l10n/tr.dart';
+import 'package:spytify_ferrum/app_version.dart';
+import 'package:spytify_ferrum/l10n/app_strings.dart';
+import 'package:spytify_ferrum/screens/home_screen.dart';
+import 'package:spytify_ferrum/screens/library_screen.dart';
+import 'package:spytify_ferrum/screens/search_screen.dart';
+import 'package:spytify_ferrum/screens/settings_screen.dart';
+import 'package:spytify_ferrum/screens/spyjam_screen.dart';
+import 'package:spytify_ferrum/state/ferrum_controller.dart';
+import 'package:spytify_ferrum/theme/spytify_theme.dart';
+import 'package:spytify_ferrum/widgets/appearance_picker.dart';
+import 'package:spytify_ferrum/widgets/queue_modal.dart';
+import 'package:spytify_ferrum/widgets/remote_modal.dart';
+import 'package:spytify_ferrum/widgets/spy_glass.dart';
+import 'package:spytify_ferrum/widgets/spy_icon.dart';
+import 'package:spytify_ferrum/widgets/spy_material.dart';
+import 'package:spytify_ferrum/widgets/theater_modal.dart';
+import 'package:spytify_ferrum/widgets/track_row.dart';
+import 'package:spytify_ferrum/widgets/track_table.dart';
+
+/// Chừa chỗ cuối trang cho menu và trình phát nổi.
+EdgeInsets _bodyPadding(BuildContext context) =>
+    EdgeInsets.fromLTRB(14, 14, 14, 24 + MediaQuery.paddingOf(context).bottom);
+
+class SpyMobileShell extends StatelessWidget {
+  const SpyMobileShell({super.key, required this.controller});
+
+  final FerrumController controller;
+
+  Widget _buildBody() {
+    switch (controller.section) {
+      case NavSection.home:
+        return HomeScreen(controller: controller, compact: true);
+      case NavSection.search:
+        return SearchScreen(controller: controller, compact: true);
+      case NavSection.library:
+        return LibraryScreen(controller: controller, compact: true);
+      case NavSection.spyjam:
+        return SpyJamScreen(controller: controller, compact: true);
+      case NavSection.settings:
+        return SettingsScreen(controller: controller, compact: true);
+      case NavSection.catalog:
+        return _MobileCatalogBody(controller: controller);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final c = controller;
+    final p = c.palette;
+    final snap = c.snapshot;
+    final sess = c.authSession;
+    final initial = sess.authenticated && sess.displayName.trim().isNotEmpty
+        ? sess.displayName.trim()[0].toUpperCase()
+        : 'S';
+
+    final view = MediaQuery.of(context);
+    // Bàn phím đang mở thì nhường chỗ, không để menu nổi đè lên ô nhập.
+    final typing = View.of(context).viewInsets.bottom > 0;
+    final edge = view.padding.bottom > 0 ? view.padding.bottom : 12.0;
+    // Phòng nghe chiếm trọn màn hình và có thanh điều khiển riêng.
+    final inRoom = c.inListeningRoom;
+    final dockHeight = typing
+        ? 0.0
+        : inRoom
+        ? edge
+        : edge + _navHeight + (snap.hasTrack ? _playerHeight + 8 : 0);
+
+    return SafeArea(
+      bottom: false,
+      child: Stack(
+        children: [
+          Column(
+            children: [
+              if (!inRoom)
+                SizedBox(
+                  height: 56,
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 0, 10, 0),
+                    child: Row(
+                      children: [
+                        SpyIcon('spytify_mark', size: 28, color: p.textPrimary),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: Text.rich(
+                            TextSpan(
+                              text: 'Spytify',
+                              style: spyDisplayStyle(p, size: 24),
+                              children: [
+                                TextSpan(
+                                  text: '  $kSpytifyVersionLabel',
+                                  style: TextStyle(
+                                    fontFamily: kSpyTextFont,
+                                    fontSize: 13,
+                                    fontWeight: FontWeight.w400,
+                                    color: p.textMuted,
+                                  ),
+                                ),
+                              ],
+                            ),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                        IconButton(
+                          tooltip: 'Remote LAN',
+                          onPressed: () => showRemoteModal(context, c),
+                          color: p.textPrimary,
+                          iconSize: 22,
+                          icon: const Icon(Icons.phonelink_rounded),
+                        ),
+                        IconButton(
+                          tooltip: tr('Giao diện', 'Appearance'),
+                          onPressed: () => showAppearanceDialog(context, c),
+                          color: p.textPrimary,
+                          iconSize: 22,
+                          icon: const Icon(Icons.palette_outlined),
+                        ),
+                        IconButton(
+                          tooltip: tr(
+                            'Hồ sơ và cài đặt',
+                            'Profile and settings',
+                          ),
+                          onPressed: () => c.setSection(NavSection.settings),
+                          icon: CircleAvatar(
+                            radius: 16,
+                            backgroundColor: c.section == NavSection.settings
+                                ? p.accent
+                                : p.surfaceElevated,
+                            child: Text(
+                              initial,
+                              style: TextStyle(
+                                fontSize: 14,
+                                fontWeight: FontWeight.w700,
+                                color: c.section == NavSection.settings
+                                    ? p.onAccent
+                                    : p.textPrimary,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              Expanded(
+                child: MediaQuery(
+                  data: view.copyWith(
+                    padding: view.padding.copyWith(bottom: dockHeight),
+                  ),
+                  child: _buildBody(),
+                ),
+              ),
+            ],
+          ),
+          if (!typing && !inRoom)
+            Positioned(
+              left: 12,
+              right: 12,
+              bottom: edge,
+              child: BackdropGroup(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    if (snap.hasTrack) ...[
+                      _MobilePlayer(controller: c, height: _playerHeight),
+                      const SizedBox(height: 8),
+                    ],
+                    _buildNav(p),
+                  ],
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
+  static const double _navHeight = 68;
+  static const double _playerHeight = 64;
+
+  Widget _buildNav(SpyPalette p) {
+    final c = controller;
+    final s = AppStrings.of(c.locale);
+    return SizedBox(
+      height: _navHeight,
+      child: SpyGlass(
+        palette: p,
+        blurEnabled: !c.profile.lowPowerEffects,
+        radius: _navHeight / 2,
+        rim: 6,
+        child: Row(
+          children: [
+            _MobileNavTab(
+              palette: p,
+              label: s.homeShort,
+              icon: Icons.graphic_eq_rounded,
+              selected: c.section == NavSection.home,
+              onTap: () => c.setSection(NavSection.home),
+            ),
+            _MobileNavTab(
+              palette: p,
+              label: s.search,
+              icon: Icons.search_rounded,
+              selected: c.section == NavSection.search,
+              onTap: () => c.setSection(NavSection.search),
+            ),
+            _MobileNavTab(
+              palette: p,
+              label: s.libraryShort,
+              icon: Icons.library_music_outlined,
+              selected: c.section == NavSection.library,
+              onTap: () => c.setSection(NavSection.library),
+            ),
+            _MobileNavTab(
+              palette: p,
+              label: s.spyjam,
+              icon: Icons.forum_outlined,
+              selected: c.section == NavSection.spyjam,
+              live: c.inVoiceCall,
+              onTap: () => c.setSection(NavSection.spyjam),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Trình phát thu gọn nổi trên menu, chạm vào để mở màn hình đang phát.
+class _MobilePlayer extends StatelessWidget {
+  const _MobilePlayer({required this.controller, required this.height});
+
+  final FerrumController controller;
+  final double height;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = controller;
+    final p = c.palette;
+    final snap = c.snapshot;
+    return SizedBox(
+      height: height,
+      child: SpyGlass(
+        palette: p,
+        blurEnabled: !c.profile.lowPowerEffects,
+        radius: height / 2,
+        rim: 6,
+        child: Material(
+          type: MaterialType.transparency,
+          child: Row(
+            children: [
+              Expanded(
+                child: InkWell(
+                  onTap: () => showTheaterModal(context, c),
+                  child: Row(
+                    children: [
+                      const SizedBox(width: 6),
+                      buildTrackArtwork(
+                        url: snap.coverArt,
+                        palette: p,
+                        size: 42,
+                        radius: 18,
+                        active: snap.isPlaying,
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Column(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              snap.title,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: 15,
+                                fontWeight: FontWeight.w600,
+                                color: p.textPrimary,
+                              ),
+                            ),
+                            Text(
+                              c.playbackFailed
+                                  ? tr(
+                                      'Không phát được, bấm phát để thử lại',
+                                      'Could not play, press play to retry',
+                                    )
+                                  : snap.artist,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: 14,
+                                color: p.textSecondary,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+              IconButton(
+                tooltip: tr('Hàng đợi', 'Queue'),
+                onPressed: () => showQueueModal(context, c),
+                color: p.textPrimary,
+                icon: const Icon(Icons.queue_music_rounded),
+              ),
+              IconButton.filled(
+                tooltip: snap.isPlaying
+                    ? tr('Tạm dừng', 'Pause')
+                    : tr('Phát', 'Play'),
+                onPressed: c.togglePause,
+                style: IconButton.styleFrom(
+                  backgroundColor: p.accent,
+                  foregroundColor: p.onAccent,
+                ),
+                icon: Icon(
+                  snap.isPlaying
+                      ? Icons.pause_rounded
+                      : Icons.play_arrow_rounded,
+                ),
+              ),
+              IconButton(
+                tooltip: tr('Bài tiếp', 'Next'),
+                onPressed: snap.queueLen > 1 ? c.nextTrack : null,
+                color: p.textPrimary,
+                icon: const Icon(Icons.skip_next_rounded),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _MobileCatalogBody extends StatelessWidget {
+  const _MobileCatalogBody({required this.controller});
+
+  final FerrumController controller;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = controller;
+    final p = c.palette;
+    final tracks = c.catalogOverview?.tracks ?? c.smartDjTracks;
+
+    return ListView(
+      padding: _bodyPadding(context),
+      children: [
+        Text('Spytify Artist', style: spyDisplayStyle(p, size: 30)),
+        const SizedBox(height: 10),
+        if (tracks.isEmpty)
+          Text(
+            c.catalogLoading
+                ? tr('Đang tải kho nhạc...', 'Loading the catalog...')
+                : tr(
+                    'Chưa có bài nào từ nghệ sĩ Spytify.',
+                    'No songs from Spytify artists yet.',
+                  ),
+            style: TextStyle(fontSize: 14, color: p.textSecondary),
+          ),
+        for (final (index, track) in tracks.indexed)
+          SpyTrackRow(
+            controller: c,
+            track: track,
+            number: index + 1,
+            compact: true,
+            onPlay: () => c.playTrack(track, queue: tracks),
+          ),
+      ],
+    );
+  }
+}
+
+class _MobileNavTab extends StatelessWidget {
+  const _MobileNavTab({
+    required this.palette,
+    required this.label,
+    required this.icon,
+    required this.selected,
+    required this.onTap,
+    this.live = false,
+  });
+
+  final SpyPalette palette;
+  final String label;
+  final IconData icon;
+  final bool selected;
+  final bool live;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final color = selected ? palette.onAccent : palette.textPrimary;
+    final shape = BorderRadius.circular(28);
+    return Expanded(
+      child: Semantics(
+        button: true,
+        selected: selected,
+        child: Material(
+          color: selected ? palette.accent : Colors.transparent,
+          borderRadius: shape,
+          child: InkWell(
+            onTap: onTap,
+            borderRadius: shape,
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Badge(
+                  isLabelVisible: live,
+                  backgroundColor: palette.success,
+                  smallSize: 8,
+                  child: Icon(icon, size: 22, color: color),
+                ),
+                const SizedBox(height: 3),
+                Text(
+                  label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w600,
+                    color: color,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
