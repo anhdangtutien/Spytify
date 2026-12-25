@@ -1,7 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
-import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/painting.dart' show FileImage;
@@ -10,6 +9,9 @@ import 'package:spytify_ferrum/app_version.dart';
 import 'package:spytify_ferrum/platform/win32_bridge.dart';
 import 'package:spytify_ferrum/services/apple_music_charts_service.dart';
 import 'package:spytify_ferrum/services/realtime_presence_service.dart';
+import 'package:spytify_ferrum/services/remote/ferrum_remote_player.dart';
+import 'package:spytify_ferrum/services/remote/remote_host.dart';
+import 'package:spytify_ferrum/services/remote/remote_models.dart';
 import 'package:spytify_ferrum/services/voice_sound_service.dart';
 import 'package:spytify_ferrum/services/youtube_video_resolver.dart';
 import 'package:spytify_ferrum/src/rust/api.dart' as rust;
@@ -570,9 +572,16 @@ class FerrumController extends ChangeNotifier {
   bool miniTheatreOpen = false;
   bool isLiveStream = false;
   MiniTheatreSize miniTheatreSize = MiniTheatreSize.small;
-  String remotePairingCode = 'SPY-7492';
-  bool remoteRunning = false;
-  String remoteUrl = 'https://www.spytify.stream/remote';
+  late final RemoteStore remoteStore = rustReady
+      ? const RustRemoteStore()
+      : MemoryRemoteStore();
+
+  /// Cho điện thoại đã ghép đôi điều khiển nhạc trên máy này.
+  late final RemoteHost remoteHost = RemoteHost(
+    player: FerrumRemotePlayer(this),
+    store: remoteStore,
+  )..addListener(notifyListeners);
+  bool get remoteRunning => remoteHost.running;
   CatalogOverviewDto? catalogOverview;
   bool catalogLoading = false;
   String? selectedCatalogAlbumId;
@@ -692,6 +701,9 @@ class FerrumController extends ChangeNotifier {
     _persistSettings();
     notifyListeners();
     unawaited(prefetchTopArtistMixes());
+    if (!kIsWeb && Platform.isWindows) {
+      unawaited(remoteHost.restore().catchError((Object _) {}));
+    }
   }
 
   Set<String> get knownRadioBotNames {
@@ -7224,44 +7236,15 @@ class FerrumController extends ChangeNotifier {
     notifyListeners();
   }
 
-  Future<void> startRemoteServer() async {
-    if (!rustReady) {
-      remoteRunning = true;
-      remoteUrl = 'http://127.0.0.1:17890/?code=$remotePairingCode';
-      notifyListeners();
-      return;
-    }
+  /// Đọc lại trạng thái phát khi cửa sổ ẩn, lúc bộ đếm chính đang nghỉ.
+  Future<void> refreshHiddenPlayback() async {
+    if (!rustReady || isLiveStream || _pollTimer != null) return;
     try {
-      final info = await rust.remoteStart(code: remotePairingCode);
-      remoteRunning = info.running;
-      remoteUrl = info.lanUrl;
-      remotePairingCode = info.pairingCode;
-      statusNotice = 'Đã bật LAN Remote: ${info.lanUrl}';
-    } catch (e) {
-      statusNotice = 'Lỗi bật LAN Remote: $e';
-    }
-    notifyListeners();
-  }
-
-  Future<void> stopRemoteServer() async {
-    if (rustReady) {
-      try {
-        await rust.remoteStop();
-      } catch (_) {}
-    }
-    remoteRunning = false;
-    remoteUrl = 'https://www.spytify.stream/remote';
-    notifyListeners();
-  }
-
-  void regenerateRemoteCode() {
-    final code = 1000 + math.Random().nextInt(9000);
-    remotePairingCode = 'SPY-$code';
-    if (remoteRunning) {
-      unawaited(startRemoteServer());
-    } else {
+      final next = await rust.audioSnapshot();
+      if (_pollTimer != null || isLiveStream) return;
+      snapshot = next;
       notifyListeners();
-    }
+    } catch (_) {}
   }
 
   void closeAlbum() {
@@ -7824,6 +7807,9 @@ class FerrumController extends ChangeNotifier {
     _outgoingRingTimer?.cancel();
     _botShareIdleTimer?.cancel();
     _presenceService.dispose();
+    remoteHost
+      ..removeListener(notifyListeners)
+      ..dispose();
     if (rustReady) {
       unawaited(VoiceSoundService.stopRingtone());
     }

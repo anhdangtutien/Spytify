@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:spytify_ferrum/main.dart';
+import 'package:spytify_ferrum/services/remote/remote_wire.dart';
 import 'package:spytify_ferrum/screens/settings_screen.dart';
 import 'package:spytify_ferrum/screens/home_screen.dart';
 import 'package:spytify_ferrum/src/rust/models.dart';
@@ -150,14 +151,25 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('Chế độ Remote'), findsOneWidget);
       expect(find.text('Bật Remote'), findsOneWidget);
-      await tester.tap(find.text('Bật Remote'));
+      // Bật Remote mở một cổng mạng thật nên phải chạy ngoài đồng hồ giả.
+      Future<void> tapAndWait(String label, bool Function() done) =>
+          tester.runAsync(() async {
+            await tester.tap(find.text(label));
+            for (var i = 0; i < 100 && !done(); i++) {
+              await Future<void>.delayed(const Duration(milliseconds: 20));
+            }
+            // Cho cổng mạng đóng hẳn rồi hộp thoại mới tự tắt.
+            await Future<void>.delayed(const Duration(milliseconds: 200));
+          });
+      final host = controller.remoteHost;
+      await tapAndWait('Bật Remote', () => host.pairingCode != null);
       await tester.pumpAndSettle();
       expect(controller.remoteRunning, isTrue);
-      expect(find.text('SPY-7492'), findsOneWidget);
-      expect(find.text('Sao chép link'), findsOneWidget);
-      await tester.tap(find.text('Ngắt kết nối'));
+      expect(find.text(formatRemoteCode(host.pairingCode!)), findsOneWidget);
+      await tapAndWait('Tắt Remote', () => !host.running);
       await tester.pumpAndSettle();
       expect(controller.remoteRunning, isFalse);
+      expect(find.text('Chế độ Remote'), findsNothing);
 
       // Sidebar expand / collapse.
       await tester.tap(find.byTooltip('Mở rộng menu'));

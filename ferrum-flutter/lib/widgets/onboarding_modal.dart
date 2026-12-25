@@ -135,9 +135,9 @@ final _onboardingSteps = <_OnboardingStep>[
     icon: Icons.phonelink_rounded,
     tag: 'LAN REMOTE',
     title: 'Spytify Remote qua mạng LAN',
-    description: 'Điều khiển phát/tạm dừng, chuyển bài, âm lượng trực tiếp từ trình duyệt điện thoại trong cùng Wi-Fi.',
+    description: 'Điều khiển phát/tạm dừng, chuyển bài, tua, âm lượng và hàng chờ từ app Spytify trên điện thoại trong cùng Wi-Fi.',
     tip:
-        'Nhấn nút Remote trên thanh tiêu đề để sao chép địa chỉ LAN và mã PIN.',
+        'Nhấn nút Remote trên thanh tiêu đề để lấy mã ghép đôi cho điện thoại.',
     actionLabel: 'Mở LAN Remote',
     targetKey: OnboardingTourTargets.topBar,
   ),
