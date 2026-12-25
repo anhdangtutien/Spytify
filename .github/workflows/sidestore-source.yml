@@ -1,0 +1,44 @@
+name: Update SideStore source
+
+# Bản phát hành do GitHub Actions tạo không kích hoạt sự kiện `release`,
+# nên job phát hành cần gọi: gh workflow run sidestore-source.yml
+# Lịch hằng ngày là để bù khi quên gọi.
+on:
+  workflow_dispatch:
+  release:
+    types: [published, edited]
+  schedule:
+    - cron: '17 3 * * *'
+
+permissions:
+  contents: write
+
+concurrency:
+  group: sidestore-source
+  cancel-in-progress: false
+
+jobs:
+  update:
+    name: Read the IPA and update website/sidestore.json
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout main
+        uses: actions/checkout@v4
+        with:
+          ref: main
+
+      - name: Build the source file
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: python3 .github/scripts/sidestore_source.py
+
+      - name: Commit when it changed
+        run: |
+          git add website/sidestore.json
+          git diff --cached --quiet && exit 0
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git commit -m 'Cập nhật nguồn SideStore theo bản phát hành mới nhất'
+          git pull --rebase origin main
+          git push origin HEAD:main

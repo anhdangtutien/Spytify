@@ -1,0 +1,10 @@
+{
+  "name": "Spytify",
+  "subtitle": "Official Spytify builds for iPhone and iPad.",
+  "iconURL": "https://www.spytify.stream/assets/spytify-ios.png",
+  "website": "https://www.spytify.stream",
+  "tintColor": "#FF4163",
+  "sourceURL": "https://www.spytify.stream/sidestore.json",
+  "apps": [],
+  "news": []
+}

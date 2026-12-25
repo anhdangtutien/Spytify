@@ -169,6 +169,7 @@ ol.steps li::before{content:counter(s);font:800 34px/1 var(--head);color:var(--a
 .note{border-radius:36px;padding:32px 30px;display:grid;gap:18px;justify-items:start}
 .note ul{margin:0;padding:0;list-style:none;display:grid;gap:14px}
 .note .btn{width:100%}
+.note code{overflow-wrap:anywhere}
 .note .btn:not([href]){background:var(--well);color:var(--dim)}
 .vs{margin:0;border-top:1px solid var(--line)}
 .vs div{display:grid;grid-template-columns:minmax(0,4fr) minmax(0,6fr);gap:6px 40px;padding:24px 0;border-bottom:1px solid var(--line);align-items:baseline}
@@ -358,6 +359,7 @@ footer span{margin-right:auto}
   <ol class="steps" id="steps"></ol>
   <aside class="note glass"><h3 data-vi="Cần biết trước">Before you start</h3><ul id="pnote"></ul>
    <a class="btn fill" id="file"></a>
+   <p id="src" hidden data-vi="Nút không mở được SideStore? Trong SideStore, vào Sources, bấm + và dán <code>https://www.spytify.stream/sidestore.json</code>">Button not opening SideStore? In SideStore, go to Sources, tap + and paste <code>https://www.spytify.stream/sidestore.json</code></p>
    <p id="web" data-vi="Trong lúc chờ, bạn dùng <a href=&quot;app/&quot;>Spy Jam Web</a> trên trình duyệt điện thoại.">Until the file is ready, use <a href="app/">Spy Jam Web</a> in your phone’s browser.</p></aside>
  </div>
 </div></section>
@@ -568,15 +570,16 @@ document.addEventListener('pointerdown',e=>{if(!e.target.closest('header'))show(
 $$('#tabs button').forEach(b=>b.addEventListener('click',()=>{$$('#tabs button').forEach(o=>o.setAttribute('aria-pressed',o===b));$$('[data-pane]').forEach(p=>p.hidden=p.dataset.pane!==b.dataset.tab)}));
 const PH=[
  {ext:'IPA',s:[
-  ['Tải file <b>.ipa</b> của Spytify về máy tính.','Download the Spytify <b>.ipa</b> file to your computer.'],
-  ['Cài <a href="https://sideloadly.io/">Sideloadly</a>. Trên Windows, cài thêm iTunes và iCloud tải từ trang của Apple, đừng dùng bản trong Microsoft Store.','Install <a href="https://sideloadly.io/">Sideloadly</a>. On Windows, also install iTunes and iCloud from Apple’s website, not the Microsoft Store versions.'],
-  ['Cắm iPhone vào máy tính bằng cáp, bấm <b>Tin cậy</b> trên iPhone.','Connect your iPhone with a cable and tap <b>Trust</b> on the iPhone.'],
-  ['Kéo file .ipa vào Sideloadly, nhập Apple ID rồi bấm <b>Start</b>.','Drag the .ipa into Sideloadly, enter your Apple ID and press <b>Start</b>.'],
-  ['Trên iPhone, mở <b>Cài đặt, Cài đặt chung, VPN & Quản lý thiết bị</b>. Chọn Apple ID của bạn rồi bấm <b>Tin cậy</b>.','On the iPhone, open <b>Settings, General, VPN & Device Management</b>. Choose your Apple ID and tap <b>Trust</b>.'],
-  ['Mở <b>Cài đặt, Quyền riêng tư & Bảo mật, Chế độ nhà phát triển</b> và bật lên. iPhone khởi động lại là dùng được.','Open <b>Settings, Privacy & Security, Developer Mode</b> and turn it on. Once the iPhone restarts, you’re set.']],
-  n:[['Với Apple ID miễn phí, app chạy được 7 ngày. Hết hạn thì cắm cáp và làm lại bước 4.','With a free Apple ID the app runs for 7 days. After that, connect the cable and repeat step 4.'],
-  ['Apple ID miễn phí chỉ giữ được 3 app cài kiểu này trên một máy.','A free Apple ID allows 3 apps installed this way per device.'],
-  ['Sideloadly là phần mềm của bên khác và cần Apple ID để ký app. Bạn nên dùng một Apple ID phụ.','Sideloadly is made by someone else and needs an Apple ID to sign the app. A spare Apple ID is a good idea.']]},
+  ['Trên iPhone đã đặt mật mã và nối Wi-Fi, cài <a href="https://github.com/jkcoxson/LocalDevVPN">LocalDevVPN</a> từ App Store. Mở app, bấm <b>Connect</b> và cho phép thêm VPN.','On an iPhone with a passcode and Wi-Fi, get <a href="https://github.com/jkcoxson/LocalDevVPN">LocalDevVPN</a> from the App Store. Open it, tap <b>Connect</b> and allow the VPN.'],
+  ['Trên máy tính, cài <a href="https://github.com/nab138/iloader/releases">iloader</a>. Máy Windows cài thêm iTunes tải từ trang của Apple.','On a computer, install <a href="https://github.com/nab138/iloader/releases">iloader</a>. On Windows, also install iTunes from Apple’s website.'],
+  ['Cắm iPhone bằng cáp và bấm <b>Tin cậy</b>. Trong iloader, đăng nhập Apple ID, chọn iPhone rồi bấm <b>Install SideStore (Stable)</b>.','Connect the iPhone with a cable and tap <b>Trust</b>. In iloader, sign in with your Apple ID, pick the iPhone and choose <b>Install SideStore (Stable)</b>.'],
+  ['Trên iPhone, mở <b>Cài đặt, Cài đặt chung, VPN & Quản lý thiết bị</b>, chọn Apple ID của bạn và bấm <b>Tin cậy</b>. Sau đó bật <b>Quyền riêng tư & Bảo mật, Chế độ nhà phát triển</b>. iPhone sẽ khởi động lại.','On the iPhone, open <b>Settings, General, VPN & Device Management</b>, choose your Apple ID and tap <b>Trust</b>. Then turn on <b>Privacy & Security, Developer Mode</b>. The iPhone restarts.'],
+  ['Mở LocalDevVPN, bấm <b>Connect</b>. Mở SideStore, đăng nhập cùng Apple ID đó, vào <b>My Apps</b> và bấm vào số <b>7 DAYS</b>. Từ đây không cần cáp nữa.','Open LocalDevVPN and tap <b>Connect</b>. Open SideStore, sign in with the same Apple ID, go to <b>My Apps</b> and tap <b>7 DAYS</b>. You can put the cable away now.'],
+  ['Mở trang này trên iPhone, bấm <b>Thêm vào SideStore</b>, rồi cài Spytify trong SideStore.','Open this page on the iPhone, tap <b>Add to SideStore</b>, then install Spytify from SideStore.']],
+  n:[['App cài kiểu này hết hạn sau 7 ngày. SideStore tự gia hạn trước đó, nhưng iPhone có thể bỏ lỡ. Mỗi tuần nên mở SideStore một lần khi có Wi-Fi và LocalDevVPN đang bật.','Apps installed this way expire after 7 days. SideStore renews them before that, but the iPhone can miss it. Open SideStore once a week with Wi-Fi and LocalDevVPN on.'],
+  ['Có bản Spytify mới, SideStore sẽ hiện nút cập nhật trong My Apps.','When a new Spytify is out, SideStore shows an update button in My Apps.'],
+  ['Cần iOS 15 trở lên. Apple ID miễn phí giữ được 3 app kiểu này, tính cả SideStore.','You need iOS 15 or later. A free Apple ID allows 3 apps like this, SideStore included.'],
+  ['SideStore, iloader và LocalDevVPN là phần mềm của bên khác. Bạn nên dùng một Apple ID phụ.','SideStore, iloader and LocalDevVPN are made by other people. A spare Apple ID is a good idea.']]},
  {ext:'APK',s:[
   ['Mở trang này trên điện thoại và tải file <b>.apk</b>.','Open this page on your phone and download the <b>.apk</b> file.'],
   ['Mở file vừa tải. Android sẽ hỏi quyền, bấm <b>Cài đặt</b> rồi bật <b>Cho phép từ nguồn này</b>.','Open the file. When Android asks for permission, tap <b>Settings</b> and turn on <b>Allow from this source</b>.'],
@@ -588,8 +591,8 @@ const PH=[
 const FILE=['',''];
 const ua=navigator.userAgent,ipad=/iPad/.test(ua)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1),andr=/Android/.test(ua),ios=/iPhone|iPod/.test(ua)||ipad;let pw=andr?1:0;
 function guide(){const e=+(lang==='en'),P=PH[pw],f=$('#file');$('#steps').innerHTML=P.s.map(s=>`<li><span>${s[e]}</span></li>`).join('');$('#pnote').innerHTML=P.n.map(s=>`<li>${s[e]}</li>`).join('');
- if(FILE[pw]){f.href=FILE[pw];f.textContent=L('Tải file ','Download the ')+P.ext}else{f.removeAttribute('href');f.textContent=L(`File ${P.ext} sắp có`,`${P.ext} file coming soon`)}
- $('#web').hidden=!!FILE[pw];$$('#ph button').forEach((b,i)=>b.setAttribute('aria-pressed',i===pw))}
+ if(FILE[pw]){const st=!pw&&ios;f.href=st?'sidestore://source?url=https://www.spytify.stream/sidestore.json':FILE[pw];f.textContent=st?L('Thêm vào SideStore','Add to SideStore'):L('Tải file ','Download the ')+P.ext}else{f.removeAttribute('href');f.textContent=L(`File ${P.ext} sắp có`,`${P.ext} file coming soon`)}
+ $('#web').hidden=!!FILE[pw];$('#src').hidden=!!pw||!FILE[0];$$('#ph button').forEach((b,i)=>b.setAttribute('aria-pressed',i===pw))}
 $$('#ph button').forEach((b,i)=>b.addEventListener('click',()=>{pw=i;guide()}));
 const os=ios||andr?'phone':/Mac/.test(ua)?'mac':/Linux/.test(ua)?'linux':'win';$(`[data-os=${os}]`).classList.add('fill');
 
@@ -607,13 +610,15 @@ navigator.serviceWorker?.getRegistrations().then(a=>a.forEach(x=>{if(x.scope===l
 (async()=>{try{const r=await fetch('https://api.github.com/repos/anhdangtutien/Spytify/releases?per_page=10');if(!r.ok)return;const R=(await r.json()).find(x=>!x.draft),A=R?.assets||[];if(!A.length)return;
  const old=/^v?(1\.[\d.]+)/.exec(R.tag_name||'');$('#ver').textContent=old?old[1]:'0.0.1 beta';$('#verb').hidden=false;$('#soon').hidden=!old;
  const find=x=>A.find(a=>x.test(a.name)),put=(k,a)=>{const b=$(`[data-os=${k}]`);if(a&&/^https:\/\/github\.com\//.test(a.browser_download_url)){b.href=a.browser_download_url;return}b.hidden=true;$$(`[data-for=${k}]`).forEach(e=>e.hidden=true);if(b.classList.contains('fill')){b.classList.remove('fill');$('[data-os=phone]').classList.add('fill')}};
- ['ipa','apk'].forEach((x,i)=>{const a=A.find(a=>a.name.endsWith('.'+x));if(a&&/^https:\/\/github\.com\//.test(a.browser_download_url))FILE[i]=a.browser_download_url});guide();
+ const k=A.find(a=>a.name.endsWith('.apk'));if(k&&/^https:\/\/github\.com\//.test(k.browser_download_url)){FILE[1]=k.browser_download_url;guide()}
  const w=find(/\.exe$/);put('win',w);if(w)$('#size').textContent=(w.size/1048576).toFixed(1)+' MB';put('mac',find(/\.dmg$/));put('linux',find(/linux-x64-portable\.tar\.gz$/)||find(/\.AppImage$/)||find(/\.deb$/))}catch{}})();
 
 root.dataset.mode=store.get('spytify_mode')||(root.dataset.theme==='light'?'light':'dark');
 const sa=store.get('spytify_accent');if(sa&&/^(ink|#[0-9a-f]{6})$/i.test(sa))accent=sa;
 /* Mặc định là tiếng Anh. Không đọc khoá spytify_landing_lang vì trang cũ tự ghi vào đó, không phải khách chọn. */
 setLang((/[?&]lang=(vi|en)\b/.exec(location.search)||[])[1]||store.get('spytify_lang'));look();size();requestAnimationFrame(loop);
+/* File IPA lấy từ nguồn SideStore, do .github/workflows/sidestore-source.yml cập nhật */
+fetch('/sidestore.json').then(r=>r.json()).then(j=>{const u=j.apps?.[0]?.versions?.[0]?.downloadURL;if(/^https:\/\/github\.com\//.test(u||'')){FILE[0]=u;guide()}}).catch(()=>{});
 /* App 1.5.9 gắn link /#download trên Discord */
 if(location.hash==='#download')$('#tai').scrollIntoView();
 }
