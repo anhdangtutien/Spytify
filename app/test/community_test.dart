@@ -11,7 +11,7 @@ void main() {
     tester.view.physicalSize = const Size(1280, 800);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
-    final controller = FerrumController(rustReady: false);
+    final controller = FerrumController(rustReady: false)..locale = 'vi';
     await tester.pumpWidget(SpytifyFerrumApp(controller: controller));
     await tester.pumpAndSettle();
     controller

@@ -99,17 +99,17 @@ enum _Shelf {
 
   /// Gợi ý tìm kiếm nhanh cho từng nguồn nhạc.
   List<String> get genres => switch (this) {
-    youTube => const [
-      'Thịnh hành YouTube',
-      'V-Pop Thịnh Hành',
+    youTube => [
+      tr('Thịnh hành YouTube', 'YouTube trending'),
+      tr('V-Pop Thịnh Hành', 'V-Pop trending'),
       'US/UK Pop',
       'K-Pop Viral',
       'J-Pop & Anime',
       'Lo-Fi & Chill',
       'Hip-Hop & R&B',
     ],
-    soundCloud => const [
-      'Thịnh hành SoundCloud',
+    soundCloud => [
+      tr('Thịnh hành SoundCloud', 'SoundCloud trending'),
       'Remix & Mashup',
       'Indie & Chill',
       'Rap & Underground',
@@ -117,12 +117,12 @@ enum _Shelf {
       'Deep House Mix',
       'Acoustic & Cover',
     ],
-    audius => const [
-      'Thịnh hành Audius',
+    audius => [
+      tr('Thịnh hành Audius', 'Audius trending'),
       'EDM & Festival',
       'House & Techno',
       'Future Bass & Trap',
-      'Synthwave Đêm',
+      tr('Synthwave Đêm', 'Midnight Synthwave'),
       'Phonk & Bass',
       'Lo-Fi & Ambient',
     ],

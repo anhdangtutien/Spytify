@@ -26,7 +26,7 @@ class _ServerRow extends StatelessWidget {
         children: [
           spyJamGlassTooltip(
             palette: p,
-            message: 'Bạn bè và tin nhắn',
+            message: tr('Bạn bè và tin nhắn', 'Friends and messages'),
             child: Material(
               color: showFriends ? p.textPrimary : p.surfaceElevated,
               borderRadius: BorderRadius.circular(showFriends ? 16 : 24),
@@ -76,7 +76,10 @@ class _ServerRow extends StatelessWidget {
               },
               footer: spyJamGlassTooltip(
                 palette: p,
-                message: 'Tạo Server Spy Jam mới',
+                message: tr(
+                  'Tạo Server Spy Jam mới',
+                  'Create a Spy Jam server',
+                ),
                 child: Material(
                   color: p.surfaceElevated,
                   shape: const CircleBorder(),
@@ -173,7 +176,10 @@ class _ServerButtonState extends State<_ServerButton> {
     return spyJamGlassTooltip(
       palette: p,
       message: server.name,
-      hint: 'Chuột phải để tắt tiếng / tùy chọn',
+      hint: tr(
+        'Chuột phải để tắt tiếng / tùy chọn',
+        'Right-click to mute or see options',
+      ),
       child: MouseRegion(
         cursor: SystemMouseCursors.click,
         onEnter: (_) => setState(() => _hovered = true),
@@ -285,7 +291,7 @@ class _PanelMiniPlayer extends StatelessWidget {
         children: [
           Expanded(
             child: Tooltip(
-              message: 'Mở trình phát',
+              message: tr('Mở trình phát', 'Open player'),
               child: InkWell(
                 onTap: () => controller.setPlayerBarOpen(true),
                 borderRadius: BorderRadius.circular(12),
@@ -342,7 +348,9 @@ class _PanelMiniPlayer extends StatelessWidget {
             icon: snap.isPlaying
                 ? Icons.pause_rounded
                 : Icons.play_arrow_rounded,
-            tooltip: snap.isPlaying ? 'Tạm dừng' : 'Phát',
+            tooltip: snap.isPlaying
+                ? tr('Tạm dừng', 'Pause')
+                : tr('Phát', 'Play'),
             onTap: controller.togglePause,
             accent: true,
           ),
@@ -388,7 +396,7 @@ class _ConnectedVoiceCard extends StatelessWidget {
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text(
-                            'Đã nối thoại',
+                            tr('Đã nối thoại', 'Voice connected'),
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: TextStyle(
@@ -417,7 +425,7 @@ class _ConnectedVoiceCard extends StatelessWidget {
           _RoundButton(
             palette: p,
             icon: Icons.call_end_rounded,
-            tooltip: 'Ngắt thoại',
+            tooltip: tr('Ngắt thoại', 'Disconnect voice'),
             onTap: () => c.toggleVoiceCall(),
             filled: false,
             color: p.danger,
@@ -474,7 +482,10 @@ class _ChannelList extends StatelessWidget {
             _RoundButton(
               palette: p,
               icon: Icons.settings_outlined,
-              tooltip: 'Cài đặt máy chủ & Quản lý thành viên',
+              tooltip: tr(
+                'Cài đặt máy chủ & Quản lý thành viên',
+                'Server settings and members',
+              ),
               onTap: onOpenSettings,
               filled: false,
             ),
@@ -490,12 +501,15 @@ class _ChannelList extends StatelessWidget {
           ),
         _AddRow(
           palette: p,
-          label: 'Thêm kênh',
-          tooltip: 'Thêm kênh chat mới',
+          label: tr('Thêm kênh', 'Add channel'),
+          tooltip: tr('Thêm kênh chat mới', 'Add a chat channel'),
           onTap: () => showCreateChannelDialog(context, c, voice: false),
         ),
         const SizedBox(height: 16),
-        Text('Phòng nghe', style: spyDisplayStyle(p, size: 20)),
+        Text(
+          tr('Phòng nghe', 'Listening rooms'),
+          style: spyDisplayStyle(p, size: 20),
+        ),
         const SizedBox(height: 8),
         for (final ch in c.spyChannels.where((ch) => ch.kind == 'voice'))
           _VoiceRoomCard(
@@ -508,8 +522,8 @@ class _ChannelList extends StatelessWidget {
           ),
         _AddRow(
           palette: p,
-          label: 'Thêm phòng',
-          tooltip: 'Thêm phòng nghe mới',
+          label: tr('Thêm phòng', 'Add room'),
+          tooltip: tr('Thêm phòng nghe mới', 'Add a listening room'),
           onTap: () => showCreateChannelDialog(context, c, voice: true),
         ),
       ],
@@ -645,11 +659,14 @@ class _VoiceRoomCard extends StatelessWidget {
     final joined = c.inVoiceCall && c.voiceRoomName == channel.name;
     final playing = station != null || botPlaying;
     final subtitle = [
-      if (joined) 'Bạn đang ở đây',
+      if (joined) tr('Bạn đang ở đây', 'You are here'),
       if (station != null)
-        '${station.resolvedBotName} đang phát'
+        tr(
+          '${station.resolvedBotName} đang phát',
+          '${station.resolvedBotName} is playing',
+        )
       else if (botPlaying)
-        '$botName đang phát',
+        tr('$botName đang phát', '$botName is playing'),
     ].join(', ');
 
     void join() {
@@ -728,7 +745,10 @@ class _VoiceRoomCard extends StatelessWidget {
                         Padding(
                           padding: const EdgeInsets.only(left: 6),
                           child: Tooltip(
-                            message: 'Đang chia sẻ màn hình',
+                            message: tr(
+                              'Đang chia sẻ màn hình',
+                              'Sharing screen',
+                            ),
                             child: Icon(
                               Icons.screen_share_rounded,
                               size: 20,
@@ -746,7 +766,10 @@ class _VoiceRoomCard extends StatelessWidget {
                           _RoundButton(
                             palette: p,
                             icon: Icons.tune_rounded,
-                            tooltip: 'Chỉnh sửa trạm Radio',
+                            tooltip: tr(
+                              'Chỉnh sửa trạm Radio',
+                              'Edit radio station',
+                            ),
                             onTap: () => _showEditRadioStationDialog(
                               context,
                               c,
@@ -760,7 +783,9 @@ class _VoiceRoomCard extends StatelessWidget {
                         const Spacer(),
                         SpyPillButton(
                           palette: p,
-                          label: joined ? 'Mở phòng' : 'Vào phòng',
+                          label: joined
+                              ? tr('Mở phòng', 'Open room')
+                              : tr('Vào phòng', 'Join room'),
                           onTap: join,
                           primary: !joined,
                           height: 44,
@@ -822,10 +847,10 @@ class _VoiceProfileCardState extends State<_VoiceProfileCard> {
   };
 
   String _presenceLabel(String status) => switch (status) {
-    'idle' => 'Vắng mặt',
-    'dnd' => 'Không làm phiền',
-    'invisible' => 'Ẩn',
-    _ => 'Trực tuyến',
+    'idle' => tr('Vắng mặt', 'Away'),
+    'dnd' => tr('Không làm phiền', 'Do not disturb'),
+    'invisible' => tr('Ẩn', 'Invisible'),
+    _ => tr('Trực tuyến', 'Online'),
   };
 
   void _togglePopover(BuildContext context) {
@@ -846,7 +871,7 @@ class _VoiceProfileCardState extends State<_VoiceProfileCard> {
         c.authSession.authenticated &&
             c.authSession.displayName.trim().isNotEmpty
         ? c.authSession.displayName.trim()
-        : 'Khách';
+        : tr('Khách', 'Guest');
     final handle = c.profileUsername.trim().isNotEmpty
         ? c.profileUsername.trim()
         : name.toLowerCase().replaceAll(RegExp(r'\s+'), '');
@@ -1109,7 +1134,10 @@ class _VoiceProfileCardState extends State<_VoiceProfileCard> {
                                                   ),
                                                   const SizedBox(width: 9),
                                                   Text(
-                                                    'Sửa Hồ Sơ',
+                                                    tr(
+                                                      'Sửa Hồ Sơ',
+                                                      'Edit profile',
+                                                    ),
                                                     style: TextStyle(
                                                       fontSize: 12,
                                                       fontWeight:
@@ -1222,9 +1250,12 @@ class _VoiceProfileCardState extends State<_VoiceProfileCard> {
                                           ScaffoldMessenger.of(
                                             context,
                                           ).showSnackBar(
-                                            const SnackBar(
+                                            SnackBar(
                                               content: Text(
-                                                'Đã sao chép ID người dùng.',
+                                                tr(
+                                                  'Đã sao chép ID người dùng.',
+                                                  'User ID copied.',
+                                                ),
                                                 style: TextStyle(fontSize: 12),
                                               ),
                                               duration: Duration(seconds: 2),
@@ -1246,7 +1277,10 @@ class _VoiceProfileCardState extends State<_VoiceProfileCard> {
                                               ),
                                               const SizedBox(width: 9),
                                               Text(
-                                                'Sao chép ID Người Dùng',
+                                                tr(
+                                                  'Sao chép ID Người Dùng',
+                                                  'Copy user ID',
+                                                ),
                                                 style: TextStyle(
                                                   fontSize: 12,
                                                   fontWeight: FontWeight.w600,
@@ -1307,11 +1341,14 @@ class _VoiceProfileCardState extends State<_VoiceProfileCard> {
                               child: Column(
                                 mainAxisSize: MainAxisSize.min,
                                 children: [
-                                  for (final opt in const [
-                                    ('online', 'Trực tuyến'),
-                                    ('idle', 'Vắng mặt'),
-                                    ('dnd', 'Không làm phiền'),
-                                    ('invisible', 'Ẩn'),
+                                  for (final opt in [
+                                    ('online', tr('Trực tuyến', 'Online')),
+                                    ('idle', tr('Vắng mặt', 'Away')),
+                                    (
+                                      'dnd',
+                                      tr('Không làm phiền', 'Do not disturb'),
+                                    ),
+                                    ('invisible', tr('Ẩn', 'Invisible')),
                                   ])
                                     InkWell(
                                       onTap: () {
@@ -1387,7 +1424,7 @@ class _VoiceProfileCardState extends State<_VoiceProfileCard> {
         c.authSession.authenticated &&
             c.authSession.displayName.trim().isNotEmpty
         ? c.authSession.displayName.trim()
-        : 'Khách';
+        : tr('Khách', 'Guest');
     final handle = c.profileUsername.trim().isNotEmpty
         ? c.profileUsername.trim()
         : name.toLowerCase().replaceAll(RegExp(r'\s+'), '');
@@ -1401,7 +1438,10 @@ class _VoiceProfileCardState extends State<_VoiceProfileCard> {
         children: [
           Expanded(
             child: Tooltip(
-              message: 'Mở hồ sơ và đổi trạng thái',
+              message: tr(
+                'Mở hồ sơ và đổi trạng thái',
+                'Open profile and change status',
+              ),
               waitDuration: const Duration(milliseconds: 500),
               child: InkWell(
                 onTap: () => _togglePopover(context),
@@ -1454,7 +1494,9 @@ class _VoiceProfileCardState extends State<_VoiceProfileCard> {
           _RoundButton(
             palette: p,
             icon: c.micMuted ? Icons.mic_off_rounded : Icons.mic_none_rounded,
-            tooltip: c.micMuted ? 'Bật Mic' : 'Tắt Mic',
+            tooltip: c.micMuted
+                ? tr('Bật Mic', 'Unmute mic')
+                : tr('Tắt Mic', 'Mute mic'),
             onTap: c.toggleMicMute,
             filled: false,
             color: c.micMuted ? p.danger : null,
@@ -1462,7 +1504,7 @@ class _VoiceProfileCardState extends State<_VoiceProfileCard> {
           _RoundButton(
             palette: p,
             icon: Icons.tune_rounded,
-            tooltip: 'Cài đặt Thoại & Video',
+            tooltip: tr('Cài đặt Thoại & Video', 'Voice and video settings'),
             onTap: () => showVoiceVideoSettingsDialog(context, c),
             filled: false,
           ),
@@ -1512,7 +1554,7 @@ class _CompactServerHeader extends StatelessWidget {
               _RoundButton(
                 palette: p,
                 icon: Icons.person_add_alt_1_outlined,
-                tooltip: 'Mời bạn',
+                tooltip: tr('Mời bạn', 'Invite friends'),
                 onTap: () => showSpyJamInviteDialog(
                   context,
                   c,
@@ -1525,14 +1567,17 @@ class _CompactServerHeader extends StatelessWidget {
               _RoundButton(
                 palette: p,
                 icon: Icons.people_outline_rounded,
-                tooltip: 'Thành viên',
+                tooltip: tr('Thành viên', 'Member'),
                 onTap: onShowMembers,
                 filled: false,
               ),
               _RoundButton(
                 palette: p,
                 icon: Icons.settings_outlined,
-                tooltip: 'Cài đặt máy chủ & Quản lý thành viên',
+                tooltip: tr(
+                  'Cài đặt máy chủ & Quản lý thành viên',
+                  'Server settings and members',
+                ),
                 onTap: () => showSpyJamServerSettingsDialog(
                   context,
                   c,
@@ -1571,7 +1616,7 @@ class _CompactServerHeader extends StatelessWidget {
               _RoundButton(
                 palette: p,
                 icon: Icons.add_rounded,
-                tooltip: 'Thêm kênh chat mới',
+                tooltip: tr('Thêm kênh chat mới', 'Add a chat channel'),
                 onTap: () => showCreateChannelDialog(context, c, voice: false),
                 filled: false,
               ),

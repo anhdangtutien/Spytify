@@ -5,7 +5,9 @@ import 'package:spytify_ferrum/services/realtime_presence_service.dart';
 import 'package:spytify_ferrum/state/ferrum_controller.dart';
 
 class _FriendsController extends FerrumController {
-  _FriendsController() : super(rustReady: false);
+  _FriendsController() : super(rustReady: false) {
+    locale = 'vi';
+  }
 
   @override
   List<PeerPresenceState> get listeningFriends => [

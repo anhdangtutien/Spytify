@@ -1,5 +1,6 @@
 import 'dart:io';
 
+import 'package:spytify_ferrum/l10n/tr.dart';
 import 'package:spytify_ferrum/src/rust/models.dart';
 import 'package:spytify_ferrum/theme/spytify_theme.dart';
 import 'package:spytify_ferrum/widgets/spy_icon.dart';
@@ -148,7 +149,7 @@ class SpyTrackTable extends StatelessWidget {
     this.onDownloadOffline,
     this.onAddToAlbum,
     this.onAddToQueue,
-    this.emptyMessage = 'Chưa có bài hát nào.',
+    this.emptyMessage,
   });
 
   final SpyPalette palette;
@@ -160,7 +161,7 @@ class SpyTrackTable extends StatelessWidget {
   final ValueChanged<TrackItem>? onDownloadOffline;
   final ValueChanged<TrackItem>? onAddToAlbum;
   final ValueChanged<TrackItem>? onAddToQueue;
-  final String emptyMessage;
+  final String? emptyMessage;
 
   @override
   Widget build(BuildContext context) {
@@ -174,7 +175,7 @@ class SpyTrackTable extends StatelessWidget {
         ),
         child: Center(
           child: Text(
-            emptyMessage,
+            emptyMessage ?? tr('Chưa có bài hát nào.', 'No songs yet.'),
             style: TextStyle(fontSize: 13, color: palette.textSecondary),
           ),
         ),
@@ -207,7 +208,7 @@ class SpyTrackTable extends StatelessWidget {
                 Expanded(
                   flex: 4,
                   child: Text(
-                    'TIÊU ĐỀ',
+                    tr('TIÊU ĐỀ', 'TITLE'),
                     style: TextStyle(
                       fontSize: 12,
                       fontWeight: FontWeight.w700,
@@ -221,7 +222,7 @@ class SpyTrackTable extends StatelessWidget {
                   child: Padding(
                     padding: const EdgeInsets.only(left: 10),
                     child: Text(
-                      'NGHỆ SĨ / ALBUM',
+                      tr('NGHỆ SĨ / ALBUM', 'ARTIST / ALBUM'),
                       style: TextStyle(
                         fontSize: 12,
                         fontWeight: FontWeight.w700,
@@ -234,7 +235,7 @@ class SpyTrackTable extends StatelessWidget {
                 SizedBox(
                   width: 120,
                   child: Text(
-                    'NGUỒN',
+                    tr('NGUỒN', 'SOURCE'),
                     style: TextStyle(
                       fontSize: 12,
                       fontWeight: FontWeight.w700,
@@ -533,7 +534,10 @@ class _TrackTableRowState extends State<_TrackTableRow> {
                   SizedBox(
                     width: 32,
                     child: IconButton(
-                      tooltip: 'Thêm vào cuối danh sách',
+                      tooltip: tr(
+                        'Thêm vào cuối danh sách',
+                        'Add to the end of the queue',
+                      ),
                       onPressed: widget.onAddToQueue,
                       style: IconButton.styleFrom(
                         tapTargetSize: MaterialTapTargetSize.shrinkWrap,
@@ -554,8 +558,14 @@ class _TrackTableRowState extends State<_TrackTableRow> {
                     width: 32,
                     child: IconButton(
                       tooltip: track.source == TrackSource.local
-                          ? 'Đã lưu Offline · Nhấn để tải lại / đổi độ phân giải MP4'
-                          : 'Tải xuống Offline (Chọn định dạng)',
+                          ? tr(
+                              'Đã lưu Offline · Nhấn để tải lại / đổi độ phân giải MP4',
+                              'Saved offline · Click to download again or change MP4 quality',
+                            )
+                          : tr(
+                              'Tải xuống Offline (Chọn định dạng)',
+                              'Download for offline (choose a format)',
+                            ),
                       onPressed: widget.onDownloadOffline,
                       style: IconButton.styleFrom(
                         tapTargetSize: MaterialTapTargetSize.shrinkWrap,
@@ -579,7 +589,7 @@ class _TrackTableRowState extends State<_TrackTableRow> {
                   SizedBox(
                     width: 32,
                     child: IconButton(
-                      tooltip: 'Thêm vào Album',
+                      tooltip: tr('Thêm vào Album', 'Add to album'),
                       onPressed: widget.onAddToAlbum,
                       style: IconButton.styleFrom(
                         tapTargetSize: MaterialTapTargetSize.shrinkWrap,
@@ -598,7 +608,9 @@ class _TrackTableRowState extends State<_TrackTableRow> {
                 SizedBox(
                   width: 36,
                   child: IconButton(
-                    tooltip: isFav ? 'Bỏ yêu thích' : 'Yêu thích',
+                    tooltip: isFav
+                        ? tr('Bỏ yêu thích', 'Unlike')
+                        : tr('Yêu thích', 'Like'),
                     onPressed: widget.onToggleFavorite,
                     style: IconButton.styleFrom(
                       tapTargetSize: MaterialTapTargetSize.shrinkWrap,

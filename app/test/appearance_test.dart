@@ -36,7 +36,7 @@ void main() {
   testWidgets('Bảng chọn màu xem trước ngay, Hủy thì trở về màu cũ', (
     tester,
   ) async {
-    final controller = FerrumController(rustReady: false);
+    final controller = FerrumController(rustReady: false)..locale = 'vi';
     await tester.pumpWidget(
       ListenableBuilder(
         listenable: controller,

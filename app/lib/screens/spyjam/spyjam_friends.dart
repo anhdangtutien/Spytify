@@ -108,11 +108,14 @@ class _DmList extends StatelessWidget {
     return ListView(
       padding: EdgeInsets.zero,
       children: [
-        Text('Tin nhắn', style: spyDisplayStyle(p, size: 24)),
+        Text(tr('Tin nhắn', 'Messages'), style: spyDisplayStyle(p, size: 24)),
         const SizedBox(height: 8),
         if (names.isEmpty)
           Text(
-            'Kết bạn để bắt đầu nhắn tin.',
+            tr(
+              'Kết bạn để bắt đầu nhắn tin.',
+              'Add a friend to start messaging.',
+            ),
             style: TextStyle(fontSize: 15, color: p.textSecondary),
           ),
         for (final name in names) _buildRow(p, name),
@@ -231,7 +234,10 @@ class _FriendsViewState extends State<_FriendsView> {
     final clean = raw.replaceFirst(RegExp(r'^@+'), '').toLowerCase();
     if (clean.isEmpty) {
       setState(
-        () => _addFriendNotice = 'Nhập @tên của người bạn muốn kết bạn.',
+        () => _addFriendNotice = tr(
+          'Nhập @tên của người bạn muốn kết bạn.',
+          'Enter the @name of the person you want to add.',
+        ),
       );
       return;
     }
@@ -240,7 +246,10 @@ class _FriendsViewState extends State<_FriendsView> {
         : '';
     if (selfUser.isNotEmpty && clean == selfUser) {
       setState(
-        () => _addFriendNotice = 'Bạn không thể tự gửi lời mời cho chính mình.',
+        () => _addFriendNotice = tr(
+          'Bạn không thể tự gửi lời mời cho chính mình.',
+          "You can't send a request to yourself.",
+        ),
       );
       return;
     }
@@ -255,19 +264,28 @@ class _FriendsViewState extends State<_FriendsView> {
     final targetLabel = match?.displayName ?? '@$targetHandle';
     if (c.spyFriendUsernames.contains(targetHandle)) {
       setState(
-        () => _addFriendNotice = '$targetLabel đã có trong danh sách bạn bè.',
+        () => _addFriendNotice = tr(
+          '$targetLabel đã có trong danh sách bạn bè.',
+          '$targetLabel is already your friend.',
+        ),
       );
       return;
     }
     if (c.spySentRequestUsernames.contains(targetHandle)) {
       setState(
-        () => _addFriendNotice = 'Đã gửi lời mời đến $targetLabel trước đó.',
+        () => _addFriendNotice = tr(
+          'Đã gửi lời mời đến $targetLabel trước đó.',
+          'You already sent a request to $targetLabel.',
+        ),
       );
       return;
     }
     if (match == null && c.rustReady) {
       setState(
-        () => _addFriendNotice = 'Không tìm thấy ai tên @$targetHandle.',
+        () => _addFriendNotice = tr(
+          'Không tìm thấy ai tên @$targetHandle.',
+          'No one named @$targetHandle.',
+        ),
       );
       return;
     }
@@ -280,10 +298,19 @@ class _FriendsViewState extends State<_FriendsView> {
     if (!mounted) return;
     setState(() {
       _addFriendNotice = !ok
-          ? 'Chưa gửi được lời mời tới $targetLabel. Kiểm tra mạng rồi thử lại.'
+          ? tr(
+              'Chưa gửi được lời mời tới $targetLabel. Kiểm tra mạng rồi thử lại.',
+              "Couldn't send the request to $targetLabel. Check your connection and try again.",
+            )
           : invitedMe
-          ? 'Bạn và $targetLabel đã là bạn bè.'
-          : 'Đã gửi lời mời kết bạn tới $targetLabel.';
+          ? tr(
+              'Bạn và $targetLabel đã là bạn bè.',
+              'You and $targetLabel are already friends.',
+            )
+          : tr(
+              'Đã gửi lời mời kết bạn tới $targetLabel.',
+              'Friend request sent to $targetLabel.',
+            );
     });
   }
 
@@ -377,10 +404,13 @@ class _FriendsViewState extends State<_FriendsView> {
             _FriendTab.community => const <SpyJamMember>[],
           };
     final emptyText = searching
-        ? 'Không thấy ai tên này.'
+        ? tr('Không thấy ai tên này.', 'No one by that name.')
         : _tab == _FriendTab.online
-        ? 'Chưa có bạn bè nào trực tuyến.'
-        : 'Bạn chưa có bạn bè nào. Nhập @tên ở trên để kết bạn.';
+        ? tr('Chưa có bạn bè nào trực tuyến.', 'No friends online.')
+        : tr(
+            'Bạn chưa có bạn bè nào. Nhập @tên ở trên để kết bạn.',
+            'You have no friends here yet. Enter an @name above to add one.',
+          );
     final listening = c.listeningFriends;
     final side = widget.compact ? 16.0 : 20.0;
 
@@ -414,13 +444,16 @@ class _FriendsViewState extends State<_FriendsView> {
         if (!searching) ...[
           const SizedBox(height: 20),
           Text(
-            'Bạn bè đang nghe',
+            tr('Bạn bè đang nghe', 'Friends listening now'),
             style: spyDisplayStyle(p, size: widget.compact ? 28 : 38),
           ),
           const SizedBox(height: 12),
           if (listening.isEmpty)
             Text(
-              'Chưa có ai mở nhạc. Khi bạn bè nghe bài nào, bài đó hiện ở đây.',
+              tr(
+                'Chưa có ai mở nhạc. Khi bạn bè nghe bài nào, bài đó hiện ở đây.',
+                'No one is playing music. When a friend plays a song, it shows here.',
+              ),
               style: TextStyle(
                 fontSize: 16,
                 height: 1.45,
@@ -459,10 +492,22 @@ class _FriendsViewState extends State<_FriendsView> {
                 child: Row(
                   children: [
                     for (final (tab, label) in [
-                      (_FriendTab.online, 'Trực tuyến ${online.length}'),
-                      (_FriendTab.all, 'Tất cả ${friends.length}'),
-                      (_FriendTab.requests, 'Lời mời $requestCount'),
-                      (_FriendTab.community, 'Cộng đồng'),
+                      (
+                        _FriendTab.online,
+                        tr(
+                          'Trực tuyến ${online.length}',
+                          'Online ${online.length}',
+                        ),
+                      ),
+                      (
+                        _FriendTab.all,
+                        tr('Tất cả ${friends.length}', 'All ${friends.length}'),
+                      ),
+                      (
+                        _FriendTab.requests,
+                        tr('Lời mời $requestCount', 'Requests $requestCount'),
+                      ),
+                      (_FriendTab.community, tr('Cộng đồng', 'Community')),
                     ])
                       SpyChoicePill(
                         palette: p,
@@ -509,17 +554,20 @@ class _FriendsViewState extends State<_FriendsView> {
     List<SpyJamMember> sent,
   ) => [
     if (received.isEmpty && sent.isEmpty && c.joinRequests.isEmpty)
-      _note(p, 'Chưa có lời mời nào.'),
+      _note(p, tr('Chưa có lời mời nào.', 'No requests yet.')),
     if (received.isNotEmpty) ...[
-      _sectionTitle(p, 'Lời mời nhận được'),
+      _sectionTitle(p, tr('Lời mời nhận được', 'Received')),
       for (final m in received) _buildRow(c, p, m),
     ],
     if (c.joinRequests.isNotEmpty) ...[
-      _sectionTitle(p, 'Xin vào máy chủ của bạn'),
+      _sectionTitle(
+        p,
+        tr('Xin vào máy chủ của bạn', 'Asking to join your servers'),
+      ),
       for (final request in c.joinRequests) _buildJoinRequest(c, p, request),
     ],
     if (sent.isNotEmpty) ...[
-      _sectionTitle(p, 'Đã gửi'),
+      _sectionTitle(p, tr('Đã gửi', 'Sent')),
       for (final m in sent) _buildRow(c, p, m),
     ],
   ];
@@ -532,7 +580,10 @@ class _FriendsViewState extends State<_FriendsView> {
     void answer(bool accept) => unawaited(
       _try(
         c.answerJoinRequest(request, accept: accept),
-        'Chưa trả lời được yêu cầu này. Kiểm tra mạng rồi thử lại.',
+        tr(
+          'Chưa trả lời được yêu cầu này. Kiểm tra mạng rồi thử lại.',
+          "Couldn't answer this request. Check your connection and try again.",
+        ),
       ),
     );
     return Padding(
@@ -545,20 +596,23 @@ class _FriendsViewState extends State<_FriendsView> {
             child: _twoLines(
               p,
               request.displayName,
-              'Muốn vào ${request.serverName}',
+              tr(
+                'Muốn vào ${request.serverName}',
+                'Wants to join ${request.serverName}',
+              ),
             ),
           ),
           const SizedBox(width: 10),
           SpyPillButton(
             palette: p,
-            label: 'Đồng ý',
+            label: tr('Đồng ý', 'Accept'),
             height: 44,
             onTap: () => answer(true),
           ),
           _RoundButton(
             palette: p,
             icon: Icons.close_rounded,
-            tooltip: 'Từ chối',
+            tooltip: tr('Từ chối', 'Decline'),
             onTap: () => answer(false),
             filled: false,
           ),
@@ -593,24 +647,35 @@ class _FriendsViewState extends State<_FriendsView> {
     if (c.communities.isNotEmpty) {
       return [for (final item in c.communities) _buildCommunity(c, p, item)];
     }
-    if (c.communitiesLoading) return [_note(p, 'Đang tải cộng đồng...')];
+    if (c.communitiesLoading) {
+      return [_note(p, tr('Đang tải cộng đồng...', 'Loading communities...'))];
+    }
     if (!c.communitiesFailed) {
       return [
         _note(
           p,
           c.authSession.authenticated
-              ? 'Chưa có cộng đồng nào. Tạo máy chủ rồi bật "Hiện trong Cộng đồng" để mọi người xin vào.'
-              : 'Đăng nhập để xem và xin vào các cộng đồng.',
+              ? tr(
+                  'Chưa có cộng đồng nào. Tạo máy chủ rồi bật "Hiện trong Cộng đồng" để mọi người xin vào.',
+                  'No communities yet. Create a server and turn on "Show in Community" so people can ask to join.',
+                )
+              : tr(
+                  'Đăng nhập để xem và xin vào các cộng đồng.',
+                  'Sign in to see communities and ask to join.',
+                ),
         ),
       ];
     }
     return [
-      _note(p, 'Chưa tải được danh sách cộng đồng.'),
+      _note(
+        p,
+        tr('Chưa tải được danh sách cộng đồng.', "Couldn't load communities."),
+      ),
       Align(
         alignment: Alignment.centerLeft,
         child: SpyPillButton(
           palette: p,
-          label: 'Thử lại',
+          label: tr('Thử lại', 'Try again'),
           onTap: () => unawaited(c.loadCommunities()),
         ),
       ),
@@ -624,25 +689,31 @@ class _FriendsViewState extends State<_FriendsView> {
   ) {
     final joined = item.joined || c.spyServers.any((s) => s.id == item.id);
     final (label, action) = joined
-        ? ('Mở', () => widget.onOpenServer(item.id))
+        ? (tr('Mở', 'Open'), () => widget.onOpenServer(item.id))
         : item.requested
         ? (
-            'Hủy yêu cầu',
+            tr('Hủy yêu cầu', 'Cancel request'),
             () => unawaited(
               _try(
                 c.cancelJoinRequest(item.id),
-                'Chưa hủy được yêu cầu. Kiểm tra mạng rồi thử lại.',
+                tr(
+                  'Chưa hủy được yêu cầu. Kiểm tra mạng rồi thử lại.',
+                  "Couldn't cancel the request. Check your connection and try again.",
+                ),
               ),
             ),
           )
         : item.full
-        ? ('Đã đầy', null)
+        ? (tr('Đã đầy', 'Full'), null)
         : (
-            'Xin vào',
+            tr('Xin vào', 'Ask to join'),
             () => unawaited(
               _try(
                 c.requestJoinCommunity(item.id),
-                'Chưa gửi được yêu cầu vào ${item.name}. Kiểm tra mạng rồi thử lại.',
+                tr(
+                  'Chưa gửi được yêu cầu vào ${item.name}. Kiểm tra mạng rồi thử lại.',
+                  "Couldn't send the request to ${item.name}. Check your connection and try again.",
+                ),
               ),
             ),
           );
@@ -663,8 +734,12 @@ class _FriendsViewState extends State<_FriendsView> {
               p,
               item.name,
               [
-                if (item.requested && !joined) 'Đang chờ duyệt',
-                '${item.memberCount} thành viên',
+                if (item.requested && !joined)
+                  tr('Đang chờ duyệt', 'Waiting for approval'),
+                tr(
+                  '${item.memberCount} thành viên',
+                  '${item.memberCount} members',
+                ),
                 if (item.description.isNotEmpty) item.description,
               ].join(', '),
             ),
@@ -696,8 +771,11 @@ class _FriendsViewState extends State<_FriendsView> {
               decoration: _bareInput(
                 p,
                 widget.compact
-                    ? 'Thêm bạn @tên'
-                    : 'Tìm hoặc thêm bạn bằng @tên',
+                    ? tr('Thêm bạn @tên', 'Add by @name')
+                    : tr(
+                        'Tìm hoặc thêm bạn bằng @tên',
+                        'Find or add a friend by @name',
+                      ),
               ),
             ),
           ),
@@ -705,7 +783,7 @@ class _FriendsViewState extends State<_FriendsView> {
             _RoundButton(
               palette: p,
               icon: Icons.close_rounded,
-              tooltip: 'Xóa',
+              tooltip: tr('Xóa', 'Delete'),
               onTap: () => setState(() {
                 _addFriendCtrl.clear();
                 _addFriendQuery = '';
@@ -722,8 +800,8 @@ class _FriendsViewState extends State<_FriendsView> {
               padding: const EdgeInsets.symmetric(horizontal: 18),
               shape: const StadiumBorder(),
             ),
-            child: const Text(
-              'Kết bạn',
+            child: Text(
+              tr('Kết bạn', 'Add friend'),
               style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
             ),
           ),
@@ -744,10 +822,12 @@ class _FriendsViewState extends State<_FriendsView> {
         ?.trim();
     final thought = m.thought?.trim() ?? '';
     final subtitle = (listening != null && listening.isNotEmpty)
-        ? 'Đang nghe $listening'
+        ? tr('Đang nghe $listening', 'Listening to $listening')
         : thought.isNotEmpty
         ? thought
-        : (m.isOnline ? 'Trực tuyến' : 'Ngoại tuyến');
+        : (m.isOnline
+              ? tr('Trực tuyến', 'Online')
+              : tr('Ngoại tuyến', 'Offline'));
     final selected = widget.messages.activeFriend == m.displayName;
     return Material(
       color: selected ? p.surfaceElevated : Colors.transparent,
@@ -780,33 +860,36 @@ class _FriendsViewState extends State<_FriendsView> {
               ] else if (invitedMe) ...[
                 SpyPillButton(
                   palette: p,
-                  label: 'Chấp nhận',
+                  label: tr('Chấp nhận', 'Accept'),
                   height: 44,
                   onTap: () => unawaited(
                     _try(
                       c.acceptFriendRequest(handle),
-                      'Chưa chấp nhận được lời mời. Kiểm tra mạng rồi thử lại.',
+                      tr(
+                        'Chưa chấp nhận được lời mời. Kiểm tra mạng rồi thử lại.',
+                        "Couldn't accept the request. Check your connection and try again.",
+                      ),
                     ),
                   ),
                 ),
                 _RoundButton(
                   palette: p,
                   icon: Icons.close_rounded,
-                  tooltip: 'Từ chối',
+                  tooltip: tr('Từ chối', 'Decline'),
                   onTap: () => unawaited(c.removeFriendOrRequest(handle)),
                   filled: false,
                 ),
               ] else if (sent) ...[
                 SpyPillButton(
                   palette: p,
-                  label: 'Thu hồi',
+                  label: tr('Thu hồi', 'Take back'),
                   height: 44,
                   onTap: () => unawaited(c.removeFriendOrRequest(handle)),
                 ),
               ] else
                 SpyPillButton(
                   palette: p,
-                  label: 'Kết bạn',
+                  label: tr('Kết bạn', 'Add friend'),
                   height: 44,
                   onTap: () => _submitFriendRequest(c, m.username),
                 ),
@@ -940,7 +1023,7 @@ class _DmConversation extends StatefulWidget {
 
 class _DmConversationState extends State<_DmConversation> {
   final TextEditingController _input = TextEditingController();
-  String _autoDeleteMode = 'Tắt (Giữ vĩnh viễn)';
+  String _autoDeleteMode = 'off';
 
   _DirectMessages get _dm => widget.messages;
 
@@ -991,10 +1074,10 @@ class _DmConversationState extends State<_DmConversation> {
                 if (listening.isNotEmpty) ...[
                   const SizedBox(height: 10),
                   Tooltip(
-                    message: 'Phát bài $listening',
+                    message: tr('Phát bài $listening', 'Play $listening'),
                     child: SpyPillButton(
                       palette: p,
-                      label: 'Nghe cùng',
+                      label: tr('Nghe cùng', 'Listen along'),
                       icon: Icons.graphic_eq_rounded,
                       primary: true,
                       onTap: () =>
@@ -1037,7 +1120,7 @@ class _DmConversationState extends State<_DmConversation> {
         _RoundButton(
           palette: p,
           icon: Icons.arrow_back_rounded,
-          tooltip: 'Đóng đoạn chat',
+          tooltip: tr('Đóng đoạn chat', 'Close chat'),
           onTap: _dm.close,
           filled: false,
         ),
@@ -1063,7 +1146,9 @@ class _DmConversationState extends State<_DmConversation> {
               Text(
                 listening.isNotEmpty
                     ? listening
-                    : (online ? 'Trực tuyến' : 'Ngoại tuyến'),
+                    : (online
+                          ? tr('Trực tuyến', 'Online')
+                          : tr('Ngoại tuyến', 'Offline')),
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: TextStyle(fontSize: 14, color: p.textSecondary),
@@ -1075,14 +1160,14 @@ class _DmConversationState extends State<_DmConversation> {
           _RoundButton(
             palette: p,
             icon: Icons.call_outlined,
-            tooltip: 'Gọi thoại',
+            tooltip: tr('Gọi thoại', 'Voice call'),
             onTap: () =>
                 c.startDmPrivateCall(friendName: friend, member: member),
             filled: false,
           ),
         Builder(
           builder: (anchor) => IconButton(
-            tooltip: 'Cài đặt đoạn chat',
+            tooltip: tr('Cài đặt đoạn chat', 'Chat settings'),
             constraints: const BoxConstraints(minWidth: 44, minHeight: 44),
             icon: Icon(Icons.settings_outlined, size: 21, color: p.textPrimary),
             onPressed: () async {
@@ -1093,23 +1178,28 @@ class _DmConversationState extends State<_DmConversation> {
                 minWidth: 280,
                 maxWidth: 320,
                 items: [
-                  const SpyPopoverItem.header('Tự động hủy tin nhắn'),
-                  for (final option in const [
-                    'Tắt (Giữ vĩnh viễn)',
-                    'Tự hủy tức thì (30 giây)',
-                    'Tự hủy sau 6 tiếng',
-                    'Tự hủy sau 12 tiếng',
-                    'Tự hủy sau 24 tiếng (1 ngày)',
+                  SpyPopoverItem.header(
+                    tr('Tự động hủy tin nhắn', 'Disappearing messages'),
+                  ),
+                  for (final (id, label) in [
+                    ('off', tr('Tắt (Giữ vĩnh viễn)', 'Off (keep forever)')),
+                    ('30s', tr('Tự hủy tức thì (30 giây)', 'After 30 seconds')),
+                    ('6h', tr('Tự hủy sau 6 tiếng', 'After 6 hours')),
+                    ('12h', tr('Tự hủy sau 12 tiếng', 'After 12 hours')),
+                    (
+                      '24h',
+                      tr('Tự hủy sau 24 tiếng (1 ngày)', 'After 24 hours'),
+                    ),
                   ])
                     SpyPopoverItem(
-                      value: option,
-                      label: option,
-                      selected: _autoDeleteMode == option,
+                      value: id,
+                      label: label,
+                      selected: _autoDeleteMode == id,
                     ),
                   const SpyPopoverItem.divider(),
-                  const SpyPopoverItem(
+                  SpyPopoverItem(
                     value: 'clear',
-                    label: 'Xóa toàn bộ tin nhắn',
+                    label: tr('Xóa toàn bộ tin nhắn', 'Delete all messages'),
                     icon: Icons.delete_outline_rounded,
                     danger: true,
                   ),
@@ -1130,7 +1220,7 @@ class _DmConversationState extends State<_DmConversation> {
 
   Widget _buildCall(FerrumController c, SpyPalette p, SpyJamMember? member) {
     final selfName = c.authSession.displayName.trim().isEmpty
-        ? 'Bạn'
+        ? tr('Bạn', 'You')
         : c.authSession.displayName.trim();
     Widget person(String name, String? url) => Column(
       children: [
@@ -1192,7 +1282,9 @@ class _DmConversationState extends State<_DmConversation> {
                 icon: c.micMuted
                     ? Icons.mic_off_rounded
                     : Icons.mic_none_rounded,
-                tooltip: c.micMuted ? 'Bật mic' : 'Tắt mic',
+                tooltip: c.micMuted
+                    ? tr('Bật mic', 'Unmute mic')
+                    : tr('Tắt mic', 'Mute mic'),
                 onTap: c.toggleMicMute,
                 filled: false,
                 color: c.micMuted ? p.danger : null,
@@ -1202,7 +1294,7 @@ class _DmConversationState extends State<_DmConversation> {
                 icon: c.voiceDeafened
                     ? Icons.headset_off_rounded
                     : Icons.headphones_outlined,
-                tooltip: 'Tai nghe',
+                tooltip: tr('Tai nghe', 'Headphones'),
                 onTap: c.toggleVoiceDeafened,
                 filled: false,
                 color: c.voiceDeafened ? p.danger : null,
@@ -1212,28 +1304,33 @@ class _DmConversationState extends State<_DmConversation> {
                 icon: c.cameraEnabled
                     ? Icons.videocam_rounded
                     : Icons.videocam_off_outlined,
-                tooltip: c.cameraEnabled ? 'Tắt Camera' : 'Bật Camera',
+                tooltip: c.cameraEnabled
+                    ? tr('Tắt Camera', 'Turn camera off')
+                    : tr('Bật Camera', 'Turn camera on'),
                 onTap: c.toggleCamera,
                 filled: false,
               ),
               _RoundButton(
                 palette: p,
                 icon: Icons.desktop_windows_outlined,
-                tooltip: 'Chia sẻ màn hình',
+                tooltip: tr('Chia sẻ màn hình', 'Share screen'),
                 onTap: () => _toggleScreenShare(context, c, p),
                 filled: false,
               ),
               _RoundButton(
                 palette: p,
                 icon: Icons.tune_rounded,
-                tooltip: 'Cài đặt Thoại & Video',
+                tooltip: tr(
+                  'Cài đặt Thoại & Video',
+                  'Voice and video settings',
+                ),
                 onTap: () => showVoiceVideoSettingsDialog(context, c),
                 filled: false,
               ),
               _RoundButton(
                 palette: p,
                 icon: Icons.call_end_rounded,
-                tooltip: 'Kết thúc gọi',
+                tooltip: tr('Kết thúc gọi', 'End call'),
                 onTap: () => c.toggleVoiceCall(),
                 filled: false,
                 color: p.danger,
@@ -1251,7 +1348,10 @@ class _DmConversationState extends State<_DmConversation> {
         child: Padding(
           padding: const EdgeInsets.all(20),
           child: Text(
-            'Chưa có tin nhắn. Gửi lời chào ${widget.friend} nhé.',
+            tr(
+              'Chưa có tin nhắn. Gửi lời chào ${widget.friend} nhé.',
+              'No messages yet. Say hello to ${widget.friend}.',
+            ),
             textAlign: TextAlign.center,
             style: TextStyle(
               fontSize: 16,
@@ -1341,7 +1441,7 @@ class _DmConversationState extends State<_DmConversation> {
               builder: (btnCtx) => _RoundButton(
                 palette: p,
                 icon: Icons.add_rounded,
-                tooltip: 'Đính kèm',
+                tooltip: tr('Đính kèm', 'Attach'),
                 filled: false,
                 onTap: () async {
                   final choice = await showSpyAnchoredPopover<String>(
@@ -1349,37 +1449,39 @@ class _DmConversationState extends State<_DmConversation> {
                     palette: p,
                     openUpward: true,
                     minWidth: 210,
-                    items: const [
+                    items: [
                       SpyPopoverItem<String>(
-                        value: 'Tải Lên Tệp',
-                        label: 'Tải Lên Tệp',
+                        value: 'file',
+                        label: tr('Tải Lên Tệp', 'Upload file'),
                         icon: Icons.upload_file_rounded,
                       ),
                       SpyPopoverItem<String>(
-                        value: 'Gửi Ảnh',
-                        label: 'Gửi Ảnh',
+                        value: 'image',
+                        label: tr('Gửi Ảnh', 'Send image'),
                         icon: Icons.image_outlined,
                       ),
                       SpyPopoverItem<String>(
-                        value: 'Chia sẻ Album',
-                        label: 'Chia sẻ Album',
+                        value: 'album',
+                        label: tr('Chia sẻ Album', 'Share album'),
                         icon: Icons.album_outlined,
                       ),
                     ],
                   );
                   if (!mounted || choice == null) return;
-                  if (choice == 'Chia sẻ Album') {
+                  if (choice == 'album') {
                     await _showShareAlbumPicker(
                       context,
                       c,
                       p,
                       onPick: (alb) {
-                        _input.text =
-                            '💿 Album: ${alb.name} (${alb.trackCount} bài)';
+                        _input.text = tr(
+                          '💿 Album: ${alb.name} (${alb.trackCount} bài)',
+                          '💿 Album: ${alb.name} (${alb.trackCount} songs)',
+                        );
                         _send();
                       },
                     );
-                  } else if (choice == 'Gửi Ảnh') {
+                  } else if (choice == 'image') {
                     final path = await Win32Bridge.pickImageFile();
                     if (path != null && path.isNotEmpty) {
                       final fileName = path.split(RegExp(r'[/\\]')).last;
@@ -1390,10 +1492,10 @@ class _DmConversationState extends State<_DmConversation> {
                       );
                       _input.text = cdnUrl != null
                           ? '🖼️ $cdnUrl'
-                          : '🖼️ [Ảnh] $fileName';
+                          : tr('🖼️ [Ảnh] $fileName', '🖼️ [Image] $fileName');
                       _send();
                     }
-                  } else if (choice == 'Tải Lên Tệp') {
+                  } else if (choice == 'file') {
                     final path = await Win32Bridge.pickAudioFile();
                     if (path != null && path.isNotEmpty) {
                       final fileName = path.split(RegExp(r'[/\\]')).last;
@@ -1403,7 +1505,7 @@ class _DmConversationState extends State<_DmConversation> {
                       );
                       _input.text = cdnUrl != null
                           ? '📎 $fileName — $cdnUrl'
-                          : '📎 [Tệp] $fileName';
+                          : tr('📎 [Tệp] $fileName', '📎 [File] $fileName');
                     }
                   }
                 },
@@ -1434,14 +1536,14 @@ class _DmConversationState extends State<_DmConversation> {
                   controller: _input,
                   onSubmitted: (_) => _send(),
                   style: TextStyle(fontSize: 16, color: p.textPrimary),
-                  decoration: _bareInput(p, 'Nhắn tin'),
+                  decoration: _bareInput(p, tr('Nhắn tin', 'Message')),
                 ),
               ),
             ),
             _RoundButton(
               palette: p,
               icon: Icons.arrow_forward_rounded,
-              tooltip: 'Gửi tin nhắn',
+              tooltip: tr('Gửi tin nhắn', 'Send message'),
               onTap: _send,
               accent: true,
             ),

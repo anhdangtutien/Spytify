@@ -6,6 +6,7 @@ import 'package:spytify_ferrum/state/voice_room.dart';
 void main() {
   FerrumController build() {
     final c = FerrumController(rustReady: false)
+      ..locale = 'vi'
       ..activeServerId = 'srv_a'
       ..activeChannelId = 'chat_1'
       ..spyChannels = const [

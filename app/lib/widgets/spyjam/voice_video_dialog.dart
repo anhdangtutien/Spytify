@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:spytify_ferrum/l10n/tr.dart';
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:spytify_ferrum/services/voice_room_server.dart';
 import 'package:spytify_ferrum/state/ferrum_controller.dart';
@@ -36,7 +37,12 @@ class _VoiceVideoDialog extends StatefulWidget {
 
 class _VoiceVideoDialogState extends State<_VoiceVideoDialog> {
   final VoiceRoomServer _server = VoiceRoomServer(
-    captureFrame: () => throw StateError('Trang này không chia sẻ màn hình.'),
+    captureFrame: () => throw StateError(
+      tr(
+        'Trang này không chia sẻ màn hình.',
+        "This page doesn't share a screen.",
+      ),
+    ),
   );
   final ValueNotifier<double> _level = ValueNotifier(0);
   WebviewController? _view;
@@ -101,13 +107,21 @@ class _VoiceVideoDialogState extends State<_VoiceVideoDialog> {
         _level.value = (data['value'] as num).toDouble();
       case 'mic':
         setState(
-          () => _micError = data['ok'] == true ? null : 'Không mở được micro. Kiểm tra dây cắm và quyền micro của Windows.',
+          () => _micError = data['ok'] == true
+              ? null
+              : tr(
+                  'Không mở được micro. Kiểm tra dây cắm và quyền micro của Windows.',
+                  "Couldn't open the microphone. Check the cable and the Windows microphone permission.",
+                ),
         );
       case 'camera':
         setState(
           () => _cameraError = data['ok'] == true
               ? null
-              : 'Không mở được camera. Có thể app khác đang dùng.',
+              : tr(
+                  'Không mở được camera. Có thể app khác đang dùng.',
+                  "Couldn't open the camera. Another app may be using it.",
+                ),
         );
     }
   }
@@ -135,7 +149,7 @@ class _VoiceVideoDialogState extends State<_VoiceVideoDialog> {
     final s = _settings;
     return SpyDialog(
       palette: p,
-      title: 'Thoại và video',
+      title: tr('Thoại và video', 'Voice and video'),
       width: 560,
       body: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -144,7 +158,10 @@ class _VoiceVideoDialogState extends State<_VoiceVideoDialog> {
             Padding(
               padding: const EdgeInsets.only(bottom: 20),
               child: Text(
-                'Chưa đọc được micro, loa và camera trên máy này.',
+                tr(
+                  'Chưa đọc được micro, loa và camera trên máy này.',
+                  "Couldn't read this device's microphones, speakers and cameras.",
+                ),
                 style: TextStyle(
                   fontSize: 15,
                   height: 1.4,
@@ -152,10 +169,10 @@ class _VoiceVideoDialogState extends State<_VoiceVideoDialog> {
                 ),
               ),
             ),
-          _title(p, 'Micro'),
+          _title(p, tr('Micro', 'Microphone')),
           _DevicePicker(
             palette: p,
-            label: 'Micro',
+            label: tr('Micro', 'Microphone'),
             devices: _devices?.mics,
             selected: s.micLabel,
             enabled: !_unavailable,
@@ -169,7 +186,7 @@ class _VoiceVideoDialogState extends State<_VoiceVideoDialog> {
           const SizedBox(height: 8),
           _VolumeRow(
             palette: p,
-            label: 'Độ to của micro',
+            label: tr('Độ to của micro', 'Microphone volume'),
             value: s.micVolume,
             onChanged: (value) {
               _change(s.copyWith(micVolume: value));
@@ -178,25 +195,31 @@ class _VoiceVideoDialogState extends State<_VoiceVideoDialog> {
           ),
           SpySwitchRow(
             palette: p,
-            title: 'Lọc tiếng ồn',
-            subtitle: 'Giảm tiếng quạt và tiếng gõ phím.',
+            title: tr('Lọc tiếng ồn', 'Noise suppression'),
+            subtitle: tr(
+              'Giảm tiếng quạt và tiếng gõ phím.',
+              'Reduces fan and keyboard noise.',
+            ),
             value: s.noiseSuppression,
             onChanged: (value) =>
                 _change(s.copyWith(noiseSuppression: value), reopenMic: true),
           ),
           SpySwitchRow(
             palette: p,
-            title: 'Chống vọng',
-            subtitle: 'Nên bật khi bạn nghe bằng loa ngoài.',
+            title: tr('Chống vọng', 'Echo cancellation'),
+            subtitle: tr(
+              'Nên bật khi bạn nghe bằng loa ngoài.',
+              'Turn on when you use speakers.',
+            ),
             value: s.echoCancellation,
             onChanged: (value) =>
                 _change(s.copyWith(echoCancellation: value), reopenMic: true),
           ),
           const SizedBox(height: 28),
-          _title(p, 'Loa'),
+          _title(p, tr('Loa', 'Speakers')),
           _DevicePicker(
             palette: p,
-            label: 'Loa',
+            label: tr('Loa', 'Speakers'),
             devices: _devices?.speakers,
             selected: s.speakerLabel,
             enabled: !_unavailable,
@@ -205,7 +228,7 @@ class _VoiceVideoDialogState extends State<_VoiceVideoDialog> {
           const SizedBox(height: 8),
           _VolumeRow(
             palette: p,
-            label: 'Độ to của mọi người',
+            label: tr('Độ to của mọi người', "Everyone's volume"),
             value: s.speakerVolume,
             onChanged: (value) => _change(s.copyWith(speakerVolume: value)),
           ),
@@ -214,7 +237,7 @@ class _VoiceVideoDialogState extends State<_VoiceVideoDialog> {
             alignment: Alignment.centerLeft,
             child: SpyPillButton(
               palette: p,
-              label: 'Phát thử',
+              label: tr('Phát thử', 'Play test sound'),
               onTap: _view == null
                   ? null
                   : () => _call('testSpeaker', _settings.toJson()),
@@ -257,12 +280,14 @@ class _VoiceVideoDialogState extends State<_VoiceVideoDialog> {
             alignment: Alignment.centerLeft,
             child: SpyPillButton(
               palette: p,
-              label: _previewing ? 'Tắt xem thử' : 'Xem thử camera',
+              label: _previewing
+                  ? tr('Tắt xem thử', 'Stop preview')
+                  : tr('Xem thử camera', 'Preview camera'),
               onTap: _view == null ? null : _togglePreview,
             ),
           ),
           const SizedBox(height: 28),
-          _title(p, 'Chia sẻ màn hình'),
+          _title(p, tr('Chia sẻ màn hình', 'Share screen')),
           ScreenShareQuality(
             palette: p,
             resolution: c.screenShareResolution,
@@ -302,7 +327,7 @@ class _DevicePicker extends StatelessWidget {
   final bool enabled;
   final ValueChanged<String> onChanged;
 
-  static const _fallback = 'Mặc định của Windows';
+  static String get _fallback => tr('Mặc định của Windows', 'Windows default');
 
   Future<void> _open(BuildContext context, List<String> devices) async {
     final picked = await showSpyAnchoredPopover<String>(
@@ -329,11 +354,11 @@ class _DevicePicker extends StatelessWidget {
     final missing =
         selected.isNotEmpty && devices != null && !devices.contains(selected);
     final text = enabled && devices == null
-        ? 'Đang tìm thiết bị...'
+        ? tr('Đang tìm thiết bị...', 'Looking for devices...')
         : selected.isEmpty
         ? _fallback
         : missing
-        ? '$selected (chưa cắm)'
+        ? tr('$selected (chưa cắm)', '$selected (not connected)')
         : selected;
     return Semantics(
       button: true,
@@ -386,7 +411,7 @@ class _LevelMeter extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Semantics(
-    label: 'Mức tiếng của micro',
+    label: tr('Mức tiếng của micro', 'Microphone level'),
     child: SizedBox(
       height: 20,
       child: ValueListenableBuilder(

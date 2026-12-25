@@ -1,3 +1,4 @@
+import 'package:spytify_ferrum/l10n/tr.dart';
 import 'package:spytify_ferrum/platform/win32_bridge.dart';
 import 'package:spytify_ferrum/src/rust/library_db.dart';
 import 'package:spytify_ferrum/src/rust/models.dart';
@@ -65,11 +66,13 @@ Future<void> confirmDeleteAlbum(
   final confirmed = await showSpyConfirm(
     context,
     palette: controller.palette,
-    title: 'Xóa album này?',
-    message:
-        '"${album.name}" sẽ bị xóa khỏi kho nhạc. Các bài hát bên trong vẫn '
-        'còn ở những danh sách khác.',
-    confirmLabel: 'Xóa album',
+    title: tr('Xóa album này?', 'Delete this album?'),
+    message: tr(
+      '"${album.name}" sẽ bị xóa khỏi kho nhạc. Các bài hát bên trong vẫn '
+          'còn ở những danh sách khác.',
+      '"${album.name}" will be removed from your library. Its songs stay in your other lists.',
+    ),
+    confirmLabel: tr('Xóa album', 'Delete album'),
   );
   if (confirmed) await controller.deleteAlbum(album.id);
 }
@@ -114,7 +117,7 @@ class _AddToAlbumDialogState extends State<_AddToAlbumDialog> {
     final p = c.palette;
     return SpyDialog(
       palette: p,
-      title: 'Thêm vào album',
+      title: tr('Thêm vào album', 'Add to album'),
       subtitle: widget.track.title,
       body: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -142,7 +145,10 @@ class _AddToAlbumDialogState extends State<_AddToAlbumDialog> {
                         child: _TitleAndNote(
                           palette: p,
                           title: album.name,
-                          note: '${album.trackCount} bài',
+                          note: tr(
+                            '${album.trackCount} bài',
+                            '${album.trackCount} songs',
+                          ),
                         ),
                       ),
                     ],
@@ -155,9 +161,12 @@ class _AddToAlbumDialogState extends State<_AddToAlbumDialog> {
             palette: p,
             controller: _nameCtrl,
             label: c.albums.isEmpty
-                ? 'Bạn chưa có album nào, tạo album đầu tiên'
-                : 'Hoặc tạo album mới',
-            hint: 'Tên album',
+                ? tr(
+                    'Bạn chưa có album nào, tạo album đầu tiên',
+                    'You have no albums yet. Create your first one',
+                  )
+                : tr('Hoặc tạo album mới', 'Or create a new album'),
+            hint: tr('Tên album', 'Album name'),
             onChanged: (_) => setState(() {}),
             onSubmitted: (_) => _createAndAdd(),
           ),
@@ -166,7 +175,7 @@ class _AddToAlbumDialogState extends State<_AddToAlbumDialog> {
       actions: [
         SpyPillButton(
           palette: p,
-          label: 'Tạo và thêm',
+          label: tr('Tạo và thêm', 'Create and add'),
           primary: true,
           height: 44,
           onTap: _nameCtrl.text.trim().isEmpty ? null : _createAndAdd,
@@ -215,15 +224,21 @@ class _CreateAlbumDialogState extends State<_CreateAlbumDialog> {
     final p = widget.controller.palette;
     return SpyDialog(
       palette: p,
-      title: 'Tạo album mới',
-      subtitle: 'Gom những bài bạn thích vào một danh sách riêng.',
+      title: tr('Tạo album mới', 'Create a new album'),
+      subtitle: tr(
+        'Gom những bài bạn thích vào một danh sách riêng.',
+        'Collect songs you like in one list.',
+      ),
       body: Column(
         children: [
           SpyField(
             palette: p,
             controller: _nameCtrl,
-            label: 'Tên album',
-            hint: 'Ví dụ: Nhạc tập trung làm việc',
+            label: tr('Tên album', 'Album name'),
+            hint: tr(
+              'Ví dụ: Nhạc tập trung làm việc',
+              'For example: Focus music',
+            ),
             autofocus: true,
             onChanged: (_) => setState(() {}),
             onSubmitted: (_) => _create(),
@@ -232,8 +247,8 @@ class _CreateAlbumDialogState extends State<_CreateAlbumDialog> {
           SpyField(
             palette: p,
             controller: _descCtrl,
-            label: 'Mô tả (không bắt buộc)',
-            hint: 'Album này dành cho lúc nào?',
+            label: tr('Mô tả (không bắt buộc)', 'Description (optional)'),
+            hint: tr('Album này dành cho lúc nào?', 'When is this album for?'),
             maxLines: 3,
           ),
         ],
@@ -241,13 +256,13 @@ class _CreateAlbumDialogState extends State<_CreateAlbumDialog> {
       actions: [
         SpyPillButton(
           palette: p,
-          label: 'Hủy',
+          label: tr('Hủy', 'Cancel'),
           height: 44,
           onTap: () => Navigator.of(context).pop(),
         ),
         SpyPillButton(
           palette: p,
-          label: 'Tạo album',
+          label: tr('Tạo album', 'Create album'),
           primary: true,
           height: 44,
           onTap: _nameCtrl.text.trim().isEmpty ? null : _create,
@@ -312,8 +327,11 @@ class _ImportAlbumDialogState extends State<_ImportAlbumDialog> {
     final provider = _provider;
     return SpyDialog(
       palette: p,
-      title: 'Nhập từ link',
-      subtitle: 'Lấy tên, ảnh bìa và toàn bộ bài hát của một playlist.',
+      title: tr('Nhập từ link', 'Import from a link'),
+      subtitle: tr(
+        'Lấy tên, ảnh bìa và toàn bộ bài hát của một playlist.',
+        'Gets the name, cover and every song of a playlist.',
+      ),
       dismissible: !_importing,
       body: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -321,8 +339,8 @@ class _ImportAlbumDialogState extends State<_ImportAlbumDialog> {
           SpyField(
             palette: p,
             controller: _urlCtrl,
-            label: 'Link playlist hoặc album',
-            hint: 'Dán link vào đây',
+            label: tr('Link playlist hoặc album', 'Playlist or album link'),
+            hint: tr('Dán link vào đây', 'Paste the link here'),
             autofocus: true,
             enabled: !_importing,
             onChanged: (_) => setState(() {}),
@@ -331,8 +349,11 @@ class _ImportAlbumDialogState extends State<_ImportAlbumDialog> {
           const SizedBox(height: 8),
           Text(
             provider != null
-                ? 'Đã nhận ra link $provider.'
-                : 'Hỗ trợ YouTube, SoundCloud, Audius và Spotify.',
+                ? tr('Đã nhận ra link $provider.', '$provider link recognized.')
+                : tr(
+                    'Hỗ trợ YouTube, SoundCloud, Audius và Spotify.',
+                    'Works with YouTube, SoundCloud, Audius and Spotify.',
+                  ),
             style: TextStyle(
               fontSize: 14,
               color: hasUrl && provider != null
@@ -344,8 +365,11 @@ class _ImportAlbumDialogState extends State<_ImportAlbumDialog> {
           SpyField(
             palette: p,
             controller: _nameCtrl,
-            label: 'Tên album (không bắt buộc)',
-            hint: 'Để trống để giữ tên gốc',
+            label: tr('Tên album (không bắt buộc)', 'Album name (optional)'),
+            hint: tr(
+              'Để trống để giữ tên gốc',
+              'Leave empty to keep the original name',
+            ),
             enabled: !_importing,
           ),
         ],
@@ -353,13 +377,15 @@ class _ImportAlbumDialogState extends State<_ImportAlbumDialog> {
       actions: [
         SpyPillButton(
           palette: p,
-          label: 'Hủy',
+          label: tr('Hủy', 'Cancel'),
           height: 44,
           onTap: _importing ? null : () => Navigator.of(context).pop(),
         ),
         SpyPillButton(
           palette: p,
-          label: _importing ? 'Đang nhập' : 'Nhập album',
+          label: _importing
+              ? tr('Đang nhập', 'Importing')
+              : tr('Nhập album', 'Import album'),
           primary: true,
           busy: _importing,
           height: 44,
@@ -411,7 +437,7 @@ class _EditAlbumDialogState extends State<_EditAlbumDialog> {
       context,
       path,
       palette: widget.controller.palette,
-      title: 'Cắt ảnh bìa album',
+      title: tr('Cắt ảnh bìa album', 'Crop album cover'),
     );
     if (cropped == null || !mounted) return;
     setState(() {
@@ -444,7 +470,7 @@ class _EditAlbumDialogState extends State<_EditAlbumDialog> {
     final hasCover = _coverPath?.trim().isNotEmpty ?? false;
     return SpyDialog(
       palette: p,
-      title: 'Sửa album',
+      title: tr('Sửa album', 'Edit album'),
       dismissible: !_saving,
       body: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -468,14 +494,14 @@ class _EditAlbumDialogState extends State<_EditAlbumDialog> {
                   children: [
                     SpyPillButton(
                       palette: p,
-                      label: 'Đổi ảnh bìa',
+                      label: tr('Đổi ảnh bìa', 'Change cover'),
                       height: 44,
                       onTap: _saving ? null : _pickCover,
                     ),
                     if (hasCover)
                       SpyPillButton(
                         palette: p,
-                        label: 'Xóa ảnh',
+                        label: tr('Xóa ảnh', 'Remove picture'),
                         height: 44,
                         onTap: _saving
                             ? null
@@ -493,14 +519,14 @@ class _EditAlbumDialogState extends State<_EditAlbumDialog> {
           SpyField(
             palette: p,
             controller: _nameCtrl,
-            label: 'Tên album',
+            label: tr('Tên album', 'Album name'),
             onChanged: (_) => setState(() {}),
           ),
           const SizedBox(height: 18),
           SpyField(
             palette: p,
             controller: _descCtrl,
-            label: 'Mô tả (không bắt buộc)',
+            label: tr('Mô tả (không bắt buộc)', 'Description (optional)'),
             maxLines: 3,
           ),
         ],
@@ -508,13 +534,15 @@ class _EditAlbumDialogState extends State<_EditAlbumDialog> {
       actions: [
         SpyPillButton(
           palette: p,
-          label: 'Hủy',
+          label: tr('Hủy', 'Cancel'),
           height: 44,
           onTap: _saving ? null : () => Navigator.of(context).pop(),
         ),
         SpyPillButton(
           palette: p,
-          label: _saving ? 'Đang lưu' : 'Lưu thay đổi',
+          label: _saving
+              ? tr('Đang lưu', 'Saving')
+              : tr('Lưu thay đổi', 'Save changes'),
           primary: true,
           busy: _saving,
           height: 44,
@@ -572,7 +600,10 @@ class _AddTracksToAlbumDialogState extends State<_AddTracksToAlbumDialog> {
       messenger.showSnackBar(
         SnackBar(
           content: Text(
-            'Đã thêm ${targets.length} bài vào "${widget.album.name}".',
+            tr(
+              'Đã thêm ${targets.length} bài vào "${widget.album.name}".',
+              'Added ${targets.length} songs to "${widget.album.name}".',
+            ),
           ),
           duration: const Duration(seconds: 2),
         ),
@@ -597,8 +628,11 @@ class _AddTracksToAlbumDialogState extends State<_AddTracksToAlbumDialog> {
 
     return SpyDialog(
       palette: p,
-      title: 'Thêm bài hát',
-      subtitle: 'Chọn từ những bài đã thả tim, vừa nghe hoặc có trên máy.',
+      title: tr('Thêm bài hát', 'Add songs'),
+      subtitle: tr(
+        'Chọn từ những bài đã thả tim, vừa nghe hoặc có trên máy.',
+        'Choose from songs you liked, just played or have on this device.',
+      ),
       width: 520,
       scrollable: false,
       dismissible: !_saving,
@@ -611,7 +645,7 @@ class _AddTracksToAlbumDialogState extends State<_AddTracksToAlbumDialog> {
             style: TextStyle(fontSize: 15, color: p.textPrimary),
             decoration: spyFieldDecoration(
               p,
-              hint: 'Tìm bài hát',
+              hint: tr('Tìm bài hát', 'Search songs'),
               prefix: Icon(Icons.search_rounded, color: p.textSecondary),
             ),
           ),
@@ -620,7 +654,10 @@ class _AddTracksToAlbumDialogState extends State<_AddTracksToAlbumDialog> {
             children: [
               Expanded(
                 child: Text(
-                  'Đã chọn ${_selectedIds.length} trên ${_candidates.length} bài',
+                  tr(
+                    'Đã chọn ${_selectedIds.length} trên ${_candidates.length} bài',
+                    '${_selectedIds.length} of ${_candidates.length} songs selected',
+                  ),
                   style: TextStyle(fontSize: 14, color: p.textSecondary),
                 ),
               ),
@@ -633,7 +670,11 @@ class _AddTracksToAlbumDialogState extends State<_AddTracksToAlbumDialog> {
                             ? _selectedIds.removeAll(ids)
                             : _selectedIds.addAll(ids);
                       }),
-                child: Text(allSelected ? 'Bỏ chọn' : 'Chọn tất cả'),
+                child: Text(
+                  allSelected
+                      ? tr('Bỏ chọn', 'Clear selection')
+                      : tr('Chọn tất cả', 'Select all'),
+                ),
               ),
             ],
           ),
@@ -643,8 +684,11 @@ class _AddTracksToAlbumDialogState extends State<_AddTracksToAlbumDialog> {
                     padding: const EdgeInsets.symmetric(vertical: 36),
                     child: Text(
                       _candidates.isEmpty
-                          ? 'Chưa có bài nào để thêm. Hãy nghe hoặc thả tim vài bài trước.'
-                          : 'Không có bài nào khớp.',
+                          ? tr(
+                              'Chưa có bài nào để thêm. Hãy nghe hoặc thả tim vài bài trước.',
+                              'No songs to add yet. Play or like a few songs first.',
+                            )
+                          : tr('Không có bài nào khớp.', 'No matching songs.'),
                       textAlign: TextAlign.center,
                       style: TextStyle(fontSize: 15, color: p.textSecondary),
                     ),
@@ -660,15 +704,18 @@ class _AddTracksToAlbumDialogState extends State<_AddTracksToAlbumDialog> {
       actions: [
         SpyPillButton(
           palette: p,
-          label: 'Hủy',
+          label: tr('Hủy', 'Cancel'),
           height: 44,
           onTap: _saving ? null : () => Navigator.of(context).pop(),
         ),
         SpyPillButton(
           palette: p,
           label: _selectedIds.isEmpty
-              ? 'Thêm vào album'
-              : 'Thêm ${_selectedIds.length} bài',
+              ? tr('Thêm vào album', 'Add to album')
+              : tr(
+                  'Thêm ${_selectedIds.length} bài',
+                  'Add ${_selectedIds.length} songs',
+                ),
           primary: true,
           busy: _saving,
           height: 44,

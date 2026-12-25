@@ -8,7 +8,7 @@ void main() {
   testWidgets('Sóng hạt chạy khi app hiện và dừng hẳn khi app ẩn', (
     tester,
   ) async {
-    final controller = FerrumController(rustReady: true);
+    final controller = FerrumController(rustReady: true)..locale = 'vi';
     await tester.pumpWidget(
       MaterialApp(
         home: Center(child: SpyGrainLogo(controller: controller, width: 200)),

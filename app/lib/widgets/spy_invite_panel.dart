@@ -1,3 +1,4 @@
+import 'package:spytify_ferrum/l10n/tr.dart';
 import 'package:flutter/services.dart';
 import 'package:spytify_ferrum/state/ferrum_controller.dart';
 import 'package:spytify_ferrum/theme/spytify_theme.dart';
@@ -78,7 +79,9 @@ class _SpyInvitePanelState extends State<SpyInvitePanel> {
               const SizedBox(width: 10),
               SpyPillButton(
                 palette: p,
-                label: _copied ? 'Đã sao chép' : 'Sao chép',
+                label: _copied
+                    ? tr('Đã sao chép', 'Copied')
+                    : tr('Sao chép', 'Copy'),
                 icon: _copied ? Icons.check_rounded : Icons.copy_rounded,
                 primary: true,
                 height: 44,
@@ -138,10 +141,13 @@ class _SpyInvitePanelState extends State<SpyInvitePanel> {
                 ),
                 Text(
                   failed
-                      ? 'Chưa gửi được, thử lại nhé'
+                      ? tr(
+                          'Chưa gửi được, thử lại nhé',
+                          "Couldn't send, try again",
+                        )
                       : m.isOnline
-                      ? 'Trực tuyến'
-                      : 'Ngoại tuyến',
+                      ? tr('Trực tuyến', 'Online')
+                      : tr('Ngoại tuyến', 'Offline'),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
@@ -156,10 +162,10 @@ class _SpyInvitePanelState extends State<SpyInvitePanel> {
           SpyPillButton(
             palette: p,
             label: sent
-                ? 'Đã mời'
+                ? tr('Đã mời', 'Invited')
                 : failed
-                ? 'Thử lại'
-                : 'Mời',
+                ? tr('Thử lại', 'Try again')
+                : tr('Mời', 'Invite'),
             icon: sent ? Icons.check_rounded : null,
             busy: _sending.contains(m.id),
             height: 44,

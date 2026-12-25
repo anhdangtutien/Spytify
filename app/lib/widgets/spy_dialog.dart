@@ -1,3 +1,4 @@
+import 'package:spytify_ferrum/l10n/tr.dart';
 import 'package:spytify_ferrum/theme/spytify_theme.dart';
 import 'package:spytify_ferrum/widgets/spy_controls.dart';
 import 'package:spytify_ferrum/widgets/spy_material.dart';
@@ -89,7 +90,7 @@ class SpyDialog extends StatelessWidget {
                     ),
                   ),
                   IconButton(
-                    tooltip: 'Đóng',
+                    tooltip: tr('Đóng', 'Close'),
                     onPressed: dismissible
                         ? onClose ?? () => Navigator.of(context).pop()
                         : null,
@@ -142,7 +143,7 @@ Future<bool> showSpyConfirm(
       actions: [
         SpyPillButton(
           palette: palette,
-          label: 'Hủy',
+          label: tr('Hủy', 'Cancel'),
           height: 44,
           onTap: () => Navigator.of(ctx).pop(false),
         ),

@@ -1,3 +1,4 @@
+import 'package:spytify_ferrum/l10n/tr.dart';
 import 'package:flutter/services.dart';
 import 'package:spytify_ferrum/state/ferrum_controller.dart';
 import 'package:spytify_ferrum/theme/spytify_theme.dart';
@@ -30,13 +31,17 @@ class SpyAppearancePicker extends StatelessWidget {
               spacing: gap,
               runSpacing: gap,
               children: [
-                for (final (mode, vi, eng) in const [
-                  (SpyThemeMode.dark, 'Đen', 'Black'),
-                  (SpyThemeMode.light, 'Trắng', 'White'),
-                  (SpyThemeMode.christmas, 'Giáng sinh', 'Christmas'),
+                for (final (mode, vi, eng) in [
+                  (SpyThemeMode.dark, tr('Đen', 'Black'), 'Black'),
+                  (SpyThemeMode.light, tr('Trắng', 'White'), 'White'),
+                  (
+                    SpyThemeMode.christmas,
+                    tr('Giáng sinh', 'Christmas'),
+                    'Christmas',
+                  ),
                   (
                     SpyThemeMode.christmasLight,
-                    'Giáng sinh sáng',
+                    tr('Giáng sinh sáng', 'Light Christmas'),
                     'Christmas light',
                   ),
                 ])
@@ -56,7 +61,7 @@ class SpyAppearancePicker extends StatelessWidget {
         ),
         const SizedBox(height: 20),
         Text(
-          en ? 'Accent colour' : 'Màu nhấn',
+          en ? 'Accent colour' : tr('Màu nhấn', 'Accent color'),
           style: TextStyle(
             fontSize: 14,
             fontWeight: FontWeight.w600,
@@ -77,7 +82,7 @@ class SpyAppearancePicker extends StatelessWidget {
                 onTap: () => c.setAccentPreset(preset),
               ),
             _AccentSwatch(
-              label: en ? 'Custom colour' : 'Màu tự chọn',
+              label: en ? 'Custom colour' : tr('Màu tự chọn', 'Custom color'),
               color: custom ? c.accentPreset.color : null,
               palette: p,
               selected: custom,
@@ -88,13 +93,13 @@ class SpyAppearancePicker extends StatelessWidget {
         const SizedBox(height: 4),
         Text(
           custom
-              ? '${en ? 'Custom colour' : 'Màu tự chọn'} ${c.accentPreset.id}'
+              ? '${en ? 'Custom colour' : tr('Màu tự chọn', 'Custom color')} ${c.accentPreset.id}'
               : (en ? c.accentPreset.labelEn : c.accentPreset.label),
           style: TextStyle(fontSize: 14, color: p.textSecondary),
         ),
         const SizedBox(height: 20),
         Text(
-          en ? 'Icon set' : 'Bộ icon',
+          en ? 'Icon set' : tr('Bộ icon', 'Icon set'),
           style: TextStyle(
             fontSize: 14,
             fontWeight: FontWeight.w600,
@@ -164,7 +169,7 @@ Future<void> showAppearanceDialog(
                           ),
                         ),
                         IconButton(
-                          tooltip: 'Đóng',
+                          tooltip: tr('Đóng', 'Close'),
                           onPressed: () => Navigator.of(context).pop(),
                           color: p.textPrimary,
                           icon: const Icon(Icons.close_rounded),
@@ -459,12 +464,12 @@ class _AccentColorDialogState extends State<_AccentColorDialog> {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        en ? 'Accent colour' : 'Màu nhấn',
+                        en ? 'Accent colour' : tr('Màu nhấn', 'Accent color'),
                         style: spyDisplayStyle(p, size: 26),
                       ),
                       Center(child: SpyGrainLogo(controller: c, width: 200)),
                       _ColorSlider(
-                        label: en ? 'Hue' : 'Sắc màu',
+                        label: en ? 'Hue' : tr('Sắc màu', 'Hue'),
                         value: _hsv.hue / 360,
                         palette: p,
                         colors: [
@@ -475,7 +480,7 @@ class _AccentColorDialogState extends State<_AccentColorDialog> {
                         onChanged: (v) => _apply(_hsv.withHue(v * 359.9)),
                       ),
                       _ColorSlider(
-                        label: en ? 'Saturation' : 'Độ đậm',
+                        label: en ? 'Saturation' : tr('Độ đậm', 'Saturation'),
                         value: _hsv.saturation,
                         palette: p,
                         colors: [
@@ -485,7 +490,7 @@ class _AccentColorDialogState extends State<_AccentColorDialog> {
                         onChanged: (v) => _apply(_hsv.withSaturation(v)),
                       ),
                       _ColorSlider(
-                        label: en ? 'Brightness' : 'Độ sáng',
+                        label: en ? 'Brightness' : tr('Độ sáng', 'Brightness'),
                         value: _hsv.value,
                         palette: p,
                         colors: [
@@ -505,7 +510,9 @@ class _AccentColorDialogState extends State<_AccentColorDialog> {
                         ],
                         style: TextStyle(fontSize: 15, color: p.textPrimary),
                         decoration: InputDecoration(
-                          labelText: en ? 'Colour code' : 'Mã màu',
+                          labelText: en
+                              ? 'Colour code'
+                              : tr('Mã màu', 'Color code'),
                           hintText: '#FF4163',
                           labelStyle: TextStyle(color: p.textSecondary),
                           enabledBorder: OutlineInputBorder(
@@ -536,7 +543,7 @@ class _AccentColorDialogState extends State<_AccentColorDialog> {
                               foregroundColor: p.textPrimary,
                               minimumSize: const Size(72, 44),
                             ),
-                            child: Text(en ? 'Cancel' : 'Hủy'),
+                            child: Text(en ? 'Cancel' : tr('Hủy', 'Cancel')),
                           ),
                           const SizedBox(width: 8),
                           FilledButton(

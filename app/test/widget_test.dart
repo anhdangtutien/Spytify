@@ -28,7 +28,7 @@ void main() {
         tester.view.resetDevicePixelRatio();
       });
 
-      final controller = FerrumController(rustReady: false);
+      final controller = FerrumController(rustReady: false)..locale = 'vi';
       await tester.pumpWidget(SpytifyFerrumApp(controller: controller));
       await tester.pumpAndSettle();
 
@@ -516,12 +516,12 @@ void main() {
       await tester.pump();
       expect(controller.themeMode, SpyThemeMode.christmas);
       expect(controller.palette.isChristmas, isTrue);
-      expect(inPage('Hiệu ứng tuyết'), findsOneWidget);
+      expect(inPage('Snow effect'), findsOneWidget);
 
       controller.setThemeMode(SpyThemeMode.christmasLight);
       await tester.pump();
       expect(controller.themeMode, SpyThemeMode.christmasLight);
-      expect(find.text('Tan tuyết'), findsOneWidget);
+      expect(find.text('Melting snow'), findsOneWidget);
 
       controller.setThemeMode(SpyThemeMode.light);
       controller.setSection(NavSection.search);
@@ -550,7 +550,7 @@ void main() {
         tester.view.resetDevicePixelRatio();
       });
 
-      final controller = FerrumController(rustReady: false);
+      final controller = FerrumController(rustReady: false)..locale = 'vi';
       late BuildContext rootCtx;
       await tester.pumpWidget(
         MaterialApp(
@@ -690,7 +690,7 @@ void main() {
         tester.view.resetDevicePixelRatio();
       });
 
-      final controller = FerrumController(rustReady: false);
+      final controller = FerrumController(rustReady: false)..locale = 'vi';
       await tester.pumpWidget(SpytifyFerrumApp(controller: controller));
       await tester.pumpAndSettle();
 

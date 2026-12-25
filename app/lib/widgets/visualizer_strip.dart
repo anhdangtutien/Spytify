@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 import 'dart:typed_data';
 
+import 'package:spytify_ferrum/l10n/tr.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:spytify_ferrum/state/ferrum_controller.dart';
 import 'package:spytify_ferrum/widgets/spy_material.dart';
@@ -369,7 +370,7 @@ class _VisualizerStripState extends State<VisualizerStrip>
                           overflow: TextOverflow.ellipsis,
                         )
                       : Text(
-                          'Chờ phát',
+                          tr('Chờ phát', 'Waiting to play'),
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: TextStyle(
@@ -400,7 +401,7 @@ class _VisualizerStripState extends State<VisualizerStrip>
           ),
           const SizedBox(width: 12),
           Tooltip(
-            message: 'Đổi kiểu sóng âm',
+            message: tr('Đổi kiểu sóng âm', 'Change wave style'),
             child: InkWell(
               onTap: () {
                 c.cycleVisualizerStyle();

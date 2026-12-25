@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
+import 'package:spytify_ferrum/l10n/tr.dart';
 import 'package:spytify_ferrum/widgets/spy_material.dart';
 import 'package:spytify_ferrum/theme/spytify_theme.dart';
 
@@ -10,7 +11,7 @@ Future<String?> showAvatarCropDialog(
   BuildContext context,
   String filePath, {
   required SpyPalette palette,
-  String title = 'Cắt ảnh đại diện',
+  String? title,
   double aspectRatio = 1.0,
 }) {
   return showDialog<String>(
@@ -19,7 +20,7 @@ Future<String?> showAvatarCropDialog(
     builder: (_) => _AvatarCropDialog(
       filePath: filePath,
       palette: palette,
-      title: title,
+      title: title ?? tr('Cắt ảnh đại diện', 'Crop profile picture'),
       aspectRatio: aspectRatio,
     ),
   );
@@ -94,7 +95,10 @@ class _AvatarCropDialogState extends State<_AvatarCropDialog> {
       if (!mounted) return;
       setState(() {
         _loading = false;
-        _error = 'Không đọc được ảnh đã chọn.';
+        _error = tr(
+          'Không đọc được ảnh đã chọn.',
+          "Couldn't read the chosen image.",
+        );
       });
     }
   }
@@ -216,7 +220,10 @@ class _AvatarCropDialogState extends State<_AvatarCropDialog> {
                   ),
                   const SizedBox(height: 10),
                   Text(
-                    'Kéo để di chuyển • Cuộn để phóng to',
+                    tr(
+                      'Kéo để di chuyển • Cuộn để phóng to',
+                      'Drag to move • Scroll to zoom',
+                    ),
                     style: TextStyle(fontSize: 11.5, color: p.textMuted),
                   ),
                 ],
@@ -225,7 +232,10 @@ class _AvatarCropDialogState extends State<_AvatarCropDialog> {
       actions: [
         TextButton(
           onPressed: _saving ? null : () => Navigator.of(context).pop(),
-          child: Text('Hủy', style: TextStyle(color: p.textSecondary)),
+          child: Text(
+            tr('Hủy', 'Cancel'),
+            style: TextStyle(color: p.textSecondary),
+          ),
         ),
         FilledButton(
           onPressed: _loading || _error != null || _saving
@@ -239,7 +249,9 @@ class _AvatarCropDialogState extends State<_AvatarCropDialog> {
             backgroundColor: p.accent,
             foregroundColor: p.onAccent,
           ),
-          child: Text(_saving ? 'Đang lưu...' : 'Lưu'),
+          child: Text(
+            _saving ? tr('Đang lưu...', 'Saving...') : tr('Lưu', 'Save'),
+          ),
         ),
       ],
     );

@@ -134,17 +134,23 @@ class _ChatPaneState extends State<_ChatPane> {
     if (album != null) {
       final filter = (album.group(1) ?? '').trim().toLowerCase();
       return (
-        title: 'Chọn album để phát trong phòng thoại',
+        title: tr(
+          'Chọn album để phát trong phòng thoại',
+          'Choose an album to play in the voice room',
+        ),
         empty: c.albums.isEmpty
-            ? 'Chưa có album nào trong thư viện.'
-            : 'Không tìm thấy album phù hợp.',
+            ? tr(
+                'Chưa có album nào trong thư viện.',
+                'No albums in your library yet.',
+              )
+            : tr('Không tìm thấy album phù hợp.', 'No matching albums.'),
         items: [
           for (final item in c.albums)
             if (item.name.toLowerCase().contains(filter))
               (
                 label: item.name,
                 args: '',
-                note: '${item.trackCount} bài',
+                note: tr('${item.trackCount} bài', '${item.trackCount} songs'),
                 command: null,
                 needsArg: false,
                 album: item,
@@ -169,7 +175,11 @@ class _ChatPaneState extends State<_ChatPane> {
           ),
     ];
     if (items.isEmpty) return null;
-    return (title: 'Lệnh Bot phòng thoại', empty: '', items: items);
+    return (
+      title: tr('Lệnh Bot phòng thoại', 'Voice room bot commands'),
+      empty: '',
+      items: items,
+    );
   }
 
   /// Dòng đang chọn; gõ thêm chữ thì quay về dòng đầu.
@@ -313,14 +323,26 @@ class _ChatPaneState extends State<_ChatPane> {
     final p = palette;
     final name = channel?.name ?? 'general';
     final topic = switch (name) {
-      'chào-mừng' => 'Lời cảm ơn chân thành & giới thiệu Cộng đồng Spytify',
-      'trò-chuyện-chung' => 'Giao lưu, báo lỗi và đề xuất tính năng mới',
-      'chia-sẻ-nhạc' => 'Chia sẻ bài hát và album tâm đắc',
-      'chill-chat' => 'Trò chuyện chill cùng nhau',
-      'nhạc-hay' => 'Chia sẻ những bản nhạc hay',
-      'Phòng Học Tập & Chill' => 'Học tập & thư giãn cùng nhau',
-      'Lounge' => 'Giao lưu tự do',
-      _ => 'Trò chuyện cùng nhau',
+      'chào-mừng' => tr(
+        'Lời cảm ơn chân thành & giới thiệu Cộng đồng Spytify',
+        'A big thank-you and an introduction to the Spytify Community',
+      ),
+      'trò-chuyện-chung' => tr(
+        'Giao lưu, báo lỗi và đề xuất tính năng mới',
+        'Chat, report bugs and suggest features',
+      ),
+      'chia-sẻ-nhạc' => tr(
+        'Chia sẻ bài hát và album tâm đắc',
+        'Share songs and albums you love',
+      ),
+      'chill-chat' => tr('Trò chuyện chill cùng nhau', 'Hang out and chat'),
+      'nhạc-hay' => tr('Chia sẻ những bản nhạc hay', 'Share good music'),
+      'Phòng Học Tập & Chill' => tr(
+        'Học tập & thư giãn cùng nhau',
+        'Study and relax together',
+      ),
+      'Lounge' => tr('Giao lưu tự do', 'Open chat'),
+      _ => tr('Trò chuyện cùng nhau', 'Chat together'),
     };
 
     return Column(
@@ -356,7 +378,7 @@ class _ChatPaneState extends State<_ChatPane> {
                 const SizedBox(width: 12),
                 SpyPillButton(
                   palette: p,
-                  label: 'Mời bạn',
+                  label: tr('Mời bạn', 'Invite friends'),
                   icon: Icons.add_rounded,
                   height: 44,
                   onTap: () => showSpyJamInviteDialog(
@@ -373,14 +395,16 @@ class _ChatPaneState extends State<_ChatPane> {
                   icon: c.pinnedMessageIds.isEmpty
                       ? Icons.push_pin_outlined
                       : Icons.push_pin_rounded,
-                  tooltip: 'Tin nhắn đã ghim',
+                  tooltip: tr('Tin nhắn đã ghim', 'Pinned messages'),
                   onTap: () => _showPinnedMessagesDialog(context, c, p),
                 ),
                 const SizedBox(width: 8),
                 _RoundButton(
                   palette: p,
                   icon: Icons.people_outline_rounded,
-                  tooltip: showMembers ? 'Ẩn thành viên' : 'Hiện thành viên',
+                  tooltip: showMembers
+                      ? tr('Ẩn thành viên', 'Hide members')
+                      : tr('Hiện thành viên', 'Show members'),
                   selected: showMembers,
                   onTap: onToggleMembers,
                 ),
@@ -405,7 +429,10 @@ class _ChatPaneState extends State<_ChatPane> {
                                 ),
                                 const SizedBox(width: 12),
                                 Text(
-                                  'Đang tải tin nhắn...',
+                                  tr(
+                                    'Đang tải tin nhắn...',
+                                    'Loading messages...',
+                                  ),
                                   style: TextStyle(
                                     fontSize: 16,
                                     color: p.textSecondary,
@@ -417,8 +444,10 @@ class _ChatPaneState extends State<_ChatPane> {
                               child: _ChannelWelcome(
                                 controller: c,
                                 palette: p,
-                                message:
-                                    'Kênh #$name chưa có tin nhắn nào. Gửi lời chào đầu tiên nhé.',
+                                message: tr(
+                                  'Kênh #$name chưa có tin nhắn nào. Gửi lời chào đầu tiên nhé.',
+                                  'No messages in #$name yet. Say the first hello.',
+                                ),
                               ),
                             ),
                     )
@@ -436,7 +465,10 @@ class _ChatPaneState extends State<_ChatPane> {
                           return _ChannelWelcome(
                             controller: c,
                             palette: p,
-                            message: 'Bạn đang ở kênh #$name.',
+                            message: tr(
+                              'Bạn đang ở kênh #$name.',
+                              'You are in #$name.',
+                            ),
                           );
                         }
                         final m = c.spyMessages[idx - 1];
@@ -483,7 +515,7 @@ class _ChatPaneState extends State<_ChatPane> {
                     child: _RoundButton(
                       palette: p,
                       icon: Icons.arrow_downward_rounded,
-                      tooltip: 'Nhảy đến hiện tại',
+                      tooltip: tr('Nhảy đến hiện tại', 'Jump to latest'),
                       selected: true,
                       onTap: () => _jumpToLatest(animate: true),
                     ),
@@ -506,7 +538,10 @@ class _ChatPaneState extends State<_ChatPane> {
                 const SizedBox(width: 6),
                 Expanded(
                   child: Text(
-                    'Đang trả lời ${replyingTo!.senderName}: ${replyingTo!.body}',
+                    tr(
+                      'Đang trả lời ${replyingTo!.senderName}: ${replyingTo!.body}',
+                      'Replying to ${replyingTo!.senderName}: ${replyingTo!.body}',
+                    ),
                     style: TextStyle(fontSize: 14, color: p.textSecondary),
                     overflow: TextOverflow.ellipsis,
                   ),
@@ -514,7 +549,7 @@ class _ChatPaneState extends State<_ChatPane> {
                 _RoundButton(
                   palette: p,
                   icon: Icons.close_rounded,
-                  tooltip: 'Bỏ trả lời',
+                  tooltip: tr('Bỏ trả lời', 'Cancel reply'),
                   onTap: onCancelReply,
                   filled: false,
                 ),
@@ -551,17 +586,29 @@ class _ChatPaneState extends State<_ChatPane> {
                     palette: p,
                     icon: Icons.add_rounded,
                     filled: false,
-                    tooltip: 'Đính kèm & Chia sẻ',
+                    tooltip: tr('Đính kèm & Chia sẻ', 'Attach and share'),
                     onTap: () => _showComposerPlusMenu(
                       btnCtx,
                       p,
-                      const [
-                        (value: 'file', label: 'Tải Lên Tệp'),
-                        (value: 'image', label: 'Tải Lên Ảnh'),
-                        (value: 'album', label: 'Chia sẻ Album'),
+                      [
+                        (
+                          value: 'file',
+                          label: tr('Tải Lên Tệp', 'Upload file'),
+                        ),
+                        (
+                          value: 'image',
+                          label: tr('Tải Lên Ảnh', 'Upload image'),
+                        ),
+                        (
+                          value: 'album',
+                          label: tr('Chia sẻ Album', 'Share album'),
+                        ),
                         (
                           value: 'track',
-                          label: 'Đính kèm bài hát bạn đang nghe',
+                          label: tr(
+                            'Đính kèm bài hát bạn đang nghe',
+                            'Attach the song you are playing',
+                          ),
                         ),
                       ],
                       (choice) async {
@@ -576,11 +623,16 @@ class _ChatPaneState extends State<_ChatPane> {
                                 break;
                               }
                             }
-                            msgCtrl.text =
-                                '🎵 Đang nghe: ${c.snapshot.title} — ${c.snapshot.artist}$albumPart';
+                            msgCtrl.text = tr(
+                              '🎵 Đang nghe: ${c.snapshot.title} — ${c.snapshot.artist}$albumPart',
+                              '🎵 Now playing: ${c.snapshot.title} — ${c.snapshot.artist}$albumPart',
+                            );
                           } else {
                             onUnavailable(
-                              'Chưa có bài hát đang phát để đính kèm.',
+                              tr(
+                                'Chưa có bài hát đang phát để đính kèm.',
+                                'No song is playing to attach.',
+                              ),
                             );
                           }
                         } else if (choice == 'album') {
@@ -589,7 +641,10 @@ class _ChatPaneState extends State<_ChatPane> {
                             c,
                             p,
                             onPick: (alb) => c.sendSpyJamMessage(
-                              'Đã chia sẻ album ${alb.name}',
+                              tr(
+                                'Đã chia sẻ album ${alb.name}',
+                                'Shared album ${alb.name}',
+                              ),
                               sharedAlbumTitle: alb.name,
                               sharedAlbumCount: alb.trackCount,
                             ),
@@ -606,7 +661,12 @@ class _ChatPaneState extends State<_ChatPane> {
                             if (cdnUrl != null) {
                               await c.sendSpyJamMessage('', imageUrl: cdnUrl);
                             } else {
-                              onUnavailable('Không thể tải ảnh lên Cloud R2.');
+                              onUnavailable(
+                                tr(
+                                  'Không thể tải ảnh lên Cloud R2.',
+                                  "Couldn't upload the image to Cloud R2.",
+                                ),
+                              );
                             }
                           }
                         } else if (choice == 'file') {
@@ -625,7 +685,12 @@ class _ChatPaneState extends State<_ChatPane> {
                                 fileUrl: cdnUrl,
                               );
                             } else {
-                              onUnavailable('Không thể tải tệp lên Cloud R2.');
+                              onUnavailable(
+                                tr(
+                                  'Không thể tải tệp lên Cloud R2.',
+                                  "Couldn't upload the file to Cloud R2.",
+                                ),
+                              );
                             }
                           }
                         }
@@ -661,7 +726,10 @@ class _ChatPaneState extends State<_ChatPane> {
                       style: TextStyle(fontSize: 16, color: p.textPrimary),
                       decoration: _bareInput(
                         p,
-                        'Nhắn #$name, hoặc gõ ${c.customBotPrefix} để gọi bot',
+                        tr(
+                          'Nhắn #$name, hoặc gõ ${c.customBotPrefix} để gọi bot',
+                          'Message #$name, or type ${c.customBotPrefix} to call the bot',
+                        ),
                       ),
                     ),
                   ),
@@ -669,7 +737,7 @@ class _ChatPaneState extends State<_ChatPane> {
                 _RoundButton(
                   palette: p,
                   icon: Icons.arrow_forward_rounded,
-                  tooltip: 'Gửi tin nhắn',
+                  tooltip: tr('Gửi tin nhắn', 'Send message'),
                   onTap: () => unawaited(onSend()),
                   accent: true,
                 ),
@@ -707,7 +775,7 @@ class _ChannelWelcome extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text(
-                'Chào điệp viên mới',
+                tr('Chào điệp viên mới', 'Welcome, new agent'),
                 style: spyDisplayStyle(p, size: wide ? 38 : 26),
               ),
               const SizedBox(height: 4),
@@ -730,22 +798,61 @@ class _ChannelWelcome extends StatelessWidget {
   }
 }
 
-const List<(String, String, String)> _kBotCommands = [
-  ('p', '<tên bài / link YouTube>', 'Phát bài hát trong phòng thoại'),
+List<(String, String, String)> get _kBotCommands => [
+  (
+    'p',
+    tr('<tên bài / link YouTube>', '<song name / YouTube link>'),
+    tr('Phát bài hát trong phòng thoại', 'Play a song in the voice room'),
+  ),
   (
     'play',
-    '<tên bài / link YouTube>',
-    'Phát nhạc trên YouTube trong phòng thoại',
+    tr('<tên bài / link YouTube>', '<song name / YouTube link>'),
+    tr(
+      'Phát nhạc trên YouTube trong phòng thoại',
+      'Play from YouTube in the voice room',
+    ),
   ),
-  ('pa', '<tên album>', 'Mở danh sách và phát album của bạn'),
-  ('playalbum', '<tên album>', 'Phát toàn bộ album trong phòng thoại'),
-  ('skip', '', 'Chuyển sang bài tiếp theo trong hàng đợi'),
-  ('queue', '', 'Xem danh sách bài sắp phát của bot'),
-  ('np', '', 'Xem bài hát bot đang phát'),
-  ('pause', '', 'Tạm dừng nhạc bot'),
-  ('resume', '', 'Tiếp tục phát nhạc bot'),
-  ('stop', '', 'Dừng phát nhạc bot'),
-  ('share', '', 'Bật/tắt Bot chia sẻ màn hình luồng live'),
+  (
+    'pa',
+    tr('<tên album>', '<album name>'),
+    tr(
+      'Mở danh sách và phát album của bạn',
+      'Open the list and play one of your albums',
+    ),
+  ),
+  (
+    'playalbum',
+    tr('<tên album>', '<album name>'),
+    tr(
+      'Phát toàn bộ album trong phòng thoại',
+      'Play a whole album in the voice room',
+    ),
+  ),
+  (
+    'skip',
+    '',
+    tr(
+      'Chuyển sang bài tiếp theo trong hàng đợi',
+      'Skip to the next song in the queue',
+    ),
+  ),
+  (
+    'queue',
+    '',
+    tr('Xem danh sách bài sắp phát của bot', 'See what the bot plays next'),
+  ),
+  ('np', '', tr('Xem bài hát bot đang phát', 'See what the bot is playing')),
+  ('pause', '', tr('Tạm dừng nhạc bot', 'Pause the bot')),
+  ('resume', '', tr('Tiếp tục phát nhạc bot', 'Resume the bot')),
+  ('stop', '', tr('Dừng phát nhạc bot', 'Stop the bot')),
+  (
+    'share',
+    '',
+    tr(
+      'Bật/tắt Bot chia sẻ màn hình luồng live',
+      "Turn the bot's live screen share on or off",
+    ),
+  ),
 ];
 
 typedef _Suggestion = ({
@@ -843,7 +950,10 @@ class _SuggestionListState extends State<_SuggestionList> {
                     ),
                   ),
                   Text(
-                    '↑ ↓ để chọn, Enter để dùng',
+                    tr(
+                      '↑ ↓ để chọn, Enter để dùng',
+                      '↑ ↓ to choose, Enter to use',
+                    ),
                     style: TextStyle(fontSize: 14, color: p.textMuted),
                   ),
                 ],

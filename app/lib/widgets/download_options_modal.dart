@@ -1,3 +1,4 @@
+import 'package:spytify_ferrum/l10n/tr.dart';
 import 'package:spytify_ferrum/src/rust/models.dart';
 import 'package:spytify_ferrum/state/ferrum_controller.dart';
 import 'package:spytify_ferrum/theme/spytify_theme.dart';
@@ -8,7 +9,7 @@ import 'package:spytify_ferrum/widgets/track_row.dart';
 import 'package:spytify_ferrum/widgets/track_table.dart';
 
 const _mp4Resolutions = <String>[
-  'Tự động',
+  'Auto',
   '2160p',
   '1440p',
   '1080p',
@@ -16,6 +17,8 @@ const _mp4Resolutions = <String>[
   '480p',
   '360p',
 ];
+
+String _resolutionLabel(String r) => r == 'Auto' ? tr('Tự động', 'Auto') : r;
 
 int _resolutionToHeight(String label) {
   return switch (label) {
@@ -37,7 +40,7 @@ Future<void> showDownloadOptionsModal(
   context: context,
   builder: (_) => _DownloadOptionsDialog(
     controller: controller,
-    title: 'Tải xuống',
+    title: tr('Tải xuống', 'Download'),
     subtitle: '${track.title} · ${track.artist}',
     tracks: [track],
     isAlbum: false,
@@ -53,7 +56,7 @@ Future<void> showAlbumDownloadOptionsModal(
   context: context,
   builder: (_) => _DownloadOptionsDialog(
     controller: controller,
-    title: 'Tải album xuống',
+    title: tr('Tải album xuống', 'Download album'),
     subtitle: albumTitle,
     tracks: tracks,
     isAlbum: true,
@@ -153,8 +156,14 @@ class _DownloadOptionsDialogState extends State<_DownloadOptionsDialog> {
       final messenger = ScaffoldMessenger.maybeOf(context);
       final notice = targets.length == 1
           ? (c.statusNotice ??
-                'Đã tải "${targets.first.title}" (${_includeVideo ? 'MP4 $_resolution' : 'Audio'})')
-          : 'Đã hoàn tất tải ${targets.length} bài hát (${_includeVideo ? 'MP4 $_resolution' : 'Audio'}).';
+                tr(
+                  'Đã tải "${targets.first.title}" (${_includeVideo ? 'MP4 $_resolution' : 'Audio'})',
+                  'Downloaded "${targets.first.title}" (${_includeVideo ? 'MP4 $_resolution' : 'Audio'})',
+                ))
+          : tr(
+              'Đã hoàn tất tải ${targets.length} bài hát (${_includeVideo ? 'MP4 $_resolution' : 'Audio'}).',
+              'Downloaded ${targets.length} songs (${_includeVideo ? 'MP4 $_resolution' : 'Audio'}).',
+            );
       Navigator.of(context).pop();
       messenger?.showSnackBar(
         SnackBar(content: Text(notice), duration: const Duration(seconds: 2)),
@@ -188,8 +197,11 @@ class _DownloadOptionsDialogState extends State<_DownloadOptionsDialog> {
           _FormatOption(
             palette: p,
             icon: Icons.headphones_rounded,
-            title: 'Chỉ tải nhạc',
-            note: 'File .m4a hoặc .mp3, nhẹ và tải nhanh.',
+            title: tr('Chỉ tải nhạc', 'Music only'),
+            note: tr(
+              'File .m4a hoặc .mp3, nhẹ và tải nhanh.',
+              '.m4a or .mp3 file, small and quick.',
+            ),
             selected: !_includeVideo,
             onTap: () => setState(() => _includeVideo = false),
           ),
@@ -197,20 +209,26 @@ class _DownloadOptionsDialogState extends State<_DownloadOptionsDialog> {
           _FormatOption(
             palette: p,
             icon: Icons.movie_outlined,
-            title: 'Tải kèm video',
-            note: 'File .mp4, xem được khi không có mạng.',
+            title: tr('Tải kèm video', 'With video'),
+            note: tr(
+              'File .mp4, xem được khi không có mạng.',
+              '.mp4 file, plays without internet.',
+            ),
             selected: _includeVideo,
             onTap: () => setState(() => _includeVideo = true),
           ),
           if (_includeVideo) ...[
             const SizedBox(height: 18),
-            SpyFieldLabel(palette: p, label: 'Độ nét video YouTube'),
+            SpyFieldLabel(
+              palette: p,
+              label: tr('Độ nét video YouTube', 'YouTube video quality'),
+            ),
             Wrap(
               children: [
                 for (final resolution in _mp4Resolutions)
                   SpyChoicePill(
                     palette: p,
-                    label: resolution,
+                    label: _resolutionLabel(resolution),
                     selected: _resolution == resolution,
                     onTap: () => setState(() => _resolution = resolution),
                   ),
@@ -221,17 +239,19 @@ class _DownloadOptionsDialogState extends State<_DownloadOptionsDialog> {
             const SizedBox(height: 18),
             SpyFieldLabel(
               palette: p,
-              label:
-                  'Đã chọn ${_selectedIds.length} trên ${widget.tracks.length} bài',
+              label: tr(
+                'Đã chọn ${_selectedIds.length} trên ${widget.tracks.length} bài',
+                '${_selectedIds.length} of ${widget.tracks.length} songs selected',
+              ),
             ),
             Wrap(
               spacing: 8,
               runSpacing: 8,
               children: [
                 for (final (label, action) in [
-                  ('Chưa tải', _selectNotDownloaded),
-                  ('Tất cả', _selectAll),
-                  ('Bỏ chọn', _clearSelection),
+                  (tr('Chưa tải', 'Not downloaded'), _selectNotDownloaded),
+                  (tr('Tất cả', 'All'), _selectAll),
+                  (tr('Bỏ chọn', 'Clear selection'), _clearSelection),
                 ])
                   SpyPillButton(
                     palette: p,
@@ -247,7 +267,7 @@ class _DownloadOptionsDialogState extends State<_DownloadOptionsDialog> {
               style: TextStyle(fontSize: 15, color: p.textPrimary),
               decoration: spyFieldDecoration(
                 p,
-                hint: 'Tìm trong album',
+                hint: tr('Tìm trong album', 'Search in album'),
                 prefix: Icon(Icons.search_rounded, color: p.textSecondary),
               ),
             ),
@@ -257,7 +277,7 @@ class _DownloadOptionsDialogState extends State<_DownloadOptionsDialog> {
               child: visible.isEmpty
                   ? Center(
                       child: Text(
-                        'Không có bài nào khớp.',
+                        tr('Không có bài nào khớp.', 'No matching songs.'),
                         style: TextStyle(fontSize: 15, color: p.textSecondary),
                       ),
                     )
@@ -272,17 +292,20 @@ class _DownloadOptionsDialogState extends State<_DownloadOptionsDialog> {
       actions: [
         SpyPillButton(
           palette: p,
-          label: 'Hủy',
+          label: tr('Hủy', 'Cancel'),
           height: 44,
           onTap: _busy ? null : () => Navigator.of(context).pop(),
         ),
         SpyPillButton(
           palette: p,
           label: _busy
-              ? 'Đang tải'
+              ? tr('Đang tải', 'Downloading')
               : picking
-              ? 'Tải ${_selectedIds.length} bài'
-              : 'Tải xuống ngay',
+              ? tr(
+                  'Tải ${_selectedIds.length} bài',
+                  'Download ${_selectedIds.length} songs',
+                )
+              : tr('Tải xuống ngay', 'Download now'),
           primary: true,
           busy: _busy,
           height: 44,
@@ -328,7 +351,7 @@ class _DownloadOptionsDialogState extends State<_DownloadOptionsDialog> {
       ),
       subtitle: Text(
         downloaded
-            ? 'Đã tải, ${track.artist}'
+            ? tr('Đã tải, ${track.artist}', 'Downloaded, ${track.artist}')
             : '${track.artist}, ${trackSourceName(track.source)}',
         maxLines: 1,
         overflow: TextOverflow.ellipsis,

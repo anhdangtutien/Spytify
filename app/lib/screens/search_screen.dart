@@ -175,7 +175,7 @@ class SearchScreen extends StatelessWidget {
       return _Message(
         palette: p,
         title: tr('Chưa bắt được sóng', 'No signal found'),
-        detail: notice != null && notice.startsWith('Lỗi')
+        detail: notice != null && notice.startsWith(tr('Lỗi', 'Error'))
             ? notice
             : tr(
                 'Không có bài nào khớp với “${c.searchQuery}”. Thử tên khác ngắn hơn.',

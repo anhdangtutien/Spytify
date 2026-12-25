@@ -6,7 +6,7 @@ import 'package:spytify_ferrum/widgets/update_prompt.dart';
 
 void main() {
   testWidgets('có bản mới thì báo, bấm Để sau thì ẩn', (tester) async {
-    final c = FerrumController(rustReady: false);
+    final c = FerrumController(rustReady: false)..locale = 'vi';
     addTearDown(c.dispose);
     expect(c.updatePromptVisible, isFalse);
     c.updateInfo = ReleaseInfoDto(

@@ -12,7 +12,7 @@ void main() {
   });
 
   test('link app tạo ra thì app mở lại được', () async {
-    final c = FerrumController(rustReady: false);
+    final c = FerrumController(rustReady: false)..locale = 'vi';
     addTearDown(c.dispose);
     final link = c.buildRealInviteLink(serverId: 'srv_ban_be', isVoice: false);
     expect(isSpytifyLink(link), isTrue);

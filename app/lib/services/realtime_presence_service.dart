@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:spytify_ferrum/l10n/tr.dart';
 import 'package:flutter/foundation.dart'
     show ValueChanged, VoidCallback, kIsWeb;
 
@@ -591,7 +592,7 @@ class RealtimePresenceService {
                 (inner['fromDisplayName'] ??
                         inner['fromName'] ??
                         inner['fromUsername'] ??
-                        'Người dùng')
+                        tr('Người dùng', 'User'))
                     .toString()
                     .trim(),
             fromAvatar: inner['fromAvatar']?.toString().trim(),
@@ -599,7 +600,8 @@ class RealtimePresenceService {
             serverName: inner['serverName']?.toString().trim() ?? 'Spy Jam',
             channelId: inner['channelId']?.toString().trim() ?? '',
             channelName:
-                inner['channelName']?.toString().trim() ?? 'Phòng thoại',
+                inner['channelName']?.toString().trim() ??
+                tr('Phòng thoại', 'Voice room'),
             isVoice: isDm || inner['isVoice'] != false,
             isDmCall: isDm,
             receivedAt: DateTime.now(),

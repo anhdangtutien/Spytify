@@ -27,7 +27,7 @@ void main() {
       tester.view.physicalSize = size;
       tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.reset);
-      final controller = FerrumController(rustReady: false);
+      final controller = FerrumController(rustReady: false)..locale = 'vi';
       await tester.pumpWidget(SpytifyFerrumApp(controller: controller));
       await tester.pumpAndSettle();
       controller.setLocale('en');
@@ -48,7 +48,7 @@ void main() {
     tester.view.physicalSize = const Size(390, 844);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
-    final controller = FerrumController(rustReady: false);
+    final controller = FerrumController(rustReady: false)..locale = 'vi';
     await tester.pumpWidget(SpytifyFerrumApp(controller: controller));
     await tester.pumpAndSettle();
     showTheaterModal(tester.element(find.byType(Scaffold).first), controller);

@@ -1,5 +1,6 @@
 import 'dart:io';
 
+import 'package:spytify_ferrum/l10n/tr.dart';
 import 'package:spytify_ferrum/platform/win32_bridge.dart';
 import 'package:spytify_ferrum/state/ferrum_controller.dart';
 import 'package:spytify_ferrum/theme/spytify_theme.dart';
@@ -20,31 +21,31 @@ Future<void> showCreateSpyJamServerDialog(
 typedef _Channel = ({String name, String kind});
 
 /// Bộ kênh có sẵn khi tạo máy chủ.
-const List<({String label, List<_Channel> channels})> _starters = [
+List<({String label, List<_Channel> channels})> get _starters => [
   (
-    label: 'Bạn bè',
+    label: tr('Bạn bè', 'Friends'),
     channels: [
-      (name: 'trò-chuyện-chung', kind: 'text'),
-      (name: 'Phòng nghe chung', kind: 'voice'),
+      (name: tr('trò-chuyện-chung', 'general-chat'), kind: 'text'),
+      (name: tr('Phòng nghe chung', 'Shared listening room'), kind: 'voice'),
     ],
   ),
   (
-    label: 'Cộng đồng nhạc',
+    label: tr('Cộng đồng nhạc', 'Music community'),
     channels: [
-      (name: 'giới-thiệu', kind: 'text'),
-      (name: 'chia-sẻ-nhạc', kind: 'text'),
-      (name: 'trò-chuyện-chung', kind: 'text'),
-      (name: 'Phòng nghe chung', kind: 'voice'),
-      (name: 'Phòng nghe đêm', kind: 'voice'),
+      (name: tr('giới-thiệu', 'introductions'), kind: 'text'),
+      (name: tr('chia-sẻ-nhạc', 'share-music'), kind: 'text'),
+      (name: tr('trò-chuyện-chung', 'general-chat'), kind: 'text'),
+      (name: tr('Phòng nghe chung', 'Shared listening room'), kind: 'voice'),
+      (name: tr('Phòng nghe đêm', 'Late night room'), kind: 'voice'),
     ],
   ),
   (
-    label: 'Học và làm việc',
+    label: tr('Học và làm việc', 'Study and work'),
     channels: [
-      (name: 'trò-chuyện-chung', kind: 'text'),
-      (name: 'tài-liệu', kind: 'text'),
-      (name: 'Phòng tập trung', kind: 'voice'),
-      (name: 'Phòng nghỉ', kind: 'voice'),
+      (name: tr('trò-chuyện-chung', 'general-chat'), kind: 'text'),
+      (name: tr('tài-liệu', 'resources'), kind: 'text'),
+      (name: tr('Phòng tập trung', 'Focus room'), kind: 'voice'),
+      (name: tr('Phòng nghỉ', 'Break room'), kind: 'voice'),
     ],
   ),
 ];
@@ -103,7 +104,11 @@ class _CreateServerDialogState extends State<_CreateServerDialog> {
         isPublic: _public,
         channels: _starters[_starter].channels,
       );
-      if (!ok) error = c.statusNotice ?? 'Chưa tạo được máy chủ.';
+      if (!ok) {
+        error =
+            c.statusNotice ??
+            tr('Chưa tạo được máy chủ.', "Couldn't create the server.");
+      }
     }
     if (!mounted) return;
     if (error == null) {
@@ -121,7 +126,9 @@ class _CreateServerDialogState extends State<_CreateServerDialog> {
     final p = widget.controller.palette;
     return SpyDialog(
       palette: p,
-      title: _joining ? 'Vào bằng link mời' : 'Tạo máy chủ',
+      title: _joining
+          ? tr('Vào bằng link mời', 'Join with an invite link')
+          : tr('Tạo máy chủ', 'Create server'),
       width: 520,
       dismissible: !_busy,
       body: Column(
@@ -139,9 +146,9 @@ class _CreateServerDialogState extends State<_CreateServerDialog> {
                 child: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    for (final (joining, label) in const [
-                      (false, 'Tạo mới'),
-                      (true, 'Có link mời'),
+                    for (final (joining, label) in [
+                      (false, tr('Tạo mới', 'Create new')),
+                      (true, tr('Có link mời', 'I have a link')),
                     ])
                       SpyChoicePill(
                         palette: p,
@@ -163,7 +170,7 @@ class _CreateServerDialogState extends State<_CreateServerDialog> {
               key: const ValueKey('invite-link'),
               palette: p,
               controller: _link,
-              label: 'Link mời',
+              label: tr('Link mời', 'Invite link'),
               hint: 'https://spytify.stream/?join=',
               autofocus: true,
               enabled: !_busy,
@@ -178,7 +185,9 @@ class _CreateServerDialogState extends State<_CreateServerDialog> {
       actions: [
         SpyPillButton(
           palette: p,
-          label: _joining ? 'Vào máy chủ' : 'Tạo máy chủ',
+          label: _joining
+              ? tr('Vào máy chủ', 'Join server')
+              : tr('Tạo máy chủ', 'Create server'),
           primary: true,
           busy: _busy,
           onTap: _ready ? _submit : null,
@@ -206,7 +215,7 @@ class _CreateServerDialogState extends State<_CreateServerDialog> {
               children: [
                 Text(
                   _name.text.trim().isEmpty
-                      ? 'Máy chủ của bạn'
+                      ? tr('Máy chủ của bạn', 'Your server')
                       : _name.text.trim(),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
@@ -219,14 +228,16 @@ class _CreateServerDialogState extends State<_CreateServerDialog> {
                   children: [
                     SpyPillButton(
                       palette: p,
-                      label: _iconPath == null ? 'Chọn ảnh' : 'Đổi ảnh',
+                      label: _iconPath == null
+                          ? tr('Chọn ảnh', 'Choose picture')
+                          : tr('Đổi ảnh', 'Change picture'),
                       height: 44,
                       onTap: _busy ? null : _pickIcon,
                     ),
                     if (_iconPath != null)
                       SpyPillButton(
                         palette: p,
-                        label: 'Bỏ ảnh',
+                        label: tr('Bỏ ảnh', 'Remove picture'),
                         height: 44,
                         onTap: _busy
                             ? null
@@ -244,8 +255,8 @@ class _CreateServerDialogState extends State<_CreateServerDialog> {
         key: const ValueKey('server-name'),
         palette: p,
         controller: _name,
-        label: 'Tên máy chủ',
-        hint: 'vd: Hội nghe nhạc đêm',
+        label: tr('Tên máy chủ', 'Server name'),
+        hint: tr('vd: Hội nghe nhạc đêm', 'e.g. Night listeners'),
         autofocus: true,
         maxLength: 60,
         enabled: !_busy,
@@ -256,12 +267,15 @@ class _CreateServerDialogState extends State<_CreateServerDialog> {
       SpyField(
         palette: p,
         controller: _description,
-        label: 'Mô tả ngắn (không bắt buộc)',
+        label: tr(
+          'Mô tả ngắn (không bắt buộc)',
+          'Short description (optional)',
+        ),
         maxLength: 160,
         enabled: !_busy,
       ),
       const SizedBox(height: 16),
-      SpyFieldLabel(palette: p, label: 'Kênh có sẵn'),
+      SpyFieldLabel(palette: p, label: tr('Kênh có sẵn', 'Starting channels')),
       Wrap(
         spacing: 4,
         runSpacing: 4,
@@ -283,9 +297,11 @@ class _CreateServerDialogState extends State<_CreateServerDialog> {
       const SizedBox(height: 12),
       SpySwitchRow(
         palette: p,
-        title: 'Hiện trong Cộng đồng',
-        subtitle:
-            'Ai cũng thấy và xin vào được. Bạn hoặc Mod duyệt từng người.',
+        title: tr('Hiện trong Cộng đồng', 'Show in Community'),
+        subtitle: tr(
+          'Ai cũng thấy và xin vào được. Bạn hoặc Mod duyệt từng người.',
+          'Anyone can see it and ask to join. You or a Mod approve each person.',
+        ),
         value: _public,
         onChanged: _busy ? null : (value) => setState(() => _public = value),
       ),
