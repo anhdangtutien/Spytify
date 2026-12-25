@@ -2,6 +2,7 @@ name: Build Spytify (iOS, unsigned IPA)
 
 on:
   workflow_dispatch:
+  workflow_call: # build-ferrum.yml builds every platform together
 
 permissions:
   contents: read

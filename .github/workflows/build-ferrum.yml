@@ -1,4 +1,4 @@
-name: Build & Release Spytify (Windows)
+name: Build & Release Spytify
 
 on:
   workflow_dispatch:
@@ -132,31 +132,154 @@ jobs:
           path: app/build/windows/x64/runner/Release/
           if-no-files-found: error
 
+  build-linux:
+    name: Build Spytify for Linux
+    # The oldest supported runner, so the app also starts on older distros.
+    runs-on: ubuntu-22.04
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install build packages
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang cmake ninja-build pkg-config libgtk-3-dev libasound2-dev xvfb
+
+      - name: Setup Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.50.3'
+          channel: stable
+          cache: true
+
+      - name: Setup Rust stable
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Rust cache
+        uses: swatinem/rust-cache@v2
+        with:
+          workspaces: './core -> target'
+
+      - name: Build Spytify (Linux Release)
+        working-directory: app
+        run: flutter build linux --release
+
+      - name: Package Linux release
+        run: app/linux/packaging/package.sh dist
+
+      # Cài gói .deb rồi mở thử, app phải còn chạy sau vài giây.
+      - name: Test package
+        run: |
+          sudo apt-get install -y ./dist/*.deb
+          code=0
+          timeout 15 xvfb-run -a spytify || code=$?
+          [ "$code" = 124 ] || { echo "Spytify exited early with code $code"; exit 1; }
+          test -f "$HOME/.spytify/ferrum_library.db"
+
+      - name: Upload Linux packages
+        uses: actions/upload-artifact@v4
+        with:
+          name: Spytify-Linux-x64
+          path: dist/*
+          if-no-files-found: error
+
+  build-macos:
+    name: Build Spytify for macOS
+    runs-on: macos-26
+    timeout-minutes: 60
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.50.3'
+          channel: stable
+          cache: true
+
+      - name: Setup Rust stable
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-darwin, x86_64-apple-darwin
+
+      - name: Rust cache
+        uses: swatinem/rust-cache@v2
+        with:
+          workspaces: './core -> target'
+
+      - name: Build Spytify (macOS Release)
+        working-directory: app
+        run: flutter build macos --release -v
+
+      - name: Package macOS release
+        run: app/macos/packaging/package.sh dist
+
+      - name: Test app
+        run: |
+          "app/build/macos/Build/Products/Release/Spytify.app/Contents/MacOS/Spytify" &
+          pid=$!
+          sleep 15
+          kill -0 "$pid" || { echo 'Spytify exited early'; exit 1; }
+          kill "$pid"
+          test -f "$HOME/.spytify/ferrum_library.db"
+
+      - name: Upload macOS package
+        uses: actions/upload-artifact@v4
+        with:
+          name: Spytify-macOS-universal
+          path: dist/*
+          if-no-files-found: error
+
+  build-ios:
+    name: Build Spytify for iOS
+    uses: ./.github/workflows/build-ios.yml
+
+  # Bản cũ bị bắt cập nhật trên mọi hệ điều hành cùng lúc, nên chỉ phát hành
+  # khi đủ cả bốn bản.
+  release:
+    name: Publish GitHub Release (version tags)
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [build-windows, build-linux, build-macos, build-ios]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Download packages
+        uses: actions/download-artifact@v4
+        with:
+          path: packages
+
       - name: Resolve release metadata
         id: release
-        if: startsWith(github.ref, 'refs/tags/v')
         run: |
-          $tag = '${{ github.ref_name }}'
-          $version = $tag -replace '^v', ''
-          $isPrerelease = $version -match '-(alpha|beta|rc)'
-          $label = if ($isPrerelease) { ' · Beta' } else { '' }
-          "name=Spytify v$version$label" >> $env:GITHUB_OUTPUT
-          "prerelease=$($isPrerelease.ToString().ToLower())" >> $env:GITHUB_OUTPUT
+          label=$(sed -nE "s/.*kSpytifyVersionLabel = '([^']+)'.*/\1/p" app/lib/app_version.dart)
+          test -n "$label"
+          echo "name=Spytify $label" >> "$GITHUB_OUTPUT"
+          rm -rf packages/Spytify-Windows-x64-unpacked
+          find packages -type f
 
-      - name: Publish GitHub Release (version tags)
-        if: startsWith(github.ref, 'refs/tags/v')
+      - name: Publish release
         uses: softprops/action-gh-release@v2
         with:
           name: ${{ steps.release.outputs.name }}
           body: |
             ## ${{ steps.release.outputs.name }}
 
-            1. Tải `Spytify_*_x64-setup.exe` bên dưới và mở file để cài. / Download `Spytify_*_x64-setup.exe` below and run it.
-            2. Không muốn cài thì tải bản `portable.zip`, giải nén cả thư mục rồi chạy `Spytify.exe`. / To skip installing, unzip the whole `portable.zip` and run `Spytify.exe`.
+            - **Windows:** download `Spytify_*_x64-setup.exe` and run it.
+            - **macOS:** open `Spytify_*_universal.dmg` and drag Spytify to Applications. The first time, macOS blocks it: allow it in System Settings, Privacy & Security, Open Anyway.
+            - **Linux:** install `Spytify_*_amd64.deb`, or unpack the `portable.tar.gz` and run `Spytify.sh`.
+            - **iPhone:** see [how to install it](https://www.spytify.stream/#cai-dien-thoai).
 
-            Mã SHA-256 nằm trong `SHA256SUMS-windows.txt`.
-          prerelease: ${{ steps.release.outputs.prerelease }}
-          make_latest: ${{ steps.release.outputs.prerelease == 'false' }}
-          files: dist/*
+            ### Tiếng Việt
+
+            - **Windows:** tải `Spytify_*_x64-setup.exe` rồi mở để cài.
+            - **macOS:** mở `Spytify_*_universal.dmg`, kéo Spytify vào Applications. Lần đầu macOS sẽ chặn: vào System Settings, Privacy & Security, bấm Open Anyway.
+            - **Linux:** cài `Spytify_*_amd64.deb`, hoặc giải nén `portable.tar.gz` rồi chạy `Spytify.sh`.
+            - **iPhone:** xem [cách cài](https://www.spytify.stream/#cai-dien-thoai).
+          make_latest: true
+          fail_on_unmatched_files: true
+          files: packages/*/*
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
