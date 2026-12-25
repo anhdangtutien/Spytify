@@ -383,7 +383,9 @@ class _ServerSettingsDialogState extends State<_ServerSettingsDialog> {
                 ),
               ),
               Text(
-                m.roleLabel ?? '@${m.username}',
+                m.roleLabel == null
+                    ? '@${m.username}'
+                    : trRole(m.roleLabel!),
                 style: TextStyle(fontSize: 14, color: p.textSecondary),
               ),
             ],

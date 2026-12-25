@@ -113,7 +113,7 @@ class _MessageTileState extends State<_MessageTile> {
                                   borderRadius: BorderRadius.circular(6),
                                 ),
                                 child: Text(
-                                  roleBadge.toUpperCase(),
+                                  trRole(roleBadge),
                                   style: TextStyle(
                                     fontSize: 12,
                                     fontWeight: FontWeight.w800,

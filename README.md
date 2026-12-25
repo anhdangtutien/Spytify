@@ -8,13 +8,13 @@ Local files, YouTube, SoundCloud and Audius share a single queue. Open Spy Jam w
 
 [Website](https://www.spytify.stream) · [Download](https://github.com/anhdangtutien/Spytify/releases/latest) · [Tiếng Việt](README.vi.md)
 
-<img src="docs/images/home-en.webp" alt="Spytify home screen in English, light theme" width="100%">
+<img src="docs/images/en/home-light.webp" alt="Spytify home screen in English, light theme" width="100%">
 
 </div>
 
 > **Status:** `main` holds the new 0.0.1 beta, written in Flutter and Rust. It is still in progress and not released yet. The version on the Releases page is 1.5.9, which looks different from the screenshots below.
 
-Screenshots show the new app's real interface with sample data. The app is available in English and Vietnamese; most screenshots below use Vietnamese.
+Screenshots show the new app's real interface with sample data. The app is available in English and Vietnamese.
 
 ## What's inside
 
@@ -22,19 +22,19 @@ Screenshots show the new app's real interface with sample data. The app is avail
 
 Results from YouTube, SoundCloud, Audius and your own files appear in one list. You can also paste a link into the search box.
 
-<img src="docs/images/tim-kiem.webp" alt="Search results from several sources" width="100%">
+<img src="docs/images/en/search.webp" alt="Search results from several sources" width="100%">
 
 ### Your library
 
 Liked songs, your own albums, local files and recently played tracks live in one place. You can import a playlist from a link and download songs to play offline.
 
-<img src="docs/images/kho-nhac.webp" alt="Library showing liked songs" width="100%">
+<img src="docs/images/en/library.webp" alt="Library showing liked songs" width="100%">
 
 ### Karaoke
 
 Lyrics follow the song. You can lower the singer's voice and shift the lyrics earlier or later.
 
-<img src="docs/images/karaoke.webp" alt="Karaoke screen" width="100%">
+<img src="docs/images/en/karaoke.webp" alt="Karaoke screen" width="100%">
 
 ### Spy Jam: listen and watch with friends
 
@@ -42,16 +42,16 @@ Servers have chat channels and listening rooms. In a room, everyone hears the sa
 
 <table>
   <tr>
-    <td width="50%"><img src="docs/images/spy-jam.webp" alt="Chat channel in Spy Jam"></td>
-    <td width="50%"><img src="docs/images/phong-nghe.webp" alt="Shared listening room"></td>
+    <td width="50%"><img src="docs/images/en/spy-jam.webp" alt="Chat channel in Spy Jam"></td>
+    <td width="50%"><img src="docs/images/en/listening-room.webp" alt="Shared listening room"></td>
   </tr>
   <tr>
     <td align="center">Chat channel</td>
     <td align="center">Listening room</td>
   </tr>
   <tr>
-    <td><img src="docs/images/xem-chung.webp" alt="Watching a video together in a room"></td>
-    <td><img src="docs/images/chinh-am.webp" alt="Equalizer and sleep timer"></td>
+    <td><img src="docs/images/en/watch-together.webp" alt="Watching a video together in a room"></td>
+    <td><img src="docs/images/en/equalizer.webp" alt="Equalizer and sleep timer"></td>
   </tr>
   <tr>
     <td align="center">Watch together</td>
@@ -61,14 +61,14 @@ Servers have chat channels and listening rooms. In a room, everyone hears the sa
 
 ### Dark, light, or your own color
 
-<img src="docs/images/trang-chu.webp" alt="Spytify home screen, dark theme" width="100%">
+<img src="docs/images/en/home-dark.webp" alt="Spytify home screen, dark theme" width="100%">
 
 ### On a phone screen
 
 <p align="center">
-  <img src="docs/images/dien-thoai-trang-chu.webp" alt="Home on a phone" width="30%">
-  <img src="docs/images/dien-thoai-karaoke.webp" alt="Karaoke on a phone" width="30%">
-  <img src="docs/images/dien-thoai-phong-nghe.webp" alt="Listening room on a phone" width="30%">
+  <img src="docs/images/en/phone-home.webp" alt="Home on a phone" width="30%">
+  <img src="docs/images/en/phone-karaoke.webp" alt="Karaoke on a phone" width="30%">
+  <img src="docs/images/en/phone-room.webp" alt="Listening room on a phone" width="30%">
 </p>
 
 ## Download

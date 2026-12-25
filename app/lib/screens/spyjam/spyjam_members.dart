@@ -286,7 +286,7 @@ class _MemberSidebar extends StatelessWidget {
                           borderRadius: BorderRadius.circular(6),
                         ),
                         child: Text(
-                          roleLabel.toUpperCase(),
+                          trRole(roleLabel),
                           style: TextStyle(
                             fontSize: 12,
                             fontWeight: FontWeight.w800,

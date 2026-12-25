@@ -961,7 +961,7 @@ class _SleepTimerCard extends StatelessWidget {
               const SizedBox(width: 6),
               Expanded(
                 child: _SleepChip(
-                  label: '15p',
+                  label: tr('15p', '15m'),
                   selected: false,
                   palette: p,
                   onTap: () => c.setSleepDurationMinutes(15),
@@ -970,7 +970,7 @@ class _SleepTimerCard extends StatelessWidget {
               const SizedBox(width: 6),
               Expanded(
                 child: _SleepChip(
-                  label: '30p',
+                  label: tr('30p', '30m'),
                   selected: false,
                   palette: p,
                   onTap: () => c.setSleepDurationMinutes(30),
@@ -979,7 +979,7 @@ class _SleepTimerCard extends StatelessWidget {
               const SizedBox(width: 6),
               Expanded(
                 child: _SleepChip(
-                  label: '60p',
+                  label: tr('60p', '60m'),
                   selected: false,
                   palette: p,
                   onTap: () => c.setSleepDurationMinutes(60),
