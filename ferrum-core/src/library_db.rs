@@ -1,6 +1,6 @@
 use crate::models::{TrackItem, TrackSource};
 use crate::security::snutify_appdata_dir;
-use rusqlite::{params, Connection};
+use rusqlite::{params, Connection, OpenFlags, OptionalExtension};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::fs::File;
@@ -35,11 +35,136 @@ fn now_unix_ms() -> i64 {
         .unwrap_or(0)
 }
 
+/// Thư viện của Spytify 1.x. Bản cũ chỉ lưu ở vị trí cố định này trên Windows.
+fn legacy_library_db_path() -> Option<PathBuf> {
+    let base = std::env::var("LOCALAPPDATA").ok()?;
+    Some(PathBuf::from(base).join("Spytify").join("spytify.db"))
+}
+
+/// Bản 1.x ghi nguồn nhạc bằng chữ thường nên không đọc thẳng vào [`TrackItem`].
+fn parse_legacy_track(raw: &str) -> Option<TrackItem> {
+    let value: serde_json::Value = serde_json::from_str(raw).ok()?;
+    let text = |key: &str| value[key].as_str().unwrap_or_default().to_string();
+    let track = TrackItem {
+        id: text("id"),
+        title: text("title"),
+        artist: text("artist"),
+        album: text("album"),
+        duration_secs: value["duration_secs"].as_u64().unwrap_or(0),
+        path_or_url: text("path_or_url"),
+        cover_art: value["cover_art"].as_str().map(str::to_string),
+        source: TrackSource::from_str_lossy(value["source"].as_str()?),
+        file_size_bytes: value["file_size_bytes"].as_u64(),
+    };
+    (!track.id.is_empty() && !track.title.is_empty()).then_some(track)
+}
+
+type LegacyRow = (TrackItem, i64);
+
+fn read_legacy_rows(old: &Connection, sql: &str, user: &str) -> Result<Vec<LegacyRow>, String> {
+    let mut stmt = old.prepare(sql).map_err(|e| e.to_string())?;
+    let rows = stmt
+        .query_map(params![user], |r| {
+            Ok((r.get::<_, Option<String>>(0)?, r.get::<_, Option<i64>>(1)?))
+        })
+        .map_err(|e| e.to_string())?;
+    let mut out = Vec::new();
+    for row in rows {
+        let (json, at) = row.map_err(|e| e.to_string())?;
+        if let Some(track) = json.as_deref().and_then(parse_legacy_track) {
+            out.push((track, at.unwrap_or(0) * 1000));
+        }
+    }
+    Ok(out)
+}
+
 pub struct LibraryDb {
     conn: Connection,
 }
 
 impl LibraryDb {
+    /// Chép bài yêu thích và lịch sử nghe từ Spytify 1.x, đúng một lần.
+    ///
+    /// Máy có thể có nhiều tài khoản: chỉ lấy tài khoản dùng gần nhất để không
+    /// trộn nhạc của người khác vào. File cũ được mở chỉ đọc.
+    fn import_legacy_library(&self, legacy: &Path) -> Result<(), String> {
+        const IMPORTED: i64 = 1;
+        let version: i64 = self
+            .conn
+            .query_row("PRAGMA user_version", [], |r| r.get(0))
+            .map_err(|e| e.to_string())?;
+        if version >= IMPORTED || !legacy.exists() {
+            return Ok(());
+        }
+        let old = Connection::open_with_flags(legacy, OpenFlags::SQLITE_OPEN_READ_ONLY)
+            .map_err(|e| e.to_string())?;
+        let user: Option<String> = old
+            .query_row(
+                "SELECT user_id FROM (
+                    SELECT user_id, listened_at AS at FROM playback_history
+                    UNION ALL
+                    SELECT user_id, created_at AS at FROM user_favorites
+                 ) ORDER BY at DESC LIMIT 1",
+                [],
+                |r| r.get(0),
+            )
+            .optional()
+            .map_err(|e| e.to_string())?;
+
+        let tx = self.conn.unchecked_transaction().map_err(|e| e.to_string())?;
+        if let Some(user) = user {
+            let favorites = read_legacy_rows(
+                &old,
+                "SELECT track_json, CAST(strftime('%s', created_at) AS INTEGER)
+                 FROM user_favorites WHERE user_id = ?1",
+                &user,
+            )?;
+            for (t, at) in favorites {
+                tx.execute(
+                    "INSERT OR IGNORE INTO favorites
+                        (id, title, artist, album, duration_secs, path_or_url, cover_art, source, file_size_bytes, added_at)
+                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
+                    params![
+                        t.id, t.title, t.artist, t.album, t.duration_secs as i64, t.path_or_url,
+                        t.cover_art, t.source.as_str(), t.file_size_bytes.map(|v| v as i64), at,
+                    ],
+                )
+                .map_err(|e| e.to_string())?;
+            }
+
+            // Lịch sử xếp theo `seq`: ghi bài cũ trước, và bỏ qua nếu app mới đã
+            // có lịch sử riêng để không đẩy bài cũ lên đầu.
+            let has_history: bool = tx
+                .query_row("SELECT EXISTS(SELECT 1 FROM history)", [], |r| r.get(0))
+                .map_err(|e| e.to_string())?;
+            if !has_history {
+                let mut history = read_legacy_rows(
+                    &old,
+                    "SELECT track_json, CAST(strftime('%s', MAX(listened_at)) AS INTEGER) AS at
+                     FROM playback_history WHERE user_id = ?1
+                     GROUP BY track_id ORDER BY at DESC, MAX(id) DESC LIMIT 200",
+                    &user,
+                )?;
+                history.reverse();
+                for (t, at) in history {
+                    tx.execute(
+                        "INSERT INTO history
+                            (track_id, title, artist, album, duration_secs, path_or_url, cover_art, source, file_size_bytes, listened_at)
+                         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
+                        params![
+                            t.id, t.title, t.artist, t.album, t.duration_secs as i64, t.path_or_url,
+                            t.cover_art, t.source.as_str(), t.file_size_bytes.map(|v| v as i64), at,
+                        ],
+                    )
+                    .map_err(|e| e.to_string())?;
+                }
+            }
+        }
+        tx.pragma_update(None, "user_version", IMPORTED)
+            .map_err(|e| e.to_string())?;
+        tx.commit().map_err(|e| e.to_string())
+    }
+
     pub fn open_default() -> Result<Self, String> {
         let path = library_db_path();
         if let Some(parent) = path.parent() {
@@ -48,6 +173,10 @@ impl LibraryDb {
         let conn = Connection::open(path).map_err(|e| e.to_string())?;
         let db = Self { conn };
         db.init_schema()?;
+        // Lỗi đọc dữ liệu cũ không được chặn thư viện mới; lần mở sau sẽ thử lại.
+        if let Some(legacy) = legacy_library_db_path() {
+            let _ = db.import_legacy_library(&legacy);
+        }
         Ok(db)
     }
 
@@ -640,6 +769,42 @@ mod tests {
             source: TrackSource::YouTube,
             file_size_bytes: None,
         }
+    }
+
+    #[test]
+    fn imports_latest_legacy_account_once() {
+        let dir = std::env::temp_dir().join(format!("spytify_legacy_{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("spytify.db");
+        let old = Connection::open(&path).unwrap();
+        old.execute_batch(
+            r#"CREATE TABLE user_favorites (user_id TEXT, track_id TEXT, track_json TEXT, created_at DATETIME);
+            CREATE TABLE playback_history (id INTEGER PRIMARY KEY, user_id TEXT, track_id TEXT,
+                listened_at DATETIME, track_json TEXT);
+            INSERT INTO user_favorites VALUES
+                ('me', 'a', '{"id":"a","title":"A","artist":"X","album":"","duration_secs":10,"path_or_url":"u","cover_art":null,"source":"soundcloud","file_size_bytes":null}', '2026-01-02 00:00:00'),
+                ('other', 'z', '{"id":"z","title":"Z","source":"youtube"}', '2025-01-02 00:00:00');
+            INSERT INTO playback_history VALUES
+                (1, 'me', 'a', '2026-01-01 00:00:00', '{"id":"a","title":"A","source":"soundcloud"}'),
+                (2, 'me', 'b', '2026-01-03 00:00:00', '{"id":"b","title":"B","source":"youtube"}'),
+                (3, 'me', 'c', '2026-01-02 00:00:00', NULL);"#,
+        )
+        .unwrap();
+
+        let db = LibraryDb::open_in_memory().unwrap();
+        db.import_legacy_library(&path).unwrap();
+        let favorites = db.get_favorites().unwrap();
+        assert_eq!(favorites.len(), 1);
+        assert_eq!(favorites[0].source, TrackSource::SoundCloud);
+        let ids: Vec<_> = db.get_history(10).unwrap().into_iter().map(|t| t.id).collect();
+        assert_eq!(ids, ["b", "a"]);
+
+        // Bỏ thích rồi mở lại app thì bài không được quay về.
+        db.toggle_favorite(&favorites[0]).unwrap();
+        db.import_legacy_library(&path).unwrap();
+        assert!(db.get_favorites().unwrap().is_empty());
+        drop(old);
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]
