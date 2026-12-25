@@ -4,6 +4,7 @@
 #include <string>
 #include <wrl/client.h>
 
+#include <mmsystem.h>
 #include <shobjidl.h>
 #include <windowsx.h>
 
@@ -17,6 +18,9 @@ constexpr UINT kTrayCallbackMsg = WM_APP + 42;
 constexpr UINT kTrayIconId = 1;
 constexpr UINT kTrayMenuOpen = 1001;
 constexpr UINT kTrayMenuExit = 1002;
+constexpr UINT kTrayMenuTogglePause = 1003;
+constexpr UINT kTrayMenuPrev = 1004;
+constexpr UINT kTrayMenuNext = 1005;
 
 RECT g_saved_window_rect{};
 bool g_saved_window_rect_valid = false;
@@ -35,6 +39,22 @@ std::string WideToUtf8(const std::wstring& wide) {
   std::string out(static_cast<size_t>(size), '\0');
   WideCharToMultiByte(CP_UTF8, 0, wide.data(), static_cast<int>(wide.size()),
                       out.data(), size, nullptr, nullptr);
+  return out;
+}
+
+std::wstring Utf8ToWide(const std::string& utf8) {
+  if (utf8.empty()) {
+    return std::wstring();
+  }
+  const int size = MultiByteToWideChar(CP_UTF8, 0, utf8.data(),
+                                       static_cast<int>(utf8.size()), nullptr,
+                                       0);
+  if (size <= 0) {
+    return std::wstring();
+  }
+  std::wstring out(static_cast<size_t>(size), L'\0');
+  MultiByteToWideChar(CP_UTF8, 0, utf8.data(), static_cast<int>(utf8.size()),
+                      out.data(), size);
   return out;
 }
 
@@ -69,7 +89,7 @@ std::optional<std::string> ShowNativePicker(HWND owner, int kind) {
   } else {
     dialog->SetTitle(L"Chọn file nhạc");
     const COMDLG_FILTERSPEC kAudioTypes[] = {
-        {L"File âm thanh", L"*.mp3;*.flac;*.wav;*.ogg;*.m4a;*.aac;*.opus;*.wma"},
+        {L"File âm thanh", L"*.mp3;*.flac;*.wav;*.ogg;*.m4a;*.aac;*.opus;*.wma;*.mp4"},
         {L"Tất cả file", L"*.*"},
     };
     dialog->SetFileTypes(2, kAudioTypes);
@@ -199,11 +219,21 @@ bool FlutterWindow::OnCreate() {
           }
         } else if (method == "windowEnterFloatingMini") {
           if (hwnd) {
+            if (IsZoomed(hwnd)) {
+              ShowWindow(hwnd, SW_RESTORE);
+            }
             GetWindowRect(hwnd, &g_saved_window_rect);
             g_saved_window_rect_valid = true;
             g_floating_mini = true;
+            UINT dpi = 96;
+            if (HDC hdc = GetDC(hwnd)) {
+              dpi = static_cast<UINT>(GetDeviceCaps(hdc, LOGPIXELSX));
+              ReleaseDC(hwnd, hdc);
+            }
+            const int w = MulDiv(520, static_cast<int>(dpi), 96);
+            const int h = MulDiv(68, static_cast<int>(dpi), 96);
             SetWindowPos(hwnd, HWND_TOPMOST, g_saved_window_rect.left,
-                         g_saved_window_rect.top, 420, 160, SWP_SHOWWINDOW);
+                         g_saved_window_rect.top, w, h, SWP_SHOWWINDOW);
           }
           result->Success();
         } else if (method == "windowExitFloatingMini") {
@@ -221,6 +251,64 @@ bool FlutterWindow::OnCreate() {
             }
           }
           result->Success();
+        } else if (method == "playWavFile") {
+          if (const auto* path = std::get_if<std::string>(call.arguments())) {
+            const std::wstring wpath = Utf8ToWide(*path);
+            if (!wpath.empty()) {
+              PlaySoundW(wpath.c_str(), nullptr,
+                         SND_FILENAME | SND_ASYNC | SND_NODEFAULT);
+            }
+          }
+          result->Success();
+        } else if (method == "playRingtoneMp3") {
+          mciSendStringW(L"stop spytify_ringtone", nullptr, 0, nullptr);
+          mciSendStringW(L"close spytify_ringtone", nullptr, 0, nullptr);
+          if (const auto* args =
+                  std::get_if<flutter::EncodableMap>(call.arguments())) {
+            std::string path_str;
+            bool loop = true;
+            int volume = 950;
+            auto path_it = args->find(flutter::EncodableValue("path"));
+            if (path_it != args->end()) {
+              if (const auto* s = std::get_if<std::string>(&path_it->second)) {
+                path_str = *s;
+              }
+            }
+            auto loop_it = args->find(flutter::EncodableValue("loop"));
+            if (loop_it != args->end()) {
+              if (const auto* b = std::get_if<bool>(&loop_it->second)) {
+                loop = *b;
+              }
+            }
+            auto vol_it = args->find(flutter::EncodableValue("volume"));
+            if (vol_it != args->end()) {
+              if (const auto* v = std::get_if<int32_t>(&vol_it->second)) {
+                volume = *v;
+              }
+            }
+            if (volume < 0) volume = 0;
+            if (volume > 1000) volume = 1000;
+            const std::wstring wpath = Utf8ToWide(path_str);
+            if (!wpath.empty()) {
+              const std::wstring open_cmd =
+                  L"open \"" + wpath + L"\" type mpegvideo alias spytify_ringtone";
+              if (mciSendStringW(open_cmd.c_str(), nullptr, 0, nullptr) == 0) {
+                const std::wstring vol_cmd =
+                    L"setaudio spytify_ringtone volume to " +
+                    std::to_wstring(volume);
+                mciSendStringW(vol_cmd.c_str(), nullptr, 0, nullptr);
+                const std::wstring play_cmd =
+                    loop ? L"play spytify_ringtone repeat"
+                         : L"play spytify_ringtone from 0";
+                mciSendStringW(play_cmd.c_str(), nullptr, 0, nullptr);
+              }
+            }
+          }
+          result->Success();
+        } else if (method == "stopRingtoneMp3") {
+          mciSendStringW(L"stop spytify_ringtone", nullptr, 0, nullptr);
+          mciSendStringW(L"close spytify_ringtone", nullptr, 0, nullptr);
+          result->Success();
         } else {
           result->NotImplemented();
         }
@@ -229,6 +317,10 @@ bool FlutterWindow::OnCreate() {
   flutter_controller_->engine()->SetNextFrameCallback([&]() {
     this->Show();
   });
+
+  if (HWND hwnd = GetHandle()) {
+    ShowTrayIcon(hwnd);
+  }
 
   // Flutter can complete the first frame before the "show window" callback is
   // registered. The following call ensures a frame is pending to ensure the
@@ -269,18 +361,36 @@ void FlutterWindow::RestoreFromTray(HWND hwnd) {
 void FlutterWindow::ShowTrayContextMenu(HWND hwnd) {
   HMENU menu = CreatePopupMenu();
   if (!menu) return;
-  AppendMenuW(menu, MF_STRING, kTrayMenuOpen, L"M\u1edf Spytify Ferrum");
+  AppendMenuW(menu, MF_STRING, kTrayMenuOpen, L"Hi\u1ec7n Spytify");
   AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
-  AppendMenuW(menu, MF_STRING, kTrayMenuExit, L"Tho\u00e1t ho\u00e0n to\u00e0n");
+  AppendMenuW(menu, MF_STRING, kTrayMenuTogglePause,
+              L"T\u1ea1m d\u1eebng / Ph\u00e1t ti\u1ebfp");
+  AppendMenuW(menu, MF_STRING, kTrayMenuPrev, L"B\u00e0i tr\u01b0\u1edbc \u0111\u00f3");
+  AppendMenuW(menu, MF_STRING, kTrayMenuNext, L"B\u00e0i ti\u1ebfp theo");
+  AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
+  AppendMenuW(menu, MF_STRING, kTrayMenuExit, L"Tho\u00e1t \u1ee9ng d\u1ee5ng");
   POINT pt{};
   GetCursorPos(&pt);
   SetForegroundWindow(hwnd);
   const UINT cmd = TrackPopupMenu(
       menu, TPM_RETURNCMD | TPM_NONOTIFY | TPM_RIGHTBUTTON, pt.x, pt.y, 0,
       hwnd, nullptr);
+  PostMessage(hwnd, WM_NULL, 0, 0);
   DestroyMenu(menu);
   if (cmd == kTrayMenuOpen) {
     RestoreFromTray(hwnd);
+  } else if (cmd == kTrayMenuTogglePause && platform_channel_) {
+    platform_channel_->InvokeMethod(
+        "trayAction",
+        std::make_unique<flutter::EncodableValue>(std::string("togglePause")));
+  } else if (cmd == kTrayMenuPrev && platform_channel_) {
+    platform_channel_->InvokeMethod(
+        "trayAction",
+        std::make_unique<flutter::EncodableValue>(std::string("prev")));
+  } else if (cmd == kTrayMenuNext && platform_channel_) {
+    platform_channel_->InvokeMethod(
+        "trayAction",
+        std::make_unique<flutter::EncodableValue>(std::string("next")));
   } else if (cmd == kTrayMenuExit) {
     force_exit_ = true;
     HideTrayIcon();
@@ -289,6 +399,8 @@ void FlutterWindow::ShowTrayContextMenu(HWND hwnd) {
 }
 
 void FlutterWindow::OnDestroy() {
+  mciSendStringW(L"stop spytify_ringtone", nullptr, 0, nullptr);
+  mciSendStringW(L"close spytify_ringtone", nullptr, 0, nullptr);
   HideTrayIcon();
   if (flutter_controller_) {
     flutter_controller_ = nullptr;
@@ -381,8 +493,8 @@ FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
     }
     case WM_GETMINMAXINFO: {
       MINMAXINFO* info = reinterpret_cast<MINMAXINFO*>(lparam);
-      info->ptMinTrackSize.x = g_floating_mini ? 320 : 1100;
-      info->ptMinTrackSize.y = g_floating_mini ? 110 : 700;
+      info->ptMinTrackSize.x = g_floating_mini ? 360 : 1040;
+      info->ptMinTrackSize.y = g_floating_mini ? 60 : 640;
       HMONITOR monitor = MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST);
       MONITORINFO monitor_info{};
       monitor_info.cbSize = sizeof(monitor_info);

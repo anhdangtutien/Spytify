@@ -156,7 +156,7 @@ class _AvatarCropDialogState extends State<_AvatarCropDialog> {
   Widget build(BuildContext context) {
     final p = widget.palette;
     return AlertDialog(
-      backgroundColor: p.surface,
+      backgroundColor: p.dialogSurface,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(16),
         side: BorderSide(color: p.border),

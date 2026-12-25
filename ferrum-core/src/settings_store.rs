@@ -36,7 +36,7 @@ impl Default for AppSettingsDto {
             snow_enabled: true,
             snow_melt_enabled: true,
             discord_rpc_enabled: false,
-            discord_client_id: "1324567890123456789".to_string(),
+            discord_client_id: "1580652090123456789".to_string(),
             visualizer_style: "bars".to_string(),
             minimize_to_tray: false,
             launch_at_startup: false,

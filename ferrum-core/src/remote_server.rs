@@ -1,11 +1,89 @@
+use std::collections::HashMap;
 use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream, UdpSocket};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::thread::{self, JoinHandle};
-use std::time::Duration;
+use std::time::{Duration, Instant};
+
+use uuid::Uuid;
 
 use crate::audio_engine::{global_audio, PlaybackSnapshot};
+
+const PAIRING_ALPHABET: &[u8] = b"ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+const MAX_FAILED_ATTEMPTS: u32 = 5;
+const FAILURE_WINDOW: Duration = Duration::from_secs(60);
+const LOCKOUT_DURATION: Duration = Duration::from_secs(30);
+
+pub fn generate_pairing_code() -> String {
+    let bytes = Uuid::new_v4();
+    let b = bytes.as_bytes();
+    let mut suffix = String::with_capacity(6);
+    for &byte in &b[..6] {
+        let idx = (byte as usize) % PAIRING_ALPHABET.len();
+        suffix.push(PAIRING_ALPHABET[idx] as char);
+    }
+    format!("SPY-{suffix}")
+}
+
+#[derive(Default)]
+struct AttemptRecord {
+    failures: u32,
+    window_start: Option<Instant>,
+    locked_until: Option<Instant>,
+}
+
+#[derive(Default)]
+struct RateLimiter {
+    entries: HashMap<String, AttemptRecord>,
+}
+
+impl RateLimiter {
+    fn check_locked(&mut self, ip: &str) -> Option<u64> {
+        let now = Instant::now();
+        let rec = self.entries.get_mut(ip)?;
+        if let Some(until) = rec.locked_until {
+            if until > now {
+                return Some(until.duration_since(now).as_secs().max(1));
+            }
+            rec.locked_until = None;
+            rec.failures = 0;
+            rec.window_start = None;
+        }
+        None
+    }
+
+    fn record_failure(&mut self, ip: &str) -> Option<u64> {
+        let now = Instant::now();
+        let rec = self.entries.entry(ip.to_string()).or_default();
+        if let Some(until) = rec.locked_until {
+            if until > now {
+                return Some(until.duration_since(now).as_secs().max(1));
+            }
+            rec.locked_until = None;
+            rec.failures = 0;
+            rec.window_start = None;
+        }
+        match rec.window_start {
+            Some(start) if now.duration_since(start) <= FAILURE_WINDOW => {
+                rec.failures += 1;
+            }
+            _ => {
+                rec.window_start = Some(now);
+                rec.failures = 1;
+            }
+        }
+        if rec.failures >= MAX_FAILED_ATTEMPTS {
+            rec.locked_until = Some(now + LOCKOUT_DURATION);
+            return Some(LOCKOUT_DURATION.as_secs());
+        }
+        None
+    }
+
+    fn record_success(&mut self, ip: &str) {
+        self.entries.remove(ip);
+    }
+}
 
 #[derive(Debug, Clone)]
 pub struct RemoteServerInfoDto {
@@ -52,10 +130,11 @@ fn build_lan_url(port: u16, code: &str) -> String {
 }
 
 pub fn start_remote_server(code: String) -> Result<RemoteServerInfoDto, String> {
-    let clean_code = if code.trim().is_empty() {
-        "SPY-7492".to_string()
+    let raw_code = code.trim();
+    let clean_code = if raw_code.is_empty() || raw_code == "SPY-7492" {
+        generate_pairing_code()
     } else {
-        code.trim().to_string()
+        raw_code.to_string()
     };
     let mut guard = global_state().lock().map_err(|e| e.to_string())?;
     if guard.running {
@@ -87,7 +166,8 @@ pub fn start_remote_server(code: String) -> Result<RemoteServerInfoDto, String> 
     let shared_code = Arc::new(Mutex::new(clean_code.clone()));
     let stop_clone = Arc::clone(&stop);
     let code_clone = Arc::clone(&shared_code);
-    let handle = thread::spawn(move || accept_loop(listener, stop_clone, code_clone));
+    let limiter = Arc::new(Mutex::new(RateLimiter::default()));
+    let handle = thread::spawn(move || accept_loop(listener, stop_clone, code_clone, limiter));
 
     guard.running = true;
     guard.port = port;
@@ -128,7 +208,7 @@ pub fn remote_server_status() -> RemoteServerInfoDto {
                 running: false,
                 port: 0,
                 lan_url: "https://www.spytify.stream/remote".to_string(),
-                pairing_code: "SPY-7492".to_string(),
+                pairing_code: String::new(),
             }
         }
     };
@@ -136,7 +216,7 @@ pub fn remote_server_status() -> RemoteServerInfoDto {
         .code
         .as_ref()
         .and_then(|m| m.lock().ok().map(|s| s.clone()))
-        .unwrap_or_else(|| "SPY-7492".to_string());
+        .unwrap_or_default();
     RemoteServerInfoDto {
         running: guard.running,
         port: guard.port,
@@ -149,15 +229,21 @@ pub fn remote_server_status() -> RemoteServerInfoDto {
     }
 }
 
-fn accept_loop(listener: TcpListener, stop: Arc<AtomicBool>, shared_code: Arc<Mutex<String>>) {
+fn accept_loop(
+    listener: TcpListener,
+    stop: Arc<AtomicBool>,
+    shared_code: Arc<Mutex<String>>,
+    limiter: Arc<Mutex<RateLimiter>>,
+) {
     while !stop.load(Ordering::SeqCst) {
         match listener.accept() {
-            Ok((stream, _)) => {
+            Ok((stream, addr)) => {
+                let peer_ip = addr.ip().to_string();
                 let code = shared_code
                     .lock()
                     .map(|s| s.clone())
-                    .unwrap_or_else(|_| "SPY-7492".to_string());
-                handle_connection(stream, &code);
+                    .unwrap_or_default();
+                handle_connection(stream, &code, &peer_ip, &limiter);
             }
             Err(err) if err.kind() == std::io::ErrorKind::WouldBlock => {
                 thread::sleep(Duration::from_millis(50));
@@ -167,7 +253,12 @@ fn accept_loop(listener: TcpListener, stop: Arc<AtomicBool>, shared_code: Arc<Mu
     }
 }
 
-fn handle_connection(mut stream: TcpStream, expected_code: &str) {
+fn handle_connection(
+    mut stream: TcpStream,
+    expected_code: &str,
+    peer_ip: &str,
+    limiter: &Arc<Mutex<RateLimiter>>,
+) {
     let _ = stream.set_read_timeout(Some(Duration::from_secs(2)));
     let mut buf = [0u8; 4096];
     let n = match stream.read(&mut buf) {
@@ -204,14 +295,53 @@ fn handle_connection(mut stream: TcpStream, expected_code: &str) {
     let query_code = query_param(query, "code");
     let supplied_code = query_code.or(header_code).unwrap_or_default();
 
-    if supplied_code != expected_code {
-        let _ = write_http(
-            &mut stream,
-            "401 Unauthorized",
-            "application/json; charset=utf-8",
-            r#"{"error":"unauthorized"}"#,
-        );
+    if let Ok(mut guard) = limiter.lock() {
+        if let Some(retry_after) = guard.check_locked(peer_ip) {
+            let body = serde_json::json!({
+                "error": "rate_limited",
+                "retry_after_secs": retry_after,
+            })
+            .to_string();
+            let _ = write_http(
+                &mut stream,
+                "429 Too Many Requests",
+                "application/json; charset=utf-8",
+                &body,
+            );
+            return;
+        }
+    }
+
+    if expected_code.is_empty() || supplied_code != expected_code {
+        let locked = limiter
+            .lock()
+            .ok()
+            .and_then(|mut g| g.record_failure(peer_ip));
+        if let Some(retry_after) = locked {
+            let body = serde_json::json!({
+                "error": "rate_limited",
+                "retry_after_secs": retry_after,
+            })
+            .to_string();
+            let _ = write_http(
+                &mut stream,
+                "429 Too Many Requests",
+                "application/json; charset=utf-8",
+                &body,
+            );
+        } else {
+            let _ = write_http(
+                &mut stream,
+                "401 Unauthorized",
+                "application/json; charset=utf-8",
+                r#"{"error":"unauthorized"}"#,
+            );
+        }
         return;
+    }
+
+    if let Ok(mut guard) = limiter.lock() {
+        guard.record_success(peer_ip);
     }
 
     let snap = match (method, path) {
@@ -370,9 +500,10 @@ mod tests {
 
         let stop = Arc::new(AtomicBool::new(false));
         let code = Arc::new(Mutex::new("SPY-9999".to_string()));
+        let limiter = Arc::new(Mutex::new(RateLimiter::default()));
         let stop_clone = Arc::clone(&stop);
         let code_clone = Arc::clone(&code);
-        let handle = thread::spawn(move || accept_loop(listener, stop_clone, code_clone));
+        let handle = thread::spawn(move || accept_loop(listener, stop_clone, code_clone, limiter));
 
         // 1. Unauthorized without code
         let mut unauth = TcpStream::connect(("127.0.0.1", port)).expect("connect unauth");
@@ -395,5 +526,31 @@ mod tests {
 
         stop.store(true, Ordering::SeqCst);
         let _ = handle.join();
+    }
+
+    #[test]
+    fn generates_random_six_char_csprng_pairing_code() {
+        let c1 = generate_pairing_code();
+        let c2 = generate_pairing_code();
+        assert!(c1.starts_with("SPY-"), "got {c1}");
+        assert_eq!(c1.len(), 10, "expected SPY-XXXXXX, got {c1}");
+        assert_ne!(c1, "SPY-7492");
+        assert_ne!(c1, c2);
+        for ch in c1[4..].bytes() {
+            assert!(PAIRING_ALPHABET.contains(&ch), "invalid char {ch}");
+        }
+    }
+
+    #[test]
+    fn rate_limiter_locks_after_five_failures_and_clears_on_success() {
+        let mut limiter = RateLimiter::default();
+        for _ in 0..4 {
+            assert_eq!(limiter.record_failure("10.0.0.5"), None);
+        }
+        assert!(limiter.record_failure("10.0.0.5").is_some());
+        assert!(limiter.check_locked("10.0.0.5").is_some());
+
+        limiter.record_success("10.0.0.5");
+        assert_eq!(limiter.check_locked("10.0.0.5"), None);
     }
 }

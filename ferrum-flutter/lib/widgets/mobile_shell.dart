@@ -826,7 +826,7 @@ class _MobileProfileBody extends StatelessWidget {
     final sess = c.authSession;
     final name = sess.authenticated && sess.displayName.trim().isNotEmpty
         ? sess.displayName.trim()
-        : 'Minh Anh';
+        : 'Khách';
 
     return ListView(
       padding: const EdgeInsets.fromLTRB(14, 14, 14, 24),

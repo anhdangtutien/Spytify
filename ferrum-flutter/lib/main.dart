@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart' show kIsWeb;
@@ -19,22 +20,26 @@ import 'package:spytify_ferrum/theme/spytify_theme.dart';
 import 'package:spytify_ferrum/theme/ref_art.dart';
 import 'package:spytify_ferrum/widgets/christmas_snow_overlay.dart';
 import 'package:spytify_ferrum/widgets/cover_image.dart';
+import 'package:spytify_ferrum/widgets/incoming_invite_overlay.dart';
 import 'package:spytify_ferrum/widgets/karaoke_modal.dart';
 import 'package:spytify_ferrum/widgets/liquid_backdrop.dart';
+import 'package:spytify_ferrum/widgets/livekit_room_host.dart';
 import 'package:spytify_ferrum/widgets/mini_theatre_overlay.dart';
 import 'package:spytify_ferrum/widgets/mobile_shell.dart';
 import 'package:spytify_ferrum/widgets/onboarding_modal.dart';
 import 'package:spytify_ferrum/widgets/player_bar.dart';
+import 'package:spytify_ferrum/widgets/radio_bot_audio_host.dart';
 import 'package:spytify_ferrum/widgets/sidebar.dart';
 import 'package:spytify_ferrum/widgets/splash_screen.dart';
 import 'package:spytify_ferrum/widgets/top_bar.dart';
 import 'package:spytify_ferrum/widgets/visualizer_strip.dart';
 
-Future<void> main() async {
+Future<void> main(List<String> args) async {
   WidgetsFlutterBinding.ensureInitialized();
   var rustReady = false;
   String? initError;
   if (!kIsWeb && Platform.isWindows) {
+    unawaited(Win32Bridge.registerSpytifyUriProtocol());
     try {
       await RustLib.init(
         externalLibrary: ExternalLibrary.open('ferrum_core.dll'),
@@ -60,6 +65,15 @@ Future<void> main() async {
     initError: initError,
   );
   await controller.bootstrap();
+  for (final arg in args) {
+    final trimmed = arg.trim();
+    if (trimmed.startsWith('spytify://') ||
+        trimmed.startsWith('https://www.spytify.stream/join/') ||
+        trimmed.startsWith('https://spytify.stream/join/')) {
+      unawaited(controller.joinByInviteLink(trimmed));
+      break;
+    }
+  }
   runApp(SpytifyFerrumApp(controller: controller));
 }
 
@@ -79,6 +93,16 @@ class _SpytifyFerrumAppState extends State<SpytifyFerrumApp> {
   void initState() {
     super.initState();
     HardwareKeyboard.instance.addHandler(_onGlobalKey);
+    Win32Bridge.setTrayActionHandler((action) {
+      switch (action) {
+        case 'togglePause':
+          widget.controller.togglePause();
+        case 'prev':
+          widget.controller.prevTrack();
+        case 'next':
+          widget.controller.nextTrack();
+      }
+    });
     _lifecycle = AppLifecycleListener(
       onShow: () => widget.controller.setAppVisible(true),
       onResume: () => widget.controller.setAppVisible(true),
@@ -188,16 +212,9 @@ class _FerrumShell extends StatelessWidget {
     _startupOnboardingChecked = true;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!context.mounted) return;
-      try {
-        final appData = Platform.environment['APPDATA'];
-        if (appData == null || appData.isEmpty) return;
-        final flagDir = Directory('$appData\\snutify');
-        final flagFile = File('${flagDir.path}\\ferrum_onboarding_v001.flag');
-        if (flagFile.existsSync()) return;
-        flagDir.createSync(recursive: true);
-        flagFile.writeAsStringSync('seen');
-        showOnboardingModal(context, controller);
-      } catch (_) {}
+      if (!controller.shouldShowStartupOnboarding()) return;
+      controller.markOnboardingSeenForCurrentVersion();
+      showOnboardingModal(context, controller);
     });
   }
 
@@ -282,7 +299,7 @@ class _FerrumShell extends StatelessWidget {
               ),
             ),
             const SizedBox(width: 6),
-            Flexible(
+            Expanded(
               child: Text(
                 snap.artist.isNotEmpty
                     ? '${snap.title} — ${snap.artist}'
@@ -297,15 +314,17 @@ class _FerrumShell extends StatelessWidget {
               ),
             ),
           ] else
-            Text(
-              'Chưa phát bài hát',
-              style: TextStyle(
-                fontSize: 12,
-                fontWeight: FontWeight.w500,
-                color: p.textSecondary,
+            Expanded(
+              child: Text(
+                'Chưa phát bài hát',
+                style: TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w500,
+                  color: p.textSecondary,
+                ),
               ),
             ),
-          const Spacer(),
+          const SizedBox(width: 12),
           InkWell(
             onTap: () => controller.setPlayerBarOpen(true),
             borderRadius: BorderRadius.circular(6),
@@ -356,45 +375,79 @@ class _FerrumShell extends StatelessWidget {
       onKeyEvent: _handleKeyEvent,
       child: Scaffold(
         backgroundColor: p.canvas,
-        body: Stack(
-          children: [
+        body: MouseRegion(
+          onExit: (_) => controller.setPlayerBarHovered(false),
+          child: Listener(
+            behavior: HitTestBehavior.translucent,
+            onPointerHover: (e) {
+              final h = MediaQuery.sizeOf(context).height;
+              controller.setPlayerBarHovered(
+                e.position.dy >= h - playerBarHeight - 24,
+              );
+            },
+            child: Stack(
+              children: [
             LiquidBackdrop(controller: controller),
             if (isMobile)
               SpyMobileShell(controller: controller)
             else
               Column(
                 children: [
-                  SpyTopBar(controller: controller),
                   Expanded(
-                    child: Row(
+                    child: Stack(
+                      fit: StackFit.expand,
                       children: [
-                        SpySidebar(
-                          palette: p,
-                          expanded: controller.sidebarExpanded,
-                          activeSection: controller.section,
-                          locale: controller.locale,
-                          favoritesCount: controller.favorites.length,
-                          albumsCount: controller.albums.length,
-                          localCount: controller.localTracks.length,
-                          libraryTab: controller.libraryTab,
-                          searchFilter: controller.searchFilter,
-                          inVoiceCall: controller.inVoiceCall,
-                          version: kSpytifyFerrumVersion,
-                          onToggleExpand: controller.toggleSidebar,
-                          onSelect: controller.setSection,
-                          onSelectLibraryTab: controller.setLibraryTab,
-                          onPickFolder: _pickFolder,
-                          onSourceFilter: (filter) {
-                            controller.setSection(NavSection.search);
-                            controller.setSearchFilter(filter);
-                          },
+                        Column(
+                          children: [
+                            KeyedSubtree(
+                              key: OnboardingTourTargets.topBar,
+                              child: SpyTopBar(controller: controller),
+                            ),
+                            Expanded(
+                              child: Row(
+                      children: [
+                        KeyedSubtree(
+                          key: OnboardingTourTargets.sidebar,
+                          child: SpySidebar(
+                            palette: p,
+                            expanded: controller.sidebarExpanded,
+                            activeSection: controller.section,
+                            locale: controller.locale,
+                            favoritesCount: controller.favorites.length,
+                            albumsCount: controller.albums.length,
+                            localCount: controller.localTracks.length,
+                            libraryTab: controller.libraryTab,
+                            searchFilter: controller.searchFilter,
+                            inVoiceCall: controller.inVoiceCall,
+                            version: kSpytifyFerrumVersion,
+                            onToggleExpand: controller.toggleSidebar,
+                            onSelect: controller.setSection,
+                            onSelectLibraryTab: controller.setLibraryTab,
+                            onPickFolder: _pickFolder,
+                            onSourceFilter: (filter) {
+                              controller.setSection(NavSection.search);
+                              controller.setSearchFilter(filter);
+                            },
+                          ),
                         ),
                         Expanded(
                           child: ColoredBox(
                             color: p.background,
                             child: Column(
                               children: [
-                                if (controller.section != NavSection.spyjam)
+                                if (controller.section != NavSection.spyjam &&
+                                    !(controller.section ==
+                                            NavSection.catalog &&
+                                        controller.catalogLoading &&
+                                        (controller.catalogOverview == null ||
+                                            (controller
+                                                        .catalogOverview!
+                                                        .artistsCount ==
+                                                    0 &&
+                                                controller
+                                                    .catalogOverview!
+                                                    .albums
+                                                    .isEmpty))))
                                   Padding(
                                     padding: const EdgeInsets.fromLTRB(
                                       28,
@@ -406,7 +459,33 @@ class _FerrumShell extends StatelessWidget {
                                       controller: controller,
                                     ),
                                   ),
-                                Expanded(child: _buildActiveSection()),
+                                Expanded(
+                                  child: KeyedSubtree(
+                                    key: OnboardingTourTargets.mainContent,
+                                    child: Stack(
+                                      fit: StackFit.expand,
+                                      children: [
+                                        if (controller.section !=
+                                            NavSection.spyjam)
+                                          _buildActiveSection(),
+                                        if (controller.spyJamMounted ||
+                                            controller.section ==
+                                                NavSection.spyjam)
+                                          Offstage(
+                                            offstage:
+                                                controller.section !=
+                                                NavSection.spyjam,
+                                            child: SpyJamScreen(
+                                              key: const ValueKey(
+                                                'spyjam-screen',
+                                              ),
+                                              controller: controller,
+                                            ),
+                                          ),
+                                      ],
+                                    ),
+                                  ),
+                                ),
                               ],
                             ),
                           ),
@@ -414,52 +493,67 @@ class _FerrumShell extends StatelessWidget {
                       ],
                     ),
                   ),
-                  AnimatedSwitcher(
-                    duration: const Duration(milliseconds: 260),
-                    switchInCurve: Curves.easeOutCubic,
-                    switchOutCurve: Curves.easeInCubic,
-                    transitionBuilder: (child, animation) => ClipRect(
-                      child: SizeTransition(
-                        sizeFactor: animation,
-                        alignment: Alignment.topCenter,
-                        child: SlideTransition(
-                          position: Tween<Offset>(
-                            begin: const Offset(0, 1),
-                            end: Offset.zero,
-                          ).animate(animation),
-                          child: FadeTransition(
-                            opacity: animation,
-                            child: child,
+                ],
+              ),
+                        if (controller.karaokeOpen)
+                          Positioned.fill(
+                            child: KaraokeOverlay(controller: controller),
+                          ),
+                      ],
+                    ),
+                  ),
+                  KeyedSubtree(
+                    key: OnboardingTourTargets.playerBar,
+                    child: AnimatedSwitcher(
+                      duration: const Duration(milliseconds: 260),
+                      switchInCurve: Curves.easeOutCubic,
+                      switchOutCurve: Curves.easeInCubic,
+                      transitionBuilder: (child, animation) => ClipRect(
+                        child: SizeTransition(
+                          sizeFactor: animation,
+                          alignment: Alignment.topCenter,
+                          child: SlideTransition(
+                            position: Tween<Offset>(
+                              begin: const Offset(0, 1),
+                              end: Offset.zero,
+                            ).animate(animation),
+                            child: FadeTransition(
+                              opacity: animation,
+                              child: child,
+                            ),
                           ),
                         ),
                       ),
-                    ),
-                    child: showPlayerBar
-                        ? KeyedSubtree(
-                            key: const ValueKey('player-bar-open'),
-                            child: PlayerBar(
-                              controller: controller,
-                              onOpenLocalPrompt: () =>
-                                  _promptLocalFile(context),
+                      child: showPlayerBar
+                          ? KeyedSubtree(
+                              key: const ValueKey('player-bar-open'),
+                              child: PlayerBar(
+                                controller: controller,
+                                onOpenLocalPrompt: () =>
+                                    _promptLocalFile(context),
+                              ),
+                            )
+                          : KeyedSubtree(
+                              key: const ValueKey('player-bar-hidden'),
+                              child: _buildIdleFooter(),
                             ),
-                          )
-                        : KeyedSubtree(
-                            key: const ValueKey('player-bar-hidden'),
-                            child: _buildIdleFooter(),
-                          ),
+                    ),
                   ),
                 ],
               ),
-            if (!isMobile && controller.karaokeOpen)
-              Positioned(
-                top: 0,
-                left: 0,
-                right: 0,
-                bottom: playerBarHeight,
-                child: KaraokeOverlay(controller: controller),
-              ),
-            if (!isMobile && controller.miniTheatreOpen)
+            if (!isMobile &&
+                (controller.miniTheatreOpen || controller.isLiveStream))
               MiniTheatreOverlay(
+                controller: controller,
+                playerBarHeight: playerBarHeight,
+                hidden: !controller.miniTheatreOpen,
+              ),
+            if (controller.isRadioBotActive)
+              RadioBotAudioHost(controller: controller),
+            if (controller.inVoiceCall && controller.livekitRoomToken != null)
+              LiveKitRoomHost(controller: controller),
+            if (controller.pendingIncomingInvite != null)
+              IncomingInviteOverlay(
                 controller: controller,
                 playerBarHeight: playerBarHeight,
               ),
@@ -471,7 +565,9 @@ class _FerrumShell extends StatelessWidget {
             SplashScreen(controller: controller),
             if (!kIsWeb && Platform.isWindows && !isMobile)
               const _WindowResizeBorders(),
-          ],
+              ],
+            ),
+          ),
         ),
       ),
     );
@@ -490,7 +586,7 @@ class _FerrumShell extends StatelessWidget {
       case NavSection.library:
         return LibraryScreen(controller: controller);
       case NavSection.spyjam:
-        return SpyJamScreen(controller: controller);
+        return const SizedBox.shrink();
     }
   }
 }
@@ -615,145 +711,224 @@ class _FloatingMiniPlayer extends StatelessWidget {
     final p = c.palette;
     final snap = c.snapshot;
     final coverAsset = refArtFor(snap.title);
+    final dur = snap.durationSec.toDouble();
+    final progress = dur > 0 ? (snap.positionSec / dur).clamp(0.0, 1.0) : 0.0;
+    final muted = snap.volume <= 0.01;
+    final bg = p.isLight ? const Color(0xFFF6F6F9) : const Color(0xFF0A0A0E);
     return Scaffold(
-      backgroundColor: p.chrome,
-      body: Container(
-        decoration: BoxDecoration(
-          color: p.isGlass ? p.surface.withValues(alpha: 0.55) : p.surface,
-          border: Border.all(color: p.border),
-        ),
-        padding: const EdgeInsets.all(10),
-        child: Row(
-          children: [
-            ClipRRect(
-              borderRadius: BorderRadius.circular(12),
-              child: SizedBox(
-                width: 104,
-                height: 104,
-                child: SpyCoverImage(
-                  url: snap.coverArt,
-                  assetPath: coverAsset,
-                  fit: BoxFit.cover,
-                  fallback: Container(
-                    color: p.surfaceElevated,
-                    alignment: Alignment.center,
-                    child: Icon(
-                      Icons.music_note_rounded,
-                      size: 34,
-                      color: p.textMuted,
-                    ),
+      backgroundColor: bg,
+      body: GestureDetector(
+        behavior: HitTestBehavior.translucent,
+        onPanStart: (_) => Win32Bridge.dragWindow(),
+        child: Container(
+          height: double.infinity,
+          decoration: BoxDecoration(
+            color: bg,
+            border: Border.all(color: p.borderStrong),
+          ),
+          child: Stack(
+            children: [
+              Positioned(
+                top: 0,
+                left: 0,
+                right: 0,
+                child: SizedBox(
+                  height: 2,
+                  child: Stack(
+                    children: [
+                      Container(color: p.border),
+                      FractionallySizedBox(
+                        widthFactor: progress,
+                        child: Container(color: p.accent),
+                      ),
+                    ],
                   ),
                 ),
               ),
-            ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Column(
-                mainAxisAlignment: MainAxisAlignment.center,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    children: [
-                      Expanded(
-                        child: Text(
-                          snap.hasTrack && snap.title.isNotEmpty
-                              ? snap.title
-                              : 'Chưa phát bài hát',
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            fontSize: 13,
-                            fontWeight: FontWeight.w700,
-                            color: p.textPrimary,
+              Padding(
+                padding: const EdgeInsets.fromLTRB(10, 6, 8, 6),
+                child: Row(
+                  children: [
+                    ClipRRect(
+                      borderRadius: BorderRadius.circular(8),
+                      child: SizedBox(
+                        width: 40,
+                        height: 40,
+                        child: SpyCoverImage(
+                          url: snap.coverArt,
+                          assetPath: coverAsset,
+                          fit: BoxFit.cover,
+                          fallback: Container(
+                            color: p.surfaceElevated,
+                            alignment: Alignment.center,
+                            child: Icon(
+                              Icons.music_note_rounded,
+                              size: 18,
+                              color: p.textMuted,
+                            ),
                           ),
                         ),
                       ),
-                      Listener(
-                        onPointerDown: (_) => Win32Bridge.dragWindow(),
-                        child: Padding(
-                          padding: const EdgeInsets.all(4),
-                          child: Icon(
-                            Icons.drag_indicator_rounded,
-                            size: 16,
-                            color: p.textMuted,
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Column(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            snap.hasTrack && snap.title.isNotEmpty
+                                ? snap.title
+                                : 'Chưa phát bài hát',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: 12.5,
+                              fontWeight: FontWeight.w700,
+                              color: p.textPrimary,
+                            ),
+                          ),
+                          const SizedBox(height: 1),
+                          Text(
+                            snap.hasTrack ? snap.artist : '',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: 11,
+                              color: p.textSecondary,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(width: 6),
+                    IconButton(
+                      tooltip: 'Bài trước',
+                      onPressed: c.prevTrack,
+                      iconSize: 18,
+                      padding: EdgeInsets.zero,
+                      style: IconButton.styleFrom(
+                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                        minimumSize: const Size(28, 28),
+                      ),
+                      color: p.textSecondary,
+                      icon: const Icon(Icons.skip_previous_rounded),
+                    ),
+                    const SizedBox(width: 2),
+                    InkWell(
+                      onTap: c.togglePause,
+                      customBorder: const CircleBorder(),
+                      child: Container(
+                        width: 34,
+                        height: 34,
+                        decoration: BoxDecoration(
+                          color: p.isLight
+                              ? const Color(0xFF111827)
+                              : Colors.white,
+                          shape: BoxShape.circle,
+                        ),
+                        alignment: Alignment.center,
+                        child: Icon(
+                          snap.isPlaying
+                              ? Icons.pause_rounded
+                              : Icons.play_arrow_rounded,
+                          size: 20,
+                          color: p.isLight
+                              ? Colors.white
+                              : const Color(0xFF09090B),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 2),
+                    IconButton(
+                      tooltip: 'Bài tiếp',
+                      onPressed: c.nextTrack,
+                      iconSize: 18,
+                      padding: EdgeInsets.zero,
+                      style: IconButton.styleFrom(
+                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                        minimumSize: const Size(28, 28),
+                      ),
+                      color: p.textSecondary,
+                      icon: const Icon(Icons.skip_next_rounded),
+                    ),
+                    const SizedBox(width: 4),
+                    IconButton(
+                      tooltip: muted ? 'Bật tiếng' : 'Tắt tiếng',
+                      onPressed: c.toggleMute,
+                      iconSize: 16,
+                      padding: EdgeInsets.zero,
+                      style: IconButton.styleFrom(
+                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                        minimumSize: const Size(24, 24),
+                      ),
+                      color: p.textSecondary,
+                      icon: Icon(
+                        muted
+                            ? Icons.volume_off_rounded
+                            : Icons.volume_up_rounded,
+                      ),
+                    ),
+                    SizedBox(
+                      width: 64,
+                      child: SliderTheme(
+                        data: SliderTheme.of(context).copyWith(
+                          trackHeight: 2.5,
+                          activeTrackColor: p.accent,
+                          inactiveTrackColor: p.borderStrong,
+                          thumbColor: p.accent,
+                          thumbShape: const RoundSliderThumbShape(
+                            enabledThumbRadius: 4.5,
+                          ),
+                          overlayShape: const RoundSliderOverlayShape(
+                            overlayRadius: 9,
                           ),
                         ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 2),
-                  Text(
-                    snap.hasTrack ? snap.artist : '',
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(fontSize: 11, color: p.textSecondary),
-                  ),
-                  const SizedBox(height: 6),
-                  Row(
-                    children: [
-                      IconButton(
-                        tooltip: 'Bài trước',
-                        onPressed: c.prevTrack,
-                        iconSize: 18,
-                        padding: EdgeInsets.zero,
-                        constraints: const BoxConstraints(
-                          minWidth: 28,
-                          minHeight: 28,
-                        ),
-                        color: p.textSecondary,
-                        icon: const Icon(Icons.skip_previous_rounded),
-                      ),
-                      InkWell(
-                        onTap: c.togglePause,
-                        customBorder: const CircleBorder(),
-                        child: Container(
-                          width: 34,
-                          height: 34,
-                          decoration: BoxDecoration(
-                            color: p.accent,
-                            shape: BoxShape.circle,
-                          ),
-                          alignment: Alignment.center,
-                          child: Icon(
-                            snap.isPlaying
-                                ? Icons.pause_rounded
-                                : Icons.play_arrow_rounded,
-                            size: 19,
-                            color: p.onAccent,
-                          ),
+                        child: Slider(
+                          value: snap.volume.clamp(0.0, 1.0),
+                          onChanged: c.setVolume,
                         ),
                       ),
-                      IconButton(
-                        tooltip: 'Bài tiếp',
-                        onPressed: c.nextTrack,
-                        iconSize: 18,
-                        padding: EdgeInsets.zero,
-                        constraints: const BoxConstraints(
-                          minWidth: 28,
-                          minHeight: 28,
-                        ),
-                        color: p.textSecondary,
-                        icon: const Icon(Icons.skip_next_rounded),
+                    ),
+                    Container(
+                      width: 1,
+                      height: 22,
+                      margin: const EdgeInsets.symmetric(horizontal: 6),
+                      color: p.borderStrong,
+                    ),
+                    IconButton(
+                      tooltip: 'Mở rộng cửa sổ',
+                      onPressed: c.toggleFloatingMiniPlayer,
+                      iconSize: 15,
+                      padding: EdgeInsets.zero,
+                      style: IconButton.styleFrom(
+                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                        minimumSize: const Size(26, 26),
                       ),
-                      const Spacer(),
-                      IconButton(
-                        tooltip: 'Thoát Mini Player nổi',
-                        onPressed: c.toggleFloatingMiniPlayer,
-                        iconSize: 16,
-                        padding: EdgeInsets.zero,
-                        constraints: const BoxConstraints(
-                          minWidth: 28,
-                          minHeight: 28,
-                        ),
-                        color: p.textSecondary,
-                        icon: const Icon(Icons.fullscreen_exit_rounded),
+                      color: p.textSecondary,
+                      icon: const Icon(Icons.open_in_full_rounded),
+                    ),
+                    IconButton(
+                      tooltip: c.minimizeToTray
+                          ? 'Thu xuống khay'
+                          : 'Đóng ứng dụng',
+                      onPressed: () => c.minimizeToTray
+                          ? Win32Bridge.hideToTray()
+                          : Win32Bridge.closeWindow(),
+                      iconSize: 16,
+                      padding: EdgeInsets.zero,
+                      style: IconButton.styleFrom(
+                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                        minimumSize: const Size(26, 26),
                       ),
-                    ],
-                  ),
-                ],
+                      color: p.textSecondary,
+                      icon: const Icon(Icons.close_rounded),
+                    ),
+                  ],
+                ),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     );

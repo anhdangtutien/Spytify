@@ -74,34 +74,6 @@ class _EqualizerDialogState extends State<_EqualizerDialog> {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             Container(
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-              decoration: BoxDecoration(
-                color: p.background,
-                borderRadius: BorderRadius.circular(10),
-                border: Border.all(color: p.border),
-              ),
-              child: Row(
-                children: [
-                  Container(
-                    width: 6,
-                    height: 6,
-                    decoration: BoxDecoration(
-                      color: p.textSecondary,
-                      shape: BoxShape.circle,
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: Text(
-                      'Chọn bài từ thư viện máy hoặc Audius để nghe rõ hiệu ứng EQ.',
-                      style: TextStyle(fontSize: 11, color: p.textSecondary),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(height: 10),
-            Container(
               padding: const EdgeInsets.all(12),
               decoration: BoxDecoration(
                 color: p.background,
@@ -320,13 +292,6 @@ class _EqualizerDialogState extends State<_EqualizerDialog> {
               ),
             ),
             const SizedBox(height: 10),
-            _SleepTimerCard(
-              controller: c,
-              palette: p,
-              hoursCtrl: _hoursCtrl,
-              minsCtrl: _minsCtrl,
-            ),
-            const SizedBox(height: 10),
             Container(
               padding: const EdgeInsets.all(12),
               decoration: BoxDecoration(
@@ -430,8 +395,8 @@ class _EqualizerDialogState extends State<_EqualizerDialog> {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             Container(
-              height: 145,
-              padding: const EdgeInsets.all(14),
+              height: 110,
+              padding: const EdgeInsets.all(12),
               decoration: BoxDecoration(
                 color: p.background,
                 borderRadius: BorderRadius.circular(12),
@@ -457,7 +422,7 @@ class _EqualizerDialogState extends State<_EqualizerDialog> {
                       ),
                     ],
                   ),
-                  const SizedBox(height: 6),
+                  const SizedBox(height: 4),
                   Expanded(
                     child: CustomPaint(
                       painter: _EqCurvePainter(
@@ -473,7 +438,7 @@ class _EqualizerDialogState extends State<_EqualizerDialog> {
             ),
             const SizedBox(height: 10),
             Container(
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 16),
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
               decoration: BoxDecoration(
                 color: p.background,
                 borderRadius: BorderRadius.circular(12),
@@ -489,7 +454,7 @@ class _EqualizerDialogState extends State<_EqualizerDialog> {
                         Text(
                           '${val >= 0 ? (val > 0 ? '+' : '') : ''}${val.round()}',
                           style: TextStyle(
-                            fontSize: 11,
+                            fontSize: 10.5,
                             fontWeight: FontWeight.w700,
                             color: val.abs() >= 0.5
                                 ? p.accent
@@ -497,7 +462,7 @@ class _EqualizerDialogState extends State<_EqualizerDialog> {
                           ),
                         ),
                         SizedBox(
-                          height: 196,
+                          height: 148,
                           child: RotatedBox(
                             quarterTurns: 3,
                             child: Slider(
@@ -674,17 +639,25 @@ class _EqualizerDialogState extends State<_EqualizerDialog> {
                 ),
               ],
             ),
+            const SizedBox(height: 10),
+            _SleepTimerCard(
+              controller: c,
+              palette: p,
+              hoursCtrl: _hoursCtrl,
+              minsCtrl: _minsCtrl,
+            ),
           ],
         );
 
         return Dialog(
-          backgroundColor: p.surface,
+          backgroundColor: p.isLight ? Colors.white : const Color(0xFF101118),
+          surfaceTintColor: Colors.transparent,
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(18),
-            side: BorderSide(color: p.border),
+            side: BorderSide(color: p.borderStrong),
           ),
           child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 920, maxHeight: 680),
+            constraints: const BoxConstraints(maxWidth: 960, maxHeight: 700),
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
@@ -822,7 +795,7 @@ class _EqualizerDialogState extends State<_EqualizerDialog> {
                         return Row(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            SizedBox(width: 320, child: leftColumn),
+                            SizedBox(width: 300, child: leftColumn),
                             const SizedBox(width: 14),
                             Expanded(child: rightColumn),
                           ],
@@ -922,7 +895,7 @@ class _SleepTimerCard extends StatelessWidget {
     };
 
     return Container(
-      padding: const EdgeInsets.all(14),
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
       decoration: BoxDecoration(
         color: p.surfaceElevated,
         borderRadius: BorderRadius.circular(12),
@@ -933,15 +906,15 @@ class _SleepTimerCard extends StatelessWidget {
         children: [
           Row(
             children: [
-              Icon(Icons.bedtime_rounded, size: 17, color: p.accent),
-              const SizedBox(width: 8),
+              Icon(Icons.bedtime_rounded, size: 15, color: p.accent),
+              const SizedBox(width: 7),
               Expanded(
                 child: Text(
                   'Hẹn giờ tắt nhạc',
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
-                    fontSize: 13,
+                    fontSize: 12,
                     fontWeight: FontWeight.w700,
                     color: p.textPrimary,
                   ),
@@ -955,7 +928,7 @@ class _SleepTimerCard extends StatelessWidget {
                   overflow: TextOverflow.ellipsis,
                   textAlign: TextAlign.right,
                   style: TextStyle(
-                    fontSize: 11.5,
+                    fontSize: 11,
                     fontWeight: FontWeight.w600,
                     color: c.sleepMode == SleepTimerMode.off
                         ? p.textMuted
@@ -965,99 +938,135 @@ class _SleepTimerCard extends StatelessWidget {
               ),
             ],
           ),
-          const SizedBox(height: 10),
-          Wrap(
-            spacing: 8,
-            runSpacing: 8,
-            children: [
-              _SleepChip(
-                label: 'Tắt',
-                selected: c.sleepMode == SleepTimerMode.off,
-                palette: p,
-                onTap: c.cancelSleepTimer,
-              ),
-              _SleepChip(
-                label: '15p',
-                selected: false,
-                palette: p,
-                onTap: () => c.setSleepDurationMinutes(15),
-              ),
-              _SleepChip(
-                label: '30p',
-                selected: false,
-                palette: p,
-                onTap: () => c.setSleepDurationMinutes(30),
-              ),
-              _SleepChip(
-                label: '60p',
-                selected: false,
-                palette: p,
-                onTap: () => c.setSleepDurationMinutes(60),
-              ),
-              _SleepChip(
-                label: 'Hết bài',
-                selected: c.sleepMode == SleepTimerMode.endOfTrack,
-                palette: p,
-                onTap: () => c.setSleepMode(SleepTimerMode.endOfTrack),
-              ),
-              _SleepChip(
-                label: 'Hết album',
-                selected: c.sleepMode == SleepTimerMode.endOfAlbum,
-                palette: p,
-                onTap: () => c.setSleepMode(SleepTimerMode.endOfAlbum),
-              ),
-            ],
-          ),
-          const SizedBox(height: 10),
+          const SizedBox(height: 8),
           Row(
             children: [
               Expanded(
-                child: TextField(
-                  controller: hoursCtrl,
-                  keyboardType: TextInputType.number,
-                  style: TextStyle(fontSize: 12, color: p.textPrimary),
-                  decoration: InputDecoration(
-                    labelText: 'Giờ',
-                    labelStyle: TextStyle(fontSize: 11, color: p.textMuted),
-                    isDense: true,
-                    filled: true,
-                    fillColor: p.background,
-                    border: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(8),
+                child: _SleepChip(
+                  label: 'Tắt',
+                  selected: c.sleepMode == SleepTimerMode.off,
+                  palette: p,
+                  onTap: c.cancelSleepTimer,
+                ),
+              ),
+              const SizedBox(width: 6),
+              Expanded(
+                child: _SleepChip(
+                  label: '15p',
+                  selected: false,
+                  palette: p,
+                  onTap: () => c.setSleepDurationMinutes(15),
+                ),
+              ),
+              const SizedBox(width: 6),
+              Expanded(
+                child: _SleepChip(
+                  label: '30p',
+                  selected: false,
+                  palette: p,
+                  onTap: () => c.setSleepDurationMinutes(30),
+                ),
+              ),
+              const SizedBox(width: 6),
+              Expanded(
+                child: _SleepChip(
+                  label: '60p',
+                  selected: false,
+                  palette: p,
+                  onTap: () => c.setSleepDurationMinutes(60),
+                ),
+              ),
+              const SizedBox(width: 6),
+              Expanded(
+                child: _SleepChip(
+                  label: 'Hết bài',
+                  selected: c.sleepMode == SleepTimerMode.endOfTrack,
+                  palette: p,
+                  onTap: () => c.setSleepMode(SleepTimerMode.endOfTrack),
+                ),
+              ),
+              const SizedBox(width: 6),
+              Expanded(
+                child: _SleepChip(
+                  label: 'Hết album',
+                  selected: c.sleepMode == SleepTimerMode.endOfAlbum,
+                  palette: p,
+                  onTap: () => c.setSleepMode(SleepTimerMode.endOfAlbum),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          Row(
+            children: [
+              Expanded(
+                child: SizedBox(
+                  height: 34,
+                  child: TextField(
+                    controller: hoursCtrl,
+                    keyboardType: TextInputType.number,
+                    style: TextStyle(fontSize: 12, color: p.textPrimary),
+                    decoration: InputDecoration(
+                      labelText: 'Giờ',
+                      labelStyle: TextStyle(fontSize: 11, color: p.textMuted),
+                      isDense: true,
+                      contentPadding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 8,
+                      ),
+                      filled: true,
+                      fillColor: p.background,
+                      border: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(8),
+                      ),
                     ),
                   ),
                 ),
               ),
               const SizedBox(width: 8),
               Expanded(
-                child: TextField(
-                  controller: minsCtrl,
-                  keyboardType: TextInputType.number,
-                  style: TextStyle(fontSize: 12, color: p.textPrimary),
-                  decoration: InputDecoration(
-                    labelText: 'Phút',
-                    labelStyle: TextStyle(fontSize: 11, color: p.textMuted),
-                    isDense: true,
-                    filled: true,
-                    fillColor: p.background,
-                    border: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(8),
+                child: SizedBox(
+                  height: 34,
+                  child: TextField(
+                    controller: minsCtrl,
+                    keyboardType: TextInputType.number,
+                    style: TextStyle(fontSize: 12, color: p.textPrimary),
+                    decoration: InputDecoration(
+                      labelText: 'Phút',
+                      labelStyle: TextStyle(fontSize: 11, color: p.textMuted),
+                      isDense: true,
+                      contentPadding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 8,
+                      ),
+                      filled: true,
+                      fillColor: p.background,
+                      border: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(8),
+                      ),
                     ),
                   ),
                 ),
               ),
               const SizedBox(width: 8),
-              FilledButton(
-                onPressed: () {
-                  final h = int.tryParse(hoursCtrl.text.trim()) ?? 0;
-                  final m = int.tryParse(minsCtrl.text.trim()) ?? 0;
-                  c.setSleepCustom(h, m);
-                },
-                style: FilledButton.styleFrom(
-                  backgroundColor: p.accent,
-                  foregroundColor: p.onAccent,
+              SizedBox(
+                height: 34,
+                child: FilledButton(
+                  onPressed: () {
+                    final h = int.tryParse(hoursCtrl.text.trim()) ?? 0;
+                    final m = int.tryParse(minsCtrl.text.trim()) ?? 0;
+                    c.setSleepCustom(h, m);
+                  },
+                  style: FilledButton.styleFrom(
+                    backgroundColor: p.accent,
+                    foregroundColor: p.onAccent,
+                    padding: const EdgeInsets.symmetric(horizontal: 14),
+                  ),
+                  child: const Text(
+                    'Đặt giờ',
+                    style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700),
+                  ),
                 ),
-                child: const Text('Đặt giờ'),
               ),
             ],
           ),
@@ -1086,7 +1095,8 @@ class _SleepChip extends StatelessWidget {
       onTap: onTap,
       borderRadius: BorderRadius.circular(8),
       child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+        alignment: Alignment.center,
+        padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 6),
         decoration: BoxDecoration(
           color: selected
               ? palette.accent.withValues(alpha: 0.16)
@@ -1096,8 +1106,10 @@ class _SleepChip extends StatelessWidget {
         ),
         child: Text(
           label,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
           style: TextStyle(
-            fontSize: 12,
+            fontSize: 11,
             fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
             color: selected ? palette.accent : palette.textPrimary,
           ),

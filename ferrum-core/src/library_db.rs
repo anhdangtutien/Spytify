@@ -2,11 +2,18 @@ use crate::models::{TrackItem, TrackSource};
 use crate::security::snutify_appdata_dir;
 use rusqlite::{params, Connection};
 use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
+use std::fs::File;
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
+use symphonia::core::codecs::CODEC_TYPE_NULL;
+use symphonia::core::formats::FormatOptions;
+use symphonia::core::io::MediaSourceStream;
+use symphonia::core::meta::{MetadataOptions, StandardTagKey, Visual};
+use symphonia::core::probe::Hint;
 
 const MAX_HISTORY_ROWS: usize = 200;
-const SUPPORTED_EXTS: &[&str] = &["mp3", "flac", "wav", "ogg", "m4a", "aac", "opus"];
+const SUPPORTED_EXTS: &[&str] = &["mp3", "flac", "wav", "ogg", "m4a", "aac", "opus", "mp4"];
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct AlbumSummary {
@@ -417,6 +424,158 @@ pub fn scan_local_folder(dir_path: &str) -> Result<Vec<TrackItem>, String> {
     Ok(tracks)
 }
 
+fn cover_ext_from_visual(visual: &Visual) -> &'static str {
+    let mt = visual.media_type.to_ascii_lowercase();
+    if mt.contains("png") {
+        return "png";
+    }
+    if mt.contains("webp") {
+        return "webp";
+    }
+    if mt.contains("jpeg") || mt.contains("jpg") {
+        return "jpg";
+    }
+    let data = &visual.data;
+    if data.starts_with(&[0x89, b'P', b'N', b'G']) {
+        return "png";
+    }
+    if data.len() >= 12 && &data[0..4] == b"RIFF" && &data[8..12] == b"WEBP" {
+        return "webp";
+    }
+    "jpg"
+}
+
+fn cache_embedded_cover(visual: &Visual) -> Option<String> {
+    if visual.data.is_empty() {
+        return None;
+    }
+    let ext = cover_ext_from_visual(visual);
+    let mut hasher = Sha256::new();
+    hasher.update(&visual.data);
+    let digest = hasher.finalize();
+    let hex_prefix: String = digest.iter().take(8).map(|b| format!("{b:02x}")).collect();
+    let dir = snutify_appdata_dir().join("local_covers");
+    let _ = std::fs::create_dir_all(&dir);
+    let out_path = dir.join(format!("{hex_prefix}.{ext}"));
+    if !out_path.exists() {
+        if std::fs::write(&out_path, &visual.data).is_err() {
+            return None;
+        }
+    }
+    Some(out_path.to_string_lossy().to_string())
+}
+
+fn find_sidecar_cover(path: &Path) -> Option<String> {
+    let parent = path.parent()?;
+    let exts = ["jpg", "jpeg", "png", "webp"];
+    if let Some(stem) = path.file_stem().and_then(|s| s.to_str()) {
+        for ext in exts {
+            let candidate = parent.join(format!("{stem}.{ext}"));
+            if candidate.is_file() {
+                return Some(candidate.to_string_lossy().to_string());
+            }
+        }
+    }
+    for base in ["cover", "folder", "front", "Cover", "Folder", "Front"] {
+        for ext in exts {
+            let candidate = parent.join(format!("{base}.{ext}"));
+            if candidate.is_file() {
+                return Some(candidate.to_string_lossy().to_string());
+            }
+        }
+    }
+    None
+}
+
+fn extract_local_metadata(
+    path: &Path,
+) -> (Option<String>, Option<String>, Option<String>, u64, Option<String>) {
+    let mut title: Option<String> = None;
+    let mut artist: Option<String> = None;
+    let mut album: Option<String> = None;
+    let mut duration_secs: u64 = 0;
+    let mut cover_art: Option<String> = None;
+
+    if let Ok(file) = File::open(path) {
+        let mss = MediaSourceStream::new(Box::new(file), Default::default());
+        let mut hint = Hint::new();
+        if let Some(ext) = path.extension().and_then(|e| e.to_str()) {
+            hint.with_extension(&ext.to_ascii_lowercase());
+        }
+        if let Ok(mut probed) = symphonia::default::get_probe().format(
+            &hint,
+            mss,
+            &FormatOptions {
+                enable_gapless: true,
+                ..Default::default()
+            },
+            &MetadataOptions::default(),
+        ) {
+            if let Some(track) = probed.format.tracks().iter().find(|t| {
+                t.codec_params.codec != CODEC_TYPE_NULL
+                    && (t.codec_params.sample_rate.is_some()
+                        || t.codec_params.channels.is_some())
+            }) {
+                if let (Some(base), Some(frames)) =
+                    (track.codec_params.time_base, track.codec_params.n_frames)
+                {
+                    let time = base.calc_time(frames);
+                    duration_secs = time.seconds + if time.frac >= 0.5 { 1 } else { 0 };
+                }
+            }
+
+            let mut apply_rev = |rev: &symphonia::core::meta::MetadataRevision| {
+                for tag in rev.tags() {
+                    if let Some(key) = tag.std_key {
+                        let val = tag.value.to_string();
+                        let trimmed = val.trim();
+                        if trimmed.is_empty() {
+                            continue;
+                        }
+                        match key {
+                            StandardTagKey::TrackTitle if title.is_none() => {
+                                title = Some(trimmed.to_string());
+                            }
+                            StandardTagKey::Artist if artist.is_none() => {
+                                artist = Some(trimmed.to_string());
+                            }
+                            StandardTagKey::Album if album.is_none() => {
+                                album = Some(trimmed.to_string());
+                            }
+                            _ => {}
+                        }
+                    }
+                }
+                if cover_art.is_none() {
+                    if let Some(visual) = rev.visuals().first() {
+                        cover_art = cache_embedded_cover(visual);
+                    }
+                }
+            };
+
+            if let Some(meta) = probed.metadata.get() {
+                if let Some(rev) = meta.current() {
+                    apply_rev(rev);
+                }
+            }
+            if let Some(rev) = probed.format.metadata().current() {
+                apply_rev(rev);
+            }
+        }
+    }
+
+    if cover_art.is_none() {
+        cover_art = find_sidecar_cover(path);
+    }
+
+    (title, artist, album, duration_secs, cover_art)
+}
+
+pub fn extract_local_cover_path(path: &str) -> Option<String> {
+    let (_, _, _, _, cover) = extract_local_metadata(Path::new(path));
+    cover
+}
+
 fn collect_audio_files(dir: &Path, out: &mut Vec<TrackItem>, depth: usize) {
     if depth > 6 || out.len() >= 2000 {
         return;
@@ -442,21 +601,23 @@ fn collect_audio_files(dir: &Path, out: &mut Vec<TrackItem>, depth: usize) {
             .and_then(|s| s.to_str())
             .unwrap_or("Local Track")
             .trim();
-        let (artist, title) = if let Some((a, t)) = stem.split_once(" - ") {
+        let (fallback_artist, fallback_title) = if let Some((a, t)) = stem.split_once(" - ") {
             (a.trim().to_string(), t.trim().to_string())
         } else {
             ("Local Audio".to_string(), stem.to_string())
         };
+        let (meta_title, meta_artist, meta_album, duration_secs, cover_art) =
+            extract_local_metadata(&path);
         let size = entry.metadata().ok().map(|m| m.len());
         let full_path = path.to_string_lossy().to_string();
         out.push(TrackItem {
             id: format!("loc_{}", full_path.to_lowercase()),
-            title,
-            artist,
-            album: ext_lower.to_ascii_uppercase(),
-            duration_secs: 0,
+            title: meta_title.unwrap_or(fallback_title),
+            artist: meta_artist.unwrap_or(fallback_artist),
+            album: meta_album.unwrap_or_else(|| ext_lower.to_ascii_uppercase()),
+            duration_secs,
             path_or_url: full_path,
-            cover_art: None,
+            cover_art,
             source: TrackSource::Local,
             file_size_bytes: size,
         });
@@ -517,6 +678,25 @@ mod tests {
         assert_eq!(scanned[0].album, "FLAC");
         assert_eq!(scanned[0].source, TrackSource::Local);
         assert_eq!(scanned[0].file_size_bytes, Some(8));
+        assert!(scanned[0].cover_art.is_none());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn extracts_sidecar_cover_art_for_local_audio() {
+        let dir = std::env::temp_dir().join(format!("ferrum_cover_test_{}", now_unix_ms()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let audio = dir.join("song.mp3");
+        let cover = dir.join("cover.jpg");
+        std::fs::write(&audio, b"fakemp3").unwrap();
+        std::fs::write(&cover, b"\xff\xd8\xff\xe0fakejpg").unwrap();
+
+        let scanned = scan_local_folder(dir.to_str().unwrap()).unwrap();
+        assert_eq!(scanned.len(), 1);
+        assert_eq!(
+            scanned[0].cover_art.as_deref(),
+            Some(cover.to_string_lossy().as_ref())
+        );
         let _ = std::fs::remove_dir_all(&dir);
     }
 

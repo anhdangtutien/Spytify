@@ -131,9 +131,9 @@ class SpySidebar extends StatelessWidget {
                             padding: EdgeInsets.zero,
                             iconSize: 14,
                             color: palette.textMuted,
-                            icon: SpyIcon(
-                              'folder',
-                              size: 14,
+                            icon: Icon(
+                              Icons.create_new_folder_outlined,
+                              size: 15,
                               color: palette.textMuted,
                             ),
                           ),
@@ -456,9 +456,9 @@ class _BrandHeaderState extends State<_BrandHeader> {
             style: IconButton.styleFrom(
               tapTargetSize: MaterialTapTargetSize.shrinkWrap,
             ),
-            icon: SpyIcon(
-              'panel-left-close',
-              size: 16,
+            icon: Icon(
+              Icons.keyboard_double_arrow_left_rounded,
+              size: 17,
               color: palette.textMuted,
             ),
           ),
@@ -497,6 +497,29 @@ class _NavItem extends StatefulWidget {
 
 class _NavItemState extends State<_NavItem> {
   bool _hovered = false;
+
+  Widget _buildNavIcon(String name, Color color) {
+    if (name == 'spytify_mark' ||
+        name == 'youtube' ||
+        name == 'soundcloud' ||
+        name == 'audius') {
+      return SpyIcon(
+        name,
+        size: name == 'spytify_mark' ? 19 : 17,
+        color: color,
+      );
+    }
+    final IconData data = switch (name) {
+      'audio-lines' => Icons.graphic_eq_rounded,
+      'search' => Icons.search_rounded,
+      'layers' => Icons.layers_rounded,
+      'hard-drive' => Icons.storage_rounded,
+      'heart' => Icons.favorite_border_rounded,
+      'folder' => Icons.create_new_folder_outlined,
+      _ => Icons.circle_outlined,
+    };
+    return Icon(data, size: 17, color: color);
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -605,30 +628,27 @@ class _NavItemState extends State<_NavItem> {
                       scale: activeOrHover ? 1.10 : 1.0,
                       duration: const Duration(milliseconds: 150),
                       curve: Curves.easeOutCubic,
-                      child: SpyIcon(
+                      child: _buildNavIcon(
                         widget.icon,
-                        size: widget.icon == 'spytify_mark' ? 18 : 16,
-                        color: activeOrHover
-                            ? palette.accent
-                            : palette.textMuted,
+                        activeOrHover ? palette.accent : palette.textMuted,
                       ),
                     ),
                     if (widget.groupBadge)
                       Positioned(
-                        right: -4,
+                        right: -5,
                         bottom: -2,
-                        child: Container(
-                          padding: const EdgeInsets.all(1),
-                          decoration: BoxDecoration(
-                            color: palette.sidebarBg,
-                            borderRadius: BorderRadius.circular(999),
-                          ),
-                          child: Icon(
-                            Icons.groups_rounded,
-                            size: 11,
+                        child: CustomPaint(
+                          size: const Size(12, 8),
+                          painter: _MiniGroupBadgePainter(
                             color: activeOrHover
                                 ? palette.accent
                                 : palette.textSecondary,
+                            cutoutColor: selected
+                                ? Color.alphaBlend(
+                                    palette.accent.withValues(alpha: 0.20),
+                                    palette.sidebarBg,
+                                  )
+                                : palette.sidebarBg,
                           ),
                         ),
                       ),
@@ -660,7 +680,7 @@ class _NavItemState extends State<_NavItem> {
                         fontSize: 12.5,
                         fontWeight: selected
                             ? FontWeight.w700
-                            : (hovered ? FontWeight.w600 : FontWeight.w500),
+                            : FontWeight.w400,
                         color: activeOrHover
                             ? palette.textPrimary
                             : palette.textSecondary,
@@ -698,9 +718,9 @@ class _NavItemState extends State<_NavItem> {
                         '${widget.count}',
                         style: TextStyle(
                           fontSize: 10,
-                          fontWeight: activeOrHover
+                          fontWeight: selected
                               ? FontWeight.w700
-                              : FontWeight.w500,
+                              : FontWeight.w400,
                           color: activeOrHover
                               ? palette.accent
                               : palette.textMuted,
@@ -729,4 +749,55 @@ class _NavItemState extends State<_NavItem> {
       ),
     );
   }
+}
+
+class _MiniGroupBadgePainter extends CustomPainter {
+  const _MiniGroupBadgePainter({
+    required this.color,
+    required this.cutoutColor,
+  });
+
+  final Color color;
+  final Color cutoutColor;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final sx = size.width / 12.0;
+    final sy = size.height / 8.0;
+
+    final cutout = Paint()
+      ..color = cutoutColor
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1.6
+      ..strokeJoin = StrokeJoin.round
+      ..isAntiAlias = true;
+    final fill = Paint()
+      ..color = color
+      ..style = PaintingStyle.fill
+      ..isAntiAlias = true;
+
+    void drawPerson(double cx, double headY, double headR, double bodyTopY, double bodyHalfW, double bottomY) {
+      final path = Path()
+        ..addOval(Rect.fromCircle(center: Offset(cx * sx, headY * sy), radius: headR * sx))
+        ..addRRect(
+          RRect.fromRectAndCorners(
+            Rect.fromLTRB((cx - bodyHalfW) * sx, bodyTopY * sy, (cx + bodyHalfW) * sx, bottomY * sy),
+            topLeft: Radius.circular(bodyHalfW * sx),
+            topRight: Radius.circular(bodyHalfW * sx),
+          ),
+        );
+      canvas.drawPath(path, cutout);
+      canvas.drawPath(path, fill);
+    }
+
+    // Back side figures
+    drawPerson(2.2, 2.9, 1.15, 4.7, 1.75, 7.6);
+    drawPerson(9.8, 2.9, 1.15, 4.7, 1.75, 7.6);
+    // Front center figure
+    drawPerson(6.0, 2.1, 1.45, 4.1, 2.35, 7.8);
+  }
+
+  @override
+  bool shouldRepaint(covariant _MiniGroupBadgePainter oldDelegate) =>
+      oldDelegate.color != color || oldDelegate.cutoutColor != cutoutColor;
 }

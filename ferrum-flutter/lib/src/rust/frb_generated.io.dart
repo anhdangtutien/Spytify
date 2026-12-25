@@ -24,6 +24,7 @@ import 'playback_extras.dart';
 import 'playlist_import.dart';
 import 'r2_storage.dart';
 import 'remote_server.dart';
+import 'screen_capture.dart';
 import 'settings_store.dart';
 import 'spyjam.dart';
 import 'updater.dart';
@@ -38,6 +39,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   String dco_decode_String(dynamic raw);
+
+  @protected
+  AccountLookupDto dco_decode_account_lookup_dto(dynamic raw);
 
   @protected
   AlbumSummary dco_decode_album_summary(dynamic raw);
@@ -130,6 +134,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<RecapTrackDto> dco_decode_list_recap_track_dto(dynamic raw);
 
   @protected
+  List<ScreenShareSourceDto> dco_decode_list_screen_share_source_dto(
+    dynamic raw,
+  );
+
+  @protected
   List<SearchResultItem> dco_decode_list_search_result_item(dynamic raw);
 
   @protected
@@ -193,6 +202,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   RemoteServerInfoDto dco_decode_remote_server_info_dto(dynamic raw);
 
   @protected
+  ScreenShareSourceDto dco_decode_screen_share_source_dto(dynamic raw);
+
+  @protected
   SearchResultItem dco_decode_search_result_item(dynamic raw);
 
   @protected
@@ -227,6 +239,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   String sse_decode_String(SseDeserializer deserializer);
+
+  @protected
+  AccountLookupDto sse_decode_account_lookup_dto(SseDeserializer deserializer);
 
   @protected
   AlbumSummary sse_decode_album_summary(SseDeserializer deserializer);
@@ -339,6 +354,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  List<ScreenShareSourceDto> sse_decode_list_screen_share_source_dto(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   List<SearchResultItem> sse_decode_list_search_result_item(
     SseDeserializer deserializer,
   );
@@ -422,6 +442,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  ScreenShareSourceDto sse_decode_screen_share_source_dto(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   SearchResultItem sse_decode_search_result_item(SseDeserializer deserializer);
 
   @protected
@@ -456,6 +481,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_String(String self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_account_lookup_dto(
+    AccountLookupDto self,
+    SseSerializer serializer,
+  );
 
   @protected
   void sse_encode_album_summary(AlbumSummary self, SseSerializer serializer);
@@ -605,6 +636,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_list_screen_share_source_dto(
+    List<ScreenShareSourceDto> self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_list_search_result_item(
     List<SearchResultItem> self,
     SseSerializer serializer,
@@ -709,6 +746,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_remote_server_info_dto(
     RemoteServerInfoDto self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_screen_share_source_dto(
+    ScreenShareSourceDto self,
     SseSerializer serializer,
   );
 

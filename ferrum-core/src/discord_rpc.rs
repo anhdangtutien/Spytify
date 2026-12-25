@@ -9,7 +9,7 @@ use std::os::unix::net::UnixStream;
 #[cfg(target_os = "windows")]
 use std::fs::{File, OpenOptions};
 
-pub const DEFAULT_DISCORD_RPC_CLIENT_ID: &str = "1324567890123456789";
+pub const DEFAULT_DISCORD_RPC_CLIENT_ID: &str = "1580652090181685371";
 
 #[cfg(target_os = "windows")]
 type IpcStream = File;
@@ -163,7 +163,7 @@ pub fn update_presence_blocking(
     remaining_secs: Option<u64>,
 ) -> Result<(), String> {
     let clean_id = client_id.trim();
-    let effective_id = if clean_id.is_empty() {
+    let effective_id = if clean_id.is_empty() || clean_id == "1324567890123456789" {
         DEFAULT_DISCORD_RPC_CLIENT_ID
     } else {
         clean_id

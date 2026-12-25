@@ -4,6 +4,7 @@ import 'package:spytify_ferrum/src/rust/models.dart';
 import 'package:spytify_ferrum/state/ferrum_controller.dart';
 import 'package:spytify_ferrum/theme/spytify_theme.dart';
 import 'package:spytify_ferrum/theme/ref_art.dart';
+import 'package:spytify_ferrum/widgets/download_options_modal.dart';
 import 'package:spytify_ferrum/widgets/spy_icon.dart';
 import 'package:spytify_ferrum/widgets/track_table.dart';
 
@@ -38,23 +39,7 @@ class SearchScreen extends StatelessWidget {
   final FerrumController controller;
 
   Future<void> _downloadOffline(BuildContext context, TrackItem track) async {
-    final messenger = ScaffoldMessenger.of(context);
-    messenger.hideCurrentSnackBar();
-    messenger.showSnackBar(
-      SnackBar(
-        content: Text('Đang tải offline "${track.title}"...'),
-        duration: const Duration(seconds: 3),
-      ),
-    );
-    await controller.downloadTrackOffline(track);
-    if (!context.mounted) return;
-    messenger.hideCurrentSnackBar();
-    messenger.showSnackBar(
-      SnackBar(
-        content: Text(controller.statusNotice ?? 'Đã xử lý tải offline.'),
-        duration: const Duration(seconds: 4),
-      ),
-    );
+    await showDownloadOptionsModal(context, controller, track);
   }
 
   Future<void> _addToQueue(BuildContext context, TrackItem track) async {
@@ -162,7 +147,10 @@ class SearchScreen extends StatelessWidget {
               activeTrackId: c.snapshot.trackId,
               favoriteIds: c.favoriteIds,
               emptyMessage: 'Không tìm thấy kết quả phù hợp.',
-              onPlay: (track, _) => c.playTrack(track, queue: c.searchResults),
+              onPlay: (track, _) => c.playTrackFromSearch(
+                track,
+                searchPool: c.searchResults,
+              ),
               onToggleFavorite: c.toggleFavorite,
               onDownloadOffline: (t) => _downloadOffline(context, t),
               onAddToQueue: (t) => _addToQueue(context, t),

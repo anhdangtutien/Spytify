@@ -20,10 +20,12 @@ class MiniTheatreOverlay extends StatefulWidget {
     super.key,
     required this.controller,
     required this.playerBarHeight,
+    this.hidden = false,
   });
 
   final FerrumController controller;
   final double playerBarHeight;
+  final bool hidden;
 
   @override
   State<MiniTheatreOverlay> createState() => _MiniTheatreOverlayState();
@@ -37,7 +39,7 @@ class _MiniTheatreOverlayState extends State<MiniTheatreOverlay> {
   bool _webviewReady = false;
   Timer? _syncTimer;
   StreamSubscription<dynamic>? _webMsgSub;
-  String? _activeVideoId;
+  String? _activeMediaKey;
   bool _loadedAsLive = false;
   bool _loadingIframe = false;
   bool _captionsEnabled = false;
@@ -79,10 +81,14 @@ class _MiniTheatreOverlayState extends State<MiniTheatreOverlay> {
           onCloseOverlay: widget.controller.closeMiniTheatre,
           onReady: () {
             if (!mounted) return;
+            final key = _activeMediaKey ?? '';
             setState(() {
               _loadingIframe = false;
-              _videoStatus = 'Đang phát YouTube đồng bộ (${_activeVideoId ?? ''})';
+              _videoStatus = key.startsWith('local:')
+                  ? 'Đang phát video MP4 cục bộ đồng bộ'
+                  : 'Đang phát YouTube đồng bộ (${key.replaceFirst('yt:', '')})';
             });
+            unawaited(_syncIframePlayback(forceSeek: true));
           },
           onError: (code) {
             if (!mounted) return;
@@ -102,7 +108,7 @@ class _MiniTheatreOverlayState extends State<MiniTheatreOverlay> {
         const Duration(milliseconds: 600),
         (_) => _syncIframePlayback(),
       );
-      _maybeLoadActiveYouTubeIframe();
+      _maybeLoadActiveMedia();
     } catch (e) {
       if (mounted) {
         setState(() {
@@ -127,7 +133,7 @@ class _MiniTheatreOverlayState extends State<MiniTheatreOverlay> {
 
   void _onControllerChanged() {
     if (!_supportsWebview || !_webviewReady || !mounted) return;
-    _maybeLoadActiveYouTubeIframe();
+    _maybeLoadActiveMedia();
   }
 
   String? _currentYouTubeVideoId() {
@@ -153,21 +159,27 @@ class _MiniTheatreOverlayState extends State<MiniTheatreOverlay> {
     return null;
   }
 
-  Future<void> _maybeLoadActiveYouTubeIframe() async {
+  Future<void> _maybeLoadActiveMedia() async {
     final vid = _currentYouTubeVideoId();
-    final isLive = widget.controller.isLiveStream;
-    if (vid == _activeVideoId && _loadedAsLive == isLive) return;
+    final localVideo =
+        vid == null ? widget.controller.currentLocalVideoPath() : null;
+    final isLive = vid != null && widget.controller.isLiveStream;
+    final nextKey = vid != null
+        ? 'yt:$vid'
+        : (localVideo != null ? 'local:$localVideo' : null);
 
-    _activeVideoId = vid;
+    if (nextKey == _activeMediaKey && _loadedAsLive == isLive) return;
+
+    _activeMediaKey = nextKey;
     _loadedAsLive = isLive;
     final wv = _webview;
     if (wv == null || !_webviewReady) return;
 
-    if (vid == null) {
+    if (nextKey == null) {
       if (mounted) {
         setState(() {
           _loadingIframe = false;
-          _videoStatus = 'Đang phát ảnh bìa (không phải nguồn YouTube)';
+          _videoStatus = 'Đang phát ảnh bìa (không có video)';
         });
       }
       try {
@@ -175,6 +187,41 @@ class _MiniTheatreOverlayState extends State<MiniTheatreOverlay> {
           '<html><body style="margin:0;background:#000"></body></html>',
         );
       } catch (_) {}
+      return;
+    }
+
+    final startSec = isLive
+        ? 0
+        : widget.controller.snapshot.positionSec.floor().clamp(0, 86400);
+
+    if (localVideo != null) {
+      if (mounted) {
+        setState(() {
+          _loadingIframe = true;
+          _videoStatus = 'Đang nạp video MP4 cục bộ...';
+        });
+      }
+      try {
+        final url = await YoutubeEmbedServer.instance.localVideoEmbedUrl(
+          filePath: localVideo,
+          startSec: startSec,
+          muted: true,
+          showControls: false,
+        );
+        if (!mounted || _activeMediaKey != nextKey) return;
+        await wv.loadUrl(url);
+        if (!mounted || _activeMediaKey != nextKey) return;
+        setState(() {
+          _loadingIframe = false;
+          _videoStatus = 'Đang phát video MP4 cục bộ đồng bộ';
+        });
+      } catch (e) {
+        if (!mounted) return;
+        setState(() {
+          _loadingIframe = false;
+          _videoStatus = 'Lỗi tải video MP4: $e';
+        });
+      }
       return;
     }
 
@@ -187,20 +234,17 @@ class _MiniTheatreOverlayState extends State<MiniTheatreOverlay> {
       });
     }
 
-    final startSec = isLive
-        ? 0
-        : widget.controller.snapshot.positionSec.floor().clamp(0, 86400);
     try {
       final url = await YoutubeEmbedServer.instance.embedUrl(
-        videoId: vid,
+        videoId: vid!,
         startSec: startSec,
         muted: !isLive,
-        showControls: isLive,
+        showControls: false,
         captions: _captionsEnabled,
       );
-      if (!mounted || _activeVideoId != vid) return;
+      if (!mounted || _activeMediaKey != nextKey) return;
       await wv.loadUrl(url);
-      if (!mounted || _activeVideoId != vid) return;
+      if (!mounted || _activeMediaKey != nextKey) return;
       setState(() {
         _loadingIframe = false;
         _videoStatus = isLive
@@ -216,9 +260,9 @@ class _MiniTheatreOverlayState extends State<MiniTheatreOverlay> {
     }
   }
 
-  Future<void> _syncIframePlayback() async {
+  Future<void> _syncIframePlayback({bool forceSeek = false}) async {
     final wv = _webview;
-    if (wv == null || !_webviewReady || _activeVideoId == null || !mounted) {
+    if (wv == null || !_webviewReady || _activeMediaKey == null || !mounted) {
       return;
     }
     final snap = widget.controller.snapshot;
@@ -227,10 +271,14 @@ class _MiniTheatreOverlayState extends State<MiniTheatreOverlay> {
     final shouldPlay = snap.isPlaying;
     final now = DateTime.now();
     final allowSeek =
-        !isLive && now.difference(_lastSeekSync).inMilliseconds >= 2200;
+        !isLive &&
+        (forceSeek || now.difference(_lastSeekSync).inMilliseconds >= 2200);
 
+    final volPct = (snap.volume * 100).round().clamp(0, 100);
+    final isMuted = snap.volume <= 0.001;
     final js =
-        'window.__ferrumSync && window.__ferrumSync(${shouldPlay ? 'true' : 'false'}, ${targetPos.toStringAsFixed(2)}, ${allowSeek ? 'true' : 'false'});';
+        'window.__ferrumSync && window.__ferrumSync(${shouldPlay ? 'true' : 'false'}, ${targetPos.toStringAsFixed(2)}, ${allowSeek ? 'true' : 'false'});'
+        '${isLive ? ' window.__ferrumSetAudio && window.__ferrumSetAudio($volPct, ${isMuted ? 'true' : 'false'});' : ''}';
     if (allowSeek) _lastSeekSync = now;
     try {
       await wv.executeScript(js);
@@ -338,6 +386,25 @@ class _MiniTheatreOverlayState extends State<MiniTheatreOverlay> {
 
   @override
   Widget build(BuildContext context) {
+    if (widget.hidden) {
+      final wv = _webview;
+      if (!_webviewReady || wv == null || _activeMediaKey == null) {
+        return const SizedBox.shrink();
+      }
+      return Positioned(
+        left: 0,
+        bottom: 0,
+        width: 1,
+        height: 1,
+        child: IgnorePointer(
+          child: Opacity(
+            opacity: 0.0,
+            child: Webview(wv),
+          ),
+        ),
+      );
+    }
+
     final c = widget.controller;
     final p = c.palette;
     final s = c.snapshot;
@@ -361,7 +428,7 @@ class _MiniTheatreOverlayState extends State<MiniTheatreOverlay> {
       onHeaderDrag: (delta) => _onDragUpdate(delta, screenSize, width, height),
       onHeaderDragEnd: () => _onDragEndSnapCorner(screenSize, width, height),
       webviewController: _webview,
-      showWebview: _webviewReady && _webview != null && _activeVideoId != null,
+      showWebview: _webviewReady && _webview != null && _activeMediaKey != null,
       loadingIframe: _loadingIframe,
       videoStatus: _videoStatus,
       captionsEnabled: _captionsEnabled,
@@ -369,7 +436,13 @@ class _MiniTheatreOverlayState extends State<MiniTheatreOverlay> {
     );
 
     if (size == MiniTheatreSize.fullscreen) {
-      return Positioned(top: 48, left: 0, right: 0, bottom: 0, child: card);
+      return Positioned(
+        top: 48,
+        left: 0,
+        right: 0,
+        bottom: widget.playerBarHeight,
+        child: card,
+      );
     }
 
     final isSnapping = _dragOffset == null;
@@ -710,32 +783,32 @@ class _TheatreCardContentState extends State<_TheatreCardContent> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Container(
-              height: 36,
-              padding: const EdgeInsets.fromLTRB(8, 0, 6, 0),
-              decoration: BoxDecoration(
-                color: p.isLight ? p.chrome : const Color(0xFF0D0D11),
-                border: Border(bottom: BorderSide(color: p.border)),
-              ),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: MouseRegion(
-                      cursor: SystemMouseCursors.grab,
-                      child: GestureDetector(
-                        behavior: HitTestBehavior.opaque,
-                        onPanStart: isFullscreen
-                            ? (_) => Win32Bridge.dragWindow()
-                            : null,
-                        onDoubleTap: isFullscreen
-                            ? () => Win32Bridge.toggleMaximizeWindow()
-                            : null,
-                        onPanUpdate: isFullscreen
-                            ? null
-                            : (d) => widget.onHeaderDrag(d.delta),
-                        onPanEnd: isFullscreen
-                            ? null
-                            : (_) => widget.onHeaderDragEnd(),
+            MouseRegion(
+              cursor: SystemMouseCursors.grab,
+              child: GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onPanStart: isFullscreen
+                    ? (_) => Win32Bridge.dragWindow()
+                    : null,
+                onDoubleTap: isFullscreen
+                    ? () => Win32Bridge.toggleMaximizeWindow()
+                    : null,
+                onPanUpdate: isFullscreen
+                    ? null
+                    : (d) => widget.onHeaderDrag(d.delta),
+                onPanEnd: isFullscreen
+                    ? null
+                    : (_) => widget.onHeaderDragEnd(),
+                child: Container(
+                  height: 36,
+                  padding: const EdgeInsets.fromLTRB(8, 0, 6, 0),
+                  decoration: BoxDecoration(
+                    color: p.isLight ? p.chrome : const Color(0xFF0D0D11),
+                    border: Border(bottom: BorderSide(color: p.border)),
+                  ),
+                  child: Row(
+                    children: [
+                      Expanded(
                         child: Row(
                           children: [
                             Icon(
@@ -793,8 +866,6 @@ class _TheatreCardContentState extends State<_TheatreCardContent> {
                           ],
                         ),
                       ),
-                    ),
-                  ),
                   if (widget.sourceRaw.toLowerCase() == 'youtube')
                     IconButton(
                       tooltip: widget.captionsEnabled
@@ -867,67 +938,20 @@ class _TheatreCardContentState extends State<_TheatreCardContent> {
                     color: p.textMuted,
                     icon: const Icon(Icons.close_rounded),
                   ),
-                ],
+                    ],
+                  ),
+                ),
               ),
             ),
             Expanded(
               child: isFullscreen
-                  ? Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        Expanded(
-                          child: Container(
-                            color: Colors.black,
-                            child: _buildMediaCanvas(
-                              p,
-                              s,
-                              fallbackIconSize: 56,
-                            ),
-                          ),
-                        ),
-                        Container(
-                          height: 54,
-                          padding: const EdgeInsets.symmetric(horizontal: 16),
-                          decoration: BoxDecoration(
-                            color: p.isLight
-                                ? p.chrome
-                                : const Color(0xFF0C0C10),
-                            border: Border(top: BorderSide(color: p.border)),
-                          ),
-                          child: Row(
-                            children: [
-                              _TransportButtons(controller: c, palette: p),
-                              const SizedBox(width: 14),
-                              Text(
-                                widget.fmt(widget.pos.round()),
-                                style: TextStyle(
-                                  fontSize: 11,
-                                  color: p.textMuted,
-                                ),
-                              ),
-                              Expanded(
-                                child: Slider(
-                                  min: 0,
-                                  max: widget.dur > 0
-                                      ? widget.dur.toDouble()
-                                      : 1.0,
-                                  value: widget.dur > 0 ? widget.pos : 0.0,
-                                  onChanged: widget.dur > 0
-                                      ? (v) => c.seekTo(v.round())
-                                      : null,
-                                ),
-                              ),
-                              Text(
-                                widget.fmt(widget.dur),
-                                style: TextStyle(
-                                  fontSize: 11,
-                                  color: p.textMuted,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ],
+                  ? Container(
+                      color: Colors.black,
+                      child: _buildMediaCanvas(
+                        p,
+                        s,
+                        fallbackIconSize: 56,
+                      ),
                     )
                   : MouseRegion(
                       onEnter: (_) => setState(() => _hovering = true),
@@ -971,60 +995,6 @@ class _TheatreCardContentState extends State<_TheatreCardContent> {
           ],
         ),
       ),
-    );
-  }
-}
-
-class _TransportButtons extends StatelessWidget {
-  const _TransportButtons({required this.controller, required this.palette});
-
-  final FerrumController controller;
-  final SpyPalette palette;
-
-  @override
-  Widget build(BuildContext context) {
-    final c = controller;
-    final p = palette;
-    final s = c.snapshot;
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        IconButton(
-          tooltip: 'Bài trước',
-          onPressed: s.queueLen > 1 ? c.prevTrack : null,
-          iconSize: 18,
-          constraints: const BoxConstraints(minWidth: 28, minHeight: 28),
-          padding: EdgeInsets.zero,
-          color: s.queueLen > 1 ? p.textPrimary : p.textMuted,
-          icon: const Icon(Icons.skip_previous_rounded),
-        ),
-        const SizedBox(width: 4),
-        InkWell(
-          onTap: s.hasTrack ? c.togglePause : null,
-          customBorder: const CircleBorder(),
-          child: Container(
-            width: 34,
-            height: 34,
-            decoration: BoxDecoration(color: p.accent, shape: BoxShape.circle),
-            alignment: Alignment.center,
-            child: Icon(
-              s.isPlaying ? Icons.pause_rounded : Icons.play_arrow_rounded,
-              size: 18,
-              color: p.onAccent,
-            ),
-          ),
-        ),
-        const SizedBox(width: 4),
-        IconButton(
-          tooltip: 'Bài tiếp',
-          onPressed: s.queueLen > 1 ? c.nextTrack : null,
-          iconSize: 18,
-          constraints: const BoxConstraints(minWidth: 28, minHeight: 28),
-          padding: EdgeInsets.zero,
-          color: s.queueLen > 1 ? p.textPrimary : p.textMuted,
-          icon: const Icon(Icons.skip_next_rounded),
-        ),
-      ],
     );
   }
 }

@@ -7,6 +7,7 @@ import 'package:spytify_ferrum/state/ferrum_controller.dart';
 import 'package:spytify_ferrum/theme/ref_art.dart';
 import 'package:spytify_ferrum/theme/spytify_theme.dart';
 import 'package:spytify_ferrum/widgets/cover_image.dart';
+import 'package:spytify_ferrum/widgets/download_options_modal.dart';
 import 'package:spytify_ferrum/widgets/spy_icon.dart';
 import 'package:spytify_ferrum/widgets/track_table.dart';
 
@@ -26,6 +27,8 @@ class SpyAlbumDetail extends StatefulWidget {
     this.onAddToAlbum,
     this.onEditAlbum,
     this.onAddTrack,
+    this.onDownloadAlbum,
+    this.onDeleteAlbum,
   });
 
   final FerrumController controller;
@@ -41,6 +44,8 @@ class SpyAlbumDetail extends StatefulWidget {
   final ValueChanged<TrackItem>? onAddToAlbum;
   final VoidCallback? onEditAlbum;
   final VoidCallback? onAddTrack;
+  final VoidCallback? onDownloadAlbum;
+  final VoidCallback? onDeleteAlbum;
 
   @override
   State<SpyAlbumDetail> createState() => _SpyAlbumDetailState();
@@ -161,14 +166,7 @@ class _SpyAlbumDetailState extends State<SpyAlbumDetail>
     final activeInAlbum =
         tracks.isNotEmpty && tracks.any((t) => t.id == c.snapshot.trackId);
     final isAlbumPlaying = activeInAlbum && c.snapshot.isPlaying;
-    final losslessCount = tracks
-        .where(
-          (t) =>
-              t.source == TrackSource.catalog ||
-              t.source == TrackSource.local ||
-              t.source == TrackSource.audius,
-        )
-        .length;
+    final losslessCount = tracks.where(c.isTrackDownloaded).length;
 
     return Container(
       decoration: BoxDecoration(
@@ -182,7 +180,7 @@ class _SpyAlbumDetailState extends State<SpyAlbumDetail>
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           SizedBox(
-            height: 332,
+            height: 340,
             child: Stack(
               clipBehavior: Clip.none,
               children: [
@@ -274,8 +272,8 @@ class _SpyAlbumDetailState extends State<SpyAlbumDetail>
                               _vinylCtrl.stop();
                             },
                             child: SizedBox(
-                              width: 212,
-                              height: 212,
+                              width: 220,
+                              height: 220,
                               child: Stack(
                                 clipBehavior: Clip.none,
                                 alignment: Alignment.center,
@@ -294,8 +292,8 @@ class _SpyAlbumDetailState extends State<SpyAlbumDetail>
                                       child: RotationTransition(
                                         turns: _vinylCtrl,
                                         child: Container(
-                                          width: 196,
-                                          height: 196,
+                                          width: 204,
+                                          height: 204,
                                           decoration: BoxDecoration(
                                             shape: BoxShape.circle,
                                             color: const Color(0xFF08080C),
@@ -314,8 +312,8 @@ class _SpyAlbumDetailState extends State<SpyAlbumDetail>
                                             alignment: Alignment.center,
                                             children: [
                                               Container(
-                                                width: 108,
-                                                height: 108,
+                                                width: 110,
+                                                height: 110,
                                                 decoration: BoxDecoration(
                                                   shape: BoxShape.circle,
                                                   border: Border.all(
@@ -350,8 +348,8 @@ class _SpyAlbumDetailState extends State<SpyAlbumDetail>
                                       child: Transform.rotate(
                                         angle: 0.08,
                                         child: Container(
-                                          width: 196,
-                                          height: 196,
+                                          width: 204,
+                                          height: 204,
                                           decoration: BoxDecoration(
                                             color: const Color(0xFF181820),
                                             borderRadius: BorderRadius.circular(
@@ -371,8 +369,8 @@ class _SpyAlbumDetailState extends State<SpyAlbumDetail>
                                       child: Transform.rotate(
                                         angle: 0.04,
                                         child: Container(
-                                          width: 200,
-                                          height: 200,
+                                          width: 208,
+                                          height: 208,
                                           decoration: BoxDecoration(
                                             color: const Color(0xFF121219),
                                             borderRadius: BorderRadius.circular(
@@ -392,8 +390,8 @@ class _SpyAlbumDetailState extends State<SpyAlbumDetail>
                                     scale: _coverHover ? 0.98 : 1,
                                     duration: const Duration(milliseconds: 300),
                                     child: Container(
-                                      width: 212,
-                                      height: 212,
+                                      width: 220,
+                                      height: 220,
                                       decoration: BoxDecoration(
                                         borderRadius: BorderRadius.circular(16),
                                         border: Border.all(
@@ -574,10 +572,19 @@ class _SpyAlbumDetailState extends State<SpyAlbumDetail>
                     color: tracks.isEmpty ? p.textMuted : p.textSecondary,
                   ),
                 ),
+                if (widget.onDownloadAlbum != null) ...[
+                  _RoundAction(
+                    palette: p,
+                    tooltip: 'Tải xuống album',
+                    icon: Icons.arrow_circle_down_outlined,
+                    onTap: widget.onDownloadAlbum!,
+                  ),
+                  const SizedBox(width: 8),
+                ],
                 if (widget.onAddTrack != null)
                   _RoundAction(
                     palette: p,
-                    tooltip: 'Thêm bài hát',
+                    tooltip: 'Thêm bài hát vào album',
                     icon: Icons.create_new_folder_outlined,
                     onTap: widget.onAddTrack!,
                   ),
@@ -588,6 +595,15 @@ class _SpyAlbumDetailState extends State<SpyAlbumDetail>
                     tooltip: 'Sửa album',
                     icon: Icons.edit_outlined,
                     onTap: widget.onEditAlbum!,
+                  ),
+                ],
+                if (widget.onDeleteAlbum != null) ...[
+                  const SizedBox(width: 8),
+                  _RoundAction(
+                    palette: p,
+                    tooltip: 'Xóa album',
+                    icon: Icons.delete_outline_rounded,
+                    onTap: widget.onDeleteAlbum!,
                   ),
                 ],
                 const Spacer(),
@@ -645,58 +661,61 @@ class _SpyAlbumDetailState extends State<SpyAlbumDetail>
                   )
                 : Column(
                     children: [
-                      Row(
-                        children: [
-                          SizedBox(
-                            width: 28,
-                            child: Text(
-                              '#',
-                              textAlign: TextAlign.center,
-                              style: TextStyle(
-                                fontSize: 10.5,
-                                fontWeight: FontWeight.w600,
-                                color: p.textMuted,
+                      Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 8),
+                        child: Row(
+                          children: [
+                            SizedBox(
+                              width: 28,
+                              child: Text(
+                                '#',
+                                textAlign: TextAlign.center,
+                                style: TextStyle(
+                                  fontSize: 10.5,
+                                  fontWeight: FontWeight.w600,
+                                  color: p.textMuted,
+                                ),
                               ),
                             ),
-                          ),
-                          const SizedBox(width: 10),
-                          Expanded(
-                            child: Text(
-                              'TIÊU ĐỀ',
-                              style: TextStyle(
-                                fontSize: 10.5,
-                                fontWeight: FontWeight.w600,
-                                letterSpacing: 0.8,
-                                color: p.textMuted,
+                            const SizedBox(width: 10),
+                            Expanded(
+                              child: Text(
+                                'TIÊU ĐỀ',
+                                style: TextStyle(
+                                  fontSize: 10.5,
+                                  fontWeight: FontWeight.w600,
+                                  letterSpacing: 0.8,
+                                  color: p.textMuted,
+                                ),
                               ),
                             ),
-                          ),
-                          SizedBox(
-                            width: 100,
-                            child: Text(
-                              'NGUỒN',
-                              style: TextStyle(
-                                fontSize: 10.5,
-                                fontWeight: FontWeight.w600,
-                                letterSpacing: 0.8,
-                                color: p.textMuted,
+                            SizedBox(
+                              width: 100,
+                              child: Text(
+                                'NGUỒN',
+                                style: TextStyle(
+                                  fontSize: 10.5,
+                                  fontWeight: FontWeight.w600,
+                                  letterSpacing: 0.8,
+                                  color: p.textMuted,
+                                ),
                               ),
                             ),
-                          ),
-                          const SizedBox(width: 110),
-                          SizedBox(
-                            width: 52,
-                            child: Align(
-                              alignment: Alignment.centerRight,
-                              child: Icon(
-                                Icons.schedule_rounded,
-                                size: 14,
-                                color: p.textMuted,
+                            const SizedBox(width: 110),
+                            SizedBox(
+                              width: 52,
+                              child: Align(
+                                alignment: Alignment.centerRight,
+                                child: Icon(
+                                  Icons.schedule_rounded,
+                                  size: 14,
+                                  color: p.textMuted,
+                                ),
                               ),
                             ),
-                          ),
-                          const SizedBox(width: 88),
-                        ],
+                            const SizedBox(width: 88),
+                          ],
+                        ),
                       ),
                       const SizedBox(height: 6),
                       Divider(height: 1, color: p.border),
@@ -803,11 +822,6 @@ class _AlbumTrackRowState extends State<_AlbumTrackRow> {
     TrackSource.catalog => 'Spytify',
   };
 
-  bool _isLossless(TrackSource source) =>
-      source == TrackSource.catalog ||
-      source == TrackSource.local ||
-      source == TrackSource.audius;
-
   Widget _thumb() {
     final track = widget.track;
     final trackAsset = refArtFor(track.title) ?? refArtFor(track.album);
@@ -841,7 +855,7 @@ class _AlbumTrackRowState extends State<_AlbumTrackRow> {
     final isActive = c.snapshot.trackId == track.id;
     final isPlaying = isActive && c.snapshot.isPlaying;
     final isFav = c.favoriteIds.contains(track.id);
-    final isLossless = _isLossless(track.source);
+    final isLossless = c.isTrackDownloaded(track);
 
     return MouseRegion(
       onEnter: (_) => setState(() => _hovered = true),
@@ -952,8 +966,8 @@ class _AlbumTrackRowState extends State<_AlbumTrackRow> {
                       ? Row(
                           children: [
                             Container(
-                              width: 18,
-                              height: 18,
+                              width: 20,
+                              height: 20,
                               decoration: const BoxDecoration(
                                 shape: BoxShape.circle,
                                 color: Color(0xFF10B981),
@@ -961,25 +975,46 @@ class _AlbumTrackRowState extends State<_AlbumTrackRow> {
                               alignment: Alignment.center,
                               child: const Icon(
                                 Icons.check_rounded,
-                                size: 11,
+                                size: 13,
                                 color: Color(0xFF04150F),
                               ),
                             ),
                             const SizedBox(width: 6),
-                            Text(
+                            const Text(
                               'LOSSLESS',
                               style: TextStyle(
-                                fontSize: 9.5,
-                                fontWeight: FontWeight.w700,
+                                fontSize: 10.5,
+                                fontWeight: FontWeight.w800,
                                 letterSpacing: 0.4,
-                                color: p.isLight
-                                    ? const Color(0xFF047857)
-                                    : const Color(0xFF34D399),
+                                color: Color(0xFF10B981),
                               ),
                             ),
                           ],
                         )
-                      : const SizedBox.shrink(),
+                      : (_hovered
+                            ? Align(
+                                alignment: Alignment.centerLeft,
+                                child: Tooltip(
+                                  message: 'Tải xuống Offline',
+                                  child: InkWell(
+                                    onTap: () => showDownloadOptionsModal(
+                                      context,
+                                      c,
+                                      track,
+                                    ),
+                                    borderRadius: BorderRadius.circular(999),
+                                    child: Padding(
+                                      padding: const EdgeInsets.all(2),
+                                      child: Icon(
+                                        Icons.arrow_circle_down_outlined,
+                                        size: 18,
+                                        color: p.textSecondary,
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              )
+                            : const SizedBox.shrink()),
                 ),
                 SizedBox(
                   width: 52,

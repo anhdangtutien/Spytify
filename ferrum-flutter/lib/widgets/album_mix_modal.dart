@@ -61,7 +61,40 @@ class _AlbumMixDialog extends StatefulWidget {
 }
 
 class _AlbumMixDialogState extends State<_AlbumMixDialog> {
+  late List<TrackItem> _tracks;
+  bool _hydrating = false;
   bool _savingAlbum = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _tracks = widget.controller.getCachedArtistMix(
+      widget.artistName,
+      seedTracks: widget.tracks,
+    );
+    if (widget.controller.rustReady &&
+        _tracks.length < 10 &&
+        widget.artistName.trim().isNotEmpty) {
+      _hydrateMixTracks();
+    }
+  }
+
+  Future<void> _hydrateMixTracks() async {
+    setState(() => _hydrating = true);
+    try {
+      final hydrated = await widget.controller.fetchArtistMix(
+        widget.artistName,
+        seedTracks: _tracks,
+      );
+      if (!mounted) return;
+      setState(() {
+        _tracks = hydrated;
+        _hydrating = false;
+      });
+    } catch (_) {
+      if (mounted) setState(() => _hydrating = false);
+    }
+  }
 
   String _formatTotalDuration(List<TrackItem> tracks) {
     var total = 0;
@@ -75,14 +108,14 @@ class _AlbumMixDialogState extends State<_AlbumMixDialog> {
   }
 
   Future<void> _saveAsAlbum() async {
-    if (_savingAlbum || widget.tracks.isEmpty) return;
+    if (_savingAlbum || _tracks.isEmpty) return;
     setState(() => _savingAlbum = true);
     final c = widget.controller;
     try {
       await c.createAlbum(widget.title);
       final albumId = c.selectedAlbumId;
       if (albumId != null) {
-        for (final t in widget.tracks) {
+        for (final t in _tracks) {
           await c.addTrackToAlbum(albumId, t);
         }
       }
@@ -90,7 +123,7 @@ class _AlbumMixDialogState extends State<_AlbumMixDialog> {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(
-            'Đã lưu "${widget.title}" (${widget.tracks.length} bài) vào Album của bạn.',
+            'Đã lưu "${widget.title}" (${_tracks.length} bài) vào Album của bạn.',
             style: const TextStyle(fontSize: 12),
           ),
           duration: const Duration(seconds: 2),
@@ -102,8 +135,8 @@ class _AlbumMixDialogState extends State<_AlbumMixDialog> {
   }
 
   void _playAll({bool shuffle = false}) {
-    if (widget.tracks.isEmpty) return;
-    final list = List<TrackItem>.from(widget.tracks);
+    if (_tracks.isEmpty) return;
+    final list = List<TrackItem>.from(_tracks);
     if (shuffle) {
       list.shuffle(Random());
     }
@@ -118,7 +151,7 @@ class _AlbumMixDialogState extends State<_AlbumMixDialog> {
         final c = widget.controller;
         final p = c.palette;
         final activeId = c.snapshot.trackId;
-        final tracks = widget.tracks;
+        final tracks = _tracks;
 
         return Dialog(
           backgroundColor: p.dialogSurface,
@@ -127,7 +160,7 @@ class _AlbumMixDialogState extends State<_AlbumMixDialog> {
             side: BorderSide(color: p.borderStrong),
           ),
           child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 740, maxHeight: 680),
+            constraints: const BoxConstraints(maxWidth: 780, maxHeight: 700),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
@@ -140,10 +173,10 @@ class _AlbumMixDialogState extends State<_AlbumMixDialog> {
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Container(
-                            width: 118,
-                            height: 118,
+                            width: 176,
+                            height: 176,
                             decoration: BoxDecoration(
-                              borderRadius: BorderRadius.circular(10),
+                              borderRadius: BorderRadius.circular(16),
                               border: Border.all(color: p.border),
                             ),
                             clipBehavior: Clip.antiAlias,
@@ -298,13 +331,56 @@ class _AlbumMixDialogState extends State<_AlbumMixDialog> {
                                   ),
                                 ),
                                 const SizedBox(height: 8),
-                                Text(
-                                  '${widget.artistName}  ·  ${tracks.length} bài hát  ·  ${_formatTotalDuration(tracks)}',
-                                  style: TextStyle(
-                                    fontSize: 11.5,
-                                    fontWeight: FontWeight.w600,
-                                    color: p.textMuted,
-                                  ),
+                                Row(
+                                  children: [
+                                    Flexible(
+                                      child: Text(
+                                        '${widget.artistName}  ·  ${tracks.length} bài hát  ·  ${_formatTotalDuration(tracks)}',
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: TextStyle(
+                                          fontSize: 11.5,
+                                          fontWeight: FontWeight.w600,
+                                          color: p.textMuted,
+                                        ),
+                                      ),
+                                    ),
+                                    if (_hydrating) ...[
+                                      const SizedBox(width: 10),
+                                      Container(
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 8,
+                                          vertical: 3,
+                                        ),
+                                        decoration: BoxDecoration(
+                                          color: p.accent.withValues(alpha: 0.14),
+                                          borderRadius: BorderRadius.circular(999),
+                                        ),
+                                        child: Row(
+                                          mainAxisSize: MainAxisSize.min,
+                                          children: [
+                                            SizedBox(
+                                              width: 10,
+                                              height: 10,
+                                              child: CircularProgressIndicator(
+                                                strokeWidth: 1.6,
+                                                color: p.accent,
+                                              ),
+                                            ),
+                                            const SizedBox(width: 5),
+                                            Text(
+                                              'Đang gợi ý thêm bài hát...',
+                                              style: TextStyle(
+                                                fontSize: 10,
+                                                fontWeight: FontWeight.w600,
+                                                color: p.accent,
+                                              ),
+                                            ),
+                                          ],
+                                        ),
+                                      ),
+                                    ],
+                                  ],
                                 ),
                               ],
                             ),

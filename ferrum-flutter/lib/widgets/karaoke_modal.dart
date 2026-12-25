@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:spytify_ferrum/platform/win32_bridge.dart';
 import 'package:spytify_ferrum/services/youtube_embed_server.dart';
 import 'package:spytify_ferrum/services/youtube_video_resolver.dart';
 import 'package:spytify_ferrum/state/ferrum_controller.dart';
@@ -35,7 +36,7 @@ class _KaraokeOverlayState extends State<KaraokeOverlay> {
   bool _webviewReady = false;
   bool _loadingIframe = false;
   bool _embedFailed = false;
-  String? _activeVideoId;
+  String? _activeMediaKey;
   Timer? _syncTimer;
   StreamSubscription<dynamic>? _webMsgSub;
   DateTime _lastSeekSync = DateTime.fromMillisecondsSinceEpoch(0);
@@ -103,7 +104,7 @@ class _KaraokeOverlayState extends State<KaraokeOverlay> {
         const Duration(milliseconds: 600),
         (_) => _syncIframePlayback(),
       );
-      _maybeLoadActiveYouTubeIframe();
+      _maybeLoadActiveMedia();
     } catch (_) {}
   }
 
@@ -136,8 +137,24 @@ class _KaraokeOverlayState extends State<KaraokeOverlay> {
   }
 
   void _onControllerChanged() {
-    if (!_supportsWebview || !_webviewReady || !mounted) return;
-    _maybeLoadActiveYouTubeIframe();
+    if (!mounted) return;
+    final c = widget.controller;
+    final tid = c.snapshot.trackId;
+    if (tid.isNotEmpty && tid != _lastTrackId) {
+      _lastTrackId = tid;
+      _lastScrolledIdx = -2;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && _lyricsScrollCtrl.hasClients) {
+          _lyricsScrollCtrl.jumpTo(0.0);
+        }
+      });
+      setState(() => _offsetSec = 0.0);
+      if (c.currentLyrics == null && !c.lyricsLoading) {
+        unawaited(c.loadLyricsForCurrentTrack());
+      }
+    }
+    if (!_supportsWebview || !_webviewReady) return;
+    _maybeLoadActiveMedia();
   }
 
   String? _currentYouTubeVideoId() {
@@ -163,15 +180,20 @@ class _KaraokeOverlayState extends State<KaraokeOverlay> {
     return null;
   }
 
-  Future<void> _maybeLoadActiveYouTubeIframe() async {
+  Future<void> _maybeLoadActiveMedia() async {
     final vid = _currentYouTubeVideoId();
-    if (vid == _activeVideoId) return;
+    final localVideo =
+        vid == null ? widget.controller.currentLocalVideoPath() : null;
+    final nextKey = vid != null
+        ? 'yt:$vid'
+        : (localVideo != null ? 'local:$localVideo' : null);
+    if (nextKey == _activeMediaKey) return;
 
-    _activeVideoId = vid;
+    _activeMediaKey = nextKey;
     final wv = _webview;
     if (wv == null || !_webviewReady) return;
 
-    if (vid == null) {
+    if (nextKey == null) {
       if (mounted) {
         setState(() => _loadingIframe = false);
       }
@@ -195,13 +217,18 @@ class _KaraokeOverlayState extends State<KaraokeOverlay> {
       86400,
     );
     try {
-      final url = await YoutubeEmbedServer.instance.embedUrl(
-        videoId: vid,
-        startSec: startSec,
-      );
-      if (!mounted || _activeVideoId != vid) return;
+      final url = localVideo != null
+          ? await YoutubeEmbedServer.instance.localVideoEmbedUrl(
+              filePath: localVideo,
+              startSec: startSec,
+            )
+          : await YoutubeEmbedServer.instance.embedUrl(
+              videoId: vid!,
+              startSec: startSec,
+            );
+      if (!mounted || _activeMediaKey != nextKey) return;
       await wv.loadUrl(url);
-      if (!mounted || _activeVideoId != vid) return;
+      if (!mounted || _activeMediaKey != nextKey) return;
       setState(() => _loadingIframe = false);
     } catch (_) {
       if (!mounted) return;
@@ -211,10 +238,11 @@ class _KaraokeOverlayState extends State<KaraokeOverlay> {
 
   Future<void> _syncIframePlayback() async {
     final wv = _webview;
-    if (wv == null || !_webviewReady || _activeVideoId == null || !mounted) {
+    if (wv == null || !_webviewReady || _activeMediaKey == null || !mounted) {
       return;
     }
     final snap = widget.controller.snapshot;
+    if (snap.isLoading) return;
     final targetPos = snap.positionSec;
     final shouldPlay = snap.isPlaying;
     final now = DateTime.now();
@@ -234,7 +262,7 @@ class _KaraokeOverlayState extends State<KaraokeOverlay> {
     final showWebview =
         _supportsWebview &&
         _webviewReady &&
-        _activeVideoId != null &&
+        _activeMediaKey != null &&
         !_embedFailed &&
         wv != null;
 
@@ -587,14 +615,26 @@ class _KaraokeOverlayState extends State<KaraokeOverlay> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                Container(
-                  height: 58,
-                  padding: const EdgeInsets.symmetric(horizontal: 20),
-                  decoration: BoxDecoration(
-                    color: p.chrome.withValues(alpha: 0.72),
-                    border: Border(bottom: BorderSide(color: p.border)),
-                  ),
-                  child: Row(
+                GestureDetector(
+                  behavior: HitTestBehavior.translucent,
+                  onPanStart: (_) {
+                    if (!kIsWeb && Platform.isWindows) {
+                      Win32Bridge.dragWindow();
+                    }
+                  },
+                  onDoubleTap: () {
+                    if (!kIsWeb && Platform.isWindows) {
+                      Win32Bridge.toggleMaximizeWindow();
+                    }
+                  },
+                  child: Container(
+                    height: 58,
+                    padding: const EdgeInsets.symmetric(horizontal: 20),
+                    decoration: BoxDecoration(
+                      color: p.chrome.withValues(alpha: 0.72),
+                      border: Border(bottom: BorderSide(color: p.border)),
+                    ),
+                    child: Row(
                     children: [
                       buildTrackArtwork(
                         url: s.coverArt,
@@ -774,6 +814,7 @@ class _KaraokeOverlayState extends State<KaraokeOverlay> {
                         ),
                       ),
                     ],
+                  ),
                   ),
                 ),
                 Expanded(

@@ -4,12 +4,15 @@ import 'dart:io';
 import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart' show kIsWeb;
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:spytify_ferrum/l10n/app_strings.dart';
 import 'package:spytify_ferrum/platform/win32_bridge.dart';
 import 'package:spytify_ferrum/state/ferrum_controller.dart';
 import 'package:spytify_ferrum/theme/spytify_theme.dart';
+import 'package:spytify_ferrum/widgets/animated_popover.dart';
 import 'package:spytify_ferrum/widgets/auth_modal.dart';
+import 'package:spytify_ferrum/widgets/hover_impact.dart';
 import 'package:spytify_ferrum/widgets/remote_modal.dart';
 import 'package:spytify_ferrum/widgets/spy_icon.dart';
 
@@ -29,6 +32,7 @@ class _SpyTopBarState extends State<SpyTopBar> {
   OverlayEntry? _suggestOverlay;
   Timer? _suggestDebounce;
   List<String> _remoteSuggestions = [];
+  int _highlightedSuggestIdx = -1;
   bool _maximized = false;
   bool _searchExpanded = false;
   NavSection _lastSection = NavSection.home;
@@ -40,6 +44,7 @@ class _SpyTopBarState extends State<SpyTopBar> {
     _searchExpanded = _lastSection == NavSection.search;
     widget.controller.addListener(_onControllerChanged);
     _searchFocus.addListener(_onFocusChanged);
+    _searchFocus.onKeyEvent = _handleSearchKeyEvent;
     Win32Bridge.isWindowMaximized().then((value) {
       if (mounted && value != _maximized) {
         setState(() => _maximized = value);
@@ -71,8 +76,63 @@ class _SpyTopBarState extends State<SpyTopBar> {
   }
 
   void _removeSuggestOverlay() {
+    _highlightedSuggestIdx = -1;
     _suggestOverlay?.remove();
     _suggestOverlay = null;
+  }
+
+  List<String> _currentSuggestItems() {
+    final query = _searchCtrl.text.trim();
+    return query.isNotEmpty
+        ? _buildPredictedKeywords(query)
+        : widget.controller.searchHistory;
+  }
+
+  KeyEventResult _handleSearchKeyEvent(FocusNode node, KeyEvent event) {
+    final isDownOrRepeat = event is KeyDownEvent || event is KeyRepeatEvent;
+    if (!isDownOrRepeat) return KeyEventResult.ignored;
+    final items = _currentSuggestItems();
+    if (event.logicalKey == LogicalKeyboardKey.arrowDown) {
+      if (items.isEmpty) return KeyEventResult.ignored;
+      _highlightedSuggestIdx = (_highlightedSuggestIdx + 1) % items.length;
+      if (_suggestOverlay == null) {
+        _showSuggestOverlay();
+      } else {
+        _suggestOverlay!.markNeedsBuild();
+      }
+      return KeyEventResult.handled;
+    }
+    if (event.logicalKey == LogicalKeyboardKey.arrowUp) {
+      if (items.isEmpty) return KeyEventResult.ignored;
+      _highlightedSuggestIdx = _highlightedSuggestIdx <= 0
+          ? items.length - 1
+          : _highlightedSuggestIdx - 1;
+      if (_suggestOverlay == null) {
+        _showSuggestOverlay();
+      } else {
+        _suggestOverlay!.markNeedsBuild();
+      }
+      return KeyEventResult.handled;
+    }
+    if (event is KeyDownEvent &&
+        (event.logicalKey == LogicalKeyboardKey.enter ||
+            event.logicalKey == LogicalKeyboardKey.numpadEnter) &&
+        _highlightedSuggestIdx >= 0 &&
+        _highlightedSuggestIdx < items.length) {
+      final term = items[_highlightedSuggestIdx];
+      _searchCtrl.text = term;
+      _searchCtrl.selection = TextSelection.collapsed(offset: term.length);
+      _removeSuggestOverlay();
+      _searchFocus.unfocus();
+      _submitSearch(term);
+      return KeyEventResult.handled;
+    }
+    if (event.logicalKey == LogicalKeyboardKey.escape &&
+        _suggestOverlay != null) {
+      _removeSuggestOverlay();
+      return KeyEventResult.handled;
+    }
+    return KeyEventResult.ignored;
   }
 
   void _showSuggestOverlay() {
@@ -88,6 +148,7 @@ class _SpyTopBarState extends State<SpyTopBar> {
 
   void _onSearchTextChanged(String raw) {
     _suggestDebounce?.cancel();
+    _highlightedSuggestIdx = -1;
     final trimmed = raw.trim();
     if (trimmed.isEmpty) {
       _remoteSuggestions = [];
@@ -251,60 +312,85 @@ class _SpyTopBarState extends State<SpyTopBar> {
                       itemCount: items.length,
                       itemBuilder: (ctx, idx) {
                         final term = items[idx];
-                        return InkWell(
-                          onTap: () {
-                            _searchCtrl.text = term;
-                            _searchCtrl.selection = TextSelection.collapsed(
-                              offset: term.length,
-                            );
-                            _removeSuggestOverlay();
-                            _searchFocus.unfocus();
-                            _submitSearch(term);
+                        final active = idx == _highlightedSuggestIdx;
+                        return MouseRegion(
+                          cursor: SystemMouseCursors.click,
+                          onEnter: (_) {
+                            if (_highlightedSuggestIdx != idx) {
+                              _highlightedSuggestIdx = idx;
+                              _suggestOverlay?.markNeedsBuild();
+                            }
                           },
-                          borderRadius: BorderRadius.circular(8),
-                          child: Padding(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 10,
-                              vertical: 8,
-                            ),
-                            child: Row(
-                              children: [
-                                Icon(
-                                  isTyping
-                                      ? Icons.search_rounded
-                                      : Icons.history_rounded,
-                                  size: 15,
-                                  color: p.textMuted,
+                          child: InkWell(
+                            onTap: () {
+                              _searchCtrl.text = term;
+                              _searchCtrl.selection = TextSelection.collapsed(
+                                offset: term.length,
+                              );
+                              _removeSuggestOverlay();
+                              _searchFocus.unfocus();
+                              _submitSearch(term);
+                            },
+                            borderRadius: BorderRadius.circular(8),
+                            child: AnimatedContainer(
+                              duration: const Duration(milliseconds: 110),
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 10,
+                                vertical: 8,
+                              ),
+                              decoration: BoxDecoration(
+                                color: active
+                                    ? p.accent.withValues(alpha: 0.14)
+                                    : Colors.transparent,
+                                borderRadius: BorderRadius.circular(8),
+                                border: Border.all(
+                                  color: active
+                                      ? p.accent.withValues(alpha: 0.35)
+                                      : Colors.transparent,
                                 ),
-                                const SizedBox(width: 10),
-                                Expanded(
-                                  child: Text(
-                                    term,
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: TextStyle(
-                                      fontSize: 12.5,
-                                      color: p.textPrimary,
-                                    ),
+                              ),
+                              child: Row(
+                                children: [
+                                  Icon(
+                                    isTyping
+                                        ? Icons.search_rounded
+                                        : Icons.history_rounded,
+                                    size: 15,
+                                    color: active ? p.accent : p.textMuted,
                                   ),
-                                ),
-                                if (!isTyping)
-                                  InkWell(
-                                    onTap: () {
-                                      c.removeSearchHistoryItem(term);
-                                      _suggestOverlay?.markNeedsBuild();
-                                    },
-                                    borderRadius: BorderRadius.circular(999),
-                                    child: Padding(
-                                      padding: const EdgeInsets.all(2),
-                                      child: Icon(
-                                        Icons.close_rounded,
-                                        size: 13,
-                                        color: p.textMuted,
+                                  const SizedBox(width: 10),
+                                  Expanded(
+                                    child: Text(
+                                      term,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: TextStyle(
+                                        fontSize: 12.5,
+                                        fontWeight: active
+                                            ? FontWeight.w600
+                                            : FontWeight.w400,
+                                        color: p.textPrimary,
                                       ),
                                     ),
                                   ),
-                              ],
+                                  if (!isTyping)
+                                    InkWell(
+                                      onTap: () {
+                                        c.removeSearchHistoryItem(term);
+                                        _suggestOverlay?.markNeedsBuild();
+                                      },
+                                      borderRadius: BorderRadius.circular(999),
+                                      child: Padding(
+                                        padding: const EdgeInsets.all(2),
+                                        child: Icon(
+                                          Icons.close_rounded,
+                                          size: 13,
+                                          color: p.textMuted,
+                                        ),
+                                      ),
+                                    ),
+                                ],
+                              ),
                             ),
                           ),
                         );
@@ -429,18 +515,34 @@ class _SpyTopBarState extends State<SpyTopBar> {
               tooltip: 'Menu Spytify',
               padding: EdgeInsets.zero,
               iconSize: 16,
-              color: p.surface,
+              color: p.dialogSurface,
+              surfaceTintColor: Colors.transparent,
+              elevation: 16,
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(14),
+                side: BorderSide(color: p.borderStrong),
+              ),
               onSelected: _handleMenu,
               icon: SpyIcon('ellipsis', size: 16, color: p.textSecondary),
               itemBuilder: (context) => [
                 _menuItem(p, 'home', 'audio-lines', strings.homeNav),
                 _menuItem(p, 'search', 'search', strings.search),
                 _menuItem(p, 'spyjam', 'spytify_mark', strings.spyjam),
-                const PopupMenuDivider(),
+                PopupMenuItem<String>(
+                  enabled: false,
+                  height: 9,
+                  padding: const EdgeInsets.symmetric(horizontal: 10),
+                  child: Divider(height: 1, color: p.border),
+                ),
                 _menuItem(p, 'albums', 'layers', strings.myAlbums),
                 _menuItem(p, 'local', 'hard-drive', strings.localMusic),
                 _menuItem(p, 'favorites', 'heart', strings.favorites),
-                const PopupMenuDivider(),
+                PopupMenuItem<String>(
+                  enabled: false,
+                  height: 9,
+                  padding: const EdgeInsets.symmetric(horizontal: 10),
+                  child: Divider(height: 1, color: p.border),
+                ),
                 _menuItem(p, 'settings', 'settings', strings.settings),
                 _menuItem(p, 'theme', 'palette', 'Đổi nhanh giao diện'),
                 _menuItem(
@@ -542,151 +644,176 @@ class _SpyTopBarState extends State<SpyTopBar> {
           ),
           const SizedBox(width: 6),
           // Right: remote / language / profile
-          InkWell(
-            onTap: () => showRemoteModal(context, c),
+          SpyHoverImpact(
+            scale: 1.05,
+            glowColor: c.remoteRunning
+                ? const Color(0xFF10B981)
+                : p.textMuted,
+            glowAlpha: c.remoteRunning ? 0.24 : 0.14,
+            glowBlur: 12,
             borderRadius: BorderRadius.circular(999),
-            child: Container(
-              height: 32,
-              padding: const EdgeInsets.symmetric(horizontal: 12),
-              decoration: BoxDecoration(
-                color: p.isLight
-                    ? const Color(0x14000000)
-                    : const Color(0x17FFFFFF),
-                borderRadius: BorderRadius.circular(999),
-                border: Border.all(
-                  color: p.isLight
-                      ? const Color(0x1F000000)
-                      : const Color(0x1AFFFFFF),
-                ),
-              ),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Container(
-                    width: 6,
-                    height: 6,
-                    decoration: const BoxDecoration(
-                      color: Color(0xFF10B981),
-                      shape: BoxShape.circle,
-                    ),
-                  ),
-                  const SizedBox(width: 6),
-                  Text(
-                    'Remote',
-                    style: TextStyle(
-                      fontSize: 11,
-                      fontWeight: FontWeight.w600,
-                      color: p.textSecondary,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
-          const SizedBox(width: 4),
-          PopupMenuButton<String>(
-            tooltip: 'Chọn ngôn ngữ',
-            offset: const Offset(0, 38),
-            color: p.dialogSurface,
-            surfaceTintColor: Colors.transparent,
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(12),
-              side: BorderSide(color: p.border),
-            ),
-            onSelected: c.setLocale,
-            itemBuilder: (context) => [
-              PopupMenuItem<String>(
-                value: 'vi',
-                height: 38,
-                child: Row(
-                  children: [
-                    const Text('🇻🇳', style: TextStyle(fontSize: 13)),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: Text(
-                        'Tiếng Việt (VN)',
-                        style: TextStyle(
-                          fontSize: 12.5,
-                          fontWeight: c.locale == 'vi'
-                              ? FontWeight.w700
-                              : FontWeight.w500,
-                          color: c.locale == 'vi' ? p.accent : p.textPrimary,
-                        ),
-                      ),
-                    ),
-                    if (c.locale == 'vi')
-                      Icon(Icons.check_rounded, size: 15, color: p.accent),
-                  ],
-                ),
-              ),
-              PopupMenuItem<String>(
-                value: 'en',
-                height: 38,
-                child: Row(
-                  children: [
-                    const Text('🇺🇸', style: TextStyle(fontSize: 13)),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: Text(
-                        'English (US)',
-                        style: TextStyle(
-                          fontSize: 12.5,
-                          fontWeight: c.locale == 'en'
-                              ? FontWeight.w700
-                              : FontWeight.w500,
-                          color: c.locale == 'en' ? p.accent : p.textPrimary,
-                        ),
-                      ),
-                    ),
-                    if (c.locale == 'en')
-                      Icon(Icons.check_rounded, size: 15, color: p.accent),
-                  ],
-                ),
-              ),
-            ],
-            child: Container(
-              width: 32,
-              height: 32,
-              decoration: BoxDecoration(
-                shape: BoxShape.circle,
-                color: p.isLight
-                    ? const Color(0x0D000000)
-                    : const Color(0x0DFFFFFF),
-                border: Border.all(
+            child: InkWell(
+              onTap: () => showRemoteModal(context, c),
+              borderRadius: BorderRadius.circular(999),
+              child: Container(
+                height: 32,
+                padding: const EdgeInsets.symmetric(horizontal: 12),
+                decoration: BoxDecoration(
                   color: p.isLight
                       ? const Color(0x14000000)
-                      : const Color(0x14FFFFFF),
+                      : const Color(0x17FFFFFF),
+                  borderRadius: BorderRadius.circular(999),
+                  border: Border.all(
+                    color: p.isLight
+                        ? const Color(0x1F000000)
+                        : const Color(0x1AFFFFFF),
+                  ),
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    _RemoteStatusDot(
+                      online: c.remoteRunning,
+                      offlineColor: p.textMuted,
+                    ),
+                    const SizedBox(width: 6),
+                    Text(
+                      'Remote',
+                      style: TextStyle(
+                        fontSize: 11,
+                        fontWeight: FontWeight.w600,
+                        color: p.textSecondary,
+                      ),
+                    ),
+                  ],
                 ),
               ),
-              alignment: Alignment.center,
-              child: SpyIcon('globe', size: 15, color: p.textSecondary),
             ),
           ),
           const SizedBox(width: 4),
-          InkWell(
-            onTap: () {
-              if (!sess.authenticated) {
-                showAuthModal(context, c);
-              } else {
-                c.setSection(NavSection.settings);
-              }
-            },
-            borderRadius: BorderRadius.circular(999),
-            child: Tooltip(
-              message: sess.authenticated
-                  ? sess.displayName
-                  : 'Đăng nhập Spytify Cloud',
-              child: Container(
-                width: 32,
-                height: 32,
-                decoration: BoxDecoration(
-                  shape: BoxShape.circle,
-                  color: p.surfaceElevated,
-                  border: Border.all(color: p.borderStrong),
+          Builder(
+            builder: (langCtx) => SpyHoverImpact(
+              scale: 1.08,
+              glowColor: p.accent,
+              glowAlpha: 0.25,
+              glowBlur: 12,
+              circle: true,
+              child: Tooltip(
+                message: 'Chọn ngôn ngữ',
+                child: InkWell(
+                  customBorder: const CircleBorder(),
+                  onTap: () async {
+                    final selected = await showSpyAnchoredPopover<String>(
+                      anchorContext: langCtx,
+                      palette: p,
+                      alignRight: true,
+                      minWidth: 196,
+                      items: [
+                        SpyPopoverItem<String>(
+                          value: 'vi',
+                          label: 'Tiếng Việt (VN)',
+                          selected: c.locale == 'vi',
+                          leading: Container(
+                            width: 24,
+                            height: 18,
+                            alignment: Alignment.center,
+                            decoration: BoxDecoration(
+                              color: c.locale == 'vi'
+                                  ? p.accent.withValues(alpha: 0.16)
+                                  : p.surfaceElevated,
+                              borderRadius: BorderRadius.circular(4),
+                            ),
+                            child: Text(
+                              'VN',
+                              style: TextStyle(
+                                fontSize: 10,
+                                fontWeight: FontWeight.w800,
+                                color: c.locale == 'vi'
+                                    ? p.accent
+                                    : p.textSecondary,
+                              ),
+                            ),
+                          ),
+                        ),
+                        SpyPopoverItem<String>(
+                          value: 'en',
+                          label: 'English (US)',
+                          selected: c.locale == 'en',
+                          leading: Container(
+                            width: 24,
+                            height: 18,
+                            alignment: Alignment.center,
+                            decoration: BoxDecoration(
+                              color: c.locale == 'en'
+                                  ? p.accent.withValues(alpha: 0.16)
+                                  : p.surfaceElevated,
+                              borderRadius: BorderRadius.circular(4),
+                            ),
+                            child: Text(
+                              'US',
+                              style: TextStyle(
+                                fontSize: 10,
+                                fontWeight: FontWeight.w800,
+                                color: c.locale == 'en'
+                                    ? p.accent
+                                    : p.textSecondary,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ],
+                    );
+                    if (selected != null) c.setLocale(selected);
+                  },
+                  child: Container(
+                    width: 32,
+                    height: 32,
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      color: p.isLight
+                          ? const Color(0x0D000000)
+                          : const Color(0x0DFFFFFF),
+                      border: Border.all(color: p.border),
+                    ),
+                    alignment: Alignment.center,
+                    child: SpyIcon('globe', size: 15, color: p.textSecondary),
+                  ),
                 ),
-                clipBehavior: Clip.antiAlias,
-                alignment: Alignment.center,
-                child: _buildTopBarAvatar(c, p, sess, initial),
+              ),
+            ),
+          ),
+          const SizedBox(width: 4),
+          SpyHoverImpact(
+            scale: 1.08,
+            glowColor: p.accent,
+            glowAlpha: 0.30,
+            glowBlur: 14,
+            circle: true,
+            child: InkWell(
+              onTap: () {
+                if (!sess.authenticated) {
+                  showAuthModal(context, c);
+                } else {
+                  c.setSection(NavSection.settings);
+                }
+              },
+              borderRadius: BorderRadius.circular(999),
+              child: Tooltip(
+                message: sess.authenticated
+                    ? sess.displayName
+                    : 'Đăng nhập Spytify Cloud',
+                child: Container(
+                  width: 32,
+                  height: 32,
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    color: p.surfaceElevated,
+                    border: Border.all(color: p.borderStrong),
+                  ),
+                  clipBehavior: Clip.antiAlias,
+                  alignment: Alignment.center,
+                  child: _buildTopBarAvatar(c, p, sess, initial),
+                ),
               ),
             ),
           ),
@@ -733,14 +860,34 @@ class _SpyTopBarState extends State<SpyTopBar> {
     );
   }
 
+  static final Map<String, Uint8List> _avatarDataUriCache = {};
+
+  static Uint8List? _decodeAvatarDataUri(String source) {
+    final clean = source.trim();
+    final cached = _avatarDataUriCache[clean];
+    if (cached != null) return cached;
+    final comma = clean.indexOf(',');
+    if (comma < 0) return null;
+    try {
+      final bytes = base64Decode(clean.substring(comma + 1));
+      if (_avatarDataUriCache.length > 24) {
+        _avatarDataUriCache.remove(_avatarDataUriCache.keys.first);
+      }
+      _avatarDataUriCache[clean] = bytes;
+      return bytes;
+    } catch (_) {
+      return null;
+    }
+  }
+
   Widget _buildTopBarAvatar(
     FerrumController c,
     SpyPalette p,
     dynamic sess,
     String initial,
   ) {
-    final avatar = c.profileAvatarPath?.trim();
-    final fallback = sess.authenticated && sess.displayName.trim().isNotEmpty
+    final bool authed = sess.authenticated == true;
+    final fallback = authed && sess.displayName.trim().isNotEmpty
         ? Text(
             initial,
             style: TextStyle(
@@ -750,7 +897,25 @@ class _SpyTopBarState extends State<SpyTopBar> {
             ),
           )
         : SpyIcon('user', size: 16, color: p.textMuted);
+    if (!authed) return fallback;
+    final avatar = c.profileAvatarPath?.trim();
     if (avatar != null && avatar.isNotEmpty) {
+      if (avatar.startsWith('data:image/')) {
+        final bytes = _decodeAvatarDataUri(avatar);
+        if (bytes != null) {
+          return ClipOval(
+            child: Image.memory(
+              bytes,
+              width: 32,
+              height: 32,
+              fit: BoxFit.cover,
+              filterQuality: FilterQuality.high,
+              errorBuilder: (_, _, _) => fallback,
+            ),
+          );
+        }
+        return fallback;
+      }
       if (avatar.startsWith('http://') || avatar.startsWith('https://')) {
         return ClipOval(
           child: Image.network(
@@ -1033,6 +1198,93 @@ class _WindowControlButtonState extends State<_WindowControlButton> {
               ),
             ),
           ),
+        ),
+      ),
+    );
+  }
+}
+
+class _RemoteStatusDot extends StatefulWidget {
+  const _RemoteStatusDot({
+    required this.online,
+    required this.offlineColor,
+  });
+
+  final bool online;
+  final Color offlineColor;
+
+  @override
+  State<_RemoteStatusDot> createState() => _RemoteStatusDotState();
+}
+
+class _RemoteStatusDotState extends State<_RemoteStatusDot> {
+  Timer? _blinkTimer;
+  bool _bright = true;
+
+  @override
+  void initState() {
+    super.initState();
+    _syncTimer();
+  }
+
+  @override
+  void didUpdateWidget(covariant _RemoteStatusDot oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.online != widget.online) {
+      _syncTimer();
+    }
+  }
+
+  void _syncTimer() {
+    if (widget.online) {
+      _blinkTimer?.cancel();
+      _blinkTimer = null;
+      _bright = true;
+    } else {
+      _blinkTimer ??= Timer.periodic(
+        const Duration(milliseconds: 900),
+        (_) {
+          if (!mounted) return;
+          setState(() => _bright = !_bright);
+        },
+      );
+    }
+  }
+
+  @override
+  void dispose() {
+    _blinkTimer?.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (widget.online) {
+      return Container(
+        width: 7,
+        height: 7,
+        decoration: BoxDecoration(
+          color: const Color(0xFF10B981),
+          shape: BoxShape.circle,
+          boxShadow: [
+            BoxShadow(
+              color: const Color(0xFF10B981).withValues(alpha: 0.65),
+              blurRadius: 6,
+            ),
+          ],
+        ),
+      );
+    }
+    return AnimatedOpacity(
+      duration: const Duration(milliseconds: 520),
+      curve: Curves.easeInOut,
+      opacity: _bright ? 0.92 : 0.28,
+      child: Container(
+        width: 7,
+        height: 7,
+        decoration: BoxDecoration(
+          color: widget.offlineColor,
+          shape: BoxShape.circle,
         ),
       ),
     );

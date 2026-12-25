@@ -1,5 +1,5 @@
 use crate::cloud_auth::load_access_token;
-use crate::env_config::api_origin;
+use crate::env_config::{api_origin, supabase_anon_key, supabase_url};
 use crate::library_db::LibraryDb;
 use crate::livekit_auth::create_livekit_token;
 use crate::models::{TrackItem, TrackSource};
@@ -7,7 +7,20 @@ use crate::security::sign_client_attestation_with_secret;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::collections::HashSet;
+use std::sync::OnceLock;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
+
+fn shared_http_client() -> &'static reqwest::Client {
+    static CLIENT: OnceLock<reqwest::Client> = OnceLock::new();
+    CLIENT.get_or_init(|| {
+        reqwest::Client::builder()
+            .connect_timeout(Duration::from_secs(6))
+            .timeout(Duration::from_secs(10))
+            .pool_max_idle_per_host(8)
+            .build()
+            .unwrap_or_else(|_| reqwest::Client::new())
+    })
+}
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct LiveKitJoinInfoDto {
@@ -313,11 +326,104 @@ pub async fn sync_library_with_cloud() -> Result<CloudLibrarySyncDto, String> {
         }
     }
 
-    let pulled_albums = pull_val
-        .get("albums")
-        .and_then(|v| v.as_array())
-        .map(|a| a.len() as u32)
-        .unwrap_or(0);
+    let mut pulled_albums = 0u32;
+    if let Some(arr) = pull_val.get("albums").and_then(|v| v.as_array()) {
+        let db = LibraryDb::open_default()?;
+        let mut local_albums = db.album_list()?;
+        for alb_row in arr {
+            let title = alb_row
+                .get("title")
+                .or_else(|| alb_row.get("name"))
+                .and_then(|v| v.as_str())
+                .map(str::trim)
+                .unwrap_or("");
+            if title.is_empty() {
+                continue;
+            }
+            let cloud_id = alb_row
+                .get("id")
+                .and_then(|v| v.as_str())
+                .map(str::trim)
+                .unwrap_or("");
+            let title_lower = title.to_lowercase();
+            let target_id = if let Some(existing) = local_albums.iter().find(|a| {
+                (!cloud_id.is_empty() && a.id == cloud_id)
+                    || a.name.trim().to_lowercase() == title_lower
+            }) {
+                existing.id.clone()
+            } else {
+                match db.album_create(title) {
+                    Ok(created) => {
+                        let new_id = created.id.clone();
+                        local_albums.push(created);
+                        new_id
+                    }
+                    Err(_) => continue,
+                }
+            };
+            if let Some(cover) = alb_row
+                .get("cover_art")
+                .or_else(|| alb_row.get("cover_url"))
+                .and_then(|v| v.as_str())
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+            {
+                let _ = db.album_set_cover(&target_id, Some(cover.to_string()));
+            }
+            if let Some(tracks) = alb_row.get("tracks").and_then(|v| v.as_array()) {
+                for raw_track in tracks {
+                    let t_obj = raw_track.get("track_json").unwrap_or(raw_track);
+                    let Some(tid) = t_obj
+                        .get("id")
+                        .and_then(|v| v.as_str())
+                        .filter(|s| !s.is_empty())
+                    else {
+                        continue;
+                    };
+                    let item = TrackItem {
+                        id: tid.to_string(),
+                        title: t_obj
+                            .get("title")
+                            .and_then(|v| v.as_str())
+                            .unwrap_or("Unknown")
+                            .to_string(),
+                        artist: t_obj
+                            .get("artist")
+                            .and_then(|v| v.as_str())
+                            .unwrap_or("Unknown")
+                            .to_string(),
+                        album: t_obj
+                            .get("album")
+                            .and_then(|v| v.as_str())
+                            .unwrap_or(title)
+                            .to_string(),
+                        duration_secs: t_obj
+                            .get("duration_secs")
+                            .and_then(|v| v.as_u64())
+                            .unwrap_or(0),
+                        path_or_url: t_obj
+                            .get("path_or_url")
+                            .and_then(|v| v.as_str())
+                            .unwrap_or(tid)
+                            .to_string(),
+                        cover_art: t_obj
+                            .get("cover_art")
+                            .and_then(|v| v.as_str())
+                            .map(ToString::to_string),
+                        source: TrackSource::from_str_lossy(
+                            t_obj
+                                .get("source")
+                                .and_then(|v| v.as_str())
+                                .unwrap_or("youtube"),
+                        ),
+                        file_size_bytes: None,
+                    };
+                    let _ = db.album_add_track(&target_id, &item);
+                }
+            }
+            pulled_albums += 1;
+        }
+    }
 
     Ok(CloudLibrarySyncDto {
         pushed_favorites: fav_payload.len() as u32,
@@ -390,11 +496,7 @@ pub async fn submit_support_ticket(
 
 pub async fn fetch_admin_config_json() -> Result<String, String> {
     let endpoint = format!("{}/api/admin-config", api_origin());
-    let client = reqwest::Client::builder()
-        .timeout(Duration::from_secs(10))
-        .build()
-        .map_err(|e| e.to_string())?;
-    let res = attach_auth_and_attestation(client.get(&endpoint), "GET", "/api/admin-config")
+    let res = attach_auth_and_attestation(shared_http_client().get(&endpoint), "GET", "/api/admin-config")
         .send()
         .await
         .map_err(|e| format!("Lỗi tải admin-config: {e}"))?;
@@ -402,6 +504,88 @@ pub async fn fetch_admin_config_json() -> Result<String, String> {
     let text = res.text().await.unwrap_or_default();
     if !(200..300).contains(&status) {
         return Err(format!("admin-config HTTP {status}"));
+    }
+    Ok(text)
+}
+
+/// Sends an authenticated, HMAC-attested POST request to the Spytify Cloud API
+/// without exposing the DPAPI-protected `access_token` to the Dart VM.
+pub async fn cloud_signed_post(path: String, payload_json: String) -> Result<String, String> {
+    let clean_path = path.trim();
+    if !clean_path.starts_with("/api/")
+        || clean_path.contains("..")
+        || clean_path.chars().any(|c| c.is_whitespace())
+    {
+        return Err("Đường dẫn API không hợp lệ".to_string());
+    }
+    if load_access_token().is_none() {
+        return Err("Chưa đăng nhập phiên Cloud".to_string());
+    }
+    let endpoint = format!("{}{}", api_origin(), clean_path);
+    let mut res = {
+        let req = shared_http_client()
+            .post(&endpoint)
+            .header("Content-Type", "application/json")
+            .body(payload_json.clone());
+        attach_auth_and_attestation(req, "POST", clean_path)
+            .send()
+            .await
+            .map_err(|e| format!("Lỗi kết nối Cloud API: {e}"))?
+    };
+    if res.status().as_u16() == 401
+        && crate::cloud_auth::refresh_access_token_if_possible()
+            .await
+            .is_some()
+    {
+        let retry_req = shared_http_client()
+            .post(&endpoint)
+            .header("Content-Type", "application/json")
+            .body(payload_json);
+        res = attach_auth_and_attestation(retry_req, "POST", clean_path)
+            .send()
+            .await
+            .map_err(|e| format!("Lỗi kết nối Cloud API: {e}"))?;
+    }
+    let status = res.status().as_u16();
+    let text = res.text().await.unwrap_or_default();
+    if (200..300).contains(&status) {
+        return Ok(text);
+    }
+    let err_msg = serde_json::from_str::<Value>(&text)
+        .ok()
+        .and_then(|v| {
+            v.get("error")
+                .or_else(|| v.get("message"))
+                .and_then(|x| x.as_str())
+                .map(|s| s.to_string())
+        });
+    Ok(json!({
+        "_httpError": true,
+        "status": status,
+        "error": err_msg,
+    })
+    .to_string())
+}
+
+/// Fetches public `spytify_profiles` rows via the pooled Rust TLS client.
+pub async fn supabase_get_profiles(query: String) -> Result<String, String> {
+    let clean_query = query.trim();
+    if clean_query.chars().any(|c| c.is_whitespace()) {
+        return Err("Tham số truy vấn không hợp lệ".to_string());
+    }
+    let anon = supabase_anon_key();
+    let endpoint = format!("{}/rest/v1/spytify_profiles?{}", supabase_url(), clean_query);
+    let res = shared_http_client()
+        .get(&endpoint)
+        .header("apikey", &anon)
+        .bearer_auth(&anon)
+        .send()
+        .await
+        .map_err(|e| format!("Lỗi tải hồ sơ từ Supabase: {e}"))?;
+    let status = res.status().as_u16();
+    let text = res.text().await.unwrap_or_default();
+    if !(200..300).contains(&status) {
+        return Err(format!("Supabase profiles HTTP {status}"));
     }
     Ok(text)
 }

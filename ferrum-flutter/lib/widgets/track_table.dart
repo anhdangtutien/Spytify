@@ -1,12 +1,15 @@
+import 'dart:io';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:spytify_ferrum/src/rust/models.dart';
 import 'package:spytify_ferrum/theme/spytify_theme.dart';
+import 'package:spytify_ferrum/widgets/spy_icon.dart';
 
 String sourceBadgeText(TrackSource source, {String? album}) {
   return switch (source) {
-    TrackSource.youTube => 'YT',
+    TrackSource.youTube => 'YOUTUBE',
     TrackSource.audius => 'AUDIUS',
-    TrackSource.soundCloud => 'SC',
+    TrackSource.soundCloud => 'SOUNDCLOUD',
     TrackSource.local =>
       (album != null && album.isNotEmpty && album != 'LOCAL')
           ? album
@@ -18,10 +21,28 @@ String sourceBadgeText(TrackSource source, {String? album}) {
 IconData sourceBadgeIcon(TrackSource source) {
   return switch (source) {
     TrackSource.youTube => Icons.play_arrow_rounded,
-    TrackSource.audius => Icons.hexagon_outlined,
+    TrackSource.audius => Icons.change_history_rounded,
     TrackSource.soundCloud => Icons.cloud_outlined,
     TrackSource.local => Icons.album_outlined,
     TrackSource.catalog => Icons.verified_rounded,
+  };
+}
+
+Widget sourceBadgeIconWidget(
+  TrackSource source, {
+  required double size,
+  required Color color,
+}) {
+  return switch (source) {
+    TrackSource.youTube => SpyIcon('youtube', size: size, color: color),
+    TrackSource.audius => SpyIcon('audius', size: size, color: color),
+    TrackSource.soundCloud => SpyIcon('soundcloud', size: size, color: color),
+    TrackSource.local => Icon(Icons.album_outlined, size: size, color: color),
+    TrackSource.catalog => Icon(
+      Icons.verified_rounded,
+      size: size,
+      color: color,
+    ),
   };
 }
 
@@ -42,6 +63,19 @@ String formatTrackDuration(int totalSeconds) {
   return '$m:${s.toString().padLeft(2, '0')}';
 }
 
+final Map<String, bool> _localArtworkExistsCache = <String, bool>{};
+
+bool _cachedLocalFileExists(String path) {
+  final cached = _localArtworkExistsCache[path];
+  if (cached != null) return cached;
+  final exists = File(path).existsSync();
+  if (_localArtworkExistsCache.length > 512) {
+    _localArtworkExistsCache.clear();
+  }
+  _localArtworkExistsCache[path] = exists;
+  return exists;
+}
+
 Widget buildTrackArtwork({
   required String? url,
   required SpyPalette palette,
@@ -52,6 +86,9 @@ Widget buildTrackArtwork({
 }) {
   final hasUrl =
       url != null && (url.startsWith('http://') || url.startsWith('https://'));
+  final hasLocalFile =
+      !hasUrl && url != null && url.isNotEmpty && _cachedLocalFileExists(url);
+  final decodeSize = (size * 2).round().clamp(32, 512);
   final fallback = Container(
     width: size,
     height: size,
@@ -66,6 +103,22 @@ Widget buildTrackArtwork({
       color: active ? palette.accent : palette.textMuted,
     ),
   );
+  if (hasLocalFile) {
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(radius),
+      child: Image.file(
+        File(url),
+        width: size,
+        height: size,
+        cacheWidth: decodeSize,
+        cacheHeight: decodeSize,
+        fit: BoxFit.cover,
+        filterQuality: FilterQuality.medium,
+        isAntiAlias: true,
+        errorBuilder: (_, _, _) => fallback,
+      ),
+    );
+  }
   if (!hasUrl) return fallback;
   return ClipRRect(
     borderRadius: BorderRadius.circular(radius),
@@ -73,8 +126,10 @@ Widget buildTrackArtwork({
       url,
       width: size,
       height: size,
+      cacheWidth: decodeSize,
+      cacheHeight: decodeSize,
       fit: BoxFit.cover,
-      filterQuality: FilterQuality.high,
+      filterQuality: FilterQuality.medium,
       isAntiAlias: true,
       errorBuilder: (_, _, _) => fallback,
     ),
@@ -177,7 +232,7 @@ class SpyTrackTable extends StatelessWidget {
                   ),
                 ),
                 SizedBox(
-                  width: 104,
+                  width: 120,
                   child: Text(
                     'NGUỒN',
                     style: TextStyle(
@@ -309,16 +364,17 @@ class _TrackTableRowState extends State<_TrackTableRow> {
     final isFav = widget.isFav;
     final hovered = _hovered;
 
-    return MouseRegion(
-      cursor: SystemMouseCursors.click,
-      onEnter: (_) => setState(() => _hovered = true),
-      onExit: (_) => setState(() => _hovered = false),
-      child: GestureDetector(
-        behavior: HitTestBehavior.opaque,
-        onTap: widget.onPlay,
-        child: AnimatedContainer(
-          duration: const Duration(milliseconds: 130),
-          curve: Curves.easeOutCubic,
+    return RepaintBoundary(
+      child: MouseRegion(
+        cursor: SystemMouseCursors.click,
+        onEnter: (_) => setState(() => _hovered = true),
+        onExit: (_) => setState(() => _hovered = false),
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: widget.onPlay,
+          child: AnimatedContainer(
+            duration: const Duration(milliseconds: 90),
+            curve: Curves.easeOutCubic,
           margin: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
           padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
           decoration: BoxDecoration(
@@ -431,7 +487,7 @@ class _TrackTableRowState extends State<_TrackTableRow> {
                 ),
               ),
               SizedBox(
-                width: 104,
+                width: 120,
                 child: Align(
                   alignment: Alignment.centerLeft,
                   child: Container(
@@ -449,9 +505,9 @@ class _TrackTableRowState extends State<_TrackTableRow> {
                     child: Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        Icon(
-                          widget.badgeIcon,
-                          size: 12,
+                        sourceBadgeIconWidget(
+                          track.source,
+                          size: 11.5,
                           color: widget.badgeColor,
                         ),
                         const SizedBox(width: 4),
@@ -498,11 +554,9 @@ class _TrackTableRowState extends State<_TrackTableRow> {
                   width: 32,
                   child: IconButton(
                     tooltip: track.source == TrackSource.local
-                        ? 'Đã lưu Offline'
-                        : 'Tải Offline',
-                    onPressed: track.source == TrackSource.local
-                        ? null
-                        : widget.onDownloadOffline,
+                        ? 'Đã lưu Offline · Nhấn để tải lại / đổi độ phân giải MP4'
+                        : 'Tải xuống Offline (Chọn định dạng)',
+                    onPressed: widget.onDownloadOffline,
                     style: IconButton.styleFrom(
                       tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                       minimumSize: const Size(28, 28),
@@ -510,11 +564,11 @@ class _TrackTableRowState extends State<_TrackTableRow> {
                     ),
                     icon: Icon(
                       track.source == TrackSource.local
-                          ? Icons.check_rounded
-                          : Icons.download_rounded,
-                      size: 16.5,
+                          ? Icons.check_circle_rounded
+                          : Icons.file_download_outlined,
+                      size: track.source == TrackSource.local ? 16 : 17,
                       color: track.source == TrackSource.local
-                          ? palette.success
+                          ? const Color(0xFF10B981)
                           : (hovered
                                 ? palette.textSecondary
                                 : palette.textMuted),
@@ -564,18 +618,46 @@ class _TrackTableRowState extends State<_TrackTableRow> {
               ),
               SizedBox(
                 width: 52,
-                child: Text(
-                  formatTrackDuration(track.durationSecs.toInt()),
-                  textAlign: TextAlign.right,
-                  style: TextStyle(
-                    fontSize: 12,
-                    color: hovered ? palette.textSecondary : palette.textMuted,
-                  ),
-                ),
+                child: (track.source == TrackSource.youTube &&
+                        track.durationSecs == BigInt.zero)
+                    ? Align(
+                        alignment: Alignment.centerRight,
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 6,
+                            vertical: 2,
+                          ),
+                          decoration: BoxDecoration(
+                            color: const Color(0xFFDC2626),
+                            borderRadius: BorderRadius.circular(999),
+                          ),
+                          child: const Text(
+                            'LIVE',
+                            style: TextStyle(
+                              fontSize: 9.5,
+                              fontWeight: FontWeight.w800,
+                              letterSpacing: 0.4,
+                              color: Colors.white,
+                              height: 1.0,
+                            ),
+                          ),
+                        ),
+                      )
+                    : Text(
+                        formatTrackDuration(track.durationSecs.toInt()),
+                        textAlign: TextAlign.right,
+                        style: TextStyle(
+                          fontSize: 12,
+                          color: hovered
+                              ? palette.textSecondary
+                              : palette.textMuted,
+                        ),
+                      ),
               ),
             ],
           ),
         ),
+      ),
       ),
     );
   }

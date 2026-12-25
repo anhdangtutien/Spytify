@@ -17,6 +17,7 @@ pub mod playback_extras;
 pub mod playlist_import;
 pub mod r2_storage;
 pub mod remote_server;
+pub mod screen_capture;
 pub mod security;
 pub mod settings_store;
 pub mod sources;

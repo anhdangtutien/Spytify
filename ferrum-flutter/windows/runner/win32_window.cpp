@@ -289,4 +289,14 @@ void Win32Window::UpdateTheme(HWND const window) {
     DwmSetWindowAttribute(window, DWMWA_USE_IMMERSIVE_DARK_MODE,
                           &enable_dark_mode, sizeof(enable_dark_mode));
   }
+
+  // Match Spytify Main's crisp rounded frameless shell & hairline border on Win11.
+  DWORD corner_pref = 2;  // DWMWCP_ROUND
+  DwmSetWindowAttribute(window, 33 /*DWMWA_WINDOW_CORNER_PREFERENCE*/,
+                        &corner_pref, sizeof(corner_pref));
+  COLORREF border_color = RGB(0x2A, 0x2A, 0x32);
+  DwmSetWindowAttribute(window, 34 /*DWMWA_BORDER_COLOR*/,
+                        &border_color, sizeof(border_color));
+  MARGINS margins = {1, 1, 1, 1};
+  DwmExtendFrameIntoClientArea(window, &margins);
 }

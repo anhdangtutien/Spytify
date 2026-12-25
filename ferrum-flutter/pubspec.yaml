@@ -62,6 +62,7 @@ flutter:
   assets:
     - assets/ref/
     - assets/icons/
+    - assets/sounds/
 
   fonts:
     - family: Montserrat

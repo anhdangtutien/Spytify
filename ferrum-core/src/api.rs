@@ -1,7 +1,7 @@
 use crate::audio_engine::{self, PlaybackSnapshot};
 use crate::backend_api::{self, CloudLibrarySyncDto, LiveKitJoinInfoDto};
 use crate::catalog::{self, CatalogOverviewDto};
-use crate::cloud_auth::{self, AuthSessionDto};
+use crate::cloud_auth::{self, AccountLookupDto, AuthSessionDto};
 use crate::discord_rpc;
 use crate::library_db::{self, AlbumSummary, LibraryDb};
 use crate::livekit_auth;
@@ -13,6 +13,7 @@ use crate::playback_extras::{self, EqPresetDto, RecapSummaryDto};
 use crate::playlist_import::{self, ExternalPlaylistResult};
 use crate::r2_storage::{self, R2UploadResultDto};
 use crate::remote_server::{self, RemoteServerInfoDto};
+use crate::screen_capture::{self, ScreenShareSourceDto};
 use crate::security;
 use crate::settings_store::{self, AppSettingsDto};
 use crate::sources;
@@ -104,7 +105,6 @@ pub fn audio_play_local(path: String, title: String, artist: String) -> Result<(
 }
 
 pub fn audio_play_track(track: TrackItem) -> Result<(), String> {
-    let _ = LibraryDb::open_default().and_then(|db| db.record_history(&track));
     audio_engine::global_audio().play_track(track)
 }
 
@@ -112,9 +112,6 @@ pub fn audio_set_queue_and_play(
     tracks: Vec<TrackItem>,
     start_index: u32,
 ) -> Result<PlaybackSnapshot, String> {
-    if let Some(track) = tracks.get(start_index as usize) {
-        let _ = LibraryDb::open_default().and_then(|db| db.record_history(track));
-    }
     audio_engine::global_audio().set_queue_and_play(tracks, start_index as usize)
 }
 
@@ -307,8 +304,12 @@ pub fn auth_restore_session() -> AuthSessionDto {
     cloud_auth::restore_session()
 }
 
-pub async fn auth_sign_in(email: String, password: String) -> Result<AuthSessionDto, String> {
-    cloud_auth::sign_in_password(&email, &password).await
+pub async fn auth_sign_in(
+    email: String,
+    password: String,
+    totp_code: Option<String>,
+) -> Result<AuthSessionDto, String> {
+    cloud_auth::sign_in_password(&email, &password, totp_code.as_deref()).await
 }
 
 pub async fn auth_sign_up(
@@ -393,6 +394,9 @@ pub async fn spyjam_send_message(
     reply_preview: Option<String>,
     shared_album_title: Option<String>,
     shared_album_count: u32,
+    image_url: Option<String>,
+    file_name: Option<String>,
+    file_url: Option<String>,
 ) -> Result<SpyJamMessageDto, String> {
     spyjam::send_spyjam_message(
         &channel_id,
@@ -401,6 +405,9 @@ pub async fn spyjam_send_message(
         reply_preview.as_deref(),
         shared_album_title.as_deref(),
         shared_album_count,
+        image_url.as_deref(),
+        file_name.as_deref(),
+        file_url.as_deref(),
     )
     .await
 }
@@ -460,6 +467,38 @@ pub async fn auth_send_otp(email: String, create_user: bool) -> Result<(), Strin
     cloud_auth::send_otp_email(&email, create_user).await
 }
 
+pub async fn auth_lookup_account(identifier: String) -> Result<AccountLookupDto, String> {
+    cloud_auth::lookup_account(&identifier).await
+}
+
+pub async fn auth_reset_password_with_otp(
+    email: String,
+    otp_code: String,
+    new_password: String,
+    user_id: Option<String>,
+) -> Result<(), String> {
+    cloud_auth::reset_password_with_otp(&email, &otp_code, &new_password, user_id.as_deref()).await
+}
+
+pub async fn auth_reset_password_with_2fa(
+    user_id: String,
+    totp_code: String,
+    new_password: String,
+) -> Result<(), String> {
+    cloud_auth::reset_password_with_2fa(&user_id, &totp_code, &new_password).await
+}
+
+pub async fn auth_change_password(
+    current_password: String,
+    new_password: String,
+) -> Result<(), String> {
+    cloud_auth::change_password_cloud(&current_password, &new_password).await
+}
+
+pub async fn auth_logout_all_devices() -> Result<(), String> {
+    cloud_auth::logout_all_devices_cloud().await
+}
+
 pub async fn livekit_fetch_room_token(
     room_name: String,
     server_id: Option<String>,
@@ -483,4 +522,23 @@ pub async fn support_submit_ticket(
 
 pub async fn admin_fetch_config_json() -> Result<String, String> {
     backend_api::fetch_admin_config_json().await
+}
+
+pub async fn cloud_signed_post(path: String, payload_json: String) -> Result<String, String> {
+    backend_api::cloud_signed_post(path, payload_json).await
+}
+
+pub async fn supabase_get_profiles(query: String) -> Result<String, String> {
+    backend_api::supabase_get_profiles(query).await
+}
+
+pub fn list_screen_share_sources() -> Vec<ScreenShareSourceDto> {
+    screen_capture::list_screen_share_sources()
+}
+
+pub fn capture_screen_frame(
+    max_width: u32,
+    source_id: Option<String>,
+) -> Result<Vec<u8>, String> {
+    screen_capture::capture_screen_frame(max_width, source_id)
 }

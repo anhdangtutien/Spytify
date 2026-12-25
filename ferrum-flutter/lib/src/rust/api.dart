@@ -18,6 +18,7 @@ import 'playback_extras.dart';
 import 'playlist_import.dart';
 import 'r2_storage.dart';
 import 'remote_server.dart';
+import 'screen_capture.dart';
 import 'settings_store.dart';
 import 'spyjam.dart';
 import 'updater.dart';
@@ -273,7 +274,12 @@ Future<AuthSessionDto> authRestoreSession() =>
 Future<AuthSessionDto> authSignIn({
   required String email,
   required String password,
-}) => RustLib.instance.api.crateApiAuthSignIn(email: email, password: password);
+  String? totpCode,
+}) => RustLib.instance.api.crateApiAuthSignIn(
+  email: email,
+  password: password,
+  totpCode: totpCode,
+);
 
 Future<AuthSessionDto> authSignUp({
   required String email,
@@ -350,6 +356,9 @@ Future<SpyJamMessageDto> spyjamSendMessage({
   String? replyPreview,
   String? sharedAlbumTitle,
   required int sharedAlbumCount,
+  String? imageUrl,
+  String? fileName,
+  String? fileUrl,
 }) => RustLib.instance.api.crateApiSpyjamSendMessage(
   channelId: channelId,
   body: body,
@@ -357,6 +366,9 @@ Future<SpyJamMessageDto> spyjamSendMessage({
   replyPreview: replyPreview,
   sharedAlbumTitle: sharedAlbumTitle,
   sharedAlbumCount: sharedAlbumCount,
+  imageUrl: imageUrl,
+  fileName: fileName,
+  fileUrl: fileUrl,
 );
 
 Future<LyricsDataDto> fetchTrackLyrics({
@@ -411,6 +423,42 @@ Future<void> authSendOtp({required String email, required bool createUser}) =>
       createUser: createUser,
     );
 
+Future<AccountLookupDto> authLookupAccount({required String identifier}) =>
+    RustLib.instance.api.crateApiAuthLookupAccount(identifier: identifier);
+
+Future<void> authResetPasswordWithOtp({
+  required String email,
+  required String otpCode,
+  required String newPassword,
+  String? userId,
+}) => RustLib.instance.api.crateApiAuthResetPasswordWithOtp(
+  email: email,
+  otpCode: otpCode,
+  newPassword: newPassword,
+  userId: userId,
+);
+
+Future<void> authResetPasswordWith2Fa({
+  required String userId,
+  required String totpCode,
+  required String newPassword,
+}) => RustLib.instance.api.crateApiAuthResetPasswordWith2Fa(
+  userId: userId,
+  totpCode: totpCode,
+  newPassword: newPassword,
+);
+
+Future<void> authChangePassword({
+  required String currentPassword,
+  required String newPassword,
+}) => RustLib.instance.api.crateApiAuthChangePassword(
+  currentPassword: currentPassword,
+  newPassword: newPassword,
+);
+
+Future<void> authLogoutAllDevices() =>
+    RustLib.instance.api.crateApiAuthLogoutAllDevices();
+
 Future<LiveKitJoinInfoDto> livekitFetchRoomToken({
   required String roomName,
   String? serverId,
@@ -438,6 +486,28 @@ Future<String> supportSubmitTicket({
 
 Future<String> adminFetchConfigJson() =>
     RustLib.instance.api.crateApiAdminFetchConfigJson();
+
+Future<String> cloudSignedPost({
+  required String path,
+  required String payloadJson,
+}) => RustLib.instance.api.crateApiCloudSignedPost(
+  path: path,
+  payloadJson: payloadJson,
+);
+
+Future<String> supabaseGetProfiles({required String query}) =>
+    RustLib.instance.api.crateApiSupabaseGetProfiles(query: query);
+
+Future<List<ScreenShareSourceDto>> listScreenShareSources() =>
+    RustLib.instance.api.crateApiListScreenShareSources();
+
+Future<Uint8List> captureScreenFrame({
+  required int maxWidth,
+  String? sourceId,
+}) => RustLib.instance.api.crateApiCaptureScreenFrame(
+  maxWidth: maxWidth,
+  sourceId: sourceId,
+);
 
 class ClientAttestation {
   final String timestamp;

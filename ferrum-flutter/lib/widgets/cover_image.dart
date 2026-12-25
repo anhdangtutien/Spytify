@@ -4,6 +4,7 @@ import 'dart:ui' as ui;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:spytify_ferrum/services/media_decode_cache.dart';
 
 /// Measures baked-in dark bars around square cover art and returns a zoom
 /// factor so the artwork can be cropped tightly, mirroring the official
@@ -42,18 +43,17 @@ class SpyCoverAutoZoom {
   static Future<Uint8List?> _bytesFor({String? assetPath, String? url}) async {
     if (url != null &&
         (url.startsWith('http://') || url.startsWith('https://'))) {
-      final client = HttpClient()
-        ..connectionTimeout = const Duration(seconds: 6);
       try {
-        final request = await client.getUrl(Uri.parse(url));
+        final request = await MediaDecodeCache.sharedHttpClient.getUrl(
+          Uri.parse(url),
+        );
         final response = await request.close();
         if (response.statusCode < 200 || response.statusCode >= 300) {
           return null;
         }
-        final bytes = await consolidateHttpClientResponseBytes(response);
-        return bytes;
-      } finally {
-        client.close(force: true);
+        return await consolidateHttpClientResponseBytes(response);
+      } catch (_) {
+        return null;
       }
     }
     if (assetPath != null && assetPath.isNotEmpty) {
@@ -208,14 +208,34 @@ class SpyCoverImage extends StatefulWidget {
 class _SpyCoverImageState extends State<SpyCoverImage> {
   double _scale = 1;
 
+  void _onFileResolved() {
+    if (mounted) setState(() {});
+  }
+
+  bool _fileExists(String path) {
+    return MediaDecodeCache.fileExistsCached(
+          path,
+          onResolved: _onFileResolved,
+        ) ??
+        false;
+  }
+
   String? get _key {
     final file = widget.filePath;
-    if (file != null && file.isNotEmpty && File(file).existsSync()) {
+    if (file != null && file.isNotEmpty && _fileExists(file)) {
       return file;
     }
     final url = widget.url;
     if (url != null && url.isNotEmpty) return url;
     return widget.assetPath;
+  }
+
+  bool _isLocalFileUrl(String? value) {
+    if (value == null || value.isEmpty) return false;
+    if (value.startsWith('http://') || value.startsWith('https://')) {
+      return false;
+    }
+    return _fileExists(value);
   }
 
   @override
@@ -230,7 +250,7 @@ class _SpyCoverImageState extends State<SpyCoverImage> {
     String? oldKey;
     if (oldWidget.filePath != null &&
         oldWidget.filePath!.isNotEmpty &&
-        File(oldWidget.filePath!).existsSync()) {
+        _fileExists(oldWidget.filePath!)) {
       oldKey = oldWidget.filePath;
     } else if (oldWidget.url != null && oldWidget.url!.isNotEmpty) {
       oldKey = oldWidget.url;
@@ -248,7 +268,11 @@ class _SpyCoverImageState extends State<SpyCoverImage> {
     if (key == null || key.isEmpty) return;
     if (widget.filePath != null &&
         widget.filePath!.isNotEmpty &&
-        File(widget.filePath!).existsSync()) {
+        _fileExists(widget.filePath!)) {
+      if (_scale != 1) setState(() => _scale = 1);
+      return;
+    }
+    if (_isLocalFileUrl(widget.url)) {
       if (_scale != 1) setState(() => _scale = 1);
       return;
     }
@@ -268,14 +292,24 @@ class _SpyCoverImageState extends State<SpyCoverImage> {
     final url = widget.url;
     final filePath = widget.filePath;
     final hasFile =
-        filePath != null && filePath.isNotEmpty && File(filePath).existsSync();
+        filePath != null && filePath.isNotEmpty && _fileExists(filePath);
     final hasUrl =
         url != null &&
         (url.startsWith('http://') || url.startsWith('https://'));
+    final hasLocalUrl = !hasFile && _isLocalFileUrl(url);
     Widget? image;
     if (hasFile) {
       image = Image.file(
         File(filePath),
+        fit: widget.fit,
+        alignment: widget.alignment,
+        filterQuality: FilterQuality.high,
+        isAntiAlias: true,
+        errorBuilder: (_, _, _) => fallback,
+      );
+    } else if (hasLocalUrl) {
+      image = Image.file(
+        File(url!),
         fit: widget.fit,
         alignment: widget.alignment,
         filterQuality: FilterQuality.high,

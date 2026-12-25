@@ -9,6 +9,7 @@ import 'package:spytify_ferrum/theme/ref_art.dart';
 import 'package:spytify_ferrum/theme/spytify_theme.dart';
 import 'package:spytify_ferrum/widgets/cover_image.dart';
 import 'package:spytify_ferrum/widgets/download_options_modal.dart';
+import 'package:spytify_ferrum/widgets/hover_impact.dart';
 import 'package:spytify_ferrum/widgets/spy_icon.dart';
 import 'package:spytify_ferrum/widgets/track_table.dart';
 
@@ -233,11 +234,11 @@ class _LibrarySourceScreenState extends State<LibrarySourceScreen> {
   };
 
   String _badge(TrackSource s) => switch (s) {
-    TrackSource.youTube => 'YT',
-    TrackSource.soundCloud => 'SC',
-    TrackSource.audius => 'AUDIUS',
+    TrackSource.youTube => 'YouTube',
+    TrackSource.soundCloud => 'SoundCloud',
+    TrackSource.audius => 'Audius',
     TrackSource.local => 'LOSSLESS',
-    TrackSource.catalog => 'SPY',
+    TrackSource.catalog => 'SPYTIFY',
   };
 
   String _assetFor(TrackItem t) =>
@@ -486,7 +487,7 @@ class _LibrarySourceScreenState extends State<LibrarySourceScreen> {
         c.authSession.authenticated &&
             c.authSession.displayName.trim().isNotEmpty
         ? c.authSession.displayName.trim()
-        : 'Minh Anh';
+        : 'Khách';
     final isLocal = widget.kind == 'local';
     final isSearchSource =
         widget.kind == 'youtube' ||
@@ -628,80 +629,101 @@ class _LibrarySourceScreenState extends State<LibrarySourceScreen> {
                 padding: const EdgeInsets.fromLTRB(28, 0, 28, 14),
                 child: Row(
                   children: [
-                    InkWell(
-                      onTap: all.isEmpty
-                          ? null
-                          : () => c.playTrack(all.first, queue: all),
-                      customBorder: const CircleBorder(),
-                      child: Container(
-                        width: 48,
-                        height: 48,
-                        decoration: BoxDecoration(
-                          color: all.isEmpty
-                              ? p.accent.withValues(alpha: 0.28)
-                              : p.accent,
-                          shape: BoxShape.circle,
-                        ),
-                        alignment: Alignment.center,
-                        child: SpyIcon(
-                          'play',
-                          size: 18,
-                          color: all.isEmpty ? p.textSecondary : p.onAccent,
+                    SpyHoverImpact(
+                      scale: 1.08,
+                      glowColor: all.isEmpty ? null : p.accent,
+                      glowAlpha: 0.42,
+                      glowBlur: 18,
+                      circle: true,
+                      child: InkWell(
+                        onTap: all.isEmpty
+                            ? null
+                            : () => c.playTrack(all.first, queue: all),
+                        customBorder: const CircleBorder(),
+                        child: Container(
+                          width: 48,
+                          height: 48,
+                          decoration: BoxDecoration(
+                            color: all.isEmpty
+                                ? p.accent.withValues(alpha: 0.28)
+                                : p.accent,
+                            shape: BoxShape.circle,
+                          ),
+                          alignment: Alignment.center,
+                          child: SpyIcon(
+                            'play',
+                            size: 18,
+                            color: all.isEmpty ? p.textSecondary : p.onAccent,
+                          ),
                         ),
                       ),
                     ),
                     const SizedBox(width: 14),
-                    InkWell(
-                      onTap: all.isEmpty ? null : () => _playShuffled(c, all),
-                      borderRadius: BorderRadius.circular(8),
-                      child: Padding(
-                        padding: const EdgeInsets.all(6),
-                        child: SpyIcon(
-                          'shuffle',
-                          size: 18,
-                          color: all.isEmpty ? p.textMuted : p.textSecondary,
+                    SpyHoverImpact(
+                      scale: 1.12,
+                      glowColor: all.isEmpty ? null : p.accent,
+                      glowAlpha: 0.26,
+                      glowBlur: 12,
+                      circle: true,
+                      child: InkWell(
+                        onTap: all.isEmpty ? null : () => _playShuffled(c, all),
+                        borderRadius: BorderRadius.circular(8),
+                        child: Padding(
+                          padding: const EdgeInsets.all(6),
+                          child: SpyIcon(
+                            'shuffle',
+                            size: 18,
+                            color: all.isEmpty ? p.textMuted : p.textSecondary,
+                          ),
                         ),
                       ),
                     ),
                     const SizedBox(width: 10),
                     if (isSearchSource)
-                      InkWell(
-                        onTap: () => c.setSection(NavSection.search),
+                      SpyHoverImpact(
+                        scale: 1.05,
+                        glowColor: p.accent,
+                        glowAlpha: 0.24,
+                        glowBlur: 12,
                         borderRadius: BorderRadius.circular(999),
-                        child: Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 14,
-                            vertical: 8,
-                          ),
-                          decoration: BoxDecoration(
-                            color: p.surfaceElevated.withValues(alpha: 0.5),
-                            borderRadius: BorderRadius.circular(999),
-                            border: Border.all(color: p.border),
-                          ),
-                          child: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              SpyIcon(
-                                'search',
-                                size: 13,
-                                color: p.textSecondary,
-                              ),
-                              const SizedBox(width: 6),
-                              Text(
-                                'Tìm bài hát',
-                                style: TextStyle(
-                                  fontSize: 12,
-                                  fontWeight: FontWeight.w600,
-                                  color: p.textPrimary,
+                        child: InkWell(
+                          onTap: () => c.setSection(NavSection.search),
+                          borderRadius: BorderRadius.circular(999),
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 14,
+                              vertical: 8,
+                            ),
+                            decoration: BoxDecoration(
+                              color: p.surfaceElevated.withValues(alpha: 0.5),
+                              borderRadius: BorderRadius.circular(999),
+                              border: Border.all(color: p.border),
+                            ),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                SpyIcon(
+                                  'search',
+                                  size: 13,
+                                  color: p.textSecondary,
                                 ),
-                              ),
-                              const SizedBox(width: 4),
-                              Icon(
-                                Icons.north_east_rounded,
-                                size: 12,
-                                color: p.textMuted,
-                              ),
-                            ],
+                                const SizedBox(width: 6),
+                                Text(
+                                  'Tìm bài hát',
+                                  style: TextStyle(
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.w600,
+                                    color: p.textPrimary,
+                                  ),
+                                ),
+                                const SizedBox(width: 4),
+                                Icon(
+                                  Icons.north_east_rounded,
+                                  size: 12,
+                                  color: p.textMuted,
+                                ),
+                              ],
+                            ),
                           ),
                         ),
                       ),
@@ -732,52 +754,71 @@ class _LibrarySourceScreenState extends State<LibrarySourceScreen> {
                       ),
                     ],
                     const Spacer(),
-                    if (!isLocal)
-                      SizedBox(
-                        width: 220,
-                        height: 34,
-                        child: TextField(
-                          controller: _searchCtrl,
-                          onChanged: (v) => setState(() => _query = v),
-                          style: TextStyle(fontSize: 12, color: p.textPrimary),
-                          decoration: InputDecoration(
-                            hintText: 'Tìm trong danh sách...',
-                            hintStyle: TextStyle(
-                              fontSize: 12,
+                    SizedBox(
+                      width: 230,
+                      height: 34,
+                      child: TextField(
+                        controller: _searchCtrl,
+                        onChanged: (v) => setState(() => _query = v),
+                        style: TextStyle(fontSize: 12, color: p.textPrimary),
+                        decoration: InputDecoration(
+                          hintText: isLocal
+                              ? 'Tìm bài hát, nghệ sĩ...'
+                              : 'Tìm trong danh sách...',
+                          hintStyle: TextStyle(
+                            fontSize: 12,
+                            color: p.textMuted,
+                          ),
+                          prefixIcon: Padding(
+                            padding: const EdgeInsets.all(9),
+                            child: SpyIcon(
+                              'search',
+                              size: 13,
                               color: p.textMuted,
                             ),
-                            prefixIcon: Padding(
-                              padding: const EdgeInsets.all(9),
-                              child: SpyIcon(
-                                'search',
-                                size: 13,
-                                color: p.textMuted,
-                              ),
-                            ),
-                            prefixIconConstraints: const BoxConstraints(
-                              minWidth: 30,
-                              minHeight: 30,
-                            ),
-                            filled: true,
-                            fillColor: p.surface,
-                            contentPadding: const EdgeInsets.symmetric(
-                              vertical: 8,
-                            ),
-                            border: OutlineInputBorder(
-                              borderRadius: BorderRadius.circular(999),
-                              borderSide: BorderSide(color: p.border),
-                            ),
-                            enabledBorder: OutlineInputBorder(
-                              borderRadius: BorderRadius.circular(999),
-                              borderSide: BorderSide(color: p.border),
-                            ),
-                            focusedBorder: OutlineInputBorder(
-                              borderRadius: BorderRadius.circular(999),
-                              borderSide: BorderSide(color: p.accent),
-                            ),
+                          ),
+                          prefixIconConstraints: const BoxConstraints(
+                            minWidth: 30,
+                            minHeight: 30,
+                          ),
+                          suffixIcon: _query.isNotEmpty
+                              ? IconButton(
+                                  onPressed: () {
+                                    _searchCtrl.clear();
+                                    setState(() => _query = '');
+                                  },
+                                  padding: EdgeInsets.zero,
+                                  icon: Icon(
+                                    Icons.close_rounded,
+                                    size: 14,
+                                    color: p.textMuted,
+                                  ),
+                                )
+                              : null,
+                          suffixIconConstraints: const BoxConstraints(
+                            minWidth: 28,
+                            minHeight: 28,
+                          ),
+                          filled: true,
+                          fillColor: p.surface,
+                          contentPadding: const EdgeInsets.symmetric(
+                            vertical: 8,
+                          ),
+                          border: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(999),
+                            borderSide: BorderSide(color: p.border),
+                          ),
+                          enabledBorder: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(999),
+                            borderSide: BorderSide(color: p.border),
+                          ),
+                          focusedBorder: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(999),
+                            borderSide: BorderSide(color: p.accent),
                           ),
                         ),
                       ),
+                    ),
                   ],
                 ),
               ),
@@ -796,38 +837,45 @@ class _LibrarySourceScreenState extends State<LibrarySourceScreen> {
                         'soundcloud' => const Color(0xFFFF9F43),
                         _ => const Color(0xFFB86BFF),
                       };
-                      return InkWell(
-                        onTap: () {
-                          c.search(label);
-                          c.setSection(NavSection.search);
-                        },
+                      return SpyHoverImpact(
+                        scale: 1.05,
+                        glowColor: accent,
+                        glowAlpha: 0.28,
+                        glowBlur: 12,
                         borderRadius: BorderRadius.circular(999),
-                        child: Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 10,
-                            vertical: 5,
-                          ),
-                          decoration: BoxDecoration(
-                            color: p.surface.withValues(alpha: 0.5),
-                            borderRadius: BorderRadius.circular(999),
-                            border: Border.all(
-                              color: accent.withValues(alpha: 0.45),
+                        child: InkWell(
+                          onTap: () {
+                            c.search(label);
+                            c.setSection(NavSection.search);
+                          },
+                          borderRadius: BorderRadius.circular(999),
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 10,
+                              vertical: 5,
                             ),
-                          ),
-                          child: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              SpyIcon(widget.kind, size: 12, color: accent),
-                              const SizedBox(width: 6),
-                              Text(
-                                label,
-                                style: TextStyle(
-                                  fontSize: 11,
-                                  fontWeight: FontWeight.w500,
-                                  color: p.textSecondary,
-                                ),
+                            decoration: BoxDecoration(
+                              color: p.surface.withValues(alpha: 0.5),
+                              borderRadius: BorderRadius.circular(999),
+                              border: Border.all(
+                                color: accent.withValues(alpha: 0.45),
                               ),
-                            ],
+                            ),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                SpyIcon(widget.kind, size: 12, color: accent),
+                                const SizedBox(width: 6),
+                                Text(
+                                  label,
+                                  style: TextStyle(
+                                    fontSize: 11,
+                                    fontWeight: FontWeight.w500,
+                                    color: p.textSecondary,
+                                  ),
+                                ),
+                              ],
+                            ),
                           ),
                         ),
                       );
@@ -880,30 +928,37 @@ class _LocalAction extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return InkWell(
-      onTap: onTap,
+    return SpyHoverImpact(
+      scale: 1.05,
+      glowColor: palette.accent,
+      glowAlpha: 0.24,
+      glowBlur: 12,
       borderRadius: BorderRadius.circular(999),
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
-        decoration: BoxDecoration(
-          color: palette.surface.withValues(alpha: 0.5),
-          borderRadius: BorderRadius.circular(999),
-          border: Border.all(color: palette.border),
-        ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            SpyIcon(icon, size: 13, color: palette.textSecondary),
-            const SizedBox(width: 6),
-            Text(
-              label,
-              style: TextStyle(
-                fontSize: 11.5,
-                fontWeight: FontWeight.w600,
-                color: palette.textPrimary,
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(999),
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+          decoration: BoxDecoration(
+            color: palette.surface.withValues(alpha: 0.5),
+            borderRadius: BorderRadius.circular(999),
+            border: Border.all(color: palette.border),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              SpyIcon(icon, size: 13, color: palette.textSecondary),
+              const SizedBox(width: 6),
+              Text(
+                label,
+                style: TextStyle(
+                  fontSize: 11.5,
+                  fontWeight: FontWeight.w600,
+                  color: palette.textPrimary,
+                ),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     );
@@ -1024,7 +1079,7 @@ class _LibraryTable extends StatelessWidget {
               const SizedBox(width: 12),
               headerCell('TIÊU ĐỀ', flex: 1),
               headerCell('NGHỆ SĨ / ALBUM', width: 190),
-              headerCell('NGUỒN', width: 112),
+              headerCell('NGUỒN', width: 124),
               const SizedBox(width: 84),
               const SizedBox(
                 width: 44,
@@ -1085,14 +1140,24 @@ class _LibraryRow extends StatelessWidget {
     final isFav = c.favoriteIds.contains(track.id);
     final accent = sourceAccent(track.source, p);
     final isPlaying = c.snapshot.trackId == track.id;
-    return InkWell(
-      onTap: () => c.playTrack(track, queue: queue),
-      child: Container(
-        height: 46,
-        color: isPlaying
-            ? p.accent.withValues(alpha: 0.08)
-            : Colors.transparent,
-        child: Row(
+    return SpyHoverImpact(
+      scale: 1.005,
+      glowColor: p.accent,
+      glowAlpha: 0.08,
+      glowBlur: 10,
+      borderRadius: BorderRadius.circular(8),
+      child: InkWell(
+        onTap: () => c.playTrack(track, queue: queue),
+        borderRadius: BorderRadius.circular(8),
+        child: Container(
+          height: 46,
+          decoration: BoxDecoration(
+            color: isPlaying
+                ? p.accent.withValues(alpha: 0.08)
+                : Colors.transparent,
+            borderRadius: BorderRadius.circular(8),
+          ),
+          child: Row(
           children: [
             SizedBox(
               width: 24,
@@ -1146,7 +1211,7 @@ class _LibraryRow extends StatelessWidget {
               ),
             ),
             SizedBox(
-              width: 112,
+              width: 124,
               child: Align(
                 alignment: Alignment.centerLeft,
                 child: Container(
@@ -1191,19 +1256,17 @@ class _LibraryRow extends StatelessWidget {
               height: 28,
               child: IconButton(
                 tooltip: track.source == TrackSource.local
-                    ? 'Đã lưu Offline'
+                    ? 'Đã lưu Offline · Nhấn để tải lại / đổi độ phân giải MP4'
                     : 'Tải xuống Offline',
                 padding: EdgeInsets.zero,
-                onPressed: track.source == TrackSource.local
-                    ? null
-                    : () => showDownloadOptionsModal(context, c, track),
+                onPressed: () => showDownloadOptionsModal(context, c, track),
                 icon: Icon(
                   track.source == TrackSource.local
-                      ? Icons.check_rounded
-                      : Icons.download_rounded,
-                  size: 15,
+                      ? Icons.check_circle_rounded
+                      : Icons.file_download_outlined,
+                  size: track.source == TrackSource.local ? 15 : 16,
                   color: track.source == TrackSource.local
-                      ? p.success
+                      ? const Color(0xFF10B981)
                       : p.textMuted,
                 ),
               ),
@@ -1249,6 +1312,7 @@ class _LibraryRow extends StatelessWidget {
           ],
         ),
       ),
+    ),
     );
   }
 }

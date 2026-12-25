@@ -28,7 +28,7 @@ class _RecapDialog extends StatelessWidget {
         final r = controller.recap;
 
         return Dialog(
-          backgroundColor: p.surface,
+          backgroundColor: p.dialogSurface,
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(16),
             side: BorderSide(color: p.border),

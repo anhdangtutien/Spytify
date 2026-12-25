@@ -40,6 +40,15 @@ class _VisualizerStripState extends State<VisualizerStrip>
   double _maxBarMotion = 0.0;
   int _paintVersion = 0;
 
+  String _lastTrackId = '';
+  String _lastTitle = '';
+  String _lastArtist = '';
+  bool _lastIsPlaying = false;
+  int _lastQueueLen = 0;
+  int _lastQueueIndex = 0;
+  String _lastStyle = '';
+  bool _lastLowPower = false;
+
   @override
   void initState() {
     super.initState();
@@ -54,6 +63,16 @@ class _VisualizerStripState extends State<VisualizerStrip>
       _normXs[i] = normX;
       _edges[i] = math.sin(normX * math.pi);
     }
+    final snap = widget.controller.snapshot;
+    _lastTrackId = snap.trackId;
+    _lastTitle = snap.title;
+    _lastArtist = snap.artist;
+    _lastIsPlaying = snap.isPlaying;
+    _lastQueueLen = snap.queueLen;
+    _lastQueueIndex = snap.queueIndex;
+    _lastStyle = widget.controller.visualizerStyle;
+    _lastLowPower = widget.controller.profile.lowPowerEffects;
+
     _ticker = createTicker(_onTick);
     widget.controller.addListener(_onControllerUpdate);
     _stepSimulation(0.016);
@@ -70,15 +89,41 @@ class _VisualizerStripState extends State<VisualizerStrip>
   void _onControllerUpdate() {
     if (!mounted) return;
     _syncTicker();
+    final c = widget.controller;
+    final snap = c.snapshot;
+    final lowPower = c.profile.lowPowerEffects;
+    if (snap.trackId != _lastTrackId ||
+        snap.title != _lastTitle ||
+        snap.artist != _lastArtist ||
+        snap.isPlaying != _lastIsPlaying ||
+        snap.queueLen != _lastQueueLen ||
+        snap.queueIndex != _lastQueueIndex ||
+        c.visualizerStyle != _lastStyle ||
+        lowPower != _lastLowPower) {
+      _lastTrackId = snap.trackId;
+      _lastTitle = snap.title;
+      _lastArtist = snap.artist;
+      _lastIsPlaying = snap.isPlaying;
+      _lastQueueLen = snap.queueLen;
+      _lastQueueIndex = snap.queueIndex;
+      _lastStyle = c.visualizerStyle;
+      _lastLowPower = lowPower;
+      setState(() {});
+    }
   }
 
   bool get _isActivePlaying =>
       widget.controller.snapshot.isPlaying && widget.controller.isAppVisible;
 
+  bool get _isLowPower => widget.controller.profile.lowPowerEffects;
+
   bool get _shouldAnimate =>
       widget.controller.rustReady &&
       widget.controller.isAppVisible &&
-      (_isActivePlaying || _energy > 0.085 || _maxBarMotion > 0.08);
+      (_isActivePlaying ||
+          !_isLowPower ||
+          _energy > 0.085 ||
+          _maxBarMotion > 0.08);
 
   void _syncTicker() {
     if (_shouldAnimate) {
@@ -182,9 +227,13 @@ class _VisualizerStripState extends State<VisualizerStrip>
         final mirrorDist = ((i / (count - 1)) * 2 - 1).abs();
         double targetH;
         if (!playing) {
-          final idleWave = 0.5 + 0.5 * math.sin(i * 0.42 - _phase * 1.4);
-          targetH =
-              minIdleBase + (1 - mirrorDist * 0.55) * (1.4 + idleWave * 2.1);
+          if (_isLowPower) {
+            targetH = minIdleBase;
+          } else {
+            final idleWave = 0.5 + 0.5 * math.sin(i * 0.42 - _phase * 1.4);
+            targetH =
+                minIdleBase + (1 - mirrorDist * 0.55) * (1.8 + idleWave * 2.6);
+          }
         } else if (hasBins) {
           final binIdx = math.min(
             bins.length - 1,
@@ -222,7 +271,9 @@ class _VisualizerStripState extends State<VisualizerStrip>
     } else {
       const midY = 14.0;
       const height = 28.0;
-      final amp = math.max(2.2, _energy * (height * 0.4));
+      final amp = playing
+          ? math.max(2.2, _energy * (height * 0.4))
+          : (_isLowPower ? 0.0 : (3.6 + 1.1 * math.sin(_phase * 0.9)));
       final ghostAmp = amp * 0.68;
 
       for (var i = 0; i < _points; i++) {
@@ -253,6 +304,9 @@ class _VisualizerStripState extends State<VisualizerStrip>
         : 0;
     final style = c.visualizerStyle;
     final playing = snap.isPlaying && c.isAppVisible;
+    final hasTrack = snap.hasTrack && snap.title.trim().isNotEmpty;
+    final trackTitle = snap.title.trim();
+    final trackArtist = snap.artist.trim();
 
     return Container(
       height: 46,
@@ -278,34 +332,77 @@ class _VisualizerStripState extends State<VisualizerStrip>
             ),
             alignment: Alignment.center,
             child: Icon(
-              Icons.monitor_heart_outlined,
+              playing
+                  ? Icons.graphic_eq_rounded
+                  : (hasTrack
+                        ? Icons.pause_rounded
+                        : Icons.monitor_heart_outlined),
               size: 14,
               color: p.accent,
             ),
           ),
           const SizedBox(width: 12),
-          Text(
-            'Chờ phát',
-            style: TextStyle(
-              fontSize: 12,
-              fontWeight: FontWeight.w700,
-              color: p.textPrimary,
+          Expanded(
+            child: Row(
+              children: [
+                Flexible(
+                  child: hasTrack
+                      ? Text.rich(
+                          TextSpan(
+                            children: [
+                              TextSpan(
+                                text: trackTitle,
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w700,
+                                  color: p.textPrimary,
+                                ),
+                              ),
+                              if (trackArtist.isNotEmpty)
+                                TextSpan(
+                                  text: ' • $trackArtist',
+                                  style: TextStyle(
+                                    fontSize: 11.5,
+                                    fontWeight: FontWeight.w500,
+                                    color: p.textSecondary,
+                                  ),
+                                ),
+                            ],
+                          ),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        )
+                      : Text(
+                          'Chờ phát',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w700,
+                            color: p.textPrimary,
+                          ),
+                        ),
+                ),
+                const SizedBox(width: 8),
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 6,
+                    vertical: 1,
+                  ),
+                  decoration: BoxDecoration(
+                    color: p.surfaceElevated,
+                    borderRadius: BorderRadius.circular(4),
+                    border: Border.all(color: p.border),
+                  ),
+                  child: Text(
+                    remaining > 0 ? '$remaining' : '—',
+                    style: TextStyle(fontSize: 10, color: p.textSecondary),
+                  ),
+                ),
+              ],
             ),
           ),
-          const SizedBox(width: 8),
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
-            decoration: BoxDecoration(
-              color: p.surfaceElevated,
-              borderRadius: BorderRadius.circular(4),
-              border: Border.all(color: p.border),
-            ),
-            child: Text(
-              remaining > 0 ? '$remaining' : '—',
-              style: TextStyle(fontSize: 10, color: p.textSecondary),
-            ),
-          ),
-          const Spacer(),
+          const SizedBox(width: 12),
           Tooltip(
             message: 'Đổi kiểu sóng âm',
             child: InkWell(

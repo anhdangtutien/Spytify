@@ -55,6 +55,7 @@ class SpyIcon extends StatelessWidget {
     'skip-back',
     'skip-forward',
     'soundcloud',
+    'spotify',
     'square',
     'trending-up',
     'user',
@@ -153,21 +154,18 @@ class _SpyVectorIconPainter extends CustomPainter {
           (16, 16.5, 16, 21.5),
         ]);
       case 'audius':
-        final hex = Path()
-          ..moveTo(12, 2.5)
-          ..lineTo(20.2, 7.2)
-          ..lineTo(20.2, 16.8)
-          ..lineTo(12, 21.5)
-          ..lineTo(3.8, 16.8)
-          ..lineTo(3.8, 7.2)
+        // Authentic Audius hollow-triangle ribbon logo with open lower-left gap
+        final ribbon = Path()
+          ..moveTo(12.0, 2.8)
+          ..lineTo(21.4, 19.6)
+          ..lineTo(7.4, 19.6)
+          ..lineTo(9.4, 16.3)
+          ..lineTo(15.8, 16.3)
+          ..lineTo(12.0, 9.4)
+          ..lineTo(6.6, 19.0)
+          ..lineTo(2.8, 19.0)
           ..close();
-        canvas.drawPath(hex, stroke);
-        final inner = Path()
-          ..moveTo(9, 15.5)
-          ..lineTo(12, 8)
-          ..lineTo(15, 15.5);
-        canvas.drawPath(inner, stroke);
-        canvas.drawLine(const Offset(9.8, 13.3), const Offset(14.2, 13.3), stroke);
+        canvas.drawPath(ribbon, fill);
       case 'chevron-down':
         _drawPolyline(canvas, stroke, const [(6, 9), (12, 15), (18, 9)]);
       case 'chevron-left':
@@ -463,6 +461,26 @@ class _SpyVectorIconPainter extends CustomPainter {
           ..close();
         canvas.drawPath(fwdTri, fill);
         canvas.drawLine(const Offset(18.5, 5.5), const Offset(18.5, 18.5), stroke);
+      case 'spotify':
+        canvas.drawCircle(const Offset(12, 12), 9.2, stroke);
+        final waveStroke = Paint()
+          ..color = color
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 1.7
+          ..strokeCap = StrokeCap.round;
+        final w1 = Path()
+          ..moveTo(7.2, 9.4)
+          ..quadraticBezierTo(12.2, 7.6, 17.2, 9.7);
+        final w2 = Path()
+          ..moveTo(7.9, 12.6)
+          ..quadraticBezierTo(12.1, 11.1, 16.3, 12.8);
+        final w3 = Path()
+          ..moveTo(8.7, 15.6)
+          ..quadraticBezierTo(11.9, 14.4, 15.2, 15.7);
+        canvas.drawPath(w1, waveStroke);
+        canvas.drawPath(w2, waveStroke);
+        canvas.drawPath(w3, waveStroke);
+        break;
       case 'soundcloud':
         _drawLines(canvas, stroke, const [
           (3, 14, 3, 17.5),
@@ -477,25 +495,6 @@ class _SpyVectorIconPainter extends CustomPainter {
           ..cubicTo(21.3, 16.0, 19.8, 17.5, 17.7, 17.5)
           ..close();
         canvas.drawPath(cloud, fill);
-      case 'spytify_mark':
-        final crown = Path()
-          ..moveTo(6.2, 12.2)
-          ..lineTo(8.3, 5.2)
-          ..lineTo(12, 6.8)
-          ..lineTo(15.7, 5.2)
-          ..lineTo(17.8, 12.2)
-          ..close();
-        canvas.drawPath(crown, fill);
-        canvas.drawRRect(
-          RRect.fromRectAndRadius(
-            const Rect.fromLTWH(2.4, 11.8, 19.2, 2.5),
-            const Radius.circular(1.25),
-          ),
-          fill,
-        );
-        canvas.drawCircle(const Offset(8.5, 17.4), 2.2, stroke);
-        canvas.drawCircle(const Offset(15.5, 17.4), 2.2, stroke);
-        canvas.drawLine(const Offset(10.7, 17.4), const Offset(13.3, 17.4), stroke);
       case 'square':
         canvas.drawRRect(
           RRect.fromRectAndRadius(

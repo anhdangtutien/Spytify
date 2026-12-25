@@ -4,8 +4,12 @@ import 'dart:io';
 import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/painting.dart' show FileImage;
 import 'package:spytify_ferrum/app_version.dart';
 import 'package:spytify_ferrum/platform/win32_bridge.dart';
+import 'package:spytify_ferrum/services/apple_music_charts_service.dart';
+import 'package:spytify_ferrum/services/realtime_presence_service.dart';
+import 'package:spytify_ferrum/services/voice_sound_service.dart';
 import 'package:spytify_ferrum/services/youtube_video_resolver.dart';
 import 'package:spytify_ferrum/src/rust/api.dart' as rust;
 import 'package:spytify_ferrum/src/rust/audio_engine.dart';
@@ -26,11 +30,240 @@ enum SleepTimerMode { off, duration, endOfTrack, endOfAlbum }
 
 enum MiniTheatreSize { small, medium, fullscreen }
 
+class SpyJamRadioPreset {
+  const SpyJamRadioPreset({
+    required this.id,
+    required this.name,
+    required this.subtitle,
+    required this.streamId,
+    this.backupIds = const [],
+  });
+
+  final String id;
+  final String name;
+  final String subtitle;
+  final String streamId;
+  final List<String> backupIds;
+}
+
+const List<SpyJamRadioPreset> kSpyJamRadioPresets = [
+  SpyJamRadioPreset(
+    id: 'usr_host',
+    name: 'DJ CyberHawk',
+    subtitle: 'Synthwave Radio 24/7 (Lofi Girl)',
+    streamId: '4xDzrJKXOOY',
+    backupIds: ['5yx6BWlEVcY', '8GW6sLrK40k', 'MV_3Dpw-BRY'],
+  ),
+  SpyJamRadioPreset(
+    id: 'usr_agent_01',
+    name: 'NeonSamurai',
+    subtitle: 'Phonk Radio 24/7 (Warrior & Drift Phonk)',
+    streamId: 'o4JHOGFnl18',
+    backupIds: ['WbVpY4mR5Yw', 'PTZgxW_3LIQ'],
+  ),
+  SpyJamRadioPreset(
+    id: 'usr_agent_02',
+    name: 'Luna Lofi',
+    subtitle: 'Lofi Girl Radio 24/7 (Beats to Relax/Study)',
+    streamId: 'jfKfPfyJRdk',
+    backupIds: ['4xDzrJKXOOY', '5qap5aO4i9A'],
+  ),
+  SpyJamRadioPreset(
+    id: 'custom',
+    name: 'Custom Station',
+    subtitle: 'Tự nhập link YouTube / luồng 24/7',
+    streamId: '',
+  ),
+];
+
+class SpyJamChannelMeta {
+  const SpyJamChannelMeta({
+    this.isRadio = false,
+    this.djBotId,
+    this.botName,
+    this.botAvatar,
+    this.streamUrl,
+    this.streamTitle,
+    this.backupStreams = const [],
+  });
+
+  final bool isRadio;
+  final String? djBotId;
+  final String? botName;
+  final String? botAvatar;
+  final String? streamUrl;
+  final String? streamTitle;
+  final List<String> backupStreams;
+
+  SpyJamRadioPreset? get preset {
+    final id = djBotId?.trim() ?? '';
+    if (id.isEmpty) return null;
+    for (final p in kSpyJamRadioPresets) {
+      if (p.id == id) return p;
+    }
+    return null;
+  }
+
+  String get resolvedBotName {
+    final custom = botName?.trim() ?? '';
+    if (custom.isNotEmpty) return custom;
+    final pName = preset?.name ?? '';
+    if (pName.isNotEmpty && preset?.id != 'custom') return pName;
+    final title = streamTitle?.trim() ?? '';
+    if (title.isNotEmpty) return title;
+    return 'DJ Bot';
+  }
+
+  String? get resolvedStreamUrl {
+    final custom = streamUrl?.trim() ?? '';
+    if (custom.isNotEmpty) {
+      if (custom.startsWith('http://') || custom.startsWith('https://')) {
+        return custom;
+      }
+      return 'https://www.youtube.com/watch?v=$custom';
+    }
+    final pid = preset?.streamId ?? '';
+    if (pid.isNotEmpty) {
+      return 'https://www.youtube.com/watch?v=$pid';
+    }
+    return null;
+  }
+}
+
+class SpyJamTag {
+  const SpyJamTag({
+    required this.id,
+    required this.name,
+    required this.color,
+    this.icon,
+  });
+
+  final String id;
+  final String name;
+  final String color;
+  final String? icon;
+}
+
+const List<SpyJamTag> kDefaultServerTags = [
+  SpyJamTag(id: 'tag_music', name: '🎵 Yêu Âm Nhạc', color: '#00E5FF'),
+  SpyJamTag(id: 'tag_chill', name: '☕ Chill / Lofi', color: '#10B981'),
+  SpyJamTag(id: 'tag_gamer', name: '🎮 Gamer', color: '#8B5CF6'),
+  SpyJamTag(id: 'tag_phonk', name: '🔥 Phonk Master', color: '#EF4444'),
+  SpyJamTag(id: 'tag_synthwave', name: '⚡ Cyberpunk', color: '#F59E0B'),
+  SpyJamTag(id: 'tag_nightowl', name: '🌙 Cú Đêm', color: '#A855F7'),
+  SpyJamTag(id: 'tag_audiophile', name: '🎧 Audiophile', color: '#EC4899'),
+  SpyJamTag(id: 'tag_beatmaker', name: '🎹 Beatmaker', color: '#3B82F6'),
+];
+
+const List<SpyJamTag> kRhythmBotTags = [
+  SpyJamTag(id: 'bot_tag_ondemand', name: '🎵 On-Demand DJ', color: '#10B981'),
+  SpyJamTag(id: 'bot_tag_queue', name: '📑 Music Queue', color: '#00E5FF'),
+];
+
+class SpyJamMember {
+  const SpyJamMember({
+    required this.id,
+    required this.username,
+    required this.displayName,
+    this.avatarUrl,
+    this.bannerUrl,
+    this.bannerColor,
+    this.bio,
+    this.thought,
+    this.roleLabel,
+    this.isOnline = false,
+    this.tags = const [],
+  });
+
+  final String id;
+  final String username;
+  final String displayName;
+  final String? avatarUrl;
+  final String? bannerUrl;
+  final String? bannerColor;
+  final String? bio;
+  final String? thought;
+  final String? roleLabel;
+  final bool isOnline;
+  final List<SpyJamTag> tags;
+}
+
+class SavedAccountEntry {
+  const SavedAccountEntry({
+    required this.identifier,
+    required this.displayName,
+    required this.email,
+    required this.provider,
+    this.avatarUrl,
+    this.savedPassword,
+  });
+
+  final String identifier;
+  final String displayName;
+  final String email;
+  final String provider; // 'password' | 'google'
+  final String? avatarUrl;
+  final String? savedPassword;
+
+  Map<String, dynamic> toJson() => {
+    'identifier': identifier,
+    'displayName': displayName,
+    'email': email,
+    'provider': provider,
+    'avatarUrl': avatarUrl,
+    'savedPassword': savedPassword,
+  };
+
+  factory SavedAccountEntry.fromJson(Map<dynamic, dynamic> json) {
+    return SavedAccountEntry(
+      identifier: (json['identifier'] as String?)?.trim() ?? '',
+      displayName: (json['displayName'] as String?)?.trim() ?? '',
+      email: (json['email'] as String?)?.trim() ?? '',
+      provider: (json['provider'] as String?)?.trim() ?? 'password',
+      avatarUrl: (json['avatarUrl'] as String?)?.trim(),
+      savedPassword: json['savedPassword'] as String?,
+    );
+  }
+}
+
 class FerrumController extends ChangeNotifier {
   FerrumController({this.rustReady = false, String? initError}) {
+    _presenceService.onPresenceChanged = _refreshMemberOnlineStates;
+    _presenceService.onVoiceInviteReceived = _handleIncomingVoiceInvite;
+    _presenceService.onVoiceInviteCancelled = _handleIncomingVoiceCancel;
     if (!rustReady && initError != null && initError.isNotEmpty) {
       statusNotice = 'Chế độ xem trước (chưa nạp được lõi Rust): $initError';
     }
+  }
+
+  final RealtimePresenceService _presenceService = RealtimePresenceService();
+  IncomingVoiceInvite? pendingIncomingInvite;
+  String? resolvedCloudUserId;
+  String? _outgoingCallTargetUserId;
+
+  String get effectivePresenceUserId =>
+      (resolvedCloudUserId?.trim().isNotEmpty == true)
+      ? resolvedCloudUserId!.trim()
+      : authSession.userId.trim();
+  String? _outgoingCallId;
+  Timer? _outgoingRingTimer;
+  String? _activeDmCallFriend;
+  DateTime? _activeDmCallStartedAt;
+  final Map<String, List<({String text, String time})>> _dmCallHistory = {};
+
+  List<({String text, String time})> dmCallHistoryFor(String friend) {
+    final key = friend.trim().toLowerCase();
+    return _dmCallHistory[key] ?? const [];
+  }
+
+  void _recordDmCallHistory(String friend, String text) {
+    final key = friend.trim().toLowerCase();
+    if (key.isEmpty) return;
+    final now = DateTime.now();
+    final stamp =
+        '${now.hour.toString().padLeft(2, '0')}:${now.minute.toString().padLeft(2, '0')}';
+    final list = _dmCallHistory.putIfAbsent(key, () => []);
+    list.add((text: text, time: stamp));
   }
 
   bool rustReady;
@@ -101,6 +334,12 @@ class FerrumController extends ChangeNotifier {
   int profileAvatarPreset = 0;
   String? profileAvatarPath;
   String? profileBannerPath;
+  String profileUsername = '';
+  String profileBio = '';
+  String profileThought = '';
+  String profileBannerColor = '#18181B';
+  String spyPresenceStatus = 'online';
+  List<String> _savedServerOrder = [];
 
   // Chặng 4: Albums & Updater
   List<AlbumSummary> albums = [];
@@ -117,14 +356,108 @@ class FerrumController extends ChangeNotifier {
     displayName: '',
     authenticated: false,
   );
+  static const String _savedAccountsStoreKey = 'spytify_saved_accounts';
+  List<SavedAccountEntry> savedAccounts = [];
   bool authLoading = false;
   bool googleAuthPending = false;
   bool accountPaused = false;
   List<SpyJamServerDto> spyServers = [];
   List<SpyJamChannelDto> spyChannels = [];
   List<SpyJamMessageDto> spyMessages = [];
+  List<SpyJamMember> spyMembers = [];
+  final Set<String> spyFriendUsernames = {};
+  final Set<String> spyPendingRequestUsernames = {};
+
+  void sendFriendRequest(String username) {
+    final clean = username.trim().replaceFirst(RegExp(r'^@+'), '').toLowerCase();
+    if (clean.isEmpty) return;
+    if (spyFriendUsernames.contains(clean)) return;
+    spyPendingRequestUsernames.add(clean);
+    notifyListeners();
+    final target = spyMembers
+        .where(
+          (m) =>
+              m.username.toLowerCase() == clean ||
+              m.displayName.toLowerCase() == clean,
+        )
+        .firstOrNull;
+    if (target != null && authSession.authenticated && rustReady) {
+      unawaited(
+        _postSignedApi('/api/community', {
+          'action': 'push_follow',
+          'targetId': target.id,
+        }),
+      );
+    }
+  }
+
+  void acceptFriendRequest(String username) {
+    final clean = username.trim().replaceFirst(RegExp(r'^@+'), '').toLowerCase();
+    if (clean.isEmpty) return;
+    spyPendingRequestUsernames.remove(clean);
+    spyFriendUsernames.add(clean);
+    notifyListeners();
+    final target = spyMembers
+        .where(
+          (m) =>
+              m.username.toLowerCase() == clean ||
+              m.displayName.toLowerCase() == clean,
+        )
+        .firstOrNull;
+    if (target != null && authSession.authenticated && rustReady) {
+      unawaited(
+        _postSignedApi('/api/community', {
+          'action': 'push_follow',
+          'targetId': target.id,
+        }),
+      );
+    }
+  }
+
+  void removeFriendOrRequest(String username) {
+    final clean = username.trim().replaceFirst(RegExp(r'^@+'), '').toLowerCase();
+    if (clean.isEmpty) return;
+    spyPendingRequestUsernames.remove(clean);
+    spyFriendUsernames.remove(clean);
+    notifyListeners();
+    final target = spyMembers
+        .where(
+          (m) =>
+              m.username.toLowerCase() == clean ||
+              m.displayName.toLowerCase() == clean,
+        )
+        .firstOrNull;
+    if (target != null && authSession.authenticated && rustReady) {
+      unawaited(
+        _postSignedApi('/api/community', {
+          'action': 'remove_follow',
+          'targetId': target.id,
+        }),
+      );
+    }
+  }
   String? activeServerId;
   String? activeChannelId;
+  bool spyJamLoading = false;
+  bool spyMessagesLoading = false;
+  bool spyJamLoaded = false;
+  bool spyJamMounted = false;
+  final Map<String, List<SpyJamMessageDto>> _spyChannelMessagesCache = {};
+  final Map<String, List<SpyJamMember>> _spyServerMembersCache = {};
+  final Map<String, List<SpyJamChannelDto>> _spyServerChannelsCache = {};
+  List<Map<String, dynamic>>? _cachedRawProfiles;
+  DateTime? _cachedRawProfilesAt;
+  static const Duration _profilesCacheTtl = Duration(seconds: 45);
+  final Map<String, ({String ownerId, Set<String> modIds, Set<String> memberIds})>
+      _serverRolesById = {};
+  final Map<String, List<SpyJamTag>> _serverTagsById = {};
+  final Map<String, Map<String, List<String>>> _memberTagIdsByServer = {};
+  final Map<String, SpyJamChannelMeta> _channelMetaByKey = {};
+  final Map<String, Map<String, dynamic>> _rawServerDataById = {};
+  final Set<String> pinnedMessageIds = {};
+  bool twoFactorEnabled = false;
+  Timer? _spyJamUnmountTimer;
+  Timer? _spyJamPollTimer;
   final Map<String, String> spyServerDescriptions = {};
   final Map<String, String> spyServerAccents = {};
   final Map<String, int> spyServerMemberLimits = {};
@@ -136,6 +469,43 @@ class FerrumController extends ChangeNotifier {
   String? livekitServerUrl;
   String? livekitRoomToken;
   String livekitStatus = '';
+  String? activeRadioChannelId;
+  String? activeRadioServerId;
+  String? activeRadioBotName;
+  String? activeRadioBotAvatar;
+  String? activeRadioStreamTitle;
+  String? activeRadioStreamUrl;
+  bool activeRadioIsStation = false;
+  String? activeRadioVoiceRoomName;
+  DateTime? activeRadioStartedAt;
+  String customBotName = 'Rhythm';
+  String customBotPrefix = '/';
+  String? customBotAvatarUrl;
+  double radioBotVolume = 0.75;
+  bool radioBotMuted = false;
+  bool radioBotScreenSharing = false;
+  bool cameraEnabled = false;
+  bool remoteLivekitVideoActive = false;
+  final List<TrackItem> radioBotQueue = [];
+  int radioBotQueueIndex = 0;
+  Timer? _botShareIdleTimer;
+  final Map<String, double> peerVoiceVolumes = {};
+  final Set<String> mutedPeerIds = {};
+  String screenShareSourceId = 'screen:0';
+  String screenShareSourceTitle = 'Toàn màn hình (Màn hình chính)';
+  String screenShareResolution = '1080p';
+  int screenShareFps = 30;
+  bool screenShareSystemAudio = true;
+  double voiceInputVolume = 1.0;
+  double voiceOutputVolume = 1.0;
+  bool voiceRnnoise = true;
+  bool voiceEchoCancel = true;
+  bool get isRadioBotActive =>
+      inVoiceCall &&
+      activeRadioStreamUrl != null &&
+      activeRadioStreamUrl!.isNotEmpty &&
+      (activeRadioVoiceRoomName == null ||
+          activeRadioVoiceRoomName == voiceRoomName);
   bool snowEnabled = true;
   bool snowMeltEnabled = true;
 
@@ -146,8 +516,20 @@ class FerrumController extends ChangeNotifier {
   String selectedMood = 'US-UK';
   List<TrackItem> smartDjTracks = [];
   bool smartDjLoading = false;
+  String? _lastSmartDjSeedKey;
+  final Map<String, Map<String, String>> _albumMetaOverrides = {};
+  bool _albumMetaLoaded = false;
+  final Set<String> downloadedTrackIds = {};
+  final Set<String> downloadedVideoTrackIds = {};
+  final Map<String, String> downloadedSourceUrls = {};
+  bool _offlineDownloadsLoaded = false;
+  final Map<String, List<TrackItem>> _artistMixCache = {};
+  final Map<String, Future<List<TrackItem>>> _artistMixInFlight = {};
+  bool _artistMixCacheLoaded = false;
   LyricsDataDto? currentLyrics;
   bool lyricsLoading = false;
+  int _lyricsRequestSeq = 0;
+  String _lyricsTrackId = '';
   String? totpSecret;
   String? totpUri;
   bool? totpVerified;
@@ -159,6 +541,10 @@ class FerrumController extends ChangeNotifier {
   bool floatingMiniPlayer = false;
   bool playerBarOpen = false;
   bool playerBarHidden = false;
+  bool playerBarHovered = false;
+  int snowMeltTrigger = 0;
+  bool spyJamKeepPlayerBarOpen = false;
+  bool _playerBarHiddenOutsideSpyJam = false;
   bool karaokeOpen = false;
   bool miniTheatreOpen = false;
   bool isLiveStream = false;
@@ -171,14 +557,44 @@ class FerrumController extends ChangeNotifier {
   String? selectedCatalogAlbumId;
 
   bool discordRpcEnabled = false;
-  String discordClientId = '1324567890123456789';
+  String discordClientId = '1580652090181685371';
   bool minimizeToTray = false;
   bool launchAtStartup = false;
+  bool showOnboardingOnInstallOrUpdate = true;
+  String _lastSeenOnboardingVersion = '';
   String? lastBackupFilePath;
   bool isAppVisible = true;
   String? statusNotice;
   String? dpapiStatus;
   Timer? _pollTimer;
+  DateTime? _keepPollingUntil;
+  int _relatedQueueSeq = 0;
+  String _recordedHistoryKey = '';
+  Timer? _liveHistoryTimer;
+
+  void setPlayerBarHovered(bool hovered) {
+    if (playerBarHovered == hovered) return;
+    playerBarHovered = hovered;
+    notifyListeners();
+  }
+
+  void triggerSnowMelt() {
+    snowMeltTrigger++;
+  }
+
+  void _extendPollingGrace([Duration duration = const Duration(seconds: 8)]) {
+    _keepPollingUntil = DateTime.now().add(duration);
+  }
+
+  void _resetLyricsForTrackChange() {
+    _lyricsRequestSeq++;
+    currentLyrics = null;
+    _lyricsTrackId = '';
+    lyricsLoading = false;
+    if (karaokeOpen && snapshot.hasTrack && snapshot.trackId.isNotEmpty) {
+      unawaited(loadLyricsForCurrentTrack());
+    }
+  }
 
   SpyPalette get palette => SpyPalette.of(themeMode, accentPreset.color);
 
@@ -215,6 +631,7 @@ class FerrumController extends ChangeNotifier {
         unawaited(Win32Bridge.setMinimizeToTray(minimizeToTray));
       }
       launchAtStartup = saved.launchAtStartup;
+      _loadOnboardingPrefsSync();
       profileAvatarPreset = saved.profileAvatarPreset.clamp(0, 5);
       profileAvatarPath = saved.profileAvatarPath.trim().isEmpty
           ? null
@@ -222,7 +639,8 @@ class FerrumController extends ChangeNotifier {
       profileBannerPath = saved.profileBannerPath.trim().isEmpty
           ? null
           : saved.profileBannerPath.trim();
-      if (saved.discordClientId.trim().isNotEmpty) {
+      if (saved.discordClientId.trim().isNotEmpty &&
+          saved.discordClientId.trim() != '1324567890123456789') {
         discordClientId = saved.discordClientId.trim();
       }
       profile = await rust.getPerformanceProfile(mode: saved.performanceMode);
@@ -230,9 +648,22 @@ class FerrumController extends ChangeNotifier {
       await rust.audioSetCrossfade(secs: crossfadeSecs);
       await setVolume(saved.volume);
       authSession = await rust.authRestoreSession();
+      await _loadSavedAccounts();
+      if (authSession.authenticated) {
+        _startRealtimePresence();
+        unawaited(syncCloudProfile());
+        unawaited(syncLibraryCloud());
+      } else {
+        _presenceService.stop();
+        profileAvatarPath = null;
+        profileBannerPath = null;
+      }
       await loadEqPresets();
       await loadLibrary();
+      await _loadArtistMixCache();
       await loadAlbums();
+      await _loadOfflineDownloads();
+      await _restoreLocalMusicState();
       await loadSmartDj(selectedMood);
     } catch (e) {
       statusNotice = 'Lỗi khởi tạo lõi Rust: $e';
@@ -242,14 +673,147 @@ class FerrumController extends ChangeNotifier {
     _syncPollingTimer();
     _persistSettings();
     notifyListeners();
+    unawaited(prefetchTopArtistMixes());
+  }
+
+  Set<String> get knownRadioBotNames {
+    final names = <String>{
+      'adam smasher',
+      'dj cyberhawk',
+      'neonsamurai',
+      'luna lofi',
+      'rhythm',
+      'custom station',
+      'dj bot',
+      'spytify artist',
+      'smart dj',
+      'unknown artist',
+      'spytify smart dj',
+      'audius 320k',
+      'nghệ sĩ chưa rõ',
+    };
+    for (final preset in kSpyJamRadioPresets) {
+      final n = preset.name.trim().toLowerCase();
+      if (n.isNotEmpty) names.add(n);
+    }
+    for (final meta in _channelMetaByKey.values) {
+      if (!meta.isRadio) continue;
+      final resolved = meta.resolvedBotName.trim().toLowerCase();
+      if (resolved.isNotEmpty) names.add(resolved);
+      final custom = meta.botName?.trim().toLowerCase() ?? '';
+      if (custom.isNotEmpty) names.add(custom);
+      final title = meta.streamTitle?.trim().toLowerCase() ?? '';
+      if (title.isNotEmpty) names.add(title);
+    }
+    return names;
+  }
+
+  bool isNonArtistTrack(TrackItem t) {
+    final id = t.id.trim().toLowerCase();
+    if (id.startsWith('radio_')) return true;
+    final album = t.album.trim().toLowerCase();
+    if (album.contains('spy jam radio') || album.contains('radio 24/24')) {
+      return true;
+    }
+    final artist = t.artist.trim().toLowerCase();
+    if (artist.isEmpty) return true;
+    return knownRadioBotNames.contains(artist);
+  }
+
+  List<TrackItem> get realArtistHistory =>
+      history.where((t) => !isNonArtistTrack(t)).toList();
+
+  String _accountHistoryKey() {
+    if (!authSession.authenticated) return 'guest';
+    final raw = authSession.userId.trim().isNotEmpty
+        ? authSession.userId.trim()
+        : authSession.email.trim();
+    if (raw.isEmpty) return 'guest';
+    return raw.toLowerCase().replaceAll(RegExp(r'[^a-z0-9_-]'), '_');
+  }
+
+  File? _accountHistoryFile([String? keyOverride]) {
+    if (kIsWeb) return null;
+    final key = keyOverride ?? _accountHistoryKey();
+    final appData = Platform.environment['APPDATA'];
+    final baseDir = (appData != null && appData.isNotEmpty)
+        ? '$appData\\Spytify Ferrum'
+        : Directory.systemTemp.path;
+    return File('$baseDir${Platform.pathSeparator}account_history_$key.json');
+  }
+
+  Future<void> _loadAccountHistory() async {
+    final key = _accountHistoryKey();
+    final file = _accountHistoryFile(key);
+    if (file != null) {
+      try {
+        if (await file.exists()) {
+          final decoded = jsonDecode(await file.readAsString());
+          if (decoded is List) {
+            final parsed = <TrackItem>[];
+            for (final raw in decoded) {
+              final item = _trackFromJson(raw);
+              if (item != null && !isNonArtistTrack(item)) {
+                parsed.add(item);
+              }
+            }
+            if (_accountHistoryKey() == key) {
+              history = parsed.take(80).toList();
+              notifyListeners();
+            }
+            return;
+          }
+        }
+      } catch (_) {}
+    }
+
+    if (key != 'guest') {
+      if (_accountHistoryKey() == key) {
+        history = [];
+        notifyListeners();
+      }
+      return;
+    }
+
+    if (rustReady) {
+      try {
+        final raw = await rust.libraryGetHistory(limit: 80);
+        if (_accountHistoryKey() == key) {
+          history = raw.where((t) => !isNonArtistTrack(t)).toList();
+          notifyListeners();
+        }
+      } catch (_) {}
+    }
+  }
+
+  Future<void> _persistAccountHistory() async {
+    final file = _accountHistoryFile();
+    if (file == null) return;
+    try {
+      await file.parent.create(recursive: true);
+      final encoded = realArtistHistory.take(80).map(_trackToJson).toList();
+      await file.writeAsString(jsonEncode(encoded));
+    } catch (_) {}
+  }
+
+  void _recordHistoryEntry(TrackItem track) {
+    if (isNonArtistTrack(track)) return;
+    history = [
+      track,
+      ...history.where((t) => t.id != track.id && !isNonArtistTrack(t)),
+    ].take(80).toList();
+    unawaited(_persistAccountHistory());
+    if (rustReady) {
+      unawaited(rust.libraryRecordHistory(track: track).catchError((_) {}));
+    }
   }
 
   Future<void> loadLibrary() async {
     if (!rustReady) return;
     try {
       favorites = await rust.libraryGetFavorites();
-      history = await rust.libraryGetHistory(limit: 80);
       favoriteIds = favorites.map((t) => t.id).toSet();
+      await _loadAccountHistory();
       notifyListeners();
     } catch (_) {}
   }
@@ -264,18 +828,67 @@ class FerrumController extends ChangeNotifier {
     _openSection(next);
   }
 
+  void _scheduleSpyJamUnmount() {
+    if (!rustReady) return;
+    _spyJamUnmountTimer?.cancel();
+    _spyJamUnmountTimer = Timer(const Duration(seconds: 60), _unmountSpyJamIdle);
+  }
+
+  void _unmountSpyJamIdle() {
+    if (section == NavSection.spyjam) return;
+    _spyJamUnmountTimer = null;
+    spyJamMounted = false;
+    spyServers = [];
+    spyChannels = [];
+    spyMessages = [];
+    spyMembers = [];
+    spyJamLoaded = false;
+    spyJamLoading = false;
+    // Lightweight presence & now-playing listeners (authSession, snapshot,
+    // _pollTimer) intentionally remain active in the background.
+    notifyListeners();
+  }
+
   void _openSection(NavSection next) {
+    final prev = section;
     section = next;
     if (next == NavSection.spyjam) {
+      _spyJamUnmountTimer?.cancel();
+      _spyJamUnmountTimer = null;
+      spyJamMounted = true;
       sidebarExpanded = false;
+      if (prev != NavSection.spyjam) {
+        _playerBarHiddenOutsideSpyJam = playerBarHidden;
+        if (!spyJamKeepPlayerBarOpen) {
+          playerBarOpen = false;
+          playerBarHidden = true;
+        } else {
+          playerBarOpen = true;
+          playerBarHidden = false;
+        }
+      }
+      if (!spyJamLoaded || spyServers.isEmpty) {
+        loadSpyJam();
+      }
+      _syncSpyJamPollTimer();
+    } else if (prev == NavSection.spyjam) {
+      _syncSpyJamPollTimer();
+      playerBarHidden = _playerBarHiddenOutsideSpyJam;
+      if (!playerBarHidden && snapshot.hasTrack) {
+        playerBarOpen = true;
+      }
+      if (spyJamMounted) {
+        _scheduleSpyJamUnmount();
+      }
     }
     if (next == NavSection.library) {
       loadLibrary();
       loadAlbums();
-    } else if (next == NavSection.catalog && catalogOverview == null) {
+    } else if (next == NavSection.catalog &&
+        (catalogOverview == null ||
+            (catalogOverview!.albums.isEmpty &&
+                catalogOverview!.tracks.isEmpty))) {
       loadCatalog();
-    } else if (next == NavSection.spyjam && spyServers.isEmpty) {
-      loadSpyJam();
     }
     notifyListeners();
   }
@@ -341,15 +954,18 @@ class FerrumController extends ChangeNotifier {
 
   void setProfileAvatarPath(String? path) {
     final next = _persistProfileMediaFile(path, 'avatar');
-    if (profileAvatarPath == next) return;
+    final isLocalFile =
+        next != null &&
+        !next.startsWith('http://') &&
+        !next.startsWith('https://');
+    if (profileAvatarPath == next && !isLocalFile) return;
+    if (isLocalFile) {
+      unawaited(FileImage(File(next)).evict());
+    }
     profileAvatarPath = next;
     notifyListeners();
     _persistSettings();
-    if (next != null &&
-        !next.startsWith('http://') &&
-        !next.startsWith('https://') &&
-        rustReady &&
-        authSession.authenticated) {
+    if (isLocalFile && rustReady && authSession.authenticated) {
       final scope = authSession.userId.isNotEmpty ? authSession.userId : 'me';
       unawaited(
         uploadImageToR2(folder: 'avatars', scope: scope, filePath: next).then((
@@ -359,6 +975,7 @@ class FerrumController extends ChangeNotifier {
             profileAvatarPath = url;
             _persistSettings();
             notifyListeners();
+            unawaited(updateCloudProfile(avatar: url));
           }
         }),
       );
@@ -367,15 +984,18 @@ class FerrumController extends ChangeNotifier {
 
   void setProfileBannerPath(String? path) {
     final next = _persistProfileMediaFile(path, 'banner');
-    if (profileBannerPath == next) return;
+    final isLocalFile =
+        next != null &&
+        !next.startsWith('http://') &&
+        !next.startsWith('https://');
+    if (profileBannerPath == next && !isLocalFile) return;
+    if (isLocalFile) {
+      unawaited(FileImage(File(next)).evict());
+    }
     profileBannerPath = next;
     notifyListeners();
     _persistSettings();
-    if (next != null &&
-        !next.startsWith('http://') &&
-        !next.startsWith('https://') &&
-        rustReady &&
-        authSession.authenticated) {
+    if (isLocalFile && rustReady && authSession.authenticated) {
       final scope = authSession.userId.isNotEmpty ? authSession.userId : 'me';
       unawaited(
         uploadImageToR2(folder: 'banners', scope: scope, filePath: next).then((
@@ -385,6 +1005,7 @@ class FerrumController extends ChangeNotifier {
             profileBannerPath = url;
             _persistSettings();
             notifyListeners();
+            unawaited(updateCloudProfile(banner: url));
           }
         }),
       );
@@ -441,13 +1062,22 @@ class FerrumController extends ChangeNotifier {
       authenticated: authSession.authenticated,
     );
     notifyListeners();
+    if (authSession.authenticated) {
+      unawaited(updateCloudProfile(displayName: clean));
+    }
   }
 
   void setPlayerBarOpen(bool open) {
     final nextHidden = !open;
+    if (section == NavSection.spyjam) {
+      spyJamKeepPlayerBarOpen = open;
+    } else {
+      _playerBarHiddenOutsideSpyJam = nextHidden;
+    }
     if (playerBarOpen == open && playerBarHidden == nextHidden) return;
     playerBarOpen = open;
     playerBarHidden = nextHidden;
+    triggerSnowMelt();
     notifyListeners();
   }
 
@@ -484,6 +1114,7 @@ class FerrumController extends ChangeNotifier {
     if (isAppVisible == visible) return;
     isAppVisible = visible;
     _syncPollingTimer();
+    _syncSpyJamPollTimer();
     _persistSettings();
     notifyListeners();
   }
@@ -729,20 +1360,154 @@ class FerrumController extends ChangeNotifier {
     );
     _lastPolledTrackId = resolvedTrack.id;
     _lastPolledQueueIndex = startIdx;
-    history = [
-      resolvedTrack,
-      ...history.where((t) => t.id != resolvedTrack.id),
-    ].take(80).toList();
+    _recordedHistoryKey = '';
+    _liveHistoryTimer?.cancel();
     if (rustReady) {
-      try {
-        await rust.libraryRecordHistory(track: resolvedTrack);
-        await loadLibrary();
-      } catch (_) {}
+      _liveHistoryTimer = Timer(const Duration(seconds: 5), () async {
+        if (!isLiveStream ||
+            !snapshot.isPlaying ||
+            snapshot.trackId != resolvedTrack.id) {
+          return;
+        }
+        final hKey = '${resolvedTrack.id}|$startIdx';
+        if (_recordedHistoryKey == hKey) return;
+        _recordedHistoryKey = hKey;
+        _recordHistoryEntry(resolvedTrack);
+        notifyListeners();
+      });
     }
     _syncPollingTimer();
     _persistSettings();
     notifyListeners();
     return true;
+  }
+
+  Future<void> playTrackFromSearch(
+    TrackItem track, {
+    List<TrackItem>? searchPool,
+  }) async {
+    final seedCanon = _canonicalSongKey(track.title, track.artist);
+    final seenIds = <String>{if (track.id.isNotEmpty) track.id};
+    final seenKeys = <String>{if (seedCanon.isNotEmpty) seedCanon};
+    final initialQueue = <TrackItem>[track];
+
+    if (searchPool != null && searchPool.isNotEmpty) {
+      for (final candidate in searchPool) {
+        if (initialQueue.length >= 4) break;
+        if (candidate.id == track.id) continue;
+        if (candidate.durationSecs.toInt() > 600) continue;
+        if (_isNonSongCompilation(candidate.title) ||
+            _isVariantOrCover(candidate.title)) {
+          continue;
+        }
+        final key = _canonicalSongKey(candidate.title, candidate.artist);
+        if (candidate.id.isNotEmpty && seenIds.contains(candidate.id)) continue;
+        if (key.isNotEmpty && seenKeys.contains(key)) continue;
+        if (seedCanon.isNotEmpty &&
+            key.isNotEmpty &&
+            (key.contains(seedCanon) || seedCanon.contains(key))) {
+          continue;
+        }
+        if (candidate.id.isNotEmpty) seenIds.add(candidate.id);
+        if (key.isNotEmpty) seenKeys.add(key);
+        initialQueue.add(candidate);
+      }
+    }
+
+    final seq = ++_relatedQueueSeq;
+    await playTrack(track, queue: initialQueue);
+    if (rustReady) {
+      unawaited(
+        _enrichQueueWithRelatedTracks(
+          track,
+          seq: seq,
+          existingIds: seenIds,
+          existingKeys: seenKeys,
+        ),
+      );
+    }
+  }
+
+  Future<void> _enrichQueueWithRelatedTracks(
+    TrackItem seed, {
+    required int seq,
+    required Set<String> existingIds,
+    required Set<String> existingKeys,
+  }) async {
+    final info = _extractArtistAndLabel(seed);
+    final primaryArtist = info.primaryArtist;
+    final label = info.label;
+    if (primaryArtist.isEmpty) return;
+
+    final seedCanon = _canonicalSongKey(seed.title, seed.artist);
+    final seenIds = Set<String>.from(existingIds);
+    final seenKeys = Set<String>.from(existingKeys);
+
+    List<TrackItem> pickUnique(List<SearchResultItem> raw, int maxCount) {
+      final picked = <TrackItem>[];
+      for (final r in raw) {
+        if (picked.length >= maxCount) break;
+        final t = searchResultToTrackItem(r);
+        if (t.durationSecs.toInt() > 600) continue;
+        if (_isNonSongCompilation(t.title) || _isVariantOrCover(t.title)) {
+          continue;
+        }
+        final key = _canonicalSongKey(t.title, t.artist);
+        if (t.id.isNotEmpty && seenIds.contains(t.id)) continue;
+        if (key.isNotEmpty && seenKeys.contains(key)) continue;
+        if (seedCanon.isNotEmpty &&
+            key.isNotEmpty &&
+            (key.contains(seedCanon) || seedCanon.contains(key))) {
+          continue;
+        }
+        if (t.id.isNotEmpty) seenIds.add(t.id);
+        if (key.isNotEmpty) seenKeys.add(key);
+        picked.add(t);
+      }
+      return picked;
+    }
+
+    try {
+      final futures = <Future<List<SearchResultItem>>>[
+        rust
+            .searchTracks(
+              query: '$primaryArtist top songs official audio',
+              sourceFilter: 'youtube',
+            )
+            .catchError((_) => <SearchResultItem>[]),
+        rust
+            .searchTracks(
+              query: '$primaryArtist similar artists songs',
+              sourceFilter: 'youtube',
+            )
+            .catchError((_) => <SearchResultItem>[]),
+        if (label != null && label.isNotEmpty)
+          rust
+              .searchTracks(
+                query: '$label official audio',
+                sourceFilter: 'youtube',
+              )
+              .catchError((_) => <SearchResultItem>[]),
+      ];
+      final results = await Future.wait(futures);
+      if (seq != _relatedQueueSeq || snapshot.trackId != seed.id) return;
+
+      final toAppend = <TrackItem>[
+        ...pickUnique(results[0], 5),
+        ...pickUnique(results[1], 5),
+        if (results.length > 2) ...pickUnique(results[2], 4),
+      ];
+      for (final item in toAppend) {
+        if (seq != _relatedQueueSeq || snapshot.trackId != seed.id) return;
+        try {
+          await rust.audioAppendToQueue(track: item);
+        } catch (_) {}
+      }
+      if (seq == _relatedQueueSeq && snapshot.trackId == seed.id) {
+        queue = await rust.audioGetQueue();
+        notifyListeners();
+      }
+    } catch (_) {}
   }
 
   Future<void> playTrack(TrackItem track, {List<TrackItem>? queue}) async {
@@ -753,20 +1518,39 @@ class FerrumController extends ChangeNotifier {
     var resolvedQueue = List<TrackItem>.from(playQueue);
     var resolvedTrack = track;
 
-    if (rustReady && track.pathOrUrl.startsWith('mock_')) {
-      final filter = switch (track.source) {
-        TrackSource.youTube => 'youtube',
-        TrackSource.soundCloud => 'soundcloud',
-        TrackSource.audius => 'audius',
-        _ => 'all',
-      };
+    if (rustReady &&
+        (track.pathOrUrl.startsWith('mock_') ||
+            track.pathOrUrl.startsWith('am_resolve:'))) {
+      final isAppleChart = track.pathOrUrl.startsWith('am_resolve:');
+      final filter = isAppleChart
+          ? 'youtube'
+          : switch (track.source) {
+              TrackSource.youTube => 'youtube',
+              TrackSource.soundCloud => 'soundcloud',
+              TrackSource.audius => 'audius',
+              _ => 'all',
+            };
       try {
         final found = await rust.searchTracks(
-          query: '${track.title} ${track.artist}'.trim(),
+          query: isAppleChart
+              ? '${track.title} ${track.artist} official audio'.trim()
+              : '${track.title} ${track.artist}'.trim(),
           sourceFilter: filter,
         );
         if (found.isNotEmpty) {
-          resolvedTrack = searchResultToTrackItem(found.first);
+          final matched = searchResultToTrackItem(found.first);
+          resolvedTrack = isAppleChart
+              ? TrackItem(
+                  id: matched.id,
+                  title: track.title,
+                  artist: track.artist,
+                  album: track.album,
+                  durationSecs: matched.durationSecs,
+                  pathOrUrl: matched.pathOrUrl,
+                  coverArt: track.coverArt ?? matched.coverArt,
+                  source: matched.source,
+                )
+              : matched;
           resolvedQueue[startIdx] = resolvedTrack;
         }
       } catch (_) {}
@@ -792,10 +1576,8 @@ class FerrumController extends ChangeNotifier {
       );
       _lastPolledTrackId = resolvedTrack.id;
       _lastPolledQueueIndex = startIdx;
-      history = [
-        resolvedTrack,
-        ...history.where((t) => t.id != resolvedTrack.id),
-      ].take(80).toList();
+      _resetLyricsForTrackChange();
+      _recordHistoryEntry(resolvedTrack);
       notifyListeners();
       return;
     }
@@ -813,6 +1595,10 @@ class FerrumController extends ChangeNotifier {
     this.queue = resolvedQueue;
     playerBarOpen = true;
     playerBarHidden = false;
+    _lyricsRequestSeq++;
+    currentLyrics = null;
+    _lyricsTrackId = '';
+    lyricsLoading = false;
     snapshot = _copySnapshot(
       isPlaying: false,
       isLoading: true,
@@ -831,10 +1617,12 @@ class FerrumController extends ChangeNotifier {
     );
     _lastPolledTrackId = resolvedTrack.id;
     _lastPolledQueueIndex = startIdx;
-    history = [
-      resolvedTrack,
-      ...history.where((t) => t.id != resolvedTrack.id),
-    ].take(80).toList();
+    _recordedHistoryKey = '';
+    _liveHistoryTimer?.cancel();
+    _extendPollingGrace();
+    if (karaokeOpen) {
+      unawaited(loadLyricsForCurrentTrack());
+    }
     statusNotice = 'Đang tải luồng "${resolvedTrack.title}"...';
     notifyListeners();
     try {
@@ -842,9 +1630,9 @@ class FerrumController extends ChangeNotifier {
         tracks: resolvedQueue,
         startIndex: startIdx,
       );
-      queue = await rust.audioGetQueue();
       _lastPolledTrackId = snapshot.trackId;
       _lastPolledQueueIndex = snapshot.queueIndex;
+      _extendPollingGrace();
       final snapErr = snapshot.lastError?.trim() ?? '';
       final errLower = snapErr.toLowerCase();
       final maybeLiveFailure =
@@ -864,8 +1652,20 @@ class FerrumController extends ChangeNotifier {
         return;
       }
       statusNotice = snapErr.isNotEmpty ? snapErr : null;
-      await loadLibrary();
-      await _syncDiscordRpc();
+      _syncPollingTimer();
+      notifyListeners();
+      // Refresh queue, library stats, Discord RPC, and persisted settings in
+      // the background so track start/UI transition is never blocked.
+      unawaited(
+        rust.audioGetQueue().then((q) {
+          queue = q;
+          notifyListeners();
+        }).catchError((_) {}),
+      );
+      unawaited(loadLibrary());
+      unawaited(_syncDiscordRpc());
+      _persistSettings();
+      return;
     } catch (e) {
       final errStr = e.toString().toLowerCase();
       final maybeLiveFailure =
@@ -920,13 +1720,20 @@ class FerrumController extends ChangeNotifier {
       pathOrUrl: cleanPath,
       source: TrackSource.local,
     );
-    await playTrack(track);
+    localTracks = [track, ...localTracks.where((t) => t.id != track.id)];
+    unawaited(_saveLocalMusicState());
+    await playTrack(track, queue: localTracks);
   }
 
   Future<void> nextTrack() async {
     if (!rustReady) return;
+    _extendPollingGrace();
     try {
       snapshot = await rust.audioNextTrack();
+      _lastPolledTrackId = snapshot.trackId;
+      _lastPolledQueueIndex = snapshot.queueIndex;
+      _recordedHistoryKey = '';
+      _resetLyricsForTrackChange();
       await _syncDiscordRpc();
     } catch (e) {
       statusNotice = e.toString();
@@ -938,8 +1745,13 @@ class FerrumController extends ChangeNotifier {
 
   Future<void> prevTrack() async {
     if (!rustReady) return;
+    _extendPollingGrace();
     try {
       snapshot = await rust.audioPrevTrack();
+      _lastPolledTrackId = snapshot.trackId;
+      _lastPolledQueueIndex = snapshot.queueIndex;
+      _recordedHistoryKey = '';
+      _resetLyricsForTrackChange();
       await _syncDiscordRpc();
     } catch (e) {
       statusNotice = e.toString();
@@ -1008,6 +1820,76 @@ class FerrumController extends ChangeNotifier {
     await toggleFavorite(track);
   }
 
+  File? _localMusicStateFile() {
+    if (kIsWeb || !Platform.isWindows) return null;
+    final appData = Platform.environment['APPDATA'];
+    if (appData == null || appData.isEmpty) return null;
+    return File('$appData\\snutify\\local_music_state.json');
+  }
+
+  Future<void> _saveLocalMusicState() async {
+    try {
+      final file = _localMusicStateFile();
+      if (file == null) return;
+      await file.parent.create(recursive: true);
+      final standalone = localTracks
+          .where((t) => t.pathOrUrl.isNotEmpty)
+          .take(200)
+          .map((t) => t.pathOrUrl)
+          .toList();
+      await file.writeAsString(
+        jsonEncode({
+          'folderPath': localFolderPath,
+          'files': standalone,
+        }),
+      );
+    } catch (_) {}
+  }
+
+  Future<void> _restoreLocalMusicState() async {
+    if (!rustReady) return;
+    try {
+      final file = _localMusicStateFile();
+      if (file == null || !await file.exists()) return;
+      final decoded = jsonDecode(await file.readAsString());
+      if (decoded is! Map) return;
+      final savedFolder = (decoded['folderPath'] as String?)?.trim() ?? '';
+      if (savedFolder.isNotEmpty && Directory(savedFolder).existsSync()) {
+        localFolderPath = savedFolder;
+        localTracks = await rust.libraryScanFolder(dirPath: savedFolder);
+      }
+      final rawFiles = decoded['files'];
+      if (rawFiles is List) {
+        final seen = localTracks.map((t) => t.pathOrUrl.toLowerCase()).toSet();
+        for (final item in rawFiles) {
+          if (item is! String) continue;
+          final clean = item.trim();
+          if (clean.isEmpty || seen.contains(clean.toLowerCase())) continue;
+          final f = File(clean);
+          if (!f.existsSync()) continue;
+          final stem = clean.split(RegExp(r'[/\\]')).last;
+          final ext = stem.contains('.')
+              ? stem.split('.').last.toUpperCase()
+              : 'LOCAL';
+          localTracks.add(
+            TrackItem(
+              id: 'loc_${clean.toLowerCase()}',
+              title: stem.contains('.')
+                  ? stem.substring(0, stem.lastIndexOf('.'))
+                  : stem,
+              artist: 'Local Audio',
+              album: ext,
+              durationSecs: BigInt.zero,
+              pathOrUrl: clean,
+              source: TrackSource.local,
+            ),
+          );
+          seen.add(clean.toLowerCase());
+        }
+      }
+    } catch (_) {}
+  }
+
   Future<void> scanLocalFolder(String dirPath) async {
     final clean = dirPath.trim().replaceAll('"', '');
     if (clean.isEmpty) {
@@ -1035,6 +1917,7 @@ class FerrumController extends ChangeNotifier {
 
     try {
       localTracks = await rust.libraryScanFolder(dirPath: clean);
+      unawaited(_saveLocalMusicState());
       statusNotice = 'Đã quét thấy ${localTracks.length} bài nhạc local.';
     } catch (e) {
       statusNotice = 'Lỗi quét thư mục: $e';
@@ -1051,8 +1934,16 @@ class FerrumController extends ChangeNotifier {
       return;
     }
     if (rustReady) {
+      _extendPollingGrace(const Duration(seconds: 3));
+      // Optimistically flip play/pause state so the UI responds immediately
+      // without waiting for FFI + Discord IPC round-trips.
+      if (snapshot.hasTrack) {
+        snapshot = _copySnapshot(isPlaying: !snapshot.isPlaying);
+        _syncPollingTimer();
+        notifyListeners();
+      }
       snapshot = await rust.audioTogglePause();
-      await _syncDiscordRpc();
+      unawaited(_syncDiscordRpc());
     } else if (snapshot.hasTrack) {
       snapshot = _copySnapshot(isPlaying: !snapshot.isPlaying);
     }
@@ -1064,23 +1955,24 @@ class FerrumController extends ChangeNotifier {
   Future<void> stopPlayback() async {
     playerBarOpen = false;
     isLiveStream = false;
+    snapshot = _copySnapshot(
+      isPlaying: false,
+      hasTrack: false,
+      trackId: '',
+      title: '',
+      artist: '',
+      source: '',
+      path: '',
+      positionSec: 0,
+      durationSec: BigInt.zero,
+    );
+    _syncPollingTimer();
+    notifyListeners();
     if (rustReady) {
       snapshot = await rust.audioStop();
       if (discordRpcEnabled) {
-        await rust.discordClearPresence();
+        unawaited(rust.discordClearPresence().catchError((_) {}));
       }
-    } else {
-      snapshot = _copySnapshot(
-        isPlaying: false,
-        hasTrack: false,
-        trackId: '',
-        title: '',
-        artist: '',
-        source: '',
-        path: '',
-        positionSec: 0,
-        durationSec: BigInt.zero,
-      );
     }
     _syncPollingTimer();
     _persistSettings();
@@ -1089,6 +1981,14 @@ class FerrumController extends ChangeNotifier {
 
   Future<void> setVolume(double volume) async {
     final clamped = volume.clamp(0.0, 1.0);
+    if (isLiveStream) {
+      snapshot = _copySnapshot(volume: clamped);
+      if (rustReady) {
+        unawaited(rust.audioSetVolume(volume: clamped));
+      }
+      notifyListeners();
+      return;
+    }
     if (rustReady) {
       snapshot = await rust.audioSetVolume(volume: clamped);
     } else {
@@ -1247,6 +2147,34 @@ class FerrumController extends ChangeNotifier {
         queueIndex: updated.isEmpty
             ? 0
             : snapshot.queueIndex.clamp(0, updated.length - 1),
+      );
+    }
+    notifyListeners();
+  }
+
+  Future<void> clearUpcomingQueue() async {
+    if (queue.isEmpty) return;
+    final keepIdx = snapshot.hasTrack &&
+            snapshot.queueIndex >= 0 &&
+            snapshot.queueIndex < queue.length
+        ? snapshot.queueIndex
+        : -1;
+    if (rustReady) {
+      for (var i = queue.length - 1; i >= 0; i--) {
+        if (i == keepIdx) continue;
+        try {
+          snapshot = await rust.audioRemoveFromQueue(index: i);
+        } catch (_) {}
+      }
+      try {
+        queue = await rust.audioGetQueue();
+      } catch (_) {}
+    } else {
+      final updated = keepIdx >= 0 ? [queue[keepIdx]] : <TrackItem>[];
+      queue = updated;
+      snapshot = _copySnapshot(
+        queueLen: updated.length,
+        queueIndex: 0,
       );
     }
     notifyListeners();
@@ -1417,13 +2345,71 @@ class FerrumController extends ChangeNotifier {
   }
 
   // --- Chặng 4: Albums, Playlist Import, Offline Download & Updater ---
+  File? _albumMetaFile() {
+    if (kIsWeb || !Platform.isWindows) return null;
+    final appData = Platform.environment['APPDATA'];
+    if (appData == null || appData.isEmpty) return null;
+    return File('$appData\\snutify\\album_meta.json');
+  }
+
+  Future<void> _loadAlbumMetaOverrides() async {
+    if (_albumMetaLoaded) return;
+    _albumMetaLoaded = true;
+    try {
+      final file = _albumMetaFile();
+      if (file == null || !await file.exists()) return;
+      final decoded = jsonDecode(await file.readAsString());
+      if (decoded is Map) {
+        decoded.forEach((k, v) {
+          if (k is String && v is Map) {
+            final entry = <String, String>{};
+            v.forEach((fk, fv) {
+              if (fk is String && fv is String) entry[fk] = fv;
+            });
+            _albumMetaOverrides[k] = entry;
+          }
+        });
+      }
+    } catch (_) {}
+  }
+
+  Future<void> _saveAlbumMetaOverrides() async {
+    try {
+      final file = _albumMetaFile();
+      if (file == null) return;
+      await file.parent.create(recursive: true);
+      await file.writeAsString(jsonEncode(_albumMetaOverrides));
+    } catch (_) {}
+  }
+
+  String albumDescription(String albumId) {
+    final desc = _albumMetaOverrides[albumId]?['description']?.trim();
+    if (desc != null && desc.isNotEmpty) return desc;
+    return 'Bộ sưu tập bài hát bạn đã tạo trên Spytify.';
+  }
+
+  AlbumSummary _applyAlbumMetaOverride(AlbumSummary a) {
+    final overrideName = _albumMetaOverrides[a.id]?['name']?.trim();
+    if (overrideName == null || overrideName.isEmpty) return a;
+    return AlbumSummary(
+      id: a.id,
+      name: overrideName,
+      coverArt: a.coverArt,
+      trackCount: a.trackCount,
+      createdAt: a.createdAt,
+    );
+  }
+
   Future<void> loadAlbums() async {
+    await _loadAlbumMetaOverrides();
     if (!rustReady) {
+      albums = albums.map(_applyAlbumMetaOverride).toList();
       notifyListeners();
       return;
     }
     try {
-      albums = await rust.libraryAlbumList();
+      final raw = await rust.libraryAlbumList();
+      albums = raw.map(_applyAlbumMetaOverride).toList();
       if (selectedAlbumId != null) {
         selectedAlbumTracks = await rust.libraryAlbumGetTracks(
           albumId: selectedAlbumId!,
@@ -1431,6 +2417,46 @@ class FerrumController extends ChangeNotifier {
       }
       notifyListeners();
     } catch (_) {}
+  }
+
+  Future<void> updateAlbumDetails(
+    String albumId, {
+    required String name,
+    String? description,
+    String? coverPath,
+    bool updateCover = false,
+  }) async {
+    await _loadAlbumMetaOverrides();
+    final cleanName = name.trim();
+    final cleanDesc = description?.trim() ?? '';
+    final existing = Map<String, String>.from(_albumMetaOverrides[albumId] ?? {});
+    if (cleanName.isNotEmpty) {
+      existing['name'] = cleanName;
+    }
+    if (cleanDesc.isNotEmpty) {
+      existing['description'] = cleanDesc;
+    } else {
+      existing.remove('description');
+    }
+    _albumMetaOverrides[albumId] = existing;
+    await _saveAlbumMetaOverrides();
+
+    if (updateCover) {
+      await setAlbumCover(albumId, coverPath);
+    }
+
+    albums = albums.map((a) {
+      if (a.id != albumId) return a;
+      return AlbumSummary(
+        id: a.id,
+        name: cleanName.isNotEmpty ? cleanName : a.name,
+        coverArt: updateCover ? coverPath : a.coverArt,
+        trackCount: a.trackCount,
+        createdAt: a.createdAt,
+      );
+    }).toList();
+    statusNotice = 'Đã cập nhật thông tin album.';
+    notifyListeners();
   }
 
   Future<void> createAlbum(String name) async {
@@ -1632,17 +2658,194 @@ class FerrumController extends ChangeNotifier {
     }
   }
 
+  File? _offlineDownloadsFile() {
+    if (kIsWeb || !Platform.isWindows) return null;
+    final appData = Platform.environment['APPDATA'];
+    if (appData == null || appData.isEmpty) return null;
+    return File('$appData\\snutify\\offline_downloads.json');
+  }
+
+  Future<void> _loadOfflineDownloads() async {
+    if (_offlineDownloadsLoaded) return;
+    _offlineDownloadsLoaded = true;
+    try {
+      final file = _offlineDownloadsFile();
+      if (file == null || !await file.exists()) return;
+      final decoded = jsonDecode(await file.readAsString());
+      if (decoded is Map) {
+        final audio = decoded['audio'];
+        if (audio is List) {
+          for (final id in audio) {
+            if (id is String && id.isNotEmpty) downloadedTrackIds.add(id);
+          }
+        }
+        final video = decoded['video'];
+        if (video is List) {
+          for (final id in video) {
+            if (id is String && id.isNotEmpty) downloadedVideoTrackIds.add(id);
+          }
+        }
+        final urls = decoded['sourceUrls'];
+        if (urls is Map) {
+          urls.forEach((k, v) {
+            if (k is String &&
+                k.isNotEmpty &&
+                v is String &&
+                v.isNotEmpty) {
+              downloadedSourceUrls[k] = v;
+            }
+          });
+        }
+      }
+    } catch (_) {}
+  }
+
+  Future<void> _saveOfflineDownloads() async {
+    try {
+      final file = _offlineDownloadsFile();
+      if (file == null) return;
+      await file.parent.create(recursive: true);
+      await file.writeAsString(
+        jsonEncode({
+          'audio': downloadedTrackIds.toList(),
+          'video': downloadedVideoTrackIds.toList(),
+          'sourceUrls': downloadedSourceUrls,
+        }),
+      );
+    } catch (_) {}
+  }
+
+  void _rememberDownloadedSource(
+    TrackItem sourceTrack, {
+    String? savedId,
+    String? savedPath,
+    String? resolvedVideoId,
+  }) {
+    final vid =
+        resolvedVideoId ??
+        YoutubeVideoResolver.extractVideoId(sourceTrack.id) ??
+        YoutubeVideoResolver.extractVideoId(sourceTrack.pathOrUrl) ??
+        YoutubeVideoResolver.extractVideoId(sourceTrack.coverArt ?? '');
+    String? bestUrl;
+    if (vid != null && vid.isNotEmpty) {
+      bestUrl = 'https://www.youtube.com/watch?v=$vid';
+    } else if (sourceTrack.pathOrUrl.startsWith('http://') ||
+        sourceTrack.pathOrUrl.startsWith('https://')) {
+      bestUrl = sourceTrack.pathOrUrl;
+    }
+    if (bestUrl == null || bestUrl.isEmpty) return;
+
+    if (sourceTrack.id.isNotEmpty) {
+      downloadedSourceUrls[sourceTrack.id] = bestUrl;
+    }
+    if (savedId != null && savedId.isNotEmpty) {
+      downloadedSourceUrls[savedId] = bestUrl;
+    }
+    if (savedPath != null && savedPath.isNotEmpty) {
+      downloadedSourceUrls[savedPath.toLowerCase()] = bestUrl;
+    }
+    final titleNorm = _normalizeTrackTitle(sourceTrack.title);
+    if (titleNorm.isNotEmpty) {
+      downloadedSourceUrls['title:$titleNorm'] = bestUrl;
+    }
+  }
+
+  String? savedSourceUrlForTrack(TrackItem track) {
+    final byId = downloadedSourceUrls[track.id];
+    if (byId != null && byId.isNotEmpty) return byId;
+    if (track.pathOrUrl.isNotEmpty) {
+      final byPath = downloadedSourceUrls[track.pathOrUrl.toLowerCase()];
+      if (byPath != null && byPath.isNotEmpty) return byPath;
+    }
+    final titleNorm = _normalizeTrackTitle(track.title);
+    if (titleNorm.isNotEmpty) {
+      final byTitle = downloadedSourceUrls['title:$titleNorm'];
+      if (byTitle != null && byTitle.isNotEmpty) return byTitle;
+    }
+    return null;
+  }
+
+  bool isTrackDownloaded(TrackItem track) {
+    if (track.source == TrackSource.local) return true;
+    if (downloadedTrackIds.contains(track.id)) return true;
+    final titleNorm = track.title.trim().toLowerCase();
+    return localTracks.any(
+      (l) =>
+          l.id == track.id ||
+          (titleNorm.isNotEmpty && l.title.trim().toLowerCase() == titleNorm),
+    );
+  }
+
+  bool isTrackVideoDownloaded(TrackItem track) {
+    if (downloadedVideoTrackIds.contains(track.id)) return true;
+    return track.pathOrUrl.toLowerCase().endsWith('.mp4');
+  }
+
   Future<void> downloadTrackOffline(TrackItem track) async {
     if (!rustReady) {
+      downloadedTrackIds.add(track.id);
       statusNotice = 'Đã mô phỏng tải offline "${track.title}".';
       notifyListeners();
       return;
     }
-    statusNotice = 'Đang tải offline "${track.title}"...';
+    var target = track;
+    if (track.source == TrackSource.local) {
+      final savedUrl = savedSourceUrlForTrack(track);
+      final savedVid = savedUrl == null
+          ? null
+          : YoutubeVideoResolver.extractVideoId(savedUrl);
+      if (savedVid != null && savedVid.isNotEmpty) {
+        target = TrackItem(
+          id: 'yt_$savedVid',
+          title: track.title,
+          artist: track.artist,
+          album: 'YouTube',
+          durationSecs: track.durationSecs,
+          pathOrUrl: savedVid,
+          coverArt: track.coverArt,
+          source: TrackSource.youTube,
+        );
+      } else {
+        statusNotice = 'Đang tìm bản audio (.m4a) cho "${track.title}"...';
+        notifyListeners();
+        try {
+          final found = await rust.searchTracks(
+            query: '${track.title} ${track.artist}'.trim(),
+            sourceFilter: 'youtube',
+          );
+          if (found.isEmpty) {
+            statusNotice = 'Không tìm thấy nguồn tải lại cho "${track.title}".';
+            notifyListeners();
+            return;
+          }
+          target = searchResultToTrackItem(found.first);
+        } catch (e) {
+          statusNotice = 'Không tìm thấy nguồn tải lại: $e';
+          notifyListeners();
+          return;
+        }
+      }
+    }
+    statusNotice = 'Đang tải offline "${target.title}" (.m4a)...';
     notifyListeners();
     try {
-      final saved = await rust.downloadTrackOffline(track: track);
+      final saved = await rust.downloadTrackOffline(
+        track: target,
+        targetDir: localFolderPath.trim().isNotEmpty
+            ? localFolderPath.trim()
+            : null,
+      );
       localTracks = [saved, ...localTracks.where((t) => t.id != saved.id)];
+      unawaited(_saveLocalMusicState());
+      downloadedTrackIds.add(track.id);
+      downloadedTrackIds.add(target.id);
+      if (saved.id.isNotEmpty) downloadedTrackIds.add(saved.id);
+      _rememberDownloadedSource(
+        target,
+        savedId: saved.id,
+        savedPath: saved.pathOrUrl,
+      );
+      await _saveOfflineDownloads();
       statusNotice = 'Đã lưu offline: ${saved.pathOrUrl}';
     } catch (e) {
       statusNotice = 'Tải offline thất bại: $e';
@@ -1654,16 +2857,37 @@ class FerrumController extends ChangeNotifier {
     TrackItem track, {
     int maxHeight = 720,
   }) async {
-    final vid =
+    var vid =
         YoutubeVideoResolver.extractVideoId(track.id) ??
         YoutubeVideoResolver.extractVideoId(track.pathOrUrl) ??
-        YoutubeVideoResolver.extractVideoId(track.coverArt ?? '');
+        YoutubeVideoResolver.extractVideoId(track.coverArt ?? '') ??
+        YoutubeVideoResolver.extractVideoId(savedSourceUrlForTrack(track) ?? '');
+    if (vid == null && rustReady) {
+      statusNotice =
+          'Đang tìm video YouTube cho "${track.title}" (${maxHeight}p)...';
+      notifyListeners();
+      try {
+        final found = await rust.searchTracks(
+          query: '${track.title} ${track.artist}'.trim(),
+          sourceFilter: 'youtube',
+        );
+        if (found.isNotEmpty) {
+          final candidate = searchResultToTrackItem(found.first);
+          vid =
+              YoutubeVideoResolver.extractVideoId(candidate.id) ??
+              YoutubeVideoResolver.extractVideoId(candidate.pathOrUrl) ??
+              YoutubeVideoResolver.extractVideoId(candidate.coverArt ?? '');
+        }
+      } catch (_) {}
+    }
     if (vid == null) {
-      statusNotice = 'Chỉ hỗ trợ tải video MP4 cho nguồn YouTube.';
+      statusNotice = 'Không tìm thấy video YouTube để tải MP4.';
       notifyListeners();
       return null;
     }
     if (!rustReady) {
+      downloadedTrackIds.add(track.id);
+      downloadedVideoTrackIds.add(track.id);
       statusNotice =
           'Đã mô phỏng tải video MP4 ${maxHeight}p "${track.title}".';
       notifyListeners();
@@ -1718,6 +2942,15 @@ class FerrumController extends ChangeNotifier {
       await sink.flush();
       await sink.close();
 
+      downloadedTrackIds.add(track.id);
+      downloadedVideoTrackIds.add(track.id);
+      _rememberDownloadedSource(
+        track,
+        savedPath: outPath,
+        resolvedVideoId: vid,
+      );
+      await _saveOfflineDownloads();
+
       statusNotice = 'Đã tải MP4 ${maxHeight}p: $outPath';
       notifyListeners();
       return outPath;
@@ -1766,29 +2999,103 @@ class FerrumController extends ChangeNotifier {
     }
   }
 
+  Future<void> _loadSavedAccounts() async {
+    if (!rustReady) return;
+    try {
+      final raw = await rust.secureStoreGet(key: _savedAccountsStoreKey);
+      if (raw == null || raw.trim().isEmpty) return;
+      final decoded = jsonDecode(raw);
+      if (decoded is! List) return;
+      savedAccounts = decoded
+          .whereType<Map>()
+          .map(SavedAccountEntry.fromJson)
+          .where((e) => e.identifier.isNotEmpty)
+          .toList();
+    } catch (_) {}
+  }
+
+  Future<void> _persistSavedAccounts() async {
+    if (!rustReady) return;
+    try {
+      final encoded = jsonEncode(savedAccounts.map((e) => e.toJson()).toList());
+      await rust.secureStoreSet(key: _savedAccountsStoreKey, value: encoded);
+    } catch (_) {}
+  }
+
+  Future<void> upsertSavedAccount(SavedAccountEntry entry) async {
+    final key = entry.identifier.trim().toLowerCase();
+    if (key.isEmpty) return;
+    final next = savedAccounts
+        .where(
+          (e) =>
+              e.identifier.trim().toLowerCase() != key &&
+              (entry.email.isEmpty ||
+                  e.email.trim().toLowerCase() != entry.email.toLowerCase()),
+        )
+        .toList();
+    next.insert(0, entry);
+    savedAccounts = next.take(6).toList();
+    await _persistSavedAccounts();
+    notifyListeners();
+  }
+
+  Future<void> removeSavedAccount(String identifier) async {
+    final key = identifier.trim().toLowerCase();
+    savedAccounts = savedAccounts
+        .where((e) => e.identifier.trim().toLowerCase() != key)
+        .toList();
+    await _persistSavedAccounts();
+    notifyListeners();
+  }
+
   // --- Chặng 5: Cloud Auth (DPAPI), SpyJam & Christmas Snow ---
-  Future<bool> signIn({required String email, required String password}) async {
+  Future<bool> signIn({
+    required String email,
+    required String password,
+    bool rememberPassword = false,
+    String? totpCode,
+  }) async {
     authLoading = true;
     statusNotice = null;
     notifyListeners();
     if (!rustReady) {
-      authSession = AuthSessionDto(
-        userId: 'demo_user',
-        email: email.trim(),
-        displayName: email.trim().split('@').first,
-        authenticated: true,
-      );
       authLoading = false;
-      statusNotice = 'Đã đăng nhập (Preview mode).';
+      statusNotice = 'Lõi xác thực chưa sẵn sàng. Vui lòng khởi động lại ứng dụng.';
       notifyListeners();
-      return true;
+      return false;
     }
     try {
-      authSession = await rust.authSignIn(email: email, password: password);
+      authSession = await rust.authSignIn(
+        email: email,
+        password: password,
+        totpCode: (totpCode != null && totpCode.trim().isNotEmpty)
+            ? totpCode.trim()
+            : null,
+      );
+      await upsertSavedAccount(
+        SavedAccountEntry(
+          identifier: email.trim().replaceFirst(RegExp(r'^@+'), ''),
+          displayName: authSession.displayName.trim().isNotEmpty
+              ? authSession.displayName.trim()
+              : email.trim(),
+          email: authSession.email.trim(),
+          provider: 'password',
+          avatarUrl: profileAvatarPath,
+          savedPassword: rememberPassword ? password : null,
+        ),
+      );
       statusNotice = 'Đăng nhập thành công (${authSession.displayName}).';
       authLoading = false;
+      _artistMixCache.clear();
+      history = [];
+      _recordedHistoryKey = '';
+      _startRealtimePresence();
       notifyListeners();
+      unawaited(_loadAccountHistory());
       unawaited(loadSpyJam());
+      unawaited(loadCatalog());
+      unawaited(syncCloudProfile());
+      unawaited(syncLibraryCloud());
       return true;
     } catch (e) {
       statusNotice = e.toString();
@@ -1821,6 +3128,11 @@ class FerrumController extends ChangeNotifier {
       authLoading = false;
       notifyListeners();
       if (authSession.authenticated) {
+        _artistMixCache.clear();
+        history = [];
+        _recordedHistoryKey = '';
+        _startRealtimePresence();
+        unawaited(_loadAccountHistory());
         unawaited(loadSpyJam());
       }
       return true;
@@ -1844,27 +3156,48 @@ class FerrumController extends ChangeNotifier {
       );
     }
     accountPaused = false;
+    profileAvatarPath = null;
+    resolvedCloudUserId = null;
+    profileBannerPath = null;
+    profileUsername = '';
+    profileBio = '';
+    profileThought = '';
+    profileBannerColor = '#18181B';
+    spyPresenceStatus = 'online';
     activeServerId = null;
     activeChannelId = null;
+    spyServers = [];
     spyChannels = [];
     spyMessages = [];
+    spyMembers = [];
+    spyJamLoaded = false;
+    spyMessagesLoading = false;
+    _spyChannelMessagesCache.clear();
+    _spyServerMembersCache.clear();
+    _spyServerChannelsCache.clear();
+    _cachedRawProfiles = null;
+    _cachedRawProfilesAt = null;
+    _serverRolesById.clear();
+    _serverTagsById.clear();
+    _memberTagIdsByServer.clear();
+    _channelMetaByKey.clear();
+    _rawServerDataById.clear();
+    pinnedMessageIds.clear();
+    twoFactorEnabled = false;
+    history = [];
+    favorites = [];
+    favoriteIds = {};
+    _artistMixCache.clear();
+    _recordedHistoryKey = '';
+    _presenceService.stop();
+    _spyJamPollTimer?.cancel();
+    _spyJamPollTimer = null;
     statusNotice = 'Đã đăng xuất.';
+    _persistSettings();
     notifyListeners();
     if (rustReady) {
       unawaited(loadSpyJam());
     }
-  }
-
-  void signInLocalDemo() {
-    authSession = const AuthSessionDto(
-      userId: 'local_demo_minhanh',
-      email: 'minhanh@spytify.stream',
-      displayName: 'Minh Anh',
-      authenticated: true,
-    );
-    accountPaused = false;
-    statusNotice = null;
-    notifyListeners();
   }
 
   Future<void> syncFavoritesToCloud() async {
@@ -1878,27 +3211,44 @@ class FerrumController extends ChangeNotifier {
     statusNotice = 'Đang mở trình duyệt để đăng nhập Google OAuth...';
     notifyListeners();
     if (!rustReady) {
-      authSession = const AuthSessionDto(
-        userId: 'google_preview_user',
-        email: 'google@spytify.stream',
-        displayName: 'Google Listener',
-        authenticated: true,
-      );
       googleAuthPending = false;
       authLoading = false;
-      statusNotice = 'Đăng nhập Google thành công (Preview).';
+      statusNotice = 'Lõi xác thực chưa sẵn sàng. Vui lòng khởi động lại ứng dụng.';
       notifyListeners();
-      return true;
+      return false;
     }
     try {
       authSession = await rust.authSignInGoogle();
       googleAuthPending = false;
       authLoading = false;
+      if (authSession.authenticated) {
+        final idKey = authSession.email.trim().isNotEmpty
+            ? authSession.email.trim()
+            : authSession.userId.trim();
+        await upsertSavedAccount(
+          SavedAccountEntry(
+            identifier: idKey,
+            displayName: authSession.displayName.trim().isNotEmpty
+                ? authSession.displayName.trim()
+                : idKey,
+            email: authSession.email.trim(),
+            provider: 'google',
+            avatarUrl: profileAvatarPath,
+          ),
+        );
+      }
       statusNotice =
           'Đăng nhập Google thành công (${authSession.displayName}).';
+      _artistMixCache.clear();
+      history = [];
+      _recordedHistoryKey = '';
+      _startRealtimePresence();
       notifyListeners();
+      unawaited(_loadAccountHistory());
       unawaited(syncLibraryCloud());
       unawaited(loadSpyJam());
+      unawaited(loadCatalog());
+      unawaited(syncCloudProfile());
       return authSession.authenticated;
     } catch (e) {
       googleAuthPending = false;
@@ -1933,8 +3283,9 @@ class FerrumController extends ChangeNotifier {
       final res = await rust.librarySyncCloud();
       await loadLibrary();
       await loadAlbums();
+      unawaited(prefetchTopArtistMixes());
       statusNotice =
-          'Đồng bộ Cloud xong: đẩy ${res.pushedFavorites} yêu thích / ${res.pushedAlbums} album, nhận ${res.pulledFavorites} yêu thích mới.';
+          'Đồng bộ Cloud xong: đẩy ${res.pushedFavorites} yêu thích / ${res.pushedAlbums} album, nhận ${res.pulledFavorites} yêu thích / ${res.pulledAlbums} album.';
       notifyListeners();
       return true;
     } catch (e) {
@@ -2053,14 +3404,6 @@ class FerrumController extends ChangeNotifier {
     accentColor: '#FF2A55',
   );
 
-  SpyJamServerDto _fallbackLofiServer() => const SpyJamServerDto(
-    id: 'srv_lofi',
-    name: 'Lofi Chill Hub',
-    iconText: '☕',
-    description: 'Không gian thư thái, học tập, đọc sách và trò chuyện.',
-    accentColor: '#FF6A88',
-  );
-
   List<SpyJamChannelDto> _fallbackChannels(String serverId) {
     if (serverId == 'srv_spytify_official') {
       return const [
@@ -2149,7 +3492,7 @@ class FerrumController extends ChangeNotifier {
         SpyJamMessageDto(
           id: 'lofi_m1',
           channelId: channelId,
-          senderName: 'Minh Anh',
+          senderName: 'Spytify User',
           body: 'Chào cả nhà, hôm nay mọi người đang nghe gì vậy?',
           reactions: const ['❤️ 2'],
           sharedAlbumCount: 0,
@@ -2214,6 +3557,8 @@ class FerrumController extends ChangeNotifier {
         activeChannelId = null;
         spyChannels = [];
         spyMessages = [];
+        spyJamLoaded = true;
+        spyJamLoading = false;
         notifyListeners();
         return;
       }
@@ -2240,15 +3585,44 @@ class FerrumController extends ChangeNotifier {
           !spyChannels.any((ch) => ch.id == activeChannelId)) {
         activeChannelId = spyChannels.first.id;
       }
+      spyJamLoaded = true;
+      spyJamLoading = false;
       notifyListeners();
       return;
     }
+    spyJamLoading = true;
+    notifyListeners();
     try {
       var fetched = await rust.spyjamFetchServers();
       if (fetched.isEmpty) {
-        fetched = [_fallbackOfficialServer(), _fallbackLofiServer()];
-      } else if (!fetched.any((s) => s.id != 'srv_spytify_official')) {
-        fetched = [...fetched, _fallbackLofiServer()];
+        fetched = [_fallbackOfficialServer()];
+      }
+      if (_savedServerOrder.isEmpty) {
+        try {
+          final rawOrder = await rust.secureStoreGet(
+            key: 'spytify_server_order',
+          );
+          if (rawOrder != null && rawOrder.trim().isNotEmpty) {
+            final parsed = jsonDecode(rawOrder);
+            if (parsed is List) {
+              _savedServerOrder = parsed
+                  .map((e) => e.toString().trim())
+                  .where((e) => e.isNotEmpty)
+                  .toList();
+            }
+          }
+        } catch (_) {}
+      }
+      if (_savedServerOrder.isNotEmpty) {
+        final orderIndex = <String, int>{
+          for (var i = 0; i < _savedServerOrder.length; i++)
+            _savedServerOrder[i]: i,
+        };
+        fetched = [...fetched]..sort((a, b) {
+          final ia = orderIndex[a.id] ?? 999999;
+          final ib = orderIndex[b.id] ?? 999999;
+          return ia.compareTo(ib);
+        });
       }
       spyServers = fetched;
       for (final srv in spyServers) {
@@ -2272,20 +3646,1250 @@ class FerrumController extends ChangeNotifier {
             !spyServers.any((s) => s.id == activeServerId)) {
           activeServerId = spyServers.first.id;
         }
-        notifyListeners();
+        await _loadServerRoleMetadata();
+        unawaited(loadSpyJamMembers(serverId: activeServerId));
         await selectServer(activeServerId!);
       }
     } catch (e) {
       statusNotice = 'Lỗi tải SpyJam: $e';
-      spyServers = [_fallbackOfficialServer(), _fallbackLofiServer()];
+      spyServers = [_fallbackOfficialServer()];
       activeServerId = spyServers.first.id;
       spyChannels = _fallbackChannels(activeServerId!);
       activeChannelId = spyChannels.isEmpty ? null : spyChannels.first.id;
       spyMessages = activeChannelId == null
           ? const []
           : _fallbackMessages(activeChannelId!);
+    } finally {
+      spyJamLoaded = true;
+      spyJamLoading = false;
+      notifyListeners();
+    }
+  }
+
+  bool _isValidCloudMedia(String raw) {
+    return raw.startsWith('http://') ||
+        raw.startsWith('https://') ||
+        raw.startsWith('data:image/');
+  }
+
+  Future<void> syncCloudProfile() async {
+    if (!rustReady || !authSession.authenticated) return;
+    try {
+      const selectCols =
+          'id,username,display_name,avatar,banner,banner_color,bio,thought,accent_color,theme_mode,language';
+
+      final selfId = authSession.userId.trim();
+      final selfDisplayName = authSession.displayName.trim();
+      final selfDisplayLower = selfDisplayName.toLowerCase();
+      final emailPrefix = authSession.email.contains('@')
+          ? authSession.email.split('@').first.trim().toLowerCase()
+          : '';
+      final parenMatch = RegExp(r'\(([^)]+)\)').firstMatch(selfDisplayName);
+      final parenHandle = parenMatch?.group(1)?.trim().toLowerCase() ?? '';
+      final compactDisplayName = selfDisplayLower.replaceAll(
+        RegExp(r'\s+'),
+        '',
+      );
+
+      Map<dynamic, dynamic>? matched;
+
+      Future<List<dynamic>> fetchRows(String query) async {
+        final body = await rust.supabaseGetProfiles(query: query);
+        final decoded = jsonDecode(body);
+        return decoded is List ? decoded : const [];
+      }
+
+      if (selfId.isNotEmpty) {
+        final exactRows = await fetchRows(
+          'select=$selectCols&id=eq.${Uri.encodeQueryComponent(selfId)}&limit=1',
+        );
+        if (exactRows.isNotEmpty && exactRows.first is Map) {
+          matched = exactRows.first as Map;
+        }
+      }
+
+      if (matched == null) {
+        final rows = await fetchRows(
+          'select=$selectCols&order=updated_at.desc&limit=100',
+        );
+        final maps = rows.whereType<Map>().toList();
+
+        // Priority 1: exact id
+        if (selfId.isNotEmpty) {
+          for (final r in maps) {
+            if (((r['id'] as String?)?.trim() ?? '') == selfId) {
+              matched = r;
+              break;
+            }
+          }
+        }
+        // Priority 2: exact display_name
+        if (matched == null && selfDisplayLower.isNotEmpty) {
+          for (final r in maps) {
+            final dn = ((r['display_name'] as String?)?.trim() ?? '')
+                .toLowerCase();
+            if (dn == selfDisplayLower) {
+              matched = r;
+              break;
+            }
+          }
+        }
+        // Priority 3: username matches emailPrefix or parenthesized handle
+        if (matched == null &&
+            (emailPrefix.isNotEmpty || parenHandle.isNotEmpty)) {
+          for (final r in maps) {
+            final un = ((r['username'] as String?)?.trim() ?? '').toLowerCase();
+            if (un.isEmpty) continue;
+            if ((emailPrefix.isNotEmpty && un == emailPrefix) ||
+                (parenHandle.isNotEmpty && un == parenHandle)) {
+              matched = r;
+              break;
+            }
+          }
+        }
+        // Priority 4: display_name contains parenHandle or username matches compactDisplayName
+        if (matched == null) {
+          for (final r in maps) {
+            final dn = ((r['display_name'] as String?)?.trim() ?? '')
+                .toLowerCase();
+            final un = ((r['username'] as String?)?.trim() ?? '').toLowerCase();
+            if (parenHandle.length >= 4 && dn.contains(parenHandle)) {
+              matched = r;
+              break;
+            }
+            if (compactDisplayName.isNotEmpty && un == compactDisplayName) {
+              matched = r;
+              break;
+            }
+          }
+        }
+      }
+
+      if (matched == null) return;
+
+      final cloudId = (matched['id'] as String?)?.trim() ?? '';
+      final cloudAvatar = (matched['avatar'] as String?)?.trim() ?? '';
+      final cloudBanner = (matched['banner'] as String?)?.trim() ?? '';
+      final cloudBannerColor = (matched['banner_color'] as String?)?.trim() ?? '';
+      final cloudUsername = (matched['username'] as String?)?.trim() ?? '';
+      final cloudBio = (matched['bio'] as String?)?.trim() ?? '';
+      final cloudThought = (matched['thought'] as String?)?.trim() ?? '';
+      final cloudDisplay = (matched['display_name'] as String?)?.trim() ?? '';
+      final cloudLang = (matched['language'] as String?)?.trim().toLowerCase() ?? '';
+      var changed = false;
+
+      if (cloudId.isNotEmpty && resolvedCloudUserId != cloudId) {
+        resolvedCloudUserId = cloudId;
+        changed = true;
+      }
+
+      if (cloudUsername.isNotEmpty && profileUsername != cloudUsername) {
+        profileUsername = cloudUsername;
+        changed = true;
+      }
+      if (cloudBio != profileBio) {
+        profileBio = cloudBio;
+        changed = true;
+      }
+      if (cloudThought != profileThought) {
+        profileThought = cloudThought;
+        changed = true;
+      }
+      if (cloudBannerColor.isNotEmpty && profileBannerColor != cloudBannerColor) {
+        profileBannerColor = cloudBannerColor;
+        changed = true;
+      }
+
+      if (cloudAvatar.isNotEmpty &&
+          _isValidCloudMedia(cloudAvatar) &&
+          profileAvatarPath != cloudAvatar) {
+        profileAvatarPath = cloudAvatar;
+        changed = true;
+      }
+      if (cloudBanner.isNotEmpty &&
+          _isValidCloudMedia(cloudBanner) &&
+          profileBannerPath != cloudBanner) {
+        profileBannerPath = cloudBanner;
+        changed = true;
+      }
+      if (cloudDisplay.isNotEmpty &&
+          (authSession.displayName.trim().isEmpty ||
+              authSession.displayName.trim() == authSession.email.trim())) {
+        authSession = AuthSessionDto(
+          userId: authSession.userId,
+          email: authSession.email,
+          displayName: cloudDisplay,
+          authenticated: authSession.authenticated,
+        );
+        changed = true;
+      }
+      if ((cloudLang == 'vi' || cloudLang == 'en') && locale != cloudLang) {
+        locale = cloudLang;
+        changed = true;
+      }
+
+      if (changed) {
+        if (profileAvatarPath != null &&
+            profileAvatarPath!.trim().isNotEmpty &&
+            savedAccounts.isNotEmpty) {
+          final emailLower = authSession.email.trim().toLowerCase();
+          savedAccounts = savedAccounts.map((acc) {
+            final match =
+                emailLower.isNotEmpty &&
+                acc.email.trim().toLowerCase() == emailLower;
+            return match
+                ? SavedAccountEntry(
+                    identifier: acc.identifier,
+                    displayName: authSession.displayName.trim().isNotEmpty
+                        ? authSession.displayName.trim()
+                        : acc.displayName,
+                    email: acc.email,
+                    provider: acc.provider,
+                    avatarUrl: profileAvatarPath,
+                    savedPassword: acc.savedPassword,
+                  )
+                : acc;
+          }).toList();
+          unawaited(_persistSavedAccounts());
+        }
+        _persistSettings();
+        notifyListeners();
+      }
+      if (authSession.authenticated) {
+        _startRealtimePresence();
+      }
+    } catch (_) {}
+  }
+
+  Future<void> _loadServerRoleMetadata() async {
+    if (!rustReady || !authSession.authenticated) return;
+    final res = await _postSignedApi('/api/community', {
+      'action': 'fetch_servers_audit',
+    });
+    if (res == null || res['_httpError'] == true) return;
+
+    void ingestServerMap(Map<dynamic, dynamic> rawData, {String? fallbackId}) {
+      final id =
+          ((rawData['id'] as String?)?.trim().isNotEmpty ?? false)
+          ? (rawData['id'] as String).trim()
+          : (fallbackId?.trim() ?? '');
+      if (id.isEmpty || id == 'srv_none') return;
+      if (rawData['deleted'] == true) {
+        _serverRolesById.remove(id);
+        _serverTagsById.remove(id);
+        _memberTagIdsByServer.remove(id);
+        _channelMetaByKey.removeWhere((k, _) => k.startsWith('$id::'));
+        _rawServerDataById.remove(id);
+        return;
+      }
+      _rawServerDataById[id] = Map<String, dynamic>.from(rawData);
+      final ownerId = (rawData['owner_id'] as String?)?.trim() ?? '';
+      final modIds = <String>{};
+      final rawMods = rawData['moderator_ids'];
+      if (rawMods is List) {
+        for (final item in rawMods) {
+          final uid = item?.toString().trim() ?? '';
+          if (uid.isNotEmpty) modIds.add(uid);
+        }
+      }
+      final memberIds = <String>{};
+      for (final key in ['member_ids', 'members']) {
+        final rawList = rawData[key];
+        if (rawList is List) {
+          for (final item in rawList) {
+            if (item is String) {
+              final uid = item.trim();
+              if (uid.isNotEmpty) memberIds.add(uid);
+            } else if (item is Map) {
+              final uid =
+                  (item['id'] ?? item['user_id'])?.toString().trim() ?? '';
+              if (uid.isNotEmpty) memberIds.add(uid);
+            }
+          }
+        }
+      }
+      _serverRolesById[id] = (
+        ownerId: ownerId,
+        modIds: modIds,
+        memberIds: memberIds,
+      );
+      final rawTags = rawData['tags'];
+      if (rawTags is List) {
+        final parsedTags = <SpyJamTag>[];
+        for (final t in rawTags) {
+          if (t is! Map) continue;
+          final tid = t['id']?.toString().trim() ?? '';
+          final tname = t['name']?.toString().trim() ?? '';
+          if (tid.isEmpty || tname.isEmpty) continue;
+          final tcolor = t['color']?.toString().trim();
+          final ticon = t['icon']?.toString().trim();
+          parsedTags.add(
+            SpyJamTag(
+              id: tid,
+              name: tname,
+              color: (tcolor == null || tcolor.isEmpty) ? '#10B981' : tcolor,
+              icon: (ticon == null || ticon.isEmpty) ? null : ticon,
+            ),
+          );
+        }
+        _serverTagsById[id] = parsedTags;
+      }
+      final rawMemberTags = rawData['member_tags'];
+      if (rawMemberTags is Map) {
+        final mtMap = <String, List<String>>{};
+        rawMemberTags.forEach((k, v) {
+          final uid = k?.toString().trim() ?? '';
+          if (uid.isEmpty || v is! List) return;
+          mtMap[uid] = v
+              .map((e) => e?.toString().trim() ?? '')
+              .where((e) => e.isNotEmpty)
+              .toList();
+        });
+        _memberTagIdsByServer[id] = mtMap;
+      }
+      final rawChannels = rawData['channels'];
+      if (rawChannels is List) {
+        for (final ch in rawChannels) {
+          if (ch is! Map) continue;
+          final chId = ch['id']?.toString().trim() ?? '';
+          final chName = ch['name']?.toString().trim() ?? '';
+          final isRadio = ch['is_radio'] == true;
+          final djBotId = ch['dj_bot_id']?.toString().trim();
+          final botName = ch['custom_bot_name']?.toString().trim();
+          final botAvatar = ch['custom_bot_avatar']?.toString().trim();
+          final streamUrl = ch['custom_stream_url']?.toString().trim();
+          final streamTitle = ch['custom_stream_title']?.toString().trim();
+          final rawBackups = ch['custom_backup_streams'];
+          final backups = <String>[];
+          if (rawBackups is List) {
+            for (final b in rawBackups) {
+              final s = b?.toString().trim() ?? '';
+              if (s.isNotEmpty) backups.add(s);
+            }
+          }
+          if (!isRadio &&
+              (djBotId == null || djBotId.isEmpty) &&
+              (botName == null || botName.isEmpty) &&
+              (streamUrl == null || streamUrl.isEmpty)) {
+            continue;
+          }
+          final meta = SpyJamChannelMeta(
+            isRadio: isRadio ||
+                (djBotId != null && djBotId.isNotEmpty) ||
+                (streamUrl != null && streamUrl.isNotEmpty),
+            djBotId: (djBotId == null || djBotId.isEmpty) ? null : djBotId,
+            botName: (botName == null || botName.isEmpty) ? null : botName,
+            botAvatar: (botAvatar == null || botAvatar.isEmpty)
+                ? null
+                : botAvatar,
+            streamUrl: (streamUrl == null || streamUrl.isEmpty)
+                ? null
+                : streamUrl,
+            streamTitle: (streamTitle == null || streamTitle.isEmpty)
+                ? null
+                : streamTitle,
+            backupStreams: backups,
+          );
+          if (chId.isNotEmpty) {
+            _channelMetaByKey['$id::$chId'] = meta;
+          }
+          if (chName.isNotEmpty) {
+            _channelMetaByKey['$id::name::${chName.toLowerCase()}'] = meta;
+          }
+        }
+      }
+    }
+
+    final commRows = res['communityRows'];
+    if (commRows is List) {
+      for (final row in commRows) {
+        if (row is! Map) continue;
+        final rowId = (row['id'] as String?)?.trim();
+        final sData = row['server_data'];
+        Map<dynamic, dynamic>? dataMap;
+        if (sData is Map) {
+          dataMap = sData;
+        } else if (sData is String) {
+          try {
+            final parsed = jsonDecode(sData);
+            if (parsed is Map) dataMap = parsed;
+          } catch (_) {}
+        }
+        if (dataMap != null) {
+          ingestServerMap(dataMap, fallbackId: rowId);
+        }
+      }
+    }
+
+    final legRows = res['legacyRows'];
+    if (legRows is List) {
+      for (final row in legRows) {
+        if (row is! Map) continue;
+        final content = row['content'];
+        if (content is! String) continue;
+        try {
+          final parsed = jsonDecode(content);
+          if (parsed is Map) {
+            ingestServerMap(parsed);
+          }
+        } catch (_) {}
+      }
     }
     notifyListeners();
+  }
+
+  SpyJamChannelMeta? channelMetaFor(String serverId, SpyJamChannelDto ch) {
+    return _channelMetaByKey['$serverId::${ch.id}'] ??
+        _channelMetaByKey['$serverId::name::${ch.name.trim().toLowerCase()}'];
+  }
+
+  List<SpyJamTag> serverTagsFor(String serverId) {
+    final map = <String, SpyJamTag>{
+      for (final t in kDefaultServerTags) t.id: t,
+    };
+    final custom = _serverTagsById[serverId] ?? const <SpyJamTag>[];
+    for (final t in custom) {
+      map[t.id] = t;
+    }
+    return map.values.toList();
+  }
+
+  List<String> mySelectedTagIdsForServer(String serverId) {
+    final selfId = authSession.userId.trim();
+    if (selfId.isEmpty) return const [];
+    return _memberTagIdsByServer[serverId]?[selfId] ?? const [];
+  }
+
+  Future<bool> _saveServerToCloud(
+    String serverId,
+    void Function(Map<String, dynamic> data) mutate,
+  ) async {
+    if (!rustReady || !authSession.authenticated) return false;
+    final existing = _rawServerDataById[serverId];
+    final copy = existing != null
+        ? Map<String, dynamic>.from(jsonDecode(jsonEncode(existing)) as Map)
+        : <String, dynamic>{
+            'id': serverId,
+            'owner_id': authSession.userId.trim(),
+            'channels': <Map<String, dynamic>>[],
+            'tags': <Map<String, dynamic>>[],
+            'member_tags': <String, List<String>>{},
+          };
+    mutate(copy);
+    final res = await _postSignedApi('/api/community', {
+      'action': 'save_server',
+      'server': copy,
+    });
+    final ok = res != null && res['_httpError'] != true && res['ok'] == true;
+    if (ok) {
+      _rawServerDataById[serverId] = copy;
+    }
+    return ok;
+  }
+
+  Future<bool> saveMemberTagsToCloud(
+    String serverId,
+    List<String> tagIds,
+  ) async {
+    final selfId = authSession.userId.trim();
+    if (selfId.isNotEmpty) {
+      _memberTagIdsByServer.putIfAbsent(serverId, () => {})[selfId] = [
+        ...tagIds,
+      ];
+      _spyServerMembersCache.remove(serverId);
+    }
+    final ok = await _saveServerToCloud(serverId, (data) {
+      final rawMt = data['member_tags'];
+      final mt = rawMt is Map
+          ? Map<String, dynamic>.from(rawMt)
+          : <String, dynamic>{};
+      if (selfId.isNotEmpty) {
+        mt[selfId] = [...tagIds];
+      }
+      data['member_tags'] = mt;
+    });
+    if (ok) {
+      unawaited(loadSpyJamMembers(serverId: serverId, forceRefresh: true));
+    }
+    notifyListeners();
+    return ok;
+  }
+
+  Future<bool> updateRadioStationChannel({
+    required String serverId,
+    required String channelId,
+    required String channelName,
+    required String botName,
+    String? botAvatar,
+    String? streamUrl,
+    String? streamTitle,
+    List<String> backupStreams = const [],
+  }) async {
+    final existingMeta = _channelMetaByKey['$serverId::$channelId'] ??
+        _channelMetaByKey['$serverId::name::${channelName.trim().toLowerCase()}'];
+    final nextMeta = SpyJamChannelMeta(
+      isRadio: true,
+      djBotId: existingMeta?.djBotId ?? 'custom',
+      botName: botName.trim().isEmpty ? null : botName.trim(),
+      botAvatar: (botAvatar != null && botAvatar.trim().isNotEmpty)
+          ? botAvatar.trim()
+          : existingMeta?.botAvatar,
+      streamUrl: (streamUrl != null && streamUrl.trim().isNotEmpty)
+          ? streamUrl.trim()
+          : null,
+      streamTitle: (streamTitle != null && streamTitle.trim().isNotEmpty)
+          ? streamTitle.trim()
+          : null,
+      backupStreams: backupStreams,
+    );
+    _channelMetaByKey['$serverId::$channelId'] = nextMeta;
+    _channelMetaByKey['$serverId::name::${channelName.trim().toLowerCase()}'] =
+        nextMeta;
+    notifyListeners();
+
+    return _saveServerToCloud(serverId, (data) {
+      final rawChannels = data['channels'];
+      final list = rawChannels is List
+          ? rawChannels.whereType<Map>().map((e) => Map<String, dynamic>.from(e)).toList()
+          : <Map<String, dynamic>>[];
+      var updated = false;
+      for (final ch in list) {
+        final idMatch = ch['id']?.toString().trim() == channelId;
+        final nameMatch =
+            ch['name']?.toString().trim().toLowerCase() ==
+            channelName.trim().toLowerCase();
+        if (idMatch || nameMatch) {
+          ch['is_radio'] = true;
+          ch['custom_bot_name'] = nextMeta.botName;
+          ch['custom_bot_avatar'] = nextMeta.botAvatar;
+          ch['custom_stream_url'] = nextMeta.streamUrl;
+          ch['custom_stream_title'] = nextMeta.streamTitle;
+          ch['custom_backup_streams'] = nextMeta.backupStreams;
+          updated = true;
+          break;
+        }
+      }
+      if (!updated) {
+        list.add({
+          'id': channelId,
+          'name': channelName,
+          'type': 'voice',
+          'is_radio': true,
+          'dj_bot_id': nextMeta.djBotId,
+          'custom_bot_name': nextMeta.botName,
+          'custom_bot_avatar': nextMeta.botAvatar,
+          'custom_stream_url': nextMeta.streamUrl,
+          'custom_stream_title': nextMeta.streamTitle,
+          'custom_backup_streams': nextMeta.backupStreams,
+        });
+      }
+      data['channels'] = list;
+    });
+  }
+
+  Future<bool> togglePinSpyJamMessage(String messageId) async {
+    final clean = messageId.trim();
+    if (clean.isEmpty) return false;
+    final nextPinned = !pinnedMessageIds.contains(clean);
+    if (nextPinned) {
+      pinnedMessageIds.add(clean);
+    } else {
+      pinnedMessageIds.remove(clean);
+    }
+    notifyListeners();
+    final res = await _postSignedApi('/api/community', {
+      'action': 'pin_message',
+      'messageId': clean,
+      'pinned': nextPinned,
+    });
+    final ok = res != null && res['_httpError'] != true && res['ok'] == true;
+    statusNotice = nextPinned
+        ? (ok ? 'Đã ghim tin nhắn.' : 'Đã ghim cục bộ.')
+        : (ok ? 'Đã bỏ ghim tin nhắn.' : 'Đã bỏ ghim cục bộ.');
+    notifyListeners();
+    return ok;
+  }
+
+  Future<void> loadCloudFollowGraph() async {
+    if (!rustReady || !authSession.authenticated) return;
+    final res = await _postSignedApi('/api/community', {
+      'action': 'fetch_follow_graph',
+    });
+    if (res == null || res['_httpError'] == true || res['ok'] != true) return;
+    final followingIds = <String>{
+      if (res['myFollowingIds'] is List)
+        ...(res['myFollowingIds'] as List)
+            .map((e) => e?.toString().trim() ?? '')
+            .where((e) => e.isNotEmpty),
+    };
+    final followerIds = <String>{
+      if (res['followersOfMe'] is List)
+        ...(res['followersOfMe'] as List)
+            .whereType<Map>()
+            .map((m) => m['followerId']?.toString().trim() ?? '')
+            .where((e) => e.isNotEmpty),
+    };
+    for (final m in spyMembers) {
+      final handle = m.username.toLowerCase();
+      final iFollow = followingIds.contains(m.id);
+      final followsMe = followerIds.contains(m.id);
+      if (iFollow && followsMe) {
+        spyPendingRequestUsernames.remove(handle);
+        spyFriendUsernames.add(handle);
+      } else if (iFollow || followsMe) {
+        if (!spyFriendUsernames.contains(handle)) {
+          spyPendingRequestUsernames.add(handle);
+        }
+      }
+    }
+    notifyListeners();
+  }
+
+  String dmRoomIdFor(String otherUserId) {
+    final ids = [authSession.userId.trim(), otherUserId.trim()]..sort();
+    return 'dm::${ids[0]}_${ids[1]}';
+  }
+
+  Future<List<SpyJamMessageDto>> fetchDmMessages(String otherUserId) async {
+    if (!rustReady || !authSession.authenticated) return const [];
+    final roomId = dmRoomIdFor(otherUserId);
+    try {
+      return await rust.spyjamFetchMessages(channelId: roomId);
+    } catch (_) {
+      return const [];
+    }
+  }
+
+  Future<bool> sendDmMessage(String otherUserId, String text) async {
+    final clean = text.trim();
+    if (clean.isEmpty || !rustReady || !authSession.authenticated) return false;
+    final roomId = dmRoomIdFor(otherUserId);
+    try {
+      await rust.spyjamSendMessage(
+        channelId: roomId,
+        body: clean,
+        sharedAlbumCount: 0,
+      );
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  Future<String?> submitArtistProfile({
+    required String stageName,
+    required String bio,
+    String? avatarPathOrUrl,
+  }) async {
+    final cleanName = stageName.trim();
+    if (cleanName.length < 2) {
+      return 'Tên nghệ sĩ phải có ít nhất 2 ký tự.';
+    }
+    if (!rustReady || !authSession.authenticated) {
+      return 'Vui lòng đăng nhập Spytify trước khi đăng ký Artist.';
+    }
+    String? avatarUrl;
+    final rawAvatar = avatarPathOrUrl?.trim() ?? '';
+    if (rawAvatar.startsWith('http://') || rawAvatar.startsWith('https://')) {
+      avatarUrl = rawAvatar;
+    } else if (rawAvatar.isNotEmpty) {
+      avatarUrl = await uploadImageToR2(
+        folder: 'artists',
+        scope: authSession.userId.trim(),
+        filePath: rawAvatar,
+      );
+    }
+    final res = await _postSignedApi('/api/catalog', {
+      'action': 'submit_artist_profile',
+      'stageName': cleanName,
+      'bio': bio.trim(),
+      if (avatarUrl != null && avatarUrl.isNotEmpty) 'avatarUrl': avatarUrl,
+    });
+    if (res == null) {
+      return 'Không thể kết nối Spytify Catalog API.';
+    }
+    if (res['_httpError'] == true || res['ok'] != true) {
+      final err = res['error']?.toString().trim();
+      return (err != null && err.isNotEmpty)
+          ? err
+          : 'Gửi hồ sơ Artist thất bại.';
+    }
+    statusNotice = 'Đã gửi hồ sơ Artist "$cleanName" chờ xét duyệt.';
+    notifyListeners();
+    return null;
+  }
+
+  Future<void> fetchSecurityStatus() async {
+    if (!rustReady || !authSession.authenticated) return;
+    final res = await _postSignedApi('/api/account', {
+      'action': 'get_security_status',
+    });
+    if (res == null || res['_httpError'] == true) return;
+    final enabled = res['twoFactorEnabled'] == true ||
+        res['two_factor_enabled'] == true;
+    if (twoFactorEnabled != enabled) {
+      twoFactorEnabled = enabled;
+      notifyListeners();
+    }
+  }
+
+  Future<String?> setTwoFactorCloud({
+    required bool enabled,
+    String? secret,
+    String? code,
+  }) async {
+    if (!rustReady || !authSession.authenticated) {
+      return 'Vui lòng đăng nhập trước khi thay đổi 2FA.';
+    }
+    final res = await _postSignedApi('/api/account', {
+      'action': 'set_two_factor',
+      'enabled': enabled,
+      if (secret != null && secret.trim().isNotEmpty) 'secret': secret.trim(),
+      if (code != null && code.trim().isNotEmpty) 'code': code.trim(),
+      'scope': 'both',
+    });
+    if (res == null) return 'Không thể kết nối máy chủ bảo mật.';
+    if (res['_httpError'] == true || res['ok'] != true) {
+      final err = res['error']?.toString().trim();
+      return (err != null && err.isNotEmpty) ? err : 'Cập nhật 2FA thất bại.';
+    }
+    twoFactorEnabled = enabled;
+    statusNotice = enabled ? 'Đã bật xác thực 2FA trên Cloud.' : 'Đã tắt 2FA.';
+    notifyListeners();
+    return null;
+  }
+
+  Future<void> tuneIntoRadioChannel(SpyJamChannelDto ch) async {
+    _botShareIdleTimer?.cancel();
+    _botShareIdleTimer = null;
+    final switchingRoom = !inVoiceCall || voiceRoomName != ch.name;
+    if (switchingRoom) {
+      inVoiceCall = true;
+      voiceRoomName = ch.name;
+      livekitStatus = rustReady ? 'Đang lấy token LiveKit...' : 'Preview';
+      if (rustReady) {
+        unawaited(VoiceSoundService.stopRingtone());
+        unawaited(VoiceSoundService.playJoin());
+        final rawRoom = 'spytify_srv_${ch.serverId}_${ch.id}';
+        final participant = authSession.displayName.isNotEmpty
+            ? authSession.displayName
+            : 'Spytify Listener';
+        unawaited(
+          rust
+              .livekitFetchRoomToken(
+                roomName: rawRoom,
+                serverId: ch.serverId,
+                participantName: participant,
+              )
+              .then((info) {
+                if (!inVoiceCall) return;
+                livekitServerUrl = info.serverUrl;
+                livekitRoomToken = info.token;
+                livekitStatus =
+                    'Đã cấp LiveKit JWT (${info.source}) · ${info.serverUrl}';
+                notifyListeners();
+              })
+              .catchError((Object e) {
+                if (!inVoiceCall) return;
+                livekitStatus = 'Chưa nối LiveKit SFU: $e';
+                notifyListeners();
+              }),
+        );
+      }
+    }
+    final meta = channelMetaFor(ch.serverId, ch);
+    final url = meta?.resolvedStreamUrl;
+    if (meta == null || !meta.isRadio || url == null || url.isEmpty) {
+      _clearRadioBotState();
+      notifyListeners();
+      return;
+    }
+    final cleanTitle =
+        (meta.streamTitle != null && meta.streamTitle!.trim().isNotEmpty)
+        ? meta.streamTitle!.trim()
+        : (meta.preset?.subtitle.isNotEmpty == true
+              ? meta.preset!.subtitle
+              : ch.name);
+    activeRadioChannelId = ch.id;
+    activeRadioServerId = ch.serverId;
+    activeRadioBotName = meta.resolvedBotName;
+    activeRadioBotAvatar = meta.botAvatar;
+    activeRadioStreamTitle = cleanTitle;
+    activeRadioStreamUrl = url;
+    activeRadioIsStation = true;
+    activeRadioVoiceRoomName = ch.name;
+    activeRadioStartedAt = DateTime.now();
+    notifyListeners();
+  }
+
+  void _clearRadioBotState() {
+    activeRadioChannelId = null;
+    activeRadioServerId = null;
+    activeRadioBotName = null;
+    activeRadioBotAvatar = null;
+    activeRadioStreamTitle = null;
+    activeRadioStreamUrl = null;
+    activeRadioIsStation = false;
+    activeRadioVoiceRoomName = null;
+    activeRadioStartedAt = null;
+    radioBotQueue.clear();
+    radioBotQueueIndex = 0;
+  }
+
+  void setRadioBotVolume(double v) {
+    final next = v.clamp(0.0, 1.0);
+    if ((next - radioBotVolume).abs() < 0.005) return;
+    radioBotVolume = next;
+    if (next > 0 && radioBotMuted) {
+      radioBotMuted = false;
+    }
+    notifyListeners();
+  }
+
+  void setRadioBotMuted(bool muted) {
+    if (radioBotMuted == muted) return;
+    radioBotMuted = muted;
+    notifyListeners();
+  }
+
+  void toggleRadioBotMute() {
+    radioBotMuted = !radioBotMuted;
+    notifyListeners();
+  }
+
+  void stopRadioBot() {
+    _botShareIdleTimer?.cancel();
+    _botShareIdleTimer = null;
+    radioBotScreenSharing = false;
+    if (activeRadioStreamUrl == null && activeRadioChannelId == null) return;
+    _clearRadioBotState();
+    notifyListeners();
+  }
+
+  void requestRadioBotScreenShare() {
+    if (!isRadioBotActive) return;
+    _botShareIdleTimer?.cancel();
+    _botShareIdleTimer = null;
+    if (radioBotScreenSharing) return;
+    radioBotScreenSharing = true;
+    notifyListeners();
+  }
+
+  void stopRadioBotScreenShare() {
+    _botShareIdleTimer?.cancel();
+    _botShareIdleTimer = null;
+    if (!radioBotScreenSharing) return;
+    radioBotScreenSharing = false;
+    notifyListeners();
+  }
+
+  void toggleRadioBotScreenShare() {
+    if (radioBotScreenSharing) {
+      stopRadioBotScreenShare();
+    } else {
+      requestRadioBotScreenShare();
+    }
+  }
+
+  void updateCustomBotConfig({
+    required String name,
+    required String prefix,
+    String? avatarUrl,
+  }) {
+    final cleanName = name.trim();
+    if (cleanName.isNotEmpty) customBotName = cleanName;
+    final cleanPrefix = prefix.trim();
+    if (cleanPrefix == '/' || cleanPrefix == '!' || cleanPrefix == '.') {
+      customBotPrefix = cleanPrefix;
+    }
+    if (avatarUrl != null && avatarUrl.trim().isNotEmpty) {
+      customBotAvatarUrl = avatarUrl.trim();
+    }
+    if (!activeRadioIsStation && activeRadioStreamUrl != null) {
+      activeRadioBotName = customBotName;
+      if (customBotAvatarUrl != null) {
+        activeRadioBotAvatar = customBotAvatarUrl;
+      }
+    }
+    notifyListeners();
+  }
+
+  void toggleCamera() {
+    cameraEnabled = !cameraEnabled;
+    notifyListeners();
+  }
+
+  void setRemoteLivekitVideoActive(bool active) {
+    if (remoteLivekitVideoActive == active) return;
+    remoteLivekitVideoActive = active;
+    notifyListeners();
+  }
+
+  double peerVoiceVolumeFor(String userId) => peerVoiceVolumes[userId] ?? 1.0;
+
+  bool isPeerMuted(String userId) => mutedPeerIds.contains(userId);
+
+  void setPeerVoiceVolume(String userId, double volume) {
+    final clamped = volume.clamp(0.0, 2.0);
+    peerVoiceVolumes[userId] = clamped;
+    if (clamped > 0 && mutedPeerIds.contains(userId)) {
+      mutedPeerIds.remove(userId);
+    }
+    notifyListeners();
+  }
+
+  void togglePeerMuted(String userId) {
+    if (mutedPeerIds.contains(userId)) {
+      mutedPeerIds.remove(userId);
+    } else {
+      mutedPeerIds.add(userId);
+    }
+    notifyListeners();
+  }
+
+  bool canModerateActiveServer() {
+    final selfId = authSession.userId.trim();
+    final selfName = authSession.displayName.trim().toLowerCase();
+    for (final m in spyMembers) {
+      final isSelf =
+          (selfId.isNotEmpty && m.id == selfId) ||
+          (selfName.isNotEmpty &&
+              m.displayName.trim().toLowerCase() == selfName);
+      if (!isSelf) continue;
+      final role = (m.roleLabel ?? '').trim().toLowerCase();
+      if (role == 'chủ' ||
+          role == 'owner' ||
+          role == 'admin' ||
+          role == 'mod' ||
+          role == 'quản trị') {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  void kickMemberFromVoice(String userId, String displayName) {
+    statusNotice = 'Đã ngắt kết nối thoại của $displayName.';
+    notifyListeners();
+  }
+
+  void kickMemberFromServer(String userId, String displayName) {
+    spyMembers = spyMembers.where((m) => m.id != userId).toList();
+    final serverId = activeServerId;
+    if (serverId != null && _spyServerMembersCache.containsKey(serverId)) {
+      _spyServerMembersCache[serverId] = _spyServerMembersCache[serverId]!
+          .where((m) => m.id != userId)
+          .toList();
+    }
+    if (serverId != null && rustReady && authSession.authenticated) {
+      unawaited(
+        _saveServerToCloud(serverId, (data) {
+          final members = data['members'];
+          if (members is List) {
+            data['members'] = members.where((e) {
+              if (e is Map) {
+                return (e['id'] ?? e['user_id'] ?? '').toString() != userId;
+              }
+              return e.toString() != userId;
+            }).toList();
+          }
+          final memberIds = data['member_ids'];
+          if (memberIds is List) {
+            data['member_ids'] = memberIds
+                .where((e) => e.toString() != userId)
+                .toList();
+          }
+        }),
+      );
+    }
+    statusNotice = 'Đã đá $displayName khỏi máy chủ.';
+    notifyListeners();
+  }
+
+  void updateScreenShareConfig({
+    String? sourceId,
+    String? sourceTitle,
+    String? resolution,
+    int? fps,
+    bool? systemAudio,
+  }) {
+    if (sourceId != null && sourceId.trim().isNotEmpty) {
+      screenShareSourceId = sourceId.trim();
+    }
+    if (sourceTitle != null && sourceTitle.trim().isNotEmpty) {
+      screenShareSourceTitle = sourceTitle.trim();
+    }
+    if (resolution == '720p' || resolution == '1080p') {
+      screenShareResolution = resolution!;
+    }
+    if (fps != null) {
+      screenShareFps = fps.clamp(15, 60);
+    }
+    if (systemAudio != null) {
+      screenShareSystemAudio = systemAudio;
+    }
+    notifyListeners();
+  }
+
+  void updateVoiceSettings({
+    double? inputVolume,
+    double? outputVolume,
+    bool? rnnoise,
+    bool? echoCancel,
+  }) {
+    if (inputVolume != null) voiceInputVolume = inputVolume.clamp(0.0, 1.0);
+    if (outputVolume != null) voiceOutputVolume = outputVolume.clamp(0.0, 1.0);
+    if (rnnoise != null) voiceRnnoise = rnnoise;
+    if (echoCancel != null) voiceEchoCancel = echoCancel;
+    notifyListeners();
+  }
+
+  static bool isLocalVideoPath(String? path) {
+    if (path == null || path.trim().isEmpty) return false;
+    final lower = path.trim().toLowerCase();
+    return lower.endsWith('.mp4') ||
+        lower.endsWith('.m4v') ||
+        lower.endsWith('.webm') ||
+        lower.endsWith('.mov');
+  }
+
+  String? currentLocalVideoPath() {
+    final s = snapshot;
+    if (!s.hasTrack) return null;
+    String? candidate;
+    for (final list in [
+      queue,
+      localTracks,
+      selectedAlbumTracks,
+      favorites,
+      history,
+    ]) {
+      for (final t in list) {
+        if (t.id == s.trackId && isLocalVideoPath(t.pathOrUrl)) {
+          candidate = t.pathOrUrl;
+          break;
+        }
+      }
+      if (candidate != null) break;
+    }
+    if (candidate == null && isLocalVideoPath(s.trackId)) {
+      candidate = s.trackId;
+    }
+    if (candidate == null) return null;
+    final normalized = candidate.startsWith('file://')
+        ? Uri.tryParse(candidate)?.toFilePath() ?? candidate
+        : candidate;
+    try {
+      return File(normalized).existsSync() ? normalized : null;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<void> loadSpyJamMembers({
+    String? serverId,
+    bool forceRefresh = false,
+  }) async {
+    if (!rustReady) return;
+    final activeSrv = serverId ?? activeServerId;
+    final cacheFresh =
+        _cachedRawProfiles != null &&
+        _cachedRawProfilesAt != null &&
+        DateTime.now().difference(_cachedRawProfilesAt!) < _profilesCacheTtl;
+
+    if (!forceRefresh &&
+        activeSrv != null &&
+        _spyServerMembersCache.containsKey(activeSrv)) {
+      spyMembers = _spyServerMembersCache[activeSrv]!;
+      notifyListeners();
+      if (cacheFresh) return;
+    }
+
+    if (_serverRolesById.isEmpty && authSession.authenticated) {
+      await _loadServerRoleMetadata();
+    }
+
+    List<Map<String, dynamic>>? decodedProfiles;
+    if (!forceRefresh && cacheFresh) {
+      decodedProfiles = _cachedRawProfiles;
+    } else {
+      try {
+        final body = await rust.supabaseGetProfiles(
+          query:
+              'select=id,username,display_name,avatar,banner,banner_color,bio,thought,updated_at&order=updated_at.desc&limit=100',
+        );
+        final decoded = jsonDecode(body);
+        if (decoded is! List) return;
+        decodedProfiles = decoded
+            .whereType<Map>()
+            .map((e) => Map<String, dynamic>.from(e))
+            .toList();
+        _cachedRawProfiles = decodedProfiles;
+        _cachedRawProfilesAt = DateTime.now();
+      } catch (_) {
+        return;
+      }
+    }
+
+    if (decodedProfiles == null) return;
+    try {
+      final selfId = authSession.authenticated ? authSession.userId.trim() : '';
+      final selfNameLower = authSession.authenticated
+          ? authSession.displayName.trim().toLowerCase()
+          : '';
+      final parsed = <SpyJamMember>[];
+
+      final roles = activeSrv == null ? null : _serverRolesById[activeSrv];
+      final isPrivateServer =
+          activeSrv != null &&
+          activeSrv != 'srv_spytify_official' &&
+          roles != null &&
+          roles.memberIds.isNotEmpty;
+
+      for (final raw in decodedProfiles) {
+        final id = (raw['id'] as String?)?.trim() ?? '';
+        if (id.isEmpty || id == 'usr_music_bot') continue;
+        final username = (raw['username'] as String?)?.trim() ?? '';
+        final displayRaw = (raw['display_name'] as String?)?.trim() ?? '';
+        final displayName = displayRaw.isNotEmpty
+            ? displayRaw
+            : (username.isNotEmpty ? username : 'Spytify User');
+        final rawAvatar = (raw['avatar'] as String?)?.trim() ?? '';
+        String? avatarUrl =
+            (rawAvatar.startsWith('http://') ||
+                rawAvatar.startsWith('https://') ||
+                rawAvatar.startsWith('data:image/'))
+            ? rawAvatar
+            : null;
+        final rawBanner = (raw['banner'] as String?)?.trim() ?? '';
+        String? bannerUrl =
+            (rawBanner.startsWith('http://') ||
+                rawBanner.startsWith('https://') ||
+                rawBanner.startsWith('data:image/'))
+            ? rawBanner
+            : null;
+        final rawBannerColor = (raw['banner_color'] as String?)?.trim() ?? '';
+        final bio = (raw['bio'] as String?)?.trim();
+        final thought = (raw['thought'] as String?)?.trim();
+
+        final isSelf =
+            (effectivePresenceUserId.isNotEmpty &&
+                id == effectivePresenceUserId) ||
+            (selfId.isNotEmpty && id == selfId) ||
+            (selfNameLower.isNotEmpty &&
+                (displayName.toLowerCase() == selfNameLower ||
+                    username.toLowerCase() == selfNameLower));
+        if (isSelf &&
+            avatarUrl == null &&
+            profileAvatarPath != null &&
+            profileAvatarPath!.trim().isNotEmpty) {
+          avatarUrl = profileAvatarPath!.trim();
+        }
+        if (isSelf &&
+            bannerUrl == null &&
+            profileBannerPath != null &&
+            profileBannerPath!.trim().isNotEmpty) {
+          bannerUrl = profileBannerPath!.trim();
+        }
+        if (isPrivateServer &&
+            id != roles.ownerId &&
+            !roles.modIds.contains(id) &&
+            !roles.memberIds.contains(id) &&
+            !isSelf) {
+          continue;
+        }
+        final peer = _presenceService.peerPresence(id, username: username);
+        final isOnline =
+            (isSelf && spyPresenceStatus != 'invisible') || peer != null;
+        final mergedThought = (peer?.thought?.isNotEmpty == true)
+            ? peer!.thought
+            : thought;
+        String? roleLabel;
+        if (roles != null && roles.ownerId.isNotEmpty && id == roles.ownerId) {
+          roleLabel = 'CHỦ';
+        } else if (roles != null && roles.modIds.contains(id)) {
+          roleLabel = 'MOD';
+        } else if (username.toLowerCase() == 'spytifycorp') {
+          roleLabel = 'ADMIN';
+        }
+
+        final srvTags = activeSrv == null
+            ? kDefaultServerTags
+            : serverTagsFor(activeSrv);
+        final srvMemberTags = activeSrv == null
+            ? null
+            : _memberTagIdsByServer[activeSrv];
+        final isSelfMember =
+            authSession.userId.trim().isNotEmpty &&
+            id == authSession.userId.trim();
+        final candidateTagKeys = <String>[
+          id,
+          if (isSelfMember) authSession.userId.trim(),
+          if (isSelfMember) 'usr_me',
+        ];
+        List<String> assignedTagIds = const <String>[];
+        if (srvMemberTags != null) {
+          for (final k in candidateTagKeys) {
+            final found = srvMemberTags[k];
+            if (found != null && found.isNotEmpty) {
+              assignedTagIds = found;
+              break;
+            }
+          }
+        }
+        final memberTags = assignedTagIds.isEmpty || srvTags.isEmpty
+            ? const <SpyJamTag>[]
+            : srvTags
+                  .where((tag) => assignedTagIds.contains(tag.id))
+                  .toList();
+
+        parsed.add(
+          SpyJamMember(
+            id: id,
+            username: username.isNotEmpty
+                ? username
+                : displayName.toLowerCase().replaceAll(RegExp(r'\s+'), ''),
+            displayName: displayName,
+            avatarUrl: avatarUrl,
+            bannerUrl: bannerUrl,
+            bannerColor: rawBannerColor.isEmpty ? null : rawBannerColor,
+            bio: (bio == null || bio.isEmpty) ? null : bio,
+            thought: (mergedThought == null || mergedThought.isEmpty)
+                ? null
+                : mergedThought,
+            roleLabel: roleLabel,
+            isOnline: isOnline,
+            tags: memberTags,
+          ),
+        );
+      }
+
+      int rolePriority(String? r) {
+        return switch (r) {
+          'CHỦ' => 0,
+          'ADMIN' => 1,
+          'MOD' => 2,
+          _ => 3,
+        };
+      }
+
+      parsed.sort((a, b) {
+        if (a.isOnline != b.isOnline) return a.isOnline ? -1 : 1;
+        final rp = rolePriority(a.roleLabel).compareTo(rolePriority(b.roleLabel));
+        if (rp != 0) return rp;
+        return a.displayName.toLowerCase().compareTo(
+          b.displayName.toLowerCase(),
+        );
+      });
+
+      if (activeSrv != null) {
+        _spyServerMembersCache[activeSrv] = parsed;
+      }
+      if (activeSrv == null || activeServerId == activeSrv) {
+        spyMembers = parsed;
+        notifyListeners();
+      }
+    } catch (_) {}
   }
 
   Future<void> selectServer(String serverId) async {
@@ -2294,13 +4898,43 @@ class FerrumController extends ChangeNotifier {
       await loadSpyJam();
       return;
     }
+    if (_spyServerMembersCache.containsKey(serverId)) {
+      spyMembers = _spyServerMembersCache[serverId]!;
+    }
+    final cachedChannels = _spyServerChannelsCache[serverId];
+    if (cachedChannels != null && cachedChannels.isNotEmpty) {
+      spyChannels = cachedChannels;
+      notifyListeners();
+      unawaited(loadSpyJamMembers(serverId: serverId));
+      final defaultCh =
+          cachedChannels.where((ch) => ch.kind == 'text').firstOrNull ??
+          cachedChannels.first;
+      await selectChannel(defaultCh.id);
+      unawaited(() async {
+        var fetched = await rust.spyjamFetchChannels(serverId: serverId);
+        if (fetched.isEmpty) fetched = _fallbackChannels(serverId);
+        _spyServerChannelsCache[serverId] = fetched;
+        if (activeServerId == serverId) {
+          spyChannels = fetched;
+          notifyListeners();
+        }
+      }());
+      return;
+    }
+    notifyListeners();
+    unawaited(loadSpyJamMembers(serverId: serverId));
     var fetchedChannels = await rust.spyjamFetchChannels(serverId: serverId);
     if (fetchedChannels.isEmpty) {
       fetchedChannels = _fallbackChannels(serverId);
     }
+    _spyServerChannelsCache[serverId] = fetchedChannels;
+    if (activeServerId != serverId) return;
     spyChannels = fetchedChannels;
     if (spyChannels.isNotEmpty) {
-      await selectChannel(spyChannels.first.id);
+      final defaultCh =
+          spyChannels.where((ch) => ch.kind == 'text').firstOrNull ??
+          spyChannels.first;
+      await selectChannel(defaultCh.id);
     } else {
       activeChannelId = null;
       spyMessages = [];
@@ -2308,7 +4942,15 @@ class FerrumController extends ChangeNotifier {
     notifyListeners();
   }
 
-  void createSpyJamChannel({required String name, required String kind}) {
+  void createSpyJamChannel({
+    required String name,
+    required String kind,
+    bool isRadio = false,
+    String? djBotId,
+    String? customStreamUrl,
+    String? customStreamTitle,
+    List<String> customBackupStreams = const [],
+  }) {
     final clean = name.trim();
     if (clean.isEmpty) return;
     final serverId = activeServerId ?? 'srv_lofi';
@@ -2321,75 +4963,848 @@ class FerrumController extends ChangeNotifier {
       kind: kind,
     );
     spyChannels = [...spyChannels, created];
-    if (kind == 'voice') {
+    _spyServerChannelsCache[serverId] = spyChannels;
+    if (kind == 'voice' && isRadio) {
+      final resolvedBot = kSpyJamRadioPresets
+          .where((p) => p.id == (djBotId ?? 'usr_host'))
+          .firstOrNull;
+      final meta = SpyJamChannelMeta(
+        isRadio: true,
+        djBotId: djBotId ?? 'usr_host',
+        botName: (customStreamTitle != null &&
+                customStreamTitle.trim().isNotEmpty)
+            ? customStreamTitle.trim()
+            : ((resolvedBot != null && resolvedBot.id != 'custom')
+                  ? resolvedBot.name
+                  : clean),
+        streamUrl:
+            (customStreamUrl != null && customStreamUrl.trim().isNotEmpty)
+            ? customStreamUrl.trim()
+            : null,
+        streamTitle:
+            (customStreamTitle != null && customStreamTitle.trim().isNotEmpty)
+            ? customStreamTitle.trim()
+            : null,
+        backupStreams: customBackupStreams,
+      );
+      _channelMetaByKey['$serverId::$channelId'] = meta;
+      _channelMetaByKey['$serverId::name::${clean.toLowerCase()}'] = meta;
+      unawaited(
+        _saveServerToCloud(serverId, (data) {
+          final rawChannels = data['channels'];
+          final list = rawChannels is List
+              ? rawChannels
+                    .whereType<Map>()
+                    .map((e) => Map<String, dynamic>.from(e))
+                    .toList()
+              : <Map<String, dynamic>>[];
+          list.add({
+            'id': channelId,
+            'name': clean,
+            'type': 'voice',
+            'is_radio': true,
+            'dj_bot_id': meta.djBotId,
+            'custom_bot_name': meta.botName,
+            'custom_stream_url': meta.streamUrl,
+            'custom_stream_title': meta.streamTitle,
+            'custom_backup_streams': meta.backupStreams,
+          });
+          data['channels'] = list;
+        }),
+      );
+      unawaited(tuneIntoRadioChannel(created));
+      statusNotice = 'Đã tạo trạm Radio "$clean".';
+    } else if (kind == 'voice') {
+      unawaited(
+        _saveServerToCloud(serverId, (data) {
+          final rawChannels = data['channels'];
+          final list = rawChannels is List
+              ? rawChannels
+                    .whereType<Map>()
+                    .map((e) => Map<String, dynamic>.from(e))
+                    .toList()
+              : <Map<String, dynamic>>[];
+          list.add({'id': channelId, 'name': clean, 'type': 'voice'});
+          data['channels'] = list;
+        }),
+      );
       toggleVoiceCall(roomName: clean);
+      statusNotice = 'Đã tạo phòng thoại "$clean".';
     } else {
+      unawaited(
+        _saveServerToCloud(serverId, (data) {
+          final rawChannels = data['channels'];
+          final list = rawChannels is List
+              ? rawChannels
+                    .whereType<Map>()
+                    .map((e) => Map<String, dynamic>.from(e))
+                    .toList()
+              : <Map<String, dynamic>>[];
+          list.add({'id': channelId, 'name': clean, 'type': 'text'});
+          data['channels'] = list;
+        }),
+      );
       activeChannelId = channelId;
       spyMessages = [];
+      statusNotice = 'Đã tạo kênh #$clean.';
     }
-    statusNotice = kind == 'voice'
-        ? 'Đã tạo phòng thoại "$clean".'
-        : 'Đã tạo kênh #$clean.';
     notifyListeners();
   }
 
-  Future<bool> joinSpyJamByInvite(String rawLink) async {
-    final trimmed = rawLink.trim();
-    if (trimmed.isEmpty) return false;
-    final slug = trimmed
-        .replaceFirst(RegExp(r'^spytify://station/join/'), '')
-        .replaceAll('/', '')
-        .trim();
-    if (slug.isEmpty) return false;
+  void _handleIncomingVoiceInvite(IncomingVoiceInvite invite) {
+    pendingIncomingInvite = invite;
+    startCallRingtone(loop: true, volume: 950);
+    notifyListeners();
+  }
 
+  void _handleIncomingVoiceCancel(String callId) {
+    final current = pendingIncomingInvite;
+    if (current == null) return;
+    if (callId.isNotEmpty && current.callId != callId) return;
+    pendingIncomingInvite = null;
+    stopCallRingtone();
+    notifyListeners();
+  }
+
+  Future<void> acceptIncomingInvite() async {
+    final invite = pendingIncomingInvite;
+    if (invite == null) return;
+    pendingIncomingInvite = null;
+    stopCallRingtone();
+    setSection(NavSection.spyjam);
+    if (invite.isDmCall) {
+      if (!inVoiceCall || voiceRoomName != 'DM · ${invite.fromName}') {
+        toggleVoiceCall(roomName: 'DM · ${invite.fromName}');
+      }
+      notifyListeners();
+      return;
+    }
+    if (invite.serverId.isNotEmpty) {
+      await selectServer(invite.serverId);
+    }
+    if (invite.isVoice) {
+      if (!inVoiceCall || voiceRoomName != invite.channelName) {
+        toggleVoiceCall(roomName: invite.channelName);
+      }
+    } else if (invite.channelId.isNotEmpty) {
+      await selectChannel(invite.channelId);
+    }
+    notifyListeners();
+  }
+
+  void declineIncomingInvite() {
+    if (pendingIncomingInvite == null) return;
+    pendingIncomingInvite = null;
+    stopCallRingtone();
+    notifyListeners();
+  }
+
+  Future<bool> sendVoiceInviteToMember(
+    SpyJamMember member, {
+    required bool isVoice,
+    required String channelName,
+    String? channelId,
+  }) async {
+    final serverId = activeServerId ?? 'srv_spytify_official';
+    String serverName = 'Spy Jam';
     for (final s in spyServers) {
-      if (s.id.toLowerCase() == slug.toLowerCase() ||
-          s.name.toLowerCase() == slug.toLowerCase()) {
-        await selectServer(s.id);
-        return true;
+      if (s.id == serverId) {
+        serverName = s.name;
+        break;
       }
     }
+    final resolvedChannelId = channelId ?? activeChannelId ?? channelName;
+    _presenceService.sendVoiceCallInvite(
+      targetUserId: member.id,
+      serverId: serverId,
+      serverName: serverName,
+      channelId: resolvedChannelId,
+      channelName: channelName,
+      isVoice: isVoice,
+      isDmCall: false,
+    );
+    if (rustReady && authSession.authenticated) {
+      unawaited(
+        _postSignedApi('/api/community', {
+          'action': 'send_invite',
+          'invite': {
+            'id': 'inv_${DateTime.now().millisecondsSinceEpoch}_${member.id}',
+            'serverId': serverId,
+            'serverName': serverName,
+            'channelId': resolvedChannelId,
+            'channelName': channelName,
+            'isVoice': isVoice,
+            'targetUserId': member.id,
+            'createdAt': DateTime.now().toUtc().toIso8601String(),
+          },
+        }),
+      );
+    }
+    return true;
+  }
 
-    final pretty = slug.startsWith('srv_')
-        ? slug.substring(4).replaceAll('_', ' ').trim()
-        : slug;
-    final serverName = pretty.isEmpty ? 'Trạm Spy Jam' : pretty;
-    final id = 'srv_join_${DateTime.now().millisecondsSinceEpoch}';
-    spyServers = [
-      ...spyServers,
-      SpyJamServerDto(id: id, name: serverName, iconText: '🎧'),
-    ];
-    activeServerId = id;
-    spyChannels = [
-      SpyJamChannelDto(
-        id: '${id}_general',
-        serverId: id,
-        name: 'trò-chuyện-chung',
-        kind: 'text',
-      ),
-      SpyJamChannelDto(
-        id: '${id}_voice',
-        serverId: id,
-        name: 'Phòng thoại chung',
-        kind: 'voice',
-      ),
-    ];
-    activeChannelId = spyChannels.first.id;
-    spyMessages = [];
-    statusNotice = 'Đã tham gia máy chủ "$serverName".';
+  void startDmPrivateCall({
+    required String friendName,
+    SpyJamMember? member,
+  }) {
+    final roomName = 'DM · $friendName';
+    if (inVoiceCall && voiceRoomName == roomName) {
+      toggleVoiceCall();
+      return;
+    }
+    if (inVoiceCall) {
+      toggleVoiceCall();
+    }
+    toggleVoiceCall(roomName: roomName);
+    _activeDmCallFriend = friendName;
+    _activeDmCallStartedAt = DateTime.now();
+    if (member != null && member.id.trim().isNotEmpty) {
+      final callId = 'dm_call_${DateTime.now().millisecondsSinceEpoch}';
+      _outgoingCallTargetUserId = member.id.trim();
+      _outgoingCallId = callId;
+      _presenceService.sendVoiceCallInvite(
+        targetUserId: member.id.trim(),
+        serverId: 'dm_private',
+        serverName: 'Cuộc gọi riêng tư',
+        channelId: dmRoomIdFor(member.id.trim()),
+        channelName: roomName,
+        isVoice: true,
+        isDmCall: true,
+        callId: callId,
+      );
+    }
+    startCallRingtone(loop: true, volume: 850);
+    _outgoingRingTimer?.cancel();
+    _outgoingRingTimer = Timer(const Duration(seconds: 90), () {
+      _outgoingRingTimer = null;
+      stopCallRingtone();
+      final pendingFriend = _activeDmCallFriend ?? friendName;
+      if (inVoiceCall && voiceRoomName == 'DM · $pendingFriend') {
+        _recordDmCallHistory(
+          pendingFriend,
+          '📞 Cuộc gọi nhỡ · Không trả lời (1:30)',
+        );
+        _activeDmCallFriend = null;
+        _activeDmCallStartedAt = null;
+        toggleVoiceCall();
+      }
+    });
+  }
+
+  String buildRealInviteLink({
+    required String serverId,
+    String? channelId,
+    required bool isVoice,
+  }) {
+    final cleanSrv = serverId.trim().isEmpty
+        ? 'srv_spytify_official'
+        : serverId.trim();
+    final ch = (channelId ?? '').trim();
+    final query = <String, String>{
+      'join': cleanSrv,
+      if (ch.isNotEmpty) 'ch': ch,
+      if (isVoice) 'voice': '1',
+    };
+    return Uri.https('www.spytify.stream', '/', query).toString();
+  }
+
+  Future<String?> joinByInviteLink(String rawLink) async {
+    final trimmed = rawLink.trim();
+    if (trimmed.isEmpty) return 'Link mời trống.';
+    String serverId = '';
+    String channelId = '';
+    bool isVoice = false;
+
+    final uri = Uri.tryParse(trimmed);
+    if (uri != null &&
+        (uri.scheme == 'https' || uri.scheme == 'http') &&
+        uri.host.contains('spytify.stream')) {
+      serverId = (uri.queryParameters['join'] ?? '').trim();
+      if (serverId.isEmpty) {
+        final segs = uri.pathSegments;
+        final joinIdx = segs.indexOf('join');
+        if (joinIdx >= 0 && joinIdx + 1 < segs.length) {
+          serverId = segs[joinIdx + 1].trim();
+        }
+      }
+      channelId = (uri.queryParameters['ch'] ?? '').trim();
+      isVoice = uri.queryParameters['voice'] == '1';
+    } else if (uri != null && uri.scheme == 'spytify') {
+      if (uri.host == 'join') {
+        serverId =
+            (uri.queryParameters['server'] ??
+                    uri.queryParameters['code'] ??
+                    '')
+                .trim();
+        channelId = (uri.queryParameters['ch'] ?? '').trim();
+        isVoice = uri.queryParameters['voice'] == '1';
+      } else {
+        final segs = uri.pathSegments;
+        if (segs.isNotEmpty) {
+          if (segs.length >= 2 && segs.first == 'join') {
+            serverId = segs.last.trim();
+          } else if (segs.length >= 3 &&
+              segs[0] == 'join' &&
+              (segs[1] == 'voice' || segs[1] == 'chat')) {
+            isVoice = segs[1] == 'voice';
+            channelId = segs[2].trim();
+          } else {
+            serverId = segs.last.trim();
+          }
+        }
+      }
+    } else {
+      serverId = trimmed
+          .replaceFirst(RegExp(r'^spytify://station/join/'), '')
+          .replaceAll('/', '')
+          .trim();
+    }
+
+    if (serverId.isEmpty && channelId.isEmpty) {
+      return 'Link mời không hợp lệ.';
+    }
+
+    if (serverId.isNotEmpty && rustReady && authSession.authenticated) {
+      final selfId = authSession.userId.trim();
+      if (selfId.isNotEmpty) {
+        await _saveServerToCloud(serverId, (data) {
+          final raw = data['member_ids'];
+          final list = raw is List
+              ? raw
+                    .map((e) => e.toString().trim())
+                    .where((e) => e.isNotEmpty)
+                    .toList()
+              : <String>[];
+          if (!list.contains(selfId)) {
+            list.add(selfId);
+          }
+          data['member_ids'] = list;
+        });
+      }
+      await loadSpyJam();
+    }
+
+    if (serverId.isNotEmpty) {
+      final matched = spyServers.any(
+        (s) =>
+            s.id.toLowerCase() == serverId.toLowerCase() ||
+            s.name.toLowerCase().contains(serverId.toLowerCase()),
+      );
+      if (!matched && !rustReady) {
+        final pretty = serverId.startsWith('srv_')
+            ? serverId.substring(4).replaceAll('_', ' ').trim()
+            : serverId;
+        final serverName = pretty.isEmpty ? 'Trạm Spy Jam' : pretty;
+        final id = 'srv_join_${DateTime.now().millisecondsSinceEpoch}';
+        spyServers = [
+          ...spyServers,
+          SpyJamServerDto(id: id, name: serverName, iconText: '🎧'),
+        ];
+        activeServerId = id;
+        spyChannels = [
+          SpyJamChannelDto(
+            id: '${id}_general',
+            serverId: id,
+            name: 'trò-chuyện-chung',
+            kind: 'text',
+          ),
+          SpyJamChannelDto(
+            id: '${id}_voice',
+            serverId: id,
+            name: 'Phòng thoại chung',
+            kind: 'voice',
+          ),
+        ];
+        activeChannelId = spyChannels.first.id;
+        spyMessages = [];
+        statusNotice = 'Đã tham gia máy chủ "$serverName".';
+        setSection(NavSection.spyjam);
+        notifyListeners();
+        return null;
+      }
+      await selectServer(serverId);
+    }
+
+    setSection(NavSection.spyjam);
+    if (isVoice) {
+      final targetName = channelId.isNotEmpty ? channelId : 'Phòng thoại';
+      if (!inVoiceCall || voiceRoomName != targetName) {
+        toggleVoiceCall(roomName: targetName);
+      }
+    } else if (channelId.isNotEmpty) {
+      await selectChannel(channelId);
+    }
+    return null;
+  }
+
+  Future<bool> joinSpyJamByInvite(String rawLink) async {
+    final err = await joinByInviteLink(rawLink);
+    return err == null;
+  }
+
+  Future<Map<String, dynamic>?> _postSignedApi(
+    String path,
+    Map<String, dynamic> payload,
+  ) async {
+    if (!rustReady || !authSession.authenticated) return null;
+    try {
+      final body = await rust.cloudSignedPost(
+        path: path,
+        payloadJson: jsonEncode(payload),
+      );
+      final decoded = jsonDecode(body);
+      return decoded is Map<String, dynamic>
+          ? decoded
+          : (decoded is Map ? Map<String, dynamic>.from(decoded) : null);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  void reorderSpyJamServers(int oldIndex, int newIndex) {
+    if (oldIndex < 0 || oldIndex >= spyServers.length) return;
+    if (newIndex > oldIndex) newIndex -= 1;
+    if (newIndex < 0 || newIndex >= spyServers.length || oldIndex == newIndex) {
+      return;
+    }
+    final list = [...spyServers];
+    final moved = list.removeAt(oldIndex);
+    list.insert(newIndex, moved);
+    spyServers = list;
+    _savedServerOrder = list.map((s) => s.id).toList();
+    if (rustReady) {
+      unawaited(
+        rust
+            .secureStoreSet(
+              key: 'spytify_server_order',
+              value: jsonEncode(_savedServerOrder),
+            )
+            .catchError((_) {}),
+      );
+    }
+    notifyListeners();
+  }
+
+  PeerPresenceState? peerPresenceFor(String userId, {String? username}) =>
+      _presenceService.peerPresence(userId, username: username);
+
+  List<PeerPresenceState> get onlinePeers => _presenceService.onlinePeers;
+
+  String memberStatusFor(String userId, {String? username}) {
+    final selfId = effectivePresenceUserId;
+    if (authSession.authenticated &&
+        selfId.isNotEmpty &&
+        userId.trim() == selfId) {
+      return spyPresenceStatus == 'invisible' ? 'offline' : spyPresenceStatus;
+    }
+    return _presenceService.peerPresence(userId, username: username)?.status ??
+        'offline';
+  }
+
+  bool isUserOnline(String userId, {String? username}) {
+    final selfId = effectivePresenceUserId;
+    if (authSession.authenticated &&
+        selfId.isNotEmpty &&
+        userId.trim() == selfId) {
+      return spyPresenceStatus != 'invisible';
+    }
+    return _presenceService.isOnline(userId, username: username);
+  }
+
+  void _startRealtimePresence() {
+    if (!rustReady || !authSession.authenticated) return;
+    final uid = effectivePresenceUserId;
+    if (uid.isEmpty) return;
+    final uname = profileUsername.trim().isNotEmpty
+        ? profileUsername.trim()
+        : authSession.email.trim().split('@').first;
+    _presenceService.start(
+      userId: uid,
+      username: uname,
+      displayName: authSession.displayName.trim(),
+      status: spyPresenceStatus,
+      avatarUrl: profileAvatarPath,
+      bio: profileBio,
+      thought: profileThought,
+    );
+    _syncPresenceActivity(force: true);
+  }
+
+  void _syncPresenceActivity({bool force = false}) {
+    if (!rustReady || !authSession.authenticated) return;
+    final hasPlaying = snapshot.hasTrack && snapshot.isPlaying;
+    final listening = hasPlaying
+        ? (snapshot.artist.trim().isNotEmpty
+              ? '${snapshot.title.trim()} — ${snapshot.artist.trim()}'
+              : snapshot.title.trim())
+        : null;
+    final listeningTrack = hasPlaying
+        ? <String, dynamic>{
+            'id': snapshot.trackId,
+            'title': snapshot.title,
+            'artist': snapshot.artist,
+            if (snapshot.coverArt != null && snapshot.coverArt!.isNotEmpty)
+              'coverArt': snapshot.coverArt,
+            'source': snapshot.source,
+          }
+        : null;
+    _presenceService.updateActivity(
+      displayName: authSession.displayName.trim(),
+      bio: profileBio,
+      thought: profileThought,
+      listening: listening,
+      listeningTrack: listeningTrack,
+      force: force,
+    );
+  }
+
+  void _refreshMemberOnlineStates() {
+    if (spyMembers.isEmpty) return;
+    final selfId = effectivePresenceUserId;
+    final authUid = authSession.userId.trim();
+    final selfUserLower = profileUsername.trim().toLowerCase();
+    final selfNameLower = authSession.displayName.trim().toLowerCase();
+    var changed = false;
+    final updated = spyMembers.map((m) {
+      final isSelf =
+          (selfId.isNotEmpty && m.id == selfId) ||
+          (authUid.isNotEmpty && m.id == authUid) ||
+          (selfUserLower.isNotEmpty &&
+              m.username.trim().toLowerCase() == selfUserLower) ||
+          (selfNameLower.isNotEmpty &&
+              (m.displayName.trim().toLowerCase() == selfNameLower ||
+                  m.username.trim().toLowerCase() == selfNameLower));
+      final peer = isSelf
+          ? null
+          : _presenceService.peerPresence(m.id, username: m.username);
+      final nextOnline = isSelf
+          ? (spyPresenceStatus != 'invisible')
+          : peer != null;
+      final nextThought = (!isSelf && peer?.thought?.isNotEmpty == true)
+          ? peer!.thought
+          : m.thought;
+      if (nextOnline != m.isOnline || nextThought != m.thought) {
+        changed = true;
+        return SpyJamMember(
+          id: m.id,
+          username: m.username,
+          displayName: m.displayName,
+          avatarUrl: m.avatarUrl,
+          bannerUrl: m.bannerUrl,
+          bannerColor: m.bannerColor,
+          bio: m.bio,
+          thought: nextThought,
+          roleLabel: m.roleLabel,
+          isOnline: nextOnline,
+          tags: m.tags,
+        );
+      }
+      return m;
+    }).toList();
+    if (!changed) {
+      notifyListeners();
+      return;
+    }
+
+    int rolePriority(String? r) {
+      return switch (r) {
+        'CHỦ' => 0,
+        'ADMIN' => 1,
+        'MOD' => 2,
+        _ => 3,
+      };
+    }
+
+    updated.sort((a, b) {
+      if (a.isOnline != b.isOnline) return a.isOnline ? -1 : 1;
+      final rp = rolePriority(a.roleLabel).compareTo(rolePriority(b.roleLabel));
+      if (rp != 0) return rp;
+      return a.displayName.toLowerCase().compareTo(b.displayName.toLowerCase());
+    });
+    spyMembers = updated;
+    if (activeServerId != null) {
+      _spyServerMembersCache[activeServerId!] = updated;
+    }
+    notifyListeners();
+  }
+
+  void setSpyPresenceStatus(String status) {
+    if (spyPresenceStatus == status) return;
+    spyPresenceStatus = status;
+    _presenceService.updateStatus(status);
+    _refreshMemberOnlineStates();
+    notifyListeners();
+  }
+
+  Future<bool> updateCloudProfile({
+    String? displayName,
+    String? avatar,
+    String? banner,
+    String? bannerColor,
+    String? bio,
+    String? thought,
+    String? language,
+  }) async {
+    final fields = <String, dynamic>{};
+    if (displayName != null) fields['display_name'] = displayName;
+    if (avatar != null) fields['avatar'] = avatar;
+    if (banner != null) fields['banner'] = banner;
+    if (bannerColor != null) fields['banner_color'] = bannerColor;
+    if (bio != null) fields['bio'] = bio;
+    if (thought != null) fields['thought'] = thought;
+    if (language != null) fields['language'] = language;
+    if (fields.isEmpty) return false;
+    final res = await _postSignedApi('/api/account', {
+      'action': 'update_profile',
+      'fields': fields,
+    });
+    final ok = res != null && res['_httpError'] != true && res['ok'] == true;
+    if (displayName != null && displayName.trim().isNotEmpty) {
+      authSession = AuthSessionDto(
+        userId: authSession.userId,
+        email: authSession.email,
+        displayName: displayName.trim(),
+        authenticated: authSession.authenticated,
+      );
+    }
+    if (bannerColor != null) profileBannerColor = bannerColor.trim();
+    if (bio != null) profileBio = bio.trim();
+    if (thought != null) profileThought = thought.trim();
+    _cachedRawProfiles = null;
+    _spyServerMembersCache.clear();
+    _syncPresenceActivity(force: true);
+    notifyListeners();
+    return ok;
+  }
+
+  Future<AccountLookupDto?> lookupAccount(String identifier) async {
+    if (!rustReady) return null;
+    try {
+      return await rust.authLookupAccount(identifier: identifier.trim());
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<String?> resetPasswordWithOtp({
+    required String email,
+    required String otpCode,
+    required String newPassword,
+    String? userId,
+  }) async {
+    if (!rustReady) return 'Cần lõi Rust để đặt lại mật khẩu.';
+    try {
+      await rust.authResetPasswordWithOtp(
+        email: email.trim(),
+        otpCode: otpCode.trim(),
+        newPassword: newPassword,
+        userId: userId,
+      );
+      statusNotice = 'Đã đặt lại mật khẩu thành công. Vui lòng đăng nhập lại.';
+      notifyListeners();
+      return null;
+    } catch (e) {
+      return e.toString().replaceFirst('Exception: ', '');
+    }
+  }
+
+  Future<String?> resetPasswordWith2fa({
+    required String userId,
+    required String totpCode,
+    required String newPassword,
+  }) async {
+    if (!rustReady) return 'Cần lõi Rust để đặt lại mật khẩu.';
+    try {
+      await rust.authResetPasswordWith2Fa(
+        userId: userId.trim(),
+        totpCode: totpCode.trim(),
+        newPassword: newPassword,
+      );
+      statusNotice = 'Đã đặt lại mật khẩu thành công. Vui lòng đăng nhập lại.';
+      notifyListeners();
+      return null;
+    } catch (e) {
+      return e.toString().replaceFirst('Exception: ', '');
+    }
+  }
+
+  Future<String?> changePassword({
+    required String currentPassword,
+    required String newPassword,
+  }) async {
+    if (newPassword.length < 6) {
+      return 'Mật khẩu mới phải có ít nhất 6 ký tự.';
+    }
+    if (!rustReady) return 'Cần lõi Rust để đổi mật khẩu.';
+    try {
+      await rust.authChangePassword(
+        currentPassword: currentPassword,
+        newPassword: newPassword,
+      );
+      statusNotice = 'Đã đổi mật khẩu thành công.';
+      notifyListeners();
+      return null;
+    } catch (e) {
+      final msg = e.toString().replaceFirst('Exception: ', '').trim();
+      return msg.isNotEmpty
+          ? msg
+          : 'Đổi mật khẩu thất bại. Vui lòng kiểm tra lại.';
+    }
+  }
+
+  Future<bool> logoutAllDevices() async {
+    var ok = false;
+    if (rustReady) {
+      try {
+        await rust.authLogoutAllDevices();
+        ok = true;
+      } catch (_) {
+        ok = false;
+      }
+    }
+    await signOut();
+    statusNotice = ok
+        ? 'Đã đăng xuất khỏi tất cả thiết bị.'
+        : 'Đã đăng xuất khỏi thiết bị này.';
+    notifyListeners();
+    return ok;
+  }
+
+  void _syncSpyJamPollTimer() {
+    final shouldPoll =
+        rustReady &&
+        authSession.authenticated &&
+        section == NavSection.spyjam &&
+        isAppVisible &&
+        activeChannelId != null &&
+        activeChannelId!.isNotEmpty;
+    if (!shouldPoll) {
+      _spyJamPollTimer?.cancel();
+      _spyJamPollTimer = null;
+      return;
+    }
+    if (_spyJamPollTimer != null) return;
+    _spyJamPollTimer = Timer.periodic(const Duration(seconds: 4), (_) async {
+      if (!rustReady ||
+          !authSession.authenticated ||
+          section != NavSection.spyjam ||
+          !isAppVisible) {
+        _syncSpyJamPollTimer();
+        return;
+      }
+      final chId = activeChannelId;
+      if (chId == null || chId.isEmpty) return;
+      final serverId = activeServerId ?? 'srv_spytify_official';
+      final key = chId.startsWith('dm::') ? chId : '$serverId::$chId';
+      try {
+        final fetched = await rust.spyjamFetchMessages(channelId: key);
+        _spyChannelMessagesCache[key] = fetched;
+        if (activeChannelId != chId) return;
+        final changed =
+            fetched.length != spyMessages.length ||
+            (fetched.isNotEmpty &&
+                spyMessages.isNotEmpty &&
+                (fetched.last.id != spyMessages.last.id ||
+                    fetched.last.body != spyMessages.last.body));
+        if (changed) {
+          spyMessages = fetched;
+          notifyListeners();
+        }
+      } catch (_) {}
+    });
+  }
+
+  Future<bool> editSpyJamMessage(String messageId, String newBody) async {
+    final clean = newBody.trim();
+    if (clean.isEmpty) return false;
+    final res = await _postSignedApi('/api/community', {
+      'action': 'edit_message',
+      'messageId': messageId,
+      'content': clean,
+    });
+    if (res == null || res['_httpError'] == true || res['ok'] != true) {
+      return false;
+    }
+    spyMessages = spyMessages
+        .map(
+          (m) => m.id == messageId
+              ? SpyJamMessageDto(
+                  id: m.id,
+                  channelId: m.channelId,
+                  senderName: m.senderName,
+                  body: clean,
+                  replyToId: m.replyToId,
+                  replyPreview: m.replyPreview,
+                  reactions: m.reactions,
+                  sharedAlbumTitle: m.sharedAlbumTitle,
+                  sharedAlbumCount: m.sharedAlbumCount,
+                  imageUrl: m.imageUrl,
+                  createdAt: m.createdAt,
+                )
+              : m,
+        )
+        .toList();
+    final chId = activeChannelId;
+    if (chId != null) {
+      final serverId = activeServerId ?? 'srv_spytify_official';
+      final key = chId.startsWith('dm::') ? chId : '$serverId::$chId';
+      _spyChannelMessagesCache[key] = spyMessages;
+    }
+    notifyListeners();
+    return true;
+  }
+
+  Future<bool> deleteSpyJamMessage(String messageId) async {
+    final res = await _postSignedApi('/api/community', {
+      'action': 'delete_message',
+      'messageId': messageId,
+    });
+    if (res == null || res['_httpError'] == true || res['ok'] != true) {
+      return false;
+    }
+    spyMessages = spyMessages.where((m) => m.id != messageId).toList();
+    final chId = activeChannelId;
+    if (chId != null) {
+      final serverId = activeServerId ?? 'srv_spytify_official';
+      final key = chId.startsWith('dm::') ? chId : '$serverId::$chId';
+      _spyChannelMessagesCache[key] = spyMessages;
+    }
     notifyListeners();
     return true;
   }
 
   Future<void> selectChannel(String channelId) async {
     activeChannelId = channelId;
-    if (rustReady) {
-      var fetched = await rust.spyjamFetchMessages(channelId: channelId);
-      if (fetched.isEmpty) {
-        fetched = _fallbackMessages(channelId);
-      }
-      spyMessages = fetched;
+    final serverId = activeServerId ?? 'srv_spytify_official';
+    final key = channelId.startsWith('dm::')
+        ? channelId
+        : '$serverId::$channelId';
+
+    if (_spyChannelMessagesCache.containsKey(key)) {
+      spyMessages = _spyChannelMessagesCache[key]!;
+      spyMessagesLoading = false;
+      _syncSpyJamPollTimer();
+      notifyListeners();
+    } else if (rustReady) {
+      spyMessages = [];
+      spyMessagesLoading = true;
+      notifyListeners();
     }
+
+    if (rustReady) {
+      try {
+        final fetched = await rust.spyjamFetchMessages(channelId: key);
+        _spyChannelMessagesCache[key] = fetched;
+        if (activeChannelId == channelId) {
+          spyMessages = fetched;
+        }
+      } finally {
+        if (activeChannelId == channelId) {
+          spyMessagesLoading = false;
+        }
+      }
+    }
+    _syncSpyJamPollTimer();
     notifyListeners();
   }
 
@@ -2399,11 +5814,16 @@ class FerrumController extends ChangeNotifier {
     String? replyPreview,
     String? sharedAlbumTitle,
     int sharedAlbumCount = 0,
+    String? imageUrl,
+    String? fileName,
+    String? fileUrl,
   }) async {
     final clean = body.trim();
     final chId = activeChannelId ?? 'srv_spytify_general';
-    if (clean.isEmpty &&
-        (sharedAlbumTitle == null || sharedAlbumTitle.isEmpty)) {
+    final hasImage = imageUrl != null && imageUrl.trim().isNotEmpty;
+    final hasFile = fileUrl != null && fileUrl.trim().isNotEmpty;
+    final hasAlbum = sharedAlbumTitle != null && sharedAlbumTitle.isNotEmpty;
+    if (clean.isEmpty && !hasAlbum && !hasImage && !hasFile) {
       return;
     }
     if (!rustReady) {
@@ -2415,46 +5835,554 @@ class FerrumController extends ChangeNotifier {
           senderName: authSession.authenticated
               ? authSession.displayName
               : 'Bạn',
-          body: clean,
+          body: clean.isNotEmpty
+              ? clean
+              : (hasFile
+                    ? '📎 ${fileName ?? 'Tệp'} — ${fileUrl.trim()}'
+                    : ''),
           replyToId: replyToId,
           replyPreview: replyPreview,
           reactions: const [],
           sharedAlbumTitle: sharedAlbumTitle,
           sharedAlbumCount: sharedAlbumCount,
+          imageUrl: hasImage ? imageUrl.trim() : null,
           createdAt: 'Vừa xong',
         ),
       ];
       notifyListeners();
+      if (clean.startsWith(customBotPrefix) || clean.startsWith('/')) {
+        unawaited(_handleSpyJamBotCommand(clean, chId));
+      }
       return;
+    }
+    final serverId = activeServerId ?? 'srv_spytify_official';
+    final key = chId.startsWith('dm::') ? chId : '$serverId::$chId';
+    final optimisticId = 'opt_${DateTime.now().microsecondsSinceEpoch}';
+    final optimisticMsg = SpyJamMessageDto(
+      id: optimisticId,
+      channelId: chId,
+      senderName: authSession.authenticated ? authSession.displayName : 'Bạn',
+      body: clean.isNotEmpty
+          ? clean
+          : (hasFile ? '📎 ${fileName ?? 'Tệp'} — ${fileUrl.trim()}' : ''),
+      replyToId: replyToId,
+      replyPreview: replyPreview,
+      reactions: const [],
+      sharedAlbumTitle: sharedAlbumTitle,
+      sharedAlbumCount: sharedAlbumCount,
+      imageUrl: hasImage ? imageUrl.trim() : null,
+      createdAt: 'Vừa xong',
+    );
+    spyMessages = [...spyMessages, optimisticMsg];
+    _spyChannelMessagesCache[key] = spyMessages;
+    notifyListeners();
+    if (clean.startsWith(customBotPrefix) || clean.startsWith('/')) {
+      unawaited(_handleSpyJamBotCommand(clean, chId));
     }
     try {
       final sent = await rust.spyjamSendMessage(
-        channelId: chId,
+        channelId: key,
         body: clean,
         replyToId: replyToId,
         replyPreview: replyPreview,
         sharedAlbumTitle: sharedAlbumTitle,
         sharedAlbumCount: sharedAlbumCount,
+        imageUrl: hasImage ? imageUrl.trim() : null,
+        fileName: fileName?.trim().isNotEmpty == true ? fileName!.trim() : null,
+        fileUrl: hasFile ? fileUrl.trim() : null,
       );
-      spyMessages = [...spyMessages, sent];
+      spyMessages = spyMessages
+          .map((m) => m.id == optimisticId ? sent : m)
+          .toList();
+      _spyChannelMessagesCache[key] = spyMessages;
     } catch (e) {
       statusNotice = 'Lỗi gửi tin nhắn: $e';
     }
     notifyListeners();
   }
 
+  void _appendLocalBotMessage(String chId, String botName, String text) {
+    final serverId = activeServerId ?? 'srv_spytify_official';
+    final cacheKey = chId.startsWith('dm::') ? chId : '$serverId::$chId';
+    final msg = SpyJamMessageDto(
+      id: 'bot_${DateTime.now().millisecondsSinceEpoch}',
+      channelId: chId,
+      senderName: botName,
+      body: text,
+      reactions: const [],
+      sharedAlbumCount: 0,
+      createdAt: 'Vừa xong',
+    );
+    spyMessages = [...spyMessages, msg];
+    _spyChannelMessagesCache[cacheKey] = spyMessages;
+    notifyListeners();
+  }
+
+  Future<void> playAlbumInVoiceBot(
+    AlbumSummary album, {
+    String? channelId,
+  }) async {
+    final chId = channelId ?? activeChannelId ?? 'srv_spytify_general';
+    final botName =
+        (activeRadioBotName != null && activeRadioBotName!.isNotEmpty)
+        ? activeRadioBotName!
+        : customBotName;
+    if (!inVoiceCall) {
+      statusNotice = 'Hãy tham gia một phòng thoại trước khi dùng lệnh /pa.';
+      notifyListeners();
+      return;
+    }
+
+    List<TrackItem> tracks;
+    try {
+      tracks = rustReady
+          ? await rust.libraryAlbumGetTracks(albumId: album.id)
+          : List<TrackItem>.from(_mockAlbumTracks[album.id] ?? const []);
+    } catch (e) {
+      _appendLocalBotMessage(
+        chId,
+        botName,
+        'Không thể tải danh sách bài trong album "${album.name}": $e',
+      );
+      return;
+    }
+
+    if (tracks.isEmpty) {
+      _appendLocalBotMessage(
+        chId,
+        botName,
+        'Album "${album.name}" chưa có bài hát nào.',
+      );
+      return;
+    }
+
+    final first = tracks.first;
+    String? url;
+    final directVid =
+        YoutubeVideoResolver.extractVideoId(first.pathOrUrl) ??
+        YoutubeVideoResolver.extractVideoId(first.id);
+    if (directVid != null) {
+      url = 'https://www.youtube.com/watch?v=$directVid';
+    } else if (rustReady) {
+      try {
+        final query = first.artist.isNotEmpty
+            ? '${first.title} ${first.artist}'
+            : first.title;
+        final results = await rust.searchTracks(
+          query: query,
+          sourceFilter: 'youtube',
+        );
+        if (results.isEmpty) {
+          _appendLocalBotMessage(
+            chId,
+            botName,
+            'Không tìm thấy nguồn phát YouTube cho "${first.title}".',
+          );
+          return;
+        }
+        final top = results.first;
+        final foundVid = YoutubeVideoResolver.extractVideoId(top.urlOrId);
+        url = foundVid != null
+            ? 'https://www.youtube.com/watch?v=$foundVid'
+            : top.urlOrId;
+      } catch (e) {
+        _appendLocalBotMessage(
+          chId,
+          botName,
+          'Lỗi tìm nguồn phát cho "${first.title}": $e',
+        );
+        return;
+      }
+    } else {
+      url = first.pathOrUrl.isNotEmpty ? first.pathOrUrl : first.id;
+    }
+
+    radioBotQueue
+      ..clear()
+      ..addAll(tracks);
+    radioBotQueueIndex = 0;
+    activeRadioChannelId =
+        activeRadioChannelId ?? activeChannelId ?? 'voice_bot';
+    activeRadioServerId = activeRadioServerId ?? activeServerId;
+    activeRadioBotName = botName;
+    activeRadioStreamTitle = '${album.name} · ${first.title}';
+    activeRadioStreamUrl = url;
+    activeRadioIsStation = false;
+    activeRadioVoiceRoomName = voiceRoomName;
+    activeRadioStartedAt = DateTime.now();
+    radioBotMuted = false;
+    _appendLocalBotMessage(
+      chId,
+      botName,
+      '💿 Đang phát album "${album.name}" (${tracks.length} bài) · Bắt đầu với: ${first.title}',
+    );
+  }
+
+  Future<void> skipRadioBotTrack({String? channelId}) async {
+    final chId = channelId ?? activeChannelId ?? 'srv_spytify_general';
+    final botName =
+        (activeRadioBotName != null && activeRadioBotName!.isNotEmpty)
+        ? activeRadioBotName!
+        : customBotName;
+    if (radioBotQueue.isEmpty ||
+        radioBotQueueIndex + 1 >= radioBotQueue.length) {
+      if (!activeRadioIsStation) {
+        stopRadioBot();
+        _appendLocalBotMessage(
+          chId,
+          botName,
+          '👋 Đã phát hết nhạc — $botName đã rời phòng thoại.',
+        );
+      } else {
+        _appendLocalBotMessage(chId, botName, 'Đã hết danh sách phát của bot.');
+      }
+      return;
+    }
+    radioBotQueueIndex++;
+    final next = radioBotQueue[radioBotQueueIndex];
+    String? url;
+    final directVid =
+        YoutubeVideoResolver.extractVideoId(next.pathOrUrl) ??
+        YoutubeVideoResolver.extractVideoId(next.id);
+    if (directVid != null) {
+      url = 'https://www.youtube.com/watch?v=$directVid';
+    } else if (rustReady) {
+      try {
+        final query = next.artist.isNotEmpty
+            ? '${next.title} ${next.artist}'
+            : next.title;
+        final results = await rust.searchTracks(
+          query: query,
+          sourceFilter: 'youtube',
+        );
+        if (results.isEmpty) {
+          _appendLocalBotMessage(
+            chId,
+            botName,
+            'Không tìm thấy nguồn phát YouTube cho "${next.title}".',
+          );
+          return;
+        }
+        final top = results.first;
+        final foundVid = YoutubeVideoResolver.extractVideoId(top.urlOrId);
+        url = foundVid != null
+            ? 'https://www.youtube.com/watch?v=$foundVid'
+            : top.urlOrId;
+      } catch (e) {
+        _appendLocalBotMessage(chId, botName, 'Lỗi chuyển bài: $e');
+        return;
+      }
+    } else {
+      url = next.pathOrUrl.isNotEmpty ? next.pathOrUrl : next.id;
+    }
+    final title = next.artist.isNotEmpty
+        ? '${next.title} · ${next.artist}'
+        : next.title;
+    activeRadioStreamTitle = title;
+    activeRadioStreamUrl = url;
+    activeRadioStartedAt = DateTime.now();
+    radioBotMuted = false;
+    _appendLocalBotMessage(chId, botName, '⏭️ Chuyển bài tiếp theo: $title');
+  }
+
+  Future<bool> _handleSpyJamBotCommand(String clean, String chId) async {
+    final parts = clean.split(RegExp(r'\s+'));
+    var rawCmd = parts.first.toLowerCase();
+    if (rawCmd.startsWith(customBotPrefix) && customBotPrefix != '/') {
+      rawCmd = '/${rawCmd.substring(customBotPrefix.length)}';
+    }
+    final cmd = rawCmd;
+    final arg = parts.length > 1 ? clean.substring(parts.first.length).trim() : '';
+    final botName =
+        (activeRadioBotName != null && activeRadioBotName!.isNotEmpty)
+        ? activeRadioBotName!
+        : customBotName;
+
+    if (cmd == '/pa' || cmd == '/playalbum') {
+      if (!inVoiceCall) {
+        statusNotice = 'Hãy tham gia một phòng thoại trước khi dùng lệnh /pa.';
+        notifyListeners();
+        return true;
+      }
+      if (arg.isEmpty) {
+        if (albums.isEmpty) {
+          _appendLocalBotMessage(
+            chId,
+            botName,
+            'Bạn chưa có album nào trong thư viện.',
+          );
+        } else {
+          final lines = albums
+              .map((a) => '• ${a.name} (${a.trackCount} bài)')
+              .join('\n');
+          _appendLocalBotMessage(
+            chId,
+            botName,
+            '💿 Danh sách album của bạn (gõ /pa <tên album> để phát):\n$lines',
+          );
+        }
+        return true;
+      }
+      final q = arg.toLowerCase();
+      AlbumSummary? match;
+      for (final a in albums) {
+        if (a.name.toLowerCase().contains(q)) {
+          match = a;
+          break;
+        }
+      }
+      if (match == null) {
+        _appendLocalBotMessage(
+          chId,
+          botName,
+          'Không tìm thấy album phù hợp với "$arg".',
+        );
+        return true;
+      }
+      await playAlbumInVoiceBot(match, channelId: chId);
+      return true;
+    }
+
+    if (cmd == '/p' || cmd == '/play') {
+      if (!inVoiceCall) {
+        statusNotice = 'Hãy tham gia một phòng thoại trước khi dùng lệnh /p.';
+        notifyListeners();
+        return true;
+      }
+      if (arg.isEmpty) {
+        _appendLocalBotMessage(
+          chId,
+          botName,
+          'Cú pháp: /p <tên bài hát hoặc link YouTube>',
+        );
+        return true;
+      }
+      String? url;
+      String title = arg;
+      final vid = YoutubeVideoResolver.extractVideoId(arg);
+      if (vid != null) {
+        url = 'https://www.youtube.com/watch?v=$vid';
+        title = 'YouTube ($vid)';
+      } else if (rustReady) {
+        try {
+          final results = await rust.searchTracks(
+            query: arg,
+            sourceFilter: 'youtube',
+          );
+          if (results.isEmpty) {
+            _appendLocalBotMessage(
+              chId,
+              botName,
+              'Không tìm thấy bài hát phù hợp cho "$arg".',
+            );
+            return true;
+          }
+          final first = results.first;
+          final foundVid = YoutubeVideoResolver.extractVideoId(first.urlOrId);
+          url = foundVid != null
+              ? 'https://www.youtube.com/watch?v=$foundVid'
+              : first.urlOrId;
+          title = first.artist.isNotEmpty
+              ? '${first.title} · ${first.artist}'
+              : first.title;
+        } catch (e) {
+          _appendLocalBotMessage(
+            chId,
+            botName,
+            'Lỗi tìm bài "$arg": $e',
+          );
+          return true;
+        }
+      } else {
+        url = arg;
+      }
+      activeRadioChannelId = activeRadioChannelId ?? activeChannelId ?? 'voice_bot';
+      activeRadioServerId = activeRadioServerId ?? activeServerId;
+      activeRadioBotName = botName;
+      activeRadioStreamTitle = title;
+      activeRadioStreamUrl = url;
+      activeRadioIsStation = false;
+      activeRadioVoiceRoomName = voiceRoomName;
+      activeRadioStartedAt = DateTime.now();
+      radioBotMuted = false;
+      _appendLocalBotMessage(
+        chId,
+        botName,
+        '🎵 Đang phát trong phòng thoại: $title',
+      );
+      return true;
+    }
+
+    if (cmd == '/stop') {
+      if (!inVoiceCall) return false;
+      _clearRadioBotState();
+      _appendLocalBotMessage(
+        chId,
+        botName,
+        '⏹️ Đã dừng phát nhạc trong phòng thoại.',
+      );
+      return true;
+    }
+
+    if (cmd == '/pause') {
+      if (!inVoiceCall) return false;
+      setRadioBotMuted(true);
+      _appendLocalBotMessage(chId, botName, '⏸️ Đã tạm dừng nhạc bot.');
+      return true;
+    }
+
+    if (cmd == '/resume') {
+      if (!inVoiceCall) return false;
+      setRadioBotMuted(false);
+      _appendLocalBotMessage(chId, botName, '▶️ Đã tiếp tục phát nhạc bot.');
+      return true;
+    }
+
+    if (cmd == '/skip') {
+      if (!inVoiceCall) return false;
+      await skipRadioBotTrack(channelId: chId);
+      return true;
+    }
+
+    if (cmd == '/queue') {
+      if (radioBotQueue.isEmpty ||
+          radioBotQueueIndex >= radioBotQueue.length) {
+        _appendLocalBotMessage(chId, botName, 'Hàng đợi bot đang trống.');
+        return true;
+      }
+      final upcoming = radioBotQueue.skip(radioBotQueueIndex).take(10).toList();
+      final lines = [
+        for (var i = 0; i < upcoming.length; i++)
+          '${i == 0 ? '▶' : '$i.'} ${upcoming[i].title}${upcoming[i].artist.isNotEmpty ? ' · ${upcoming[i].artist}' : ''}',
+      ].join('\n');
+      _appendLocalBotMessage(
+        chId,
+        botName,
+        '📃 Hàng đợi bot (${radioBotQueue.length - radioBotQueueIndex} bài):\n$lines',
+      );
+      return true;
+    }
+
+    if (cmd == '/np') {
+      final now = activeRadioStreamTitle;
+      _appendLocalBotMessage(
+        chId,
+        botName,
+        (now != null && now.isNotEmpty)
+            ? '🎧 Đang phát: $now'
+            : 'Bot hiện chưa phát bài nào.',
+      );
+      return true;
+    }
+
+    if (cmd == '/share') {
+      if (!isRadioBotActive) {
+        _appendLocalBotMessage(
+          chId,
+          botName,
+          'Bot chưa phát nguồn nhạc nào để chia sẻ màn hình.',
+        );
+        return true;
+      }
+      toggleRadioBotScreenShare();
+      _appendLocalBotMessage(
+        chId,
+        botName,
+        radioBotScreenSharing
+            ? '🖥️ Đang chia sẻ màn hình luồng phát trực tiếp...'
+            : '🖥️ Đã tắt chia sẻ màn hình.',
+      );
+      return true;
+    }
+
+    return false;
+  }
+
+  void startCallRingtone({bool loop = true, int volume = 950}) {
+    if (!rustReady) return;
+    unawaited(VoiceSoundService.startRingtone(loop: loop, volume: volume));
+  }
+
+  void stopCallRingtone() {
+    if (!rustReady) return;
+    unawaited(VoiceSoundService.stopRingtone());
+  }
+
+  void joinVoiceRoom(String roomName) {
+    final target = roomName.trim();
+    if (target.isEmpty) return;
+    if (inVoiceCall && voiceRoomName == target) return;
+    if (inVoiceCall) {
+      toggleVoiceCall();
+    }
+    toggleVoiceCall(roomName: target);
+  }
+
   void toggleVoiceCall({String roomName = 'Phòng thoại Jam'}) {
     if (inVoiceCall) {
+      _outgoingRingTimer?.cancel();
+      _outgoingRingTimer = null;
+      if (_outgoingCallTargetUserId != null &&
+          _outgoingCallTargetUserId!.isNotEmpty) {
+        _presenceService.sendVoiceCallCancel(
+          targetUserId: _outgoingCallTargetUserId!,
+          callId: _outgoingCallId,
+        );
+      }
+      _outgoingCallTargetUserId = null;
+      _outgoingCallId = null;
+      if (voiceRoomName.startsWith('DM · ') && _activeDmCallFriend != null) {
+        final started = _activeDmCallStartedAt;
+        final secs = started == null
+            ? 0
+            : DateTime.now().difference(started).inSeconds;
+        final durLabel = secs > 0
+            ? ' (${secs ~/ 60}:${(secs % 60).toString().padLeft(2, '0')})'
+            : '';
+        _recordDmCallHistory(
+          _activeDmCallFriend!,
+          '📞 Cuộc gọi thoại đã kết thúc$durLabel',
+        );
+        _activeDmCallFriend = null;
+        _activeDmCallStartedAt = null;
+      }
       inVoiceCall = false;
       voiceRoomName = '';
       micMuted = false;
       livekitServerUrl = null;
       livekitRoomToken = null;
       livekitStatus = '';
+      if (radioBotScreenSharing) {
+        _botShareIdleTimer?.cancel();
+        _botShareIdleTimer = Timer(const Duration(minutes: 5), () {
+          if (!inVoiceCall && radioBotScreenSharing) {
+            radioBotScreenSharing = false;
+            notifyListeners();
+          }
+        });
+      }
+      if (activeRadioIsStation) {
+        _clearRadioBotState();
+      }
+      if (rustReady) {
+        unawaited(VoiceSoundService.stopRingtone());
+        unawaited(VoiceSoundService.playLeave());
+      }
     } else {
+      _botShareIdleTimer?.cancel();
+      _botShareIdleTimer = null;
       inVoiceCall = true;
       voiceRoomName = roomName;
+      if (activeRadioIsStation ||
+          (activeRadioVoiceRoomName != null &&
+              activeRadioVoiceRoomName != roomName)) {
+        _clearRadioBotState();
+      }
       livekitStatus = rustReady ? 'Đang lấy token LiveKit...' : 'Preview';
+      if (rustReady) {
+        unawaited(VoiceSoundService.stopRingtone());
+        unawaited(VoiceSoundService.playJoin());
+      }
       if (rustReady) {
         final rawRoom =
             'spytify_srv_${activeServerId ?? 'custom'}_${activeChannelId ?? roomName}';
@@ -2512,6 +6440,9 @@ class FerrumController extends ChangeNotifier {
     locale = next;
     _persistSettings();
     notifyListeners();
+    if (authSession.authenticated) {
+      unawaited(updateCloudProfile(language: next));
+    }
   }
 
   Future<void> toggleMute() async {
@@ -2523,18 +6454,479 @@ class FerrumController extends ChangeNotifier {
     }
   }
 
+  static String _cleanArtistForSearch(String raw) {
+    var s = raw.trim();
+    s = s.replaceAll(
+      RegExp(
+        r'\s*-\s*topic\s*$|\b(official(\s+(video|audio|music|channel|youtube))?|vevo|youtube|channel|music)\b',
+        caseSensitive: false,
+      ),
+      ' ',
+    );
+    s = s.replaceAll(RegExp(r'\s{2,}'), ' ').trim();
+    s = s.replaceAll(RegExp(r'^[-–—·•,|]+|[-–—·•,|]+$'), '').trim();
+    return s.isEmpty ? raw.trim() : s;
+  }
+
+  static String _normalizeTrackTitle(String raw) {
+    var s = raw.toLowerCase();
+    s = s.replaceAll(
+      RegExp(
+        r'\((official|music|lyric|lyrics|audio|video|mv|hq|hd|4k|live|visualizer)[^)]*\)|\[(official|music|lyric|lyrics|audio|video|mv|hq|hd|4k|live|visualizer)[^\]]*\]',
+        caseSensitive: false,
+      ),
+      ' ',
+    );
+    s = s.replaceAll(RegExp(r'[^a-z0-9\u00c0-\u024f\u1e00-\u1eff]+'), ' ');
+    return s.trim();
+  }
+
+  static bool _isVariantOrCover(String title) {
+    return RegExp(
+      r'\b(cover|slowed|reverb|sped\s*up|nightcore|8d\s*audio|instrumental|karaoke|kara|remix|mashup|edit|loop)\b',
+      caseSensitive: false,
+    ).hasMatch(title);
+  }
+
+  static String _canonicalSongKey(String title, String artist) {
+    var s = title.toLowerCase();
+    s = s.replaceAll(
+      RegExp(
+        r'\([^)]*\)|\[[^\]]*\]',
+        caseSensitive: false,
+      ),
+      ' ',
+    );
+    final parts = s
+        .split(RegExp(r'\s+[-–—|]\s+'))
+        .map((p) => p.trim())
+        .where((p) => p.isNotEmpty)
+        .toList();
+    final cleanArtist = _cleanArtistForSearch(artist).toLowerCase();
+    if (parts.length >= 2) {
+      if (cleanArtist.isNotEmpty && parts.first.contains(cleanArtist)) {
+        s = parts.sublist(1).join(' ');
+      } else if (cleanArtist.isNotEmpty && parts.last.contains(cleanArtist)) {
+        s = parts.sublist(0, parts.length - 1).join(' ');
+      } else if (parts.first.length <= 28 && parts.last.length >= 3) {
+        s = parts.sublist(1).join(' ');
+      } else {
+        s = parts.first;
+      }
+    }
+    s = s.replaceAll(
+      RegExp(
+        r'\b(ft\.?|feat\.?|featuring|official|music|video|audio|lyrics?|mv|visualizer|hd|4k|hq|live|prod\.?)\b.*$',
+        caseSensitive: false,
+      ),
+      ' ',
+    );
+    s = s.replaceAll(RegExp(r'[^a-z0-9\u00c0-\u024f\u1e00-\u1eff]+'), ' ');
+    return s.trim();
+  }
+
+  static ({String primaryArtist, String? label}) _extractArtistAndLabel(
+    TrackItem track,
+  ) {
+    final cleanedArtist = _cleanArtistForSearch(track.artist);
+    final parts = track.title
+        .split(RegExp(r'\s+[-–—]\s+'))
+        .map((p) => p.trim())
+        .where((p) => p.isNotEmpty)
+        .toList();
+    if (parts.length >= 2) {
+      final candidateArtist = _cleanArtistForSearch(parts.first);
+      if (candidateArtist.isNotEmpty &&
+          candidateArtist.length <= 32 &&
+          candidateArtist.toLowerCase() != cleanedArtist.toLowerCase()) {
+        return (
+          primaryArtist: candidateArtist,
+          label: cleanedArtist.isNotEmpty ? cleanedArtist : null,
+        );
+      }
+    }
+    return (primaryArtist: cleanedArtist, label: null);
+  }
+
+  static bool _isNonSongCompilation(String title) {
+    return RegExp(
+      r'\b(my top|top\s*\d+|best of|full album|playlist|megamix|compilation|ranking|reaction|review|\d+\s*hour|hour loop|nonstop|medley)\b',
+      caseSensitive: false,
+    ).hasMatch(title);
+  }
+
+  File? _artistMixCacheFile() {
+    if (kIsWeb || !Platform.isWindows) return null;
+    final appData = Platform.environment['APPDATA'];
+    if (appData == null || appData.isEmpty) return null;
+    return File('$appData\\snutify\\artist_mix_cache.json');
+  }
+
+  Map<String, dynamic> _trackToJson(TrackItem t) => {
+    'id': t.id,
+    'title': t.title,
+    'artist': t.artist,
+    'album': t.album,
+    'durationSecs': t.durationSecs.toInt(),
+    'pathOrUrl': t.pathOrUrl,
+    'coverArt': t.coverArt,
+    'source': t.source.name,
+  };
+
+  TrackItem? _trackFromJson(Object? raw) {
+    if (raw is! Map) return null;
+    final id = raw['id'] as String?;
+    final title = raw['title'] as String?;
+    final artist = raw['artist'] as String?;
+    if (id == null || title == null || artist == null) return null;
+    final srcName = raw['source'] as String? ?? TrackSource.youTube.name;
+    final source = TrackSource.values.firstWhere(
+      (s) => s.name == srcName,
+      orElse: () => TrackSource.youTube,
+    );
+    final dur = raw['durationSecs'];
+    final durInt = dur is num ? dur.toInt() : 0;
+    return TrackItem(
+      id: id,
+      title: title,
+      artist: artist,
+      album: (raw['album'] as String?) ?? '',
+      durationSecs: BigInt.from(durInt),
+      pathOrUrl: (raw['pathOrUrl'] as String?) ?? id,
+      coverArt: raw['coverArt'] as String?,
+      source: source,
+    );
+  }
+
+  Future<void> _loadArtistMixCache() async {
+    if (_artistMixCacheLoaded) return;
+    _artistMixCacheLoaded = true;
+    try {
+      final file = _artistMixCacheFile();
+      if (file == null || !await file.exists()) return;
+      final decoded = jsonDecode(await file.readAsString());
+      if (decoded is Map) {
+        decoded.forEach((k, v) {
+          if (k is String && v is List) {
+            final parsed = <TrackItem>[];
+            for (final entry in v) {
+              final item = _trackFromJson(entry);
+              if (item != null && !_isNonSongCompilation(item.title)) {
+                parsed.add(item);
+              }
+            }
+            if (parsed.isNotEmpty) {
+              _artistMixCache[k] = parsed;
+            }
+          }
+        });
+      }
+    } catch (_) {}
+  }
+
+  Future<void> _saveArtistMixCache() async {
+    try {
+      final file = _artistMixCacheFile();
+      if (file == null) return;
+      await file.parent.create(recursive: true);
+      final encoded = <String, List<Map<String, dynamic>>>{};
+      _artistMixCache.forEach((k, list) {
+        encoded[k] = list.take(15).map(_trackToJson).toList();
+      });
+      await file.writeAsString(jsonEncode(encoded));
+    } catch (_) {}
+  }
+
+  List<TrackItem> _mergeUniqueTracks(
+    List<TrackItem> primary,
+    List<TrackItem> extra, {
+    int limit = 15,
+  }) {
+    final seenIds = <String>{};
+    final seenTitles = <String>{};
+    final out = <TrackItem>[];
+    for (final t in [...primary, ...extra]) {
+      if (out.length >= limit) break;
+      final norm = _normalizeTrackTitle(t.title);
+      if (t.id.isNotEmpty && seenIds.contains(t.id)) continue;
+      if (norm.isNotEmpty && seenTitles.contains(norm)) continue;
+      if (t.id.isNotEmpty) seenIds.add(t.id);
+      if (norm.isNotEmpty) seenTitles.add(norm);
+      out.add(t);
+    }
+    return out;
+  }
+
+  List<TrackItem> getCachedArtistMix(
+    String artistName, {
+    List<TrackItem> seedTracks = const [],
+  }) {
+    final key = _cleanArtistForSearch(artistName).toLowerCase();
+    final cached = _artistMixCache[key];
+    if (cached == null || cached.isEmpty) {
+      return List<TrackItem>.from(seedTracks);
+    }
+    return _mergeUniqueTracks(seedTracks, cached, limit: 15);
+  }
+
+  Future<List<TrackItem>> fetchArtistMix(
+    String artistName, {
+    List<TrackItem> seedTracks = const [],
+    bool force = false,
+  }) async {
+    final cleanArtist = _cleanArtistForSearch(artistName);
+    if (cleanArtist.isEmpty) return List<TrackItem>.from(seedTracks);
+    final key = cleanArtist.toLowerCase();
+    final cached = _artistMixCache[key];
+    if (!force && cached != null && cached.length >= 8) {
+      return _mergeUniqueTracks(seedTracks, cached, limit: 15);
+    }
+    if (!rustReady) {
+      return List<TrackItem>.from(seedTracks);
+    }
+    final existing = _artistMixInFlight[key];
+    if (existing != null) {
+      final result = await existing;
+      return _mergeUniqueTracks(seedTracks, result, limit: 15);
+    }
+
+    final future = () async {
+      final artistLower = cleanArtist.toLowerCase();
+      final results = await Future.wait([
+        rust
+            .searchTracks(
+              query: '$cleanArtist official audio mv',
+              sourceFilter: 'youtube',
+            )
+            .catchError((_) => <SearchResultItem>[]),
+        rust
+            .searchTracks(
+              query: '$cleanArtist feat similar artists',
+              sourceFilter: 'youtube',
+            )
+            .catchError((_) => <SearchResultItem>[]),
+      ]);
+
+      bool validSong(TrackItem t) {
+        final secs = t.durationSecs.toInt();
+        if (secs > 600) return false;
+        if (_isNonSongCompilation(t.title)) return false;
+        return true;
+      }
+
+      final ownItems = results[0]
+          .map(searchResultToTrackItem)
+          .where(validSong)
+          .toList();
+      ownItems.sort((a, b) {
+        final aMatch =
+            a.artist.toLowerCase().contains(artistLower) ||
+            a.title.toLowerCase().contains(artistLower);
+        final bMatch =
+            b.artist.toLowerCase().contains(artistLower) ||
+            b.title.toLowerCase().contains(artistLower);
+        if (aMatch == bMatch) return 0;
+        return aMatch ? -1 : 1;
+      });
+
+      final relatedItems = results[1]
+          .map(searchResultToTrackItem)
+          .where(validSong)
+          .toList();
+      relatedItems.sort((a, b) {
+        final aFeat = RegExp(
+          r'\b(feat|ft|with|x)\b',
+          caseSensitive: false,
+        ).hasMatch(a.title);
+        final bFeat = RegExp(
+          r'\b(feat|ft|with|x)\b',
+          caseSensitive: false,
+        ).hasMatch(b.title);
+        final aOther = !a.artist.toLowerCase().contains(artistLower);
+        final bOther = !b.artist.toLowerCase().contains(artistLower);
+        final aScore = (aFeat ? 2 : 0) + (aOther ? 1 : 0);
+        final bScore = (bFeat ? 2 : 0) + (bOther ? 1 : 0);
+        return bScore.compareTo(aScore);
+      });
+
+      final picked = _mergeUniqueTracks(
+        seedTracks,
+        [...ownItems.take(8), ...relatedItems.take(3)],
+        limit: 15,
+      );
+      if (picked.isNotEmpty) {
+        _artistMixCache[key] = picked;
+        unawaited(_saveArtistMixCache());
+        notifyListeners();
+      }
+      return picked;
+    }();
+
+    _artistMixInFlight[key] = future;
+    try {
+      return await future;
+    } finally {
+      _artistMixInFlight.remove(key);
+    }
+  }
+
+  Future<void> prefetchTopArtistMixes() async {
+    if (!rustReady) return;
+    await _loadArtistMixCache();
+    final counts = <String, int>{};
+    final seedsByArtist = <String, List<TrackItem>>{};
+    for (final t in [...history, ...favorites, ...localTracks]) {
+      final raw = t.artist.trim();
+      if (raw.isEmpty) continue;
+      final clean = _cleanArtistForSearch(raw);
+      if (clean.isEmpty) continue;
+      final key = clean.toLowerCase();
+      counts[clean] = (counts[clean] ?? 0) + 1;
+      (seedsByArtist[key] ??= <TrackItem>[]).add(t);
+    }
+    final ranked = counts.entries.toList()
+      ..sort((a, b) => b.value.compareTo(a.value));
+    final targets = ranked
+        .take(18)
+        .map((e) => e.key)
+        .where((name) {
+          final key = _cleanArtistForSearch(name).toLowerCase();
+          final cached = _artistMixCache[key];
+          return cached == null || cached.length < 8;
+        })
+        .toList();
+
+    for (var i = 0; i < targets.length; i += 4) {
+      final batch = targets.skip(i).take(4).toList();
+      await Future.wait(
+        batch.map((name) {
+          final key = _cleanArtistForSearch(name).toLowerCase();
+          return fetchArtistMix(name, seedTracks: seedsByArtist[key] ?? const []);
+        }),
+      );
+    }
+  }
+
+  Future<void> loadSmartDjForCurrentTrack({bool force = false}) async {
+    final currentSeedItem = TrackItem(
+      id: snapshot.trackId,
+      title: snapshot.title,
+      artist: snapshot.artist,
+      album: snapshot.source,
+      durationSecs: snapshot.durationSec,
+      pathOrUrl: snapshot.path,
+      source: TrackSource.youTube,
+    );
+    final info = _extractArtistAndLabel(currentSeedItem);
+    final seedArtist = info.primaryArtist;
+    final seedLabel = info.label;
+    final seedCanon = _canonicalSongKey(snapshot.title, snapshot.artist);
+
+    if (!snapshot.hasTrack || seedArtist.isEmpty) {
+      if (force || smartDjTracks.isEmpty) {
+        await loadSmartDj(selectedMood);
+      }
+      return;
+    }
+
+    final seedKey = '${seedArtist.toLowerCase()}|${snapshot.trackId}';
+    if (!force && _lastSmartDjSeedKey == seedKey && smartDjTracks.isNotEmpty) {
+      return;
+    }
+
+    if (!rustReady) {
+      await loadSmartDj(selectedMood);
+      return;
+    }
+
+    smartDjLoading = true;
+    notifyListeners();
+
+    try {
+      final seenIds = <String>{if (snapshot.trackId.isNotEmpty) snapshot.trackId};
+      final seenKeys = <String>{if (seedCanon.isNotEmpty) seedCanon};
+      final filtered = <TrackItem>[];
+
+      void absorb(List<SearchResultItem> raw, int limit) {
+        var added = 0;
+        for (final item in raw) {
+          if (filtered.length >= 12 || added >= limit) break;
+          final t = searchResultToTrackItem(item);
+          if (t.durationSecs.toInt() > 600) continue;
+          if (_isNonSongCompilation(t.title) || _isVariantOrCover(t.title)) {
+            continue;
+          }
+          final key = _canonicalSongKey(t.title, t.artist);
+          if (t.id.isNotEmpty && seenIds.contains(t.id)) continue;
+          if (key.isNotEmpty && seenKeys.contains(key)) continue;
+          if (seedCanon.isNotEmpty &&
+              key.isNotEmpty &&
+              (key.contains(seedCanon) || seedCanon.contains(key))) {
+            continue;
+          }
+          if (t.id.isNotEmpty) seenIds.add(t.id);
+          if (key.isNotEmpty) seenKeys.add(key);
+          filtered.add(t);
+          added++;
+        }
+      }
+
+      final related = await rust.searchTracks(
+        query: '$seedArtist similar artists songs',
+        sourceFilter: 'youtube',
+      );
+      absorb(related, 5);
+
+      final ownTop = await rust.searchTracks(
+        query: '$seedArtist top songs official audio',
+        sourceFilter: 'youtube',
+      );
+      absorb(ownTop, 5);
+
+      if (seedLabel != null && seedLabel.isNotEmpty && filtered.length < 12) {
+        final labelHits = await rust.searchTracks(
+          query: '$seedLabel official audio',
+          sourceFilter: 'youtube',
+        );
+        absorb(labelHits, 4);
+      }
+
+      if (filtered.isNotEmpty) {
+        smartDjTracks = filtered.take(12).toList();
+        _lastSmartDjSeedKey = seedKey;
+      } else {
+        smartDjLoading = false;
+        await loadSmartDj(selectedMood);
+        return;
+      }
+    } catch (_) {
+      smartDjLoading = false;
+      await loadSmartDj(selectedMood);
+      return;
+    } finally {
+      smartDjLoading = false;
+      notifyListeners();
+    }
+  }
+
   Future<void> loadSmartDj(String mood) async {
     selectedMood = mood;
     smartDjLoading = true;
     notifyListeners();
 
     final query = switch (mood) {
-      'US-UK' => 'top pop hits 2025 audio',
-      'Synthwave' => 'kavinsky nightcall synthwave outrun',
-      'Lo-fi Chill' => 'lofi chill beats study',
-      'Gaming' => 'phonk gaming electronic mix',
-      'Acoustic' => 'acoustic guitar chill cover',
-      _ => 'vpop chill remix 2025',
+      'V-Pop' => 'nhac tre viet nam moi nhat official mv',
+      'US-UK' => 'billboard hot 100 pop hits official audio',
+      'K-Pop' => 'kpop trending songs official mv',
+      'J-Pop' => 'jpop anime trending songs official mv',
+      'Rap / Hip-Hop' => 'viet rap hip hop trending official mv',
+      'Lo-fi Chill' => 'lofi hip hop chill song official',
+      'EDM' => 'edm festival hits official audio',
+      'Ballad' => 'nhac ballad viet nam hay nhat official mv',
+      'Synthwave' => 'synthwave retro pop song official audio',
+      'Gaming' => 'phonk gaming hits official audio',
+      'Acoustic' => 'acoustic ballad cover official audio',
+      _ => 'nhac tre viet nam moi nhat official mv',
     };
 
     if (!rustReady) {
@@ -2564,8 +6956,16 @@ class FerrumController extends ChangeNotifier {
     }
 
     try {
-      final raw = await rust.searchTracks(query: query, sourceFilter: 'all');
-      smartDjTracks = raw.take(12).map(searchResultToTrackItem).toList();
+      final chart = await AppleMusicChartsService.fetchChart(mood);
+      if (chart.isNotEmpty) {
+        smartDjTracks = chart.take(15).toList();
+      } else {
+        final raw = await rust.searchTracks(
+          query: query,
+          sourceFilter: 'youtube',
+        );
+        smartDjTracks = raw.take(12).map(searchResultToTrackItem).toList();
+      }
     } catch (_) {
       smartDjTracks = [];
     } finally {
@@ -2575,15 +6975,25 @@ class FerrumController extends ChangeNotifier {
   }
 
   Future<void> loadLyricsForCurrentTrack() async {
+    final seq = ++_lyricsRequestSeq;
     if (!snapshot.hasTrack) {
       currentLyrics = null;
+      _lyricsTrackId = '';
+      lyricsLoading = false;
       notifyListeners();
       return;
     }
+    final reqTrackId = snapshot.trackId;
+    final reqTitle = snapshot.title;
+    final reqArtist = snapshot.artist;
+    final reqDur = snapshot.durationSec;
+    currentLyrics = null;
+    _lyricsTrackId = '';
     lyricsLoading = true;
     notifyListeners();
 
     if (!rustReady) {
+      if (seq != _lyricsRequestSeq) return;
       currentLyrics = LyricsDataDto(
         synced: true,
         lines: const [
@@ -2597,25 +7007,35 @@ class FerrumController extends ChangeNotifier {
         plainText: 'I am giving you a night call to tell you how I feel.',
         source: 'Preview Lyrics',
       );
+      _lyricsTrackId = reqTrackId;
       lyricsLoading = false;
       notifyListeners();
       return;
     }
 
     try {
-      currentLyrics = await rust.fetchTrackLyrics(
-        title: snapshot.title,
-        artist: snapshot.artist,
-        durationSecs: snapshot.durationSec > BigInt.zero
-            ? snapshot.durationSec
-            : null,
+      final fetched = await rust.fetchTrackLyrics(
+        title: reqTitle,
+        artist: reqArtist,
+        durationSecs: reqDur > BigInt.zero ? reqDur : null,
       );
+      if (seq != _lyricsRequestSeq || snapshot.trackId != reqTrackId) {
+        return;
+      }
+      currentLyrics = fetched;
+      _lyricsTrackId = reqTrackId;
     } catch (e) {
+      if (seq != _lyricsRequestSeq || snapshot.trackId != reqTrackId) {
+        return;
+      }
       currentLyrics = null;
+      _lyricsTrackId = '';
       statusNotice = e.toString();
     } finally {
-      lyricsLoading = false;
-      notifyListeners();
+      if (seq == _lyricsRequestSeq) {
+        lyricsLoading = false;
+        notifyListeners();
+      }
     }
   }
 
@@ -2702,11 +7122,13 @@ class FerrumController extends ChangeNotifier {
 
   void toggleMiniPlayerMode() {
     miniPlayerMode = !miniPlayerMode;
+    triggerSnowMelt();
     notifyListeners();
   }
 
   Future<void> toggleFloatingMiniPlayer() async {
     floatingMiniPlayer = !floatingMiniPlayer;
+    triggerSnowMelt();
     notifyListeners();
     await Win32Bridge.setFloatingMiniPlayer(floatingMiniPlayer);
   }
@@ -2714,7 +7136,9 @@ class FerrumController extends ChangeNotifier {
   void openKaraokeOverlay() {
     miniTheatreOpen = false;
     karaokeOpen = true;
-    loadLyricsForCurrentTrack();
+    if (currentLyrics == null || _lyricsTrackId != snapshot.trackId) {
+      loadLyricsForCurrentTrack();
+    }
     notifyListeners();
   }
 
@@ -2868,6 +7292,66 @@ class FerrumController extends ChangeNotifier {
     );
   }
 
+  File? _onboardingPrefsFile() {
+    if (kIsWeb) return null;
+    final appData = Platform.environment['APPDATA'];
+    if (appData == null || appData.isEmpty) return null;
+    return File('$appData\\snutify\\ferrum_onboarding_prefs.json');
+  }
+
+  void _loadOnboardingPrefsSync() {
+    try {
+      final file = _onboardingPrefsFile();
+      if (file == null || !file.existsSync()) return;
+      final decoded = jsonDecode(file.readAsStringSync());
+      if (decoded is Map) {
+        if (decoded['enabled'] is bool) {
+          showOnboardingOnInstallOrUpdate = decoded['enabled'] as bool;
+        }
+        if (decoded['lastSeenVersion'] is String) {
+          _lastSeenOnboardingVersion = decoded['lastSeenVersion'] as String;
+        }
+      }
+    } catch (_) {}
+  }
+
+  void _saveOnboardingPrefsSync() {
+    try {
+      final file = _onboardingPrefsFile();
+      if (file == null) return;
+      file.parent.createSync(recursive: true);
+      file.writeAsStringSync(
+        jsonEncode({
+          'enabled': showOnboardingOnInstallOrUpdate,
+          'lastSeenVersion': _lastSeenOnboardingVersion,
+        }),
+      );
+    } catch (_) {}
+  }
+
+  bool shouldShowStartupOnboarding() {
+    _loadOnboardingPrefsSync();
+    if (!showOnboardingOnInstallOrUpdate) return false;
+    final currentVer = coreInfo?.version ?? kSpytifyFerrumVersion;
+    return _lastSeenOnboardingVersion != currentVer;
+  }
+
+  void markOnboardingSeenForCurrentVersion() {
+    _loadOnboardingPrefsSync();
+    _lastSeenOnboardingVersion = coreInfo?.version ?? kSpytifyFerrumVersion;
+    _saveOnboardingPrefsSync();
+  }
+
+  void setShowOnboardingOnInstallOrUpdate(bool enabled) {
+    if (showOnboardingOnInstallOrUpdate == enabled) return;
+    showOnboardingOnInstallOrUpdate = enabled;
+    _saveOnboardingPrefsSync();
+    statusNotice = enabled
+        ? 'Đã bật tự động hiện hướng dẫn khi mới tải hoặc cập nhật ứng dụng.'
+        : 'Đã tắt tự động hiện hướng dẫn khi mới tải hoặc cập nhật ứng dụng.';
+    notifyListeners();
+  }
+
   void setMinimizeToTray(bool enabled) {
     if (minimizeToTray == enabled) return;
     minimizeToTray = enabled;
@@ -2956,12 +7440,16 @@ class FerrumController extends ChangeNotifier {
   }
 
   void _syncPollingTimer() {
+    _syncPresenceActivity();
     _pollTimer?.cancel();
     _pollTimer = null;
+    final inGrace =
+        _keepPollingUntil != null &&
+        DateTime.now().isBefore(_keepPollingUntil!);
     if (!rustReady ||
         !isAppVisible ||
         isLiveStream ||
-        (!snapshot.isPlaying && !snapshot.isLoading)) {
+        (!snapshot.isPlaying && !snapshot.isLoading && !inGrace)) {
       return;
     }
     final fps = profile.visualizerFps.clamp(30, 120);
@@ -2977,6 +7465,53 @@ class FerrumController extends ChangeNotifier {
         _lastPolledTrackId = next.trackId;
         _lastPolledQueueIndex = next.queueIndex;
         snapshot = next;
+        if (next.isPlaying) {
+          _keepPollingUntil = null;
+        }
+        if (trackChanged) {
+          _recordedHistoryKey = '';
+          _extendPollingGrace();
+          _resetLyricsForTrackChange();
+        }
+        if (next.hasTrack && next.isPlaying && next.trackId.isNotEmpty) {
+          final durSecs = next.durationSec.toInt();
+          final threshold = (durSecs > 0 && durSecs < 10)
+              ? durSecs * 0.5
+              : 5.0;
+          final hKey = '${next.trackId}|${next.queueIndex}';
+          if (next.positionSec >= threshold && _recordedHistoryKey != hKey) {
+            _recordedHistoryKey = hKey;
+            TrackItem? playedItem;
+            for (final t in queue) {
+              if (t.id == next.trackId) {
+                playedItem = t;
+                break;
+              }
+            }
+            final item =
+                playedItem ??
+                TrackItem(
+                  id: next.trackId,
+                  title: next.title,
+                  artist: next.artist,
+                  album: next.source.toUpperCase(),
+                  durationSecs: next.durationSec,
+                  pathOrUrl: next.path.isNotEmpty ? next.path : next.trackId,
+                  coverArt:
+                      (next.coverArt == null || next.coverArt!.isEmpty)
+                          ? null
+                          : next.coverArt,
+                  source: switch (next.source.toLowerCase()) {
+                    'youtube' => TrackSource.youTube,
+                    'audius' => TrackSource.audius,
+                    'soundcloud' => TrackSource.soundCloud,
+                    'local' => TrackSource.local,
+                    _ => TrackSource.catalog,
+                  },
+                );
+            _recordHistoryEntry(item);
+          }
+        }
         if (sleepMode == SleepTimerMode.endOfTrack &&
             (trackChanged || !next.isPlaying)) {
           await stopPlayback();
@@ -2989,7 +7524,10 @@ class FerrumController extends ChangeNotifier {
           cancelSleepTimer();
           return;
         }
-        if (!next.isPlaying) {
+        final stillInGrace =
+            _keepPollingUntil != null &&
+            DateTime.now().isBefore(_keepPollingUntil!);
+        if (!next.isPlaying && !next.isLoading && !stillInGrace) {
           _syncPollingTimer();
         }
         notifyListeners();
@@ -3249,6 +7787,15 @@ class FerrumController extends ChangeNotifier {
   void dispose() {
     _pollTimer?.cancel();
     _sleepTimer?.cancel();
+    _spyJamUnmountTimer?.cancel();
+    _spyJamPollTimer?.cancel();
+    _liveHistoryTimer?.cancel();
+    _outgoingRingTimer?.cancel();
+    _botShareIdleTimer?.cancel();
+    _presenceService.dispose();
+    if (rustReady) {
+      unawaited(VoiceSoundService.stopRingtone());
+    }
     super.dispose();
   }
 }

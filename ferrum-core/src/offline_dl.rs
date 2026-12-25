@@ -52,6 +52,118 @@ pub fn build_base_filename(artist: &str, title: &str) -> String {
     }
 }
 
+const YT_USER_AGENT: &str =
+    "Mozilla/5.0 (Macintosh; Intel Mac OS X 15_7_3) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Safari/605.1.15";
+const YT_CHUNK_BYTES: u64 = 512 * 1024;
+
+async fn fetch_yt_chunk(
+    client: &reqwest::Client,
+    base_url: &str,
+    start: u64,
+    end: u64,
+) -> Result<Vec<u8>, String> {
+    let sep = if base_url.contains('?') { '&' } else { '?' };
+    let ranged_url = format!("{base_url}{sep}range={start}-{end}");
+    let mut last_err = String::new();
+    for attempt in 0..2 {
+        let res = client
+            .get(&ranged_url)
+            .header("Accept", "*/*")
+            .header("User-Agent", YT_USER_AGENT)
+            .header("Referer", "https://music.youtube.com/")
+            .send()
+            .await;
+        match res {
+            Ok(resp) if resp.status().is_success() => {
+                let data = resp
+                    .bytes()
+                    .await
+                    .map_err(|e| format!("Lỗi đọc dữ liệu tải về: {e}"))?;
+                return Ok(data.to_vec());
+            }
+            Ok(resp) => {
+                last_err = format!("Máy chủ tải trả về HTTP {}", resp.status());
+            }
+            Err(e) => {
+                last_err = format!("Lỗi tải luồng offline: {e}");
+            }
+        }
+        if attempt == 0 {
+            tokio::time::sleep(Duration::from_millis(250)).await;
+        }
+    }
+    Err(last_err)
+}
+
+async fn download_youtube_bytes(
+    client: &reqwest::Client,
+    stream_url: &str,
+) -> Result<Vec<u8>, String> {
+    let total_len: Option<u64> = client
+        .head(stream_url)
+        .header("User-Agent", YT_USER_AGENT)
+        .header("Referer", "https://music.youtube.com/")
+        .send()
+        .await
+        .ok()
+        .and_then(|r| {
+            r.headers()
+                .get(reqwest::header::CONTENT_LENGTH)
+                .and_then(|v| v.to_str().ok())
+                .and_then(|s| s.parse::<u64>().ok())
+        });
+
+    let first_end = total_len
+        .map(|t| t.saturating_sub(1).min(YT_CHUNK_BYTES - 1))
+        .unwrap_or(YT_CHUNK_BYTES - 1);
+
+    let mut out = match fetch_yt_chunk(client, stream_url, 0, first_end).await {
+        Ok(chunk) => chunk,
+        Err(_) => {
+            let resp = client
+                .get(stream_url)
+                .header("Accept", "*/*")
+                .header("User-Agent", YT_USER_AGENT)
+                .header("Referer", "https://music.youtube.com/")
+                .send()
+                .await
+                .map_err(|e| format!("Lỗi tải luồng offline: {e}"))?;
+            if !resp.status().is_success() {
+                return Err(format!("Máy chủ tải trả về HTTP {}", resp.status()));
+            }
+            return resp
+                .bytes()
+                .await
+                .map(|b| b.to_vec())
+                .map_err(|e| format!("Lỗi đọc dữ liệu tải về: {e}"));
+        }
+    };
+
+    let mut offset = out.len() as u64;
+    if total_len.map(|t| offset < t).unwrap_or(out.len() as u64 >= YT_CHUNK_BYTES) {
+        while total_len.map(|t| offset < t).unwrap_or(true) {
+            let end = total_len
+                .map(|t| (offset + YT_CHUNK_BYTES - 1).min(t.saturating_sub(1)))
+                .unwrap_or(offset + YT_CHUNK_BYTES - 1);
+            if end < offset {
+                break;
+            }
+            let chunk = fetch_yt_chunk(client, stream_url, offset, end).await?;
+            let got = chunk.len() as u64;
+            if got == 0 {
+                break;
+            }
+            out.extend_from_slice(&chunk);
+            offset += got;
+            if got < YT_CHUNK_BYTES && total_len.is_none() {
+                break;
+            }
+        }
+    }
+
+    Ok(out)
+}
+
 pub async fn download_track_offline(
     track: &TrackItem,
     target_dir: Option<&str>,
@@ -93,7 +205,14 @@ pub async fn download_track_offline(
             let url = sources::soundcloud::resolve_soundcloud_stream_url(&track.path_or_url).await?;
             (url, "mp3", track.duration_secs)
         }
-        TrackSource::Catalog => (track.path_or_url.clone(), "mp3", track.duration_secs),
+        TrackSource::Catalog => {
+            let url = crate::catalog::resolve_catalog_stream_url(
+                &track.id,
+                &track.path_or_url,
+            )
+            .await?;
+            (url, "mp3", track.duration_secs)
+        }
         TrackSource::Local => unreachable!(),
     };
 
@@ -110,6 +229,9 @@ pub async fn download_track_offline(
     let final_path = unique_output_path(&dir, &base_name, ext);
     let tmp_path = final_path.with_extension(format!("{ext}.part"));
 
+    let is_youtube =
+        track.source == TrackSource::YouTube || stream_url.contains("googlevideo.com");
+
     let client = reqwest::Client::builder()
         .user_agent("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36")
         .redirect(reqwest::redirect::Policy::limited(10))
@@ -117,20 +239,24 @@ pub async fn download_track_offline(
         .build()
         .map_err(|e| e.to_string())?;
 
-    let resp = client
-        .get(&stream_url)
-        .send()
-        .await
-        .map_err(|e| format!("Lỗi tải luồng offline: {e}"))?;
+    let bytes = if is_youtube {
+        download_youtube_bytes(&client, &stream_url).await?
+    } else {
+        let resp = client
+            .get(&stream_url)
+            .send()
+            .await
+            .map_err(|e| format!("Lỗi tải luồng offline: {e}"))?;
 
-    if !resp.status().is_success() {
-        return Err(format!("Máy chủ tải trả về HTTP {}", resp.status()));
-    }
+        if !resp.status().is_success() {
+            return Err(format!("Máy chủ tải trả về HTTP {}", resp.status()));
+        }
 
-    let bytes = resp
-        .bytes()
-        .await
-        .map_err(|e| format!("Lỗi đọc dữ liệu tải về: {e}"))?;
+        resp.bytes()
+            .await
+            .map(|b| b.to_vec())
+            .map_err(|e| format!("Lỗi đọc dữ liệu tải về: {e}"))?
+    };
     if bytes.len() < 1024 {
         return Err("File âm thanh tải về không hợp lệ (quá ngắn)".to_string());
     }

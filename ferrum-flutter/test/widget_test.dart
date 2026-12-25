@@ -62,7 +62,7 @@ void main() {
 
       // Open & verify idle Home first (empty history hides personalized recommendations).
       expect(find.text('Khám phá âm nhạc cùng Smart DJ'), findsOneWidget);
-      expect(find.text('Chưa có đề xuất cá nhân hóa'), findsOneWidget);
+      expect(find.text('Bắt đầu hành trình âm nhạc của bạn'), findsOneWidget);
       expect(find.text('Your Top Artists'), findsNothing);
       expect(find.text('Your top mix'), findsNothing);
       expect(find.text('Top Trending'), findsOneWidget);
@@ -144,10 +144,11 @@ void main() {
       await tester.tap(find.text('Remote'));
       await tester.pumpAndSettle();
       expect(find.text('Chế độ Remote'), findsOneWidget);
-      expect(find.text('SPY-7492'), findsOneWidget);
-      await tester.tap(find.text('Mở bảng điều khiển Remote'));
+      expect(find.text('Bật chế độ Remote'), findsOneWidget);
+      await tester.tap(find.text('Bật chế độ Remote'));
       await tester.pumpAndSettle();
       expect(controller.remoteRunning, isTrue);
+      expect(find.text('SPY-7492'), findsOneWidget);
       expect(find.textContaining('Đang chạy LAN'), findsOneWidget);
       await tester.tap(find.text('Ngắt kết nối'));
       await tester.pumpAndSettle();
@@ -175,8 +176,8 @@ void main() {
       expect(controller.crossfadeSecs, 3);
       await tester.tap(find.byIcon(Icons.close_rounded).last);
       await tester.pumpAndSettle();
-      // Pin removed; Mini Player is in its slot, Theater icon removed.
-      expect(find.byTooltip('Mini Player nổi'), findsOneWidget);
+      // Pin icon toggles floating Mini Player; Theater icon removed.
+      expect(find.byTooltip('Ghim Mini Player nổi'), findsOneWidget);
       expect(find.byTooltip('Thu gọn Mini Player'), findsNothing);
       expect(find.byTooltip('Chế độ Rạp hát (Theater)'), findsNothing);
       await tester.tap(find.byTooltip('Thu nhỏ thanh phát nhạc'));
@@ -239,7 +240,7 @@ void main() {
       await tester.tap(find.byIcon(Icons.close_rounded).last);
       await tester.pumpAndSettle();
 
-      await tester.tap(find.byTooltip('Lời bài hát & Karaoke'));
+      await tester.tap(find.byTooltip('Karaoke & Lời bài hát đồng bộ'));
       await tester.pumpAndSettle();
       expect(find.text('KARAOKE'), findsOneWidget);
       expect(find.text('TÁCH GIỌNG CA SĨ'), findsOneWidget);
@@ -379,11 +380,15 @@ void main() {
       await tester.pumpAndSettle();
       expect(controller.inVoiceCall, isTrue);
       expect(find.text('ĐÃ NỐI THOẠI'), findsOneWidget);
-      expect(find.text('Rời phòng'), findsOneWidget);
+      expect(find.byTooltip('Rời phòng'), findsOneWidget);
       expect(find.textContaining('Phòng thoại chung của'), findsOneWidget);
       await tester.tap(find.byTooltip('Thu nhỏ về kênh chat'));
       await tester.pumpAndSettle();
-      expect(find.text('Mở phòng thoại'), findsOneWidget);
+      expect(find.textContaining('Đang ở phòng thoại:'), findsNothing);
+      expect(find.text('ĐÃ NỐI THOẠI'), findsOneWidget);
+      await tester.tap(find.text('ĐÃ NỐI THOẠI'));
+      await tester.pumpAndSettle();
+      expect(find.byTooltip('Rời phòng'), findsOneWidget);
       await tester.tap(find.byKey(const ValueKey('spyjam-toggle-friends')));
       await tester.pumpAndSettle();
       expect(find.text('ĐANG HOẠT ĐỘNG'), findsOneWidget);
@@ -444,16 +449,16 @@ void main() {
         scrollable: settingsScroll,
       );
       expect(find.text('Khởi động cùng Windows'), findsOneWidget);
-      expect(find.text('Chạy nền khi đóng cửa sổ'), findsOneWidget);
+      expect(find.text('Chạy ngầm ở khay hệ thống'), findsOneWidget);
 
       await tester.scrollUntilVisible(
-        find.text('Sửa ứng dụng (Repair App)'),
-        -300.0,
+        find.text('Sửa & Cài lại'),
+        300.0,
         scrollable: settingsScroll,
       );
-      await tester.ensureVisible(find.text('Sửa ứng dụng (Repair App)'));
+      await tester.ensureVisible(find.text('Sửa & Cài lại'));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Sửa ứng dụng (Repair App)'));
+      await tester.tap(find.text('Sửa & Cài lại'));
       await tester.pumpAndSettle();
       expect(find.textContaining('v1.5.8'), findsWidgets);
 
@@ -518,19 +523,17 @@ void main() {
       await tester.tap(find.text('Hồ sơ & giao diện').first);
       await tester.pumpAndSettle();
 
-      await tester.ensureVisible(find.text('Tuyết Trắng'));
+      await tester.ensureVisible(find.text('Giáng sinh'));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Tuyết Trắng'));
+      await tester.tap(find.text('Giáng sinh'));
       await tester.pump();
-      expect(controller.themeMode, SpyThemeMode.christmasLight);
+      expect(controller.themeMode, SpyThemeMode.christmas);
       expect(controller.palette.isChristmas, isTrue);
       expect(find.text('Sắc thái Noel:'), findsOneWidget);
 
-      await tester.ensureVisible(find.text('Đêm Noel'));
+      controller.setThemeMode(SpyThemeMode.christmasLight);
       await tester.pump();
-      await tester.tap(find.text('Đêm Noel'));
-      await tester.pump();
-      expect(controller.themeMode, SpyThemeMode.christmas);
+      expect(controller.themeMode, SpyThemeMode.christmasLight);
       expect(find.text('Sắc thái Noel:'), findsOneWidget);
 
       controller.setThemeMode(SpyThemeMode.light);
@@ -543,10 +546,10 @@ void main() {
       await tester.pump();
       controller.toggleFloatingMiniPlayer().ignore();
       await tester.pumpAndSettle();
-      expect(find.byTooltip('Thoát Mini Player nổi'), findsOneWidget);
+      expect(find.byTooltip('Mở rộng cửa sổ'), findsOneWidget);
       controller.toggleFloatingMiniPlayer().ignore();
       await tester.pumpAndSettle();
-      expect(find.byTooltip('Thoát Mini Player nổi'), findsNothing);
+      expect(find.byTooltip('Mở rộng cửa sổ'), findsNothing);
     },
   );
 
@@ -589,17 +592,19 @@ void main() {
       // 1. Download Options modal (audio + MP4 video options)
       showDownloadOptionsModal(rootCtx, controller, track);
       await tester.pumpAndSettle();
-      expect(find.text('Chọn định dạng tải xuống'), findsOneWidget);
-      await tester.tap(find.text('MP3 320 kbps (Chất lượng cao)'));
+      expect(find.text('Tùy chọn tải xuống'), findsOneWidget);
+      expect(find.text('Chỉ tải nhạc'), findsOneWidget);
+      expect(find.text('Tải kèm Video (MP4)'), findsOneWidget);
+      await tester.tap(find.text('Tải kèm Video (MP4)'));
       await tester.pump();
-      expect(find.text('MP4 Video 1080p Full HD'), findsOneWidget);
-      expect(find.text('MP4 Video 720p HD'), findsOneWidget);
-      expect(find.text('MP4 Video 480p'), findsOneWidget);
-      await tester.tap(find.text('MP4 Video 720p HD'));
+      expect(find.text('1080p'), findsOneWidget);
+      expect(find.text('720p'), findsOneWidget);
+      expect(find.text('480p'), findsOneWidget);
+      await tester.tap(find.text('720p'));
       await tester.pump();
       await tester.tap(find.text('Hủy'));
       await tester.pumpAndSettle();
-      expect(find.text('Chọn định dạng tải xuống'), findsNothing);
+      expect(find.text('Tùy chọn tải xuống'), findsNothing);
 
       // 2. 12-Step Onboarding modal
       showOnboardingModal(rootCtx, controller);
@@ -650,7 +655,7 @@ void main() {
       await tester.tap(find.text('Quên mật khẩu?'));
       await tester.pumpAndSettle();
       expect(find.text('Khôi phục mật khẩu'), findsOneWidget);
-      await tester.tap(find.text('Gửi liên kết khôi phục'));
+      await tester.tap(find.text('Gửi mã OTP khôi phục'));
       await tester.pump();
       expect(
         find.text('Vui lòng nhập email hoặc username cần khôi phục.'),

@@ -1,12 +1,15 @@
 import 'dart:ui';
 
 import 'package:material_ui/material_ui.dart';
+import 'package:spytify_ferrum/services/artist_avatar_service.dart';
 import 'package:spytify_ferrum/src/rust/models.dart';
 import 'package:spytify_ferrum/state/ferrum_controller.dart';
 import 'package:spytify_ferrum/theme/spytify_theme.dart';
 import 'package:spytify_ferrum/theme/ref_art.dart';
 import 'package:spytify_ferrum/widgets/album_mix_modal.dart';
+import 'package:spytify_ferrum/widgets/animated_popover.dart';
 import 'package:spytify_ferrum/widgets/cover_image.dart';
+import 'package:spytify_ferrum/widgets/hover_impact.dart';
 import 'package:spytify_ferrum/widgets/shelf_carousel.dart';
 import 'package:spytify_ferrum/widgets/spy_icon.dart';
 
@@ -47,10 +50,18 @@ const List<_ArtistSeed> _kArtistSeeds = [
 const List<String> _kSmartDjMoods = [
   'V-Pop',
   'US-UK',
-  'Synthwave',
-  'Lo-fi Chill',
-  'Gaming',
+  'UK Top 40',
+  'K-Pop',
+  'J-Pop',
+  'Pop Hits',
+  'Rap / Hip-Hop',
+  'R&B / Soul',
+  'EDM',
+  'Rock / Indie',
+  'Ballad',
+  'Latin',
   'Acoustic',
+  'Lo-fi Chill',
 ];
 
 class _ArtistStat {
@@ -194,6 +205,8 @@ class HomeScreen extends StatefulWidget {
 
 class _HomeScreenState extends State<HomeScreen> {
   int _heroIndex = 0;
+  final Map<String, String> _fetchedArtistAvatars = {};
+  final Set<String> _artistAvatarAttempted = {};
 
   @override
   void initState() {
@@ -208,6 +221,26 @@ class _HomeScreenState extends State<HomeScreen> {
     }
   }
 
+  void _hydrateArtistAvatars(FerrumController c, List<_ArtistStat> artists) {
+    if (!c.rustReady) return;
+    for (final a in artists) {
+      final key = a.name.toLowerCase();
+      if (_artistAvatarAttempted.contains(key)) continue;
+      _artistAvatarAttempted.add(key);
+      final cached = ArtistAvatarService.cached(a.name);
+      if (cached != null) {
+        _fetchedArtistAvatars[key] = cached;
+        continue;
+      }
+      ArtistAvatarService.fetch(a.name).then((url) {
+        if (!mounted || url == null || url.isEmpty) return;
+        setState(() {
+          _fetchedArtistAvatars[key] = url;
+        });
+      });
+    }
+  }
+
   List<_ArtistStat> _buildArtists(FerrumController c) {
     final counts = <String, int>{};
     final songs = <String, String>{};
@@ -216,16 +249,9 @@ class _HomeScreenState extends State<HomeScreen> {
     final loweredSeeds = {
       for (final s in _kArtistSeeds) s.name.toLowerCase(): s,
     };
-    for (final t in c.history) {
+    for (final t in c.realArtistHistory) {
       final name = t.artist.trim();
-      if (name.isEmpty) continue;
-      if (name == 'Spytify Artist' ||
-          name == 'Smart DJ' ||
-          name == 'Unknown Artist' ||
-          name == 'Spytify Smart DJ' ||
-          name == 'Audius 320K') {
-        continue;
-      }
+      if (name.isEmpty || c.isNonArtistTrack(t)) continue;
       final key = name.toLowerCase();
       if (!counts.containsKey(key)) order.add(name);
       counts[key] = (counts[key] ?? 0) + 1;
@@ -245,9 +271,14 @@ class _HomeScreenState extends State<HomeScreen> {
           topSong: songs[key] ?? seed.song,
           accent: seed.accent,
           mood: seed.mood,
-          artUrl: art[key],
+          artUrl: _fetchedArtistAvatars[key] ?? art[key],
         ),
       );
+    }
+    if (out.isNotEmpty) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _hydrateArtistAvatars(c, out);
+      });
     }
     return out;
   }
@@ -259,13 +290,14 @@ class _HomeScreenState extends State<HomeScreen> {
 
   List<TrackItem> _artistTracks(FerrumController c, String artist) {
     final key = artist.toLowerCase();
-    return c.history
+    return c.realArtistHistory
         .where((t) => t.artist.trim().toLowerCase() == key)
         .toList();
   }
 
   Future<void> _playArtistMix(FerrumController c, _ArtistStat stat) async {
-    final tracks = _artistTracks(c, stat.name);
+    final own = _artistTracks(c, stat.name);
+    final tracks = c.getCachedArtistMix(stat.name, seedTracks: own);
     if (tracks.isNotEmpty) {
       await c.playTrack(tracks.first, queue: tracks);
       return;
@@ -286,9 +318,10 @@ class _HomeScreenState extends State<HomeScreen> {
 
   void _openArtistModal(FerrumController c, _ArtistStat stat) {
     final own = _artistTracks(c, stat.name);
-    final tracks = own.isNotEmpty
-        ? own
-        : c.history.take(12).toList();
+    final cached = c.getCachedArtistMix(stat.name, seedTracks: own);
+    final tracks = cached.isNotEmpty
+        ? cached
+        : c.realArtistHistory.take(12).toList();
     showAlbumMixModal(
       context,
       c,
@@ -309,11 +342,16 @@ class _HomeScreenState extends State<HomeScreen> {
   ) {
     final own = _artistTracks(c, artist.name);
     final sideSet = sideArtists.map((e) => e.toLowerCase()).toSet();
-    final extra = c.history
+    final extra = c.realArtistHistory
         .where((t) => sideSet.contains(t.artist.trim().toLowerCase()))
         .toList();
-    final combined = <TrackItem>[...own, ...extra];
-    final tracks = combined.isNotEmpty ? combined : c.history.take(15).toList();
+    final combined = c.getCachedArtistMix(
+      artist.name,
+      seedTracks: <TrackItem>[...own, ...extra],
+    );
+    final tracks = combined.isNotEmpty
+        ? combined
+        : c.realArtistHistory.take(15).toList();
     showAlbumMixModal(
       context,
       c,
@@ -327,20 +365,106 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
-  void _openDailyMixModal(FerrumController c, _DailyMixSpec spec) {
-    final tracks = <TrackItem>[
-      ...c.history.take(12),
-      ...c.smartDjTracks.where((t) => !c.history.any((h) => h.id == t.id)).take(8),
-    ];
+  List<
+    ({
+      _DailyMixSpec spec,
+      List<TrackItem> tracks,
+      String? coverUrl,
+      String artistsLabel,
+    })
+  >
+  _buildDynamicDailyMixes(FerrumController c) {
+    final seenIds = <String>{};
+    final pool = <TrackItem>[];
+    for (final t in [...c.realArtistHistory, ...c.favorites, ...c.smartDjTracks]) {
+      if (t.id.isEmpty || !seenIds.add(t.id)) continue;
+      if (c.isNonArtistTrack(t)) continue;
+      pool.add(t);
+    }
+    if (pool.isEmpty) return const [];
+
+    // Cluster tracks by primary artist so each Daily Mix has coherent artists.
+    final byArtist = <String, List<TrackItem>>{};
+    for (final t in pool) {
+      final key = t.artist.split(',').first.trim().toLowerCase();
+      final bucket = key.isEmpty ? 'unknown' : key;
+      byArtist.putIfAbsent(bucket, () => []).add(t);
+    }
+    final artistGroups = byArtist.values.toList();
+    final targetCount = _kDailyMixSpecs.length.clamp(
+      1,
+      artistGroups.length < pool.length ? artistGroups.length : pool.length,
+    );
+    final mixCount = targetCount.clamp(1, 6);
+    final buckets = List<List<TrackItem>>.generate(mixCount, (_) => []);
+
+    for (var i = 0; i < artistGroups.length; i++) {
+      final dst = buckets[i % mixCount];
+      dst.addAll(artistGroups[i]);
+    }
+
+    // If a bucket only got 1–2 tracks, top it up with distinct remaining tracks.
+    final out =
+        <
+          ({
+            _DailyMixSpec spec,
+            List<TrackItem> tracks,
+            String? coverUrl,
+            String artistsLabel,
+          })
+        >[];
+    for (var i = 0; i < mixCount; i++) {
+      final raw = buckets[i];
+      if (raw.isEmpty) continue;
+      final mixTracks = raw.take(12).toList();
+      final coverTrack = mixTracks.firstWhere(
+        (t) => (t.coverArt ?? '').trim().isNotEmpty,
+        orElse: () => mixTracks.first,
+      );
+      final coverUrl = (coverTrack.coverArt ?? '').trim().isNotEmpty
+          ? coverTrack.coverArt!.trim()
+          : null;
+      final uniqueArtists = <String>[];
+      final seenArtists = <String>{};
+      for (final t in mixTracks) {
+        final a = t.artist.trim();
+        if (a.isEmpty) continue;
+        if (seenArtists.add(a.toLowerCase())) {
+          uniqueArtists.add(a);
+          if (uniqueArtists.length >= 3) break;
+        }
+      }
+      final artistsLabel = uniqueArtists.isEmpty
+          ? _kDailyMixSpecs[i].artists
+          : (uniqueArtists.length >= 3
+                ? '${uniqueArtists.join(', ')} và nhiều hơn nữa'
+                : uniqueArtists.join(', '));
+      out.add((
+        spec: _kDailyMixSpecs[i],
+        tracks: mixTracks,
+        coverUrl: coverUrl,
+        artistsLabel: artistsLabel,
+      ));
+    }
+    return out;
+  }
+
+  void _openDailyMixModal(
+    FerrumController c,
+    _DailyMixSpec spec, {
+    required List<TrackItem> tracks,
+    String? coverUrl,
+    required String artistsLabel,
+  }) {
     showAlbumMixModal(
       context,
       c,
       badgeLabel: 'DAILY MIX ${spec.number}',
       title: spec.title,
-      subtitle: spec.artists,
+      subtitle: artistsLabel,
       artistName: spec.mood,
       accent: spec.accent,
-      coverUrl: tracks.isNotEmpty ? tracks.first.coverArt : null,
+      coverUrl: coverUrl,
       tracks: tracks,
     );
   }
@@ -348,18 +472,27 @@ class _HomeScreenState extends State<HomeScreen> {
   String _moodLabel(String mood) {
     return switch (mood) {
       'US-UK' => 'Billboard US/UK Hot 100',
-      'V-Pop' => 'V-Pop Hot 100',
-      'Synthwave' => 'Synthwave Night Drive',
-      'Lo-fi Chill' => 'Lo-Fi Chill Beats',
-      'Gaming' => 'Gaming & Phonk',
-      'Acoustic' => 'Acoustic Sessions',
+      'UK Top 40' => 'UK Top 40',
+      'V-Pop' => 'V-Pop Thịnh Hành',
+      'K-Pop' => 'K-Pop Viral & Hits',
+      'J-Pop' => 'J-Pop & Anime',
+      'Pop Hits' => 'Pop Toàn Cầu',
+      'Rap / Hip-Hop' => 'Hip-Hop & Rap',
+      'R&B / Soul' => 'R&B & Soul',
+      'EDM' => 'EDM & Dance',
+      'Rock / Indie' => 'Rock & Alternative',
+      'Ballad' => 'Ballad Việt',
+      'Latin' => 'Latin & Reggaeton',
+      'Acoustic' => 'Acoustic & Indie',
+      'Lo-fi Chill' => 'Lo-Fi & Chill',
       _ => mood,
     };
   }
 
   List<TrackItem> _trendingTracks(FerrumController c) {
     if (c.smartDjTracks.length >= 4) return c.smartDjTracks;
-    if (c.history.length >= 4) return c.history.take(10).toList();
+    final realHist = c.realArtistHistory;
+    if (realHist.length >= 4) return realHist.take(10).toList();
     return const [];
   }
 
@@ -457,7 +590,7 @@ class _HomeScreenState extends State<HomeScreen> {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        'Chưa có đề xuất cá nhân hóa',
+                        'Bắt đầu hành trình âm nhạc của bạn',
                         style: TextStyle(
                           fontSize: 14.5,
                           fontWeight: FontWeight.w800,
@@ -466,7 +599,7 @@ class _HomeScreenState extends State<HomeScreen> {
                       ),
                       const SizedBox(height: 3),
                       Text(
-                        'Hãy nghe bài hát đầu tiên để Spytify tạo Your Top Artists, Top Mix và Daily Mix dành riêng cho bạn.',
+                        'Chọn một bài hát yêu thích ngay bây giờ — Spytify sẽ tự động tạo mix và gợi ý đúng gu dành riêng cho bạn.',
                         style: TextStyle(
                           fontSize: 12,
                           color: p.textSecondary,
@@ -493,8 +626,8 @@ class _HomeScreenState extends State<HomeScreen> {
             ),
           )
         else ...[
-        SizedBox(
-          height: 296,
+        ConstrainedBox(
+          constraints: const BoxConstraints(minHeight: 236),
           child: _HeroBillboard(
             palette: p,
             accentColor: hero!.accent,
@@ -566,24 +699,21 @@ class _HomeScreenState extends State<HomeScreen> {
                           ),
                         ],
                       ),
-                      const SizedBox(height: 14),
+                      const SizedBox(height: 10),
                       Text(
                         hero.name,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(
-                          fontSize: 48,
+                          fontSize: 38,
                           fontWeight: FontWeight.w900,
-                          letterSpacing: -1.2,
-                          height: 1.15,
+                          letterSpacing: -1.0,
+                          height: 1.12,
                           color: p.textPrimary,
                         ),
                       ),
-                      const SizedBox(height: 8),
-                      Wrap(
-                        crossAxisAlignment: WrapCrossAlignment.center,
-                        spacing: 10,
-                        runSpacing: 2,
+                      const SizedBox(height: 6),
+                      Row(
                         children: [
                           Text.rich(
                             TextSpan(
@@ -604,80 +734,100 @@ class _HomeScreenState extends State<HomeScreen> {
                               color: p.textSecondary,
                             ),
                           ),
+                          const SizedBox(width: 8),
                           Text(
                             '•',
                             style: TextStyle(fontSize: 13, color: p.textMuted),
                           ),
-                          Text(
-                            hero.topSong,
-                            style: TextStyle(
-                              fontSize: 13.5,
-                              fontStyle: FontStyle.italic,
-                              color: p.textSecondary,
+                          const SizedBox(width: 8),
+                          Flexible(
+                            child: Text(
+                              hero.topSong,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: 13.5,
+                                fontStyle: FontStyle.italic,
+                                color: p.textSecondary,
+                              ),
                             ),
                           ),
                         ],
                       ),
-                      const SizedBox(height: 18),
+                      const SizedBox(height: 14),
                       Row(
                         children: [
-                          DecoratedBox(
-                            decoration: BoxDecoration(
-                              borderRadius: BorderRadius.circular(999),
-                              boxShadow: [
-                                BoxShadow(
-                                  color: p.accent.withValues(alpha: 0.28),
-                                  blurRadius: 18,
-                                  offset: const Offset(0, 8),
-                                ),
-                              ],
-                            ),
-                            child: FilledButton.icon(
-                              onPressed: () => _playArtistMix(c, hero),
-                              style: FilledButton.styleFrom(
-                                backgroundColor: p.accent,
-                                foregroundColor: p.onAccent,
-                                shape: const StadiumBorder(),
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 20,
-                                  vertical: 13,
-                                ),
+                          SpyHoverImpact(
+                            scale: 1.05,
+                            glowColor: p.accent,
+                            glowAlpha: 0.40,
+                            glowBlur: 20,
+                            borderRadius: BorderRadius.circular(999),
+                            child: DecoratedBox(
+                              decoration: BoxDecoration(
+                                borderRadius: BorderRadius.circular(999),
+                                boxShadow: [
+                                  BoxShadow(
+                                    color: p.accent.withValues(alpha: 0.28),
+                                    blurRadius: 18,
+                                    offset: const Offset(0, 8),
+                                  ),
+                                ],
                               ),
-                              icon: SpyIcon(
-                                'play',
-                                size: 15,
-                                color: p.onAccent,
-                              ),
-                              label: const Text(
-                                'Phát Album Mix',
-                                style: TextStyle(
-                                  fontSize: 13.5,
-                                  fontWeight: FontWeight.w800,
+                              child: FilledButton.icon(
+                                onPressed: () => _playArtistMix(c, hero),
+                                style: FilledButton.styleFrom(
+                                  backgroundColor: p.accent,
+                                  foregroundColor: p.onAccent,
+                                  shape: const StadiumBorder(),
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 18,
+                                    vertical: 11,
+                                  ),
+                                ),
+                                icon: SpyIcon(
+                                  'play',
+                                  size: 14,
+                                  color: p.onAccent,
+                                ),
+                                label: const Text(
+                                  'Phát Album Mix',
+                                  style: TextStyle(
+                                    fontSize: 13,
+                                    fontWeight: FontWeight.w800,
+                                  ),
                                 ),
                               ),
                             ),
                           ),
                           const SizedBox(width: 10),
-                          OutlinedButton(
-                            onPressed: () => _openArtistModal(c, hero),
-                            style: OutlinedButton.styleFrom(
-                              foregroundColor: p.textPrimary,
-                              backgroundColor: p.isLight
-                                  ? const Color(0xCCFFFFFF)
-                                  : const Color(0x14FFFFFF),
-                              side: BorderSide(color: p.borderStrong),
-                              shape: const StadiumBorder(),
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 18,
-                                vertical: 13,
+                          SpyHoverImpact(
+                            scale: 1.05,
+                            glowColor: p.accent,
+                            glowAlpha: 0.22,
+                            glowBlur: 12,
+                            borderRadius: BorderRadius.circular(999),
+                            child: OutlinedButton(
+                              onPressed: () => _openArtistModal(c, hero),
+                              style: OutlinedButton.styleFrom(
+                                foregroundColor: p.textPrimary,
+                                backgroundColor: p.isLight
+                                    ? const Color(0xCCFFFFFF)
+                                    : const Color(0x14FFFFFF),
+                                side: BorderSide(color: p.borderStrong),
+                                shape: const StadiumBorder(),
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 16,
+                                  vertical: 11,
+                                ),
                               ),
-                            ),
-                            child: Text(
-                              'Xem Mix',
-                              style: TextStyle(
-                                fontSize: 13.5,
-                                fontWeight: FontWeight.w600,
-                                color: p.textPrimary,
+                              child: Text(
+                                'Xem Mix',
+                                style: TextStyle(
+                                  fontSize: 13,
+                                  fontWeight: FontWeight.w600,
+                                  color: p.textPrimary,
+                                ),
                               ),
                             ),
                           ),
@@ -701,17 +851,17 @@ class _HomeScreenState extends State<HomeScreen> {
             ),
           ),
         ),
-        const SizedBox(height: 28),
+        const SizedBox(height: 20),
         _SectionHeader(
           palette: p,
           leadingIcon: 'headphones',
           title: 'Your Top Artists',
           trailing: handle,
         ),
-        const SizedBox(height: 10),
+        const SizedBox(height: 8),
         SpyShelf(
           palette: p,
-          height: 258,
+          height: 222,
           itemCount: artists.length.clamp(0, 10),
           itemBuilder: (context, index) {
             final artist = artists[index];
@@ -724,16 +874,16 @@ class _HomeScreenState extends State<HomeScreen> {
             );
           },
         ),
-        const SizedBox(height: 28),
+        const SizedBox(height: 20),
         _SectionHeader(
           palette: p,
           title: 'Your top mix',
           trailing: 'Mix kết hợp nhiều nghệ sĩ',
         ),
-        const SizedBox(height: 10),
+        const SizedBox(height: 8),
         SpyShelf(
           palette: p,
-          height: 246,
+          height: 214,
           itemCount: artists.length.clamp(0, 10),
           itemBuilder: (context, index) {
             final artist = artists[index];
@@ -780,55 +930,59 @@ class _HomeScreenState extends State<HomeScreen> {
               ),
             ),
             const SizedBox(width: 10),
-            PopupMenuButton<String>(
-              tooltip: 'Bấm để đổi thể loại',
-              color: p.surface,
-              onSelected: _playMoodFor(c),
-              itemBuilder: (context) => _kSmartDjMoods
-                  .map(
-                    (mood) => PopupMenuItem<String>(
-                      value: mood,
-                      height: 36,
-                      child: Text(
-                        _moodLabel(mood),
-                        style: TextStyle(fontSize: 12.5, color: p.textPrimary),
+            Builder(
+              builder: (moodCtx) => InkWell(
+                borderRadius: BorderRadius.circular(12),
+                onTap: () async {
+                  final picked = await showSpyAnchoredPopover<String>(
+                    anchorContext: moodCtx,
+                    palette: p,
+                    minWidth: 210,
+                    items: [
+                      for (final mood in _kSmartDjMoods)
+                        SpyPopoverItem<String>(
+                          value: mood,
+                          label: _moodLabel(mood),
+                          selected: c.selectedMood == mood,
+                        ),
+                    ],
+                  );
+                  if (picked != null) _playMoodFor(c)(picked);
+                },
+                child: Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 7,
+                  ),
+                  decoration: BoxDecoration(
+                    color: p.isLight ? p.surface : const Color(0xE614141A),
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(color: p.border),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        _moodLabel(c.selectedMood),
+                        style: TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w600,
+                          color: p.textPrimary,
+                        ),
                       ),
-                    ),
-                  )
-                  .toList(),
-              child: Container(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 12,
-                  vertical: 7,
-                ),
-                decoration: BoxDecoration(
-                  color: p.isLight ? p.surface : const Color(0xE614141A),
-                  borderRadius: BorderRadius.circular(12),
-                  border: Border.all(color: p.border),
-                ),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text(
-                      _moodLabel(c.selectedMood),
-                      style: TextStyle(
-                        fontSize: 12,
-                        fontWeight: FontWeight.w600,
-                        color: p.textPrimary,
-                      ),
-                    ),
-                    const SizedBox(width: 6),
-                    SpyIcon('chevron-down', size: 15, color: p.textMuted),
-                  ],
+                      const SizedBox(width: 6),
+                      SpyIcon('chevron-down', size: 15, color: p.textMuted),
+                    ],
+                  ),
                 ),
               ),
             ),
           ],
         ),
-        const SizedBox(height: 14),
+        const SizedBox(height: 12),
         SpyShelf(
           palette: p,
-          height: 258,
+          height: 222,
           itemCount: trending.isEmpty
               ? _kTrendFallback.length
               : trending.length,
@@ -931,17 +1085,31 @@ class _HomeScreenState extends State<HomeScreen> {
             ),
           ],
         ),
-        const SizedBox(height: 14),
-        SpyShelf(
-          palette: p,
-          height: 260,
-          itemCount: _kDailyMixSpecs.length,
-          itemBuilder: (context, index) {
-            final spec = _kDailyMixSpecs[index];
-            return _DailyMixCard(
+        const SizedBox(height: 12),
+        Builder(
+          builder: (context) {
+            final dailyMixes = _buildDynamicDailyMixes(c);
+            return SpyShelf(
               palette: p,
-              spec: spec,
-              onTap: () => _openDailyMixModal(c, spec),
+              height: 228,
+              itemCount: dailyMixes.length,
+              itemBuilder: (context, index) {
+                final mix = dailyMixes[index];
+                return _DailyMixCard(
+                  palette: p,
+                  spec: mix.spec,
+                  coverUrl: mix.coverUrl,
+                  artistsOverride: mix.artistsLabel,
+                  trackCountOverride: mix.tracks.length,
+                  onTap: () => _openDailyMixModal(
+                    c,
+                    mix.spec,
+                    tracks: mix.tracks,
+                    coverUrl: mix.coverUrl,
+                    artistsLabel: mix.artistsLabel,
+                  ),
+                );
+              },
             );
           },
         ),
@@ -1103,7 +1271,7 @@ class _TopArtistCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final p = palette;
     return SizedBox(
-      width: 196,
+      width: 164,
       child: Material(
         color: Colors.transparent,
         child: InkWell(
@@ -1278,7 +1446,7 @@ class _TopMixCard extends StatelessWidget {
     final right = Color.lerp(accent, Colors.white, 0.25)!;
     final center = Color.lerp(accent, Colors.white, 0.45)!;
     return SizedBox(
-      width: 190,
+      width: 162,
       child: Material(
         color: Colors.transparent,
         child: InkWell(
@@ -1531,7 +1699,7 @@ class _TrendCard extends StatelessWidget {
     final p = palette;
     return _HoverZoomCard(
       child: SizedBox(
-        width: 190,
+        width: 162,
         child: Material(
         color: Colors.transparent,
         child: InkWell(
@@ -1688,18 +1856,24 @@ class _DailyMixCard extends StatelessWidget {
     required this.palette,
     required this.spec,
     required this.onTap,
+    this.coverUrl,
+    this.artistsOverride,
+    this.trackCountOverride,
   });
 
   final SpyPalette palette;
   final _DailyMixSpec spec;
   final VoidCallback onTap;
+  final String? coverUrl;
+  final String? artistsOverride;
+  final int? trackCountOverride;
 
   @override
   Widget build(BuildContext context) {
     final p = palette;
     return _HoverZoomCard(
       child: SizedBox(
-        width: 190,
+        width: 162,
         child: Material(
         color: Colors.transparent,
         child: InkWell(
@@ -1720,11 +1894,23 @@ class _DailyMixCard extends StatelessWidget {
                     child: Stack(
                       fit: StackFit.expand,
                       children: [
-                        _CoverArt(
-                          palette: p,
-                          accent: spec.accent,
-                          label: 'Daily Mix ${spec.number} — ${spec.title}',
-                        ),
+                        (coverUrl != null && coverUrl!.isNotEmpty)
+                            ? SpyCoverImage(
+                                url: coverUrl,
+                                fit: BoxFit.cover,
+                                fallback: _CoverArt(
+                                  palette: p,
+                                  accent: spec.accent,
+                                  label:
+                                      'Daily Mix ${spec.number} — ${spec.title}',
+                                ),
+                              )
+                            : _CoverArt(
+                                palette: p,
+                                accent: spec.accent,
+                                label:
+                                    'Daily Mix ${spec.number} — ${spec.title}',
+                              ),
                         DecoratedBox(
                           decoration: BoxDecoration(
                             gradient: LinearGradient(
@@ -1823,7 +2009,7 @@ class _DailyMixCard extends StatelessWidget {
                 ),
                 const SizedBox(height: 8),
                 Text(
-                  spec.artists,
+                  artistsOverride ?? spec.artists,
                   maxLines: 2,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
@@ -1834,7 +2020,7 @@ class _DailyMixCard extends StatelessWidget {
                 ),
                 const SizedBox(height: 2),
                 Text(
-                  '${spec.title} • ${spec.count} bài',
+                  '${spec.title} • ${trackCountOverride ?? spec.count} bài',
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(fontSize: 11, color: p.textMuted),
@@ -2015,8 +2201,8 @@ class _HeroPoster extends StatelessWidget {
       mainAxisSize: MainAxisSize.min,
       children: [
         Container(
-          width: 196,
-          height: 196,
+          width: 136,
+          height: 136,
           decoration: BoxDecoration(
             borderRadius: BorderRadius.circular(16),
             boxShadow: const [

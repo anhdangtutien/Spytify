@@ -8,6 +8,16 @@ import 'package:flutter/services.dart';
 class Win32Bridge {
   static const MethodChannel _channel = MethodChannel('spytify/platform');
 
+  static void setTrayActionHandler(void Function(String action)? handler) {
+    if (!Platform.isWindows) return;
+    _channel.setMethodCallHandler((call) async {
+      if (call.method == 'trayAction' && call.arguments is String) {
+        handler?.call(call.arguments as String);
+      }
+      return null;
+    });
+  }
+
   static Future<Object?> _invoke(String method, [Object? arguments]) async {
     if (!Platform.isWindows) return null;
     try {
@@ -74,6 +84,28 @@ class Win32Bridge {
     );
   }
 
+  static Future<void> playWavFile(String path) async {
+    if (path.trim().isEmpty) return;
+    await _invoke('playWavFile', path);
+  }
+
+  static Future<void> playRingtoneMp3(
+    String path, {
+    bool loop = true,
+    int volume = 950,
+  }) async {
+    if (path.trim().isEmpty) return;
+    await _invoke('playRingtoneMp3', {
+      'path': path,
+      'loop': loop,
+      'volume': volume.clamp(0, 1000),
+    });
+  }
+
+  static Future<void> stopRingtoneMp3() async {
+    await _invoke('stopRingtoneMp3');
+  }
+
   static Future<void> openExternalUrl(String url) async {
     final trimmed = url.trim();
     if (!trimmed.startsWith('https://') && !trimmed.startsWith('http://')) {
@@ -95,5 +127,69 @@ class Win32Bridge {
         ], mode: ProcessStartMode.detached);
       }
     } catch (_) {}
+  }
+
+  /// Registers the `spytify://` URI scheme for the current Windows user
+  /// (`HKCU\Software\Classes\spytify`) without requiring admin privileges.
+  static Future<void> registerSpytifyUriProtocol() async {
+    if (!Platform.isWindows) return;
+    try {
+      final exe = Platform.resolvedExecutable;
+      if (exe.isEmpty) return;
+      final cmd = '"$exe" "%1"';
+      await Process.run('reg.exe', [
+        'add',
+        r'HKCU\Software\Classes\spytify',
+        '/ve',
+        '/d',
+        'URL:Spytify Protocol',
+        '/f',
+      ]);
+      await Process.run('reg.exe', [
+        'add',
+        r'HKCU\Software\Classes\spytify',
+        '/v',
+        'URL Protocol',
+        '/d',
+        '',
+        '/f',
+      ]);
+      await Process.run('reg.exe', [
+        'add',
+        r'HKCU\Software\Classes\spytify\shell\open\command',
+        '/ve',
+        '/d',
+        cmd,
+        '/f',
+      ]);
+    } catch (_) {}
+  }
+
+  static Future<String?> saveClipboardImageToTempFile() async {
+    if (!Platform.isWindows) return null;
+    try {
+      final outPath =
+          '${Directory.systemTemp.path}${Platform.pathSeparator}spytify_clip_${DateTime.now().millisecondsSinceEpoch}.png';
+      final escaped = outPath.replaceAll("'", "''");
+      final script =
+          "Add-Type -AssemblyName System.Windows.Forms; "
+          "Add-Type -AssemblyName System.Drawing; "
+          "if ([System.Windows.Forms.Clipboard]::ContainsImage()) { "
+          "\$img = [System.Windows.Forms.Clipboard]::GetImage(); "
+          "\$img.Save('$escaped', [System.Drawing.Imaging.ImageFormat]::Png); "
+          "\$img.Dispose(); Write-Output 'OK' }";
+      final res = await Process.run('powershell', [
+        '-NoProfile',
+        '-Sta',
+        '-Command',
+        script,
+      ]);
+      if (res.exitCode == 0 &&
+          res.stdout.toString().contains('OK') &&
+          File(outPath).existsSync()) {
+        return outPath;
+      }
+    } catch (_) {}
+    return null;
   }
 }

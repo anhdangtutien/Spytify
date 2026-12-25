@@ -8,8 +8,94 @@ import 'package:spytify_ferrum/theme/ref_art.dart';
 import 'package:spytify_ferrum/theme/spytify_theme.dart';
 import 'package:spytify_ferrum/widgets/album_detail.dart';
 import 'package:spytify_ferrum/widgets/cover_image.dart';
+import 'package:spytify_ferrum/widgets/download_options_modal.dart';
+import 'package:spytify_ferrum/widgets/hover_impact.dart';
 import 'package:spytify_ferrum/widgets/spy_icon.dart';
 import 'package:spytify_ferrum/widgets/track_table.dart';
+
+class _CatalogLoadingView extends StatefulWidget {
+  const _CatalogLoadingView({required this.palette});
+
+  final SpyPalette palette;
+
+  @override
+  State<_CatalogLoadingView> createState() => _CatalogLoadingViewState();
+}
+
+class _CatalogLoadingViewState extends State<_CatalogLoadingView>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _pulseCtrl;
+
+  @override
+  void initState() {
+    super.initState();
+    _pulseCtrl = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 1400),
+    )..repeat(reverse: true);
+  }
+
+  @override
+  void dispose() {
+    _pulseCtrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final p = widget.palette;
+    return ColoredBox(
+      color: p.background,
+      child: Center(
+        child: AnimatedBuilder(
+          animation: _pulseCtrl,
+          builder: (_, _) {
+            final t = Curves.easeInOut.transform(_pulseCtrl.value);
+            final scale = 0.96 + (0.06 * t);
+            final glowAlpha = 0.18 + (0.18 * t);
+            return Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Transform.scale(
+                  scale: scale,
+                  child: Container(
+                    width: 68,
+                    height: 68,
+                    decoration: BoxDecoration(
+                      color: p.accent.withValues(alpha: 0.10),
+                      borderRadius: BorderRadius.circular(18),
+                      border: Border.all(
+                        color: p.accent.withValues(alpha: 0.42),
+                      ),
+                      boxShadow: [
+                        BoxShadow(
+                          color: p.accent.withValues(alpha: glowAlpha),
+                          blurRadius: 28 + (10 * t),
+                        ),
+                      ],
+                    ),
+                    alignment: Alignment.center,
+                    child: SpyIcon('spytify_mark', size: 34, color: p.accent),
+                  ),
+                ),
+                const SizedBox(height: 16),
+                Text(
+                  'Spytify Artist',
+                  style: TextStyle(
+                    fontSize: 15.5,
+                    fontWeight: FontWeight.w800,
+                    letterSpacing: -0.2,
+                    color: p.textPrimary,
+                  ),
+                ),
+              ],
+            );
+          },
+        ),
+      ),
+    );
+  }
+}
 
 class CatalogScreen extends StatefulWidget {
   const CatalogScreen({super.key, required this.controller});
@@ -49,6 +135,130 @@ class _CatalogScreenState extends State<CatalogScreen> {
     super.dispose();
   }
 
+  Future<void> _openArtistTicketDialog(SpyPalette p) async {
+    final c = widget.controller;
+    final emailCtrl = TextEditingController(
+      text: c.authSession.authenticated ? c.authSession.email : '',
+    );
+    final titleCtrl = TextEditingController(text: 'Hỗ trợ Spytify Artist');
+    final descCtrl = TextEditingController();
+    var sending = false;
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDlg) => AlertDialog(
+          backgroundColor: p.isLight ? Colors.white : const Color(0xFF101118),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(16),
+            side: BorderSide(color: p.borderStrong),
+          ),
+          title: Text(
+            'Gửi ticket hỗ trợ Artist',
+            style: TextStyle(
+              fontSize: 15,
+              fontWeight: FontWeight.w800,
+              color: p.textPrimary,
+            ),
+          ),
+          content: SizedBox(
+            width: 380,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                TextField(
+                  controller: emailCtrl,
+                  style: TextStyle(fontSize: 12.5, color: p.textPrimary),
+                  decoration: InputDecoration(
+                    labelText: 'Email liên hệ',
+                    isDense: true,
+                    filled: true,
+                    fillColor: p.surface,
+                    border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 10),
+                TextField(
+                  controller: titleCtrl,
+                  style: TextStyle(fontSize: 12.5, color: p.textPrimary),
+                  decoration: InputDecoration(
+                    labelText: 'Tiêu đề',
+                    isDense: true,
+                    filled: true,
+                    fillColor: p.surface,
+                    border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 10),
+                TextField(
+                  controller: descCtrl,
+                  minLines: 3,
+                  maxLines: 5,
+                  style: TextStyle(fontSize: 12.5, color: p.textPrimary),
+                  decoration: InputDecoration(
+                    labelText: 'Nội dung cần hỗ trợ',
+                    hintText: 'Mô tả vấn đề hoặc yêu cầu xét duyệt Artist...',
+                    filled: true,
+                    fillColor: p.surface,
+                    border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: sending ? null : () => Navigator.of(ctx).pop(),
+              child: Text('Hủy', style: TextStyle(color: p.textSecondary)),
+            ),
+            FilledButton(
+              onPressed: sending
+                  ? null
+                  : () async {
+                      final email = emailCtrl.text.trim();
+                      final desc = descCtrl.text.trim();
+                      if (email.isEmpty || desc.isEmpty) {
+                        _notice('Vui lòng nhập đầy đủ Email và Nội dung.');
+                        return;
+                      }
+                      setDlg(() => sending = true);
+                      final id = await c.submitSupportTicket(
+                        email: email,
+                        category: 'artist',
+                        title: titleCtrl.text.trim().isEmpty
+                            ? 'Hỗ trợ Spytify Artist'
+                            : titleCtrl.text.trim(),
+                        description: desc,
+                      );
+                      if (ctx.mounted) Navigator.of(ctx).pop();
+                      if (mounted) {
+                        _notice(
+                          id != null
+                              ? 'Đã gửi ticket hỗ trợ thành công ($id).'
+                              : 'Gửi ticket thất bại. Vui lòng thử lại.',
+                        );
+                      }
+                    },
+              style: FilledButton.styleFrom(
+                backgroundColor: p.accent,
+                foregroundColor: p.onAccent,
+              ),
+              child: Text(sending ? 'Đang gửi...' : 'Gửi ticket'),
+            ),
+          ],
+        ),
+      ),
+    );
+    emailCtrl.dispose();
+    titleCtrl.dispose();
+    descCtrl.dispose();
+  }
+
   void _notice(String message) {
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
@@ -58,7 +268,12 @@ class _CatalogScreenState extends State<CatalogScreen> {
     );
   }
 
-  Widget _cover(SpyPalette p, String title, {double radius = 16}) {
+  Widget _cover(
+    SpyPalette p,
+    String title, {
+    double radius = 16,
+    String? imageUrl,
+  }) {
     final asset = refArtFor(title);
     final fallback = Container(
       decoration: BoxDecoration(
@@ -76,7 +291,7 @@ class _CatalogScreenState extends State<CatalogScreen> {
     );
     return ClipRRect(
       borderRadius: BorderRadius.circular(radius),
-      child: SpyCoverImage(assetPath: asset, fallback: fallback),
+      child: SpyCoverImage(url: imageUrl, assetPath: asset, fallback: fallback),
     );
   }
 
@@ -321,9 +536,19 @@ class _CatalogScreenState extends State<CatalogScreen> {
               const SizedBox(width: 8),
               FilledButton.icon(
                 onPressed: nameReady
-                    ? () {
+                    ? () async {
+                        final err = await widget.controller.submitArtistProfile(
+                          stageName: _artistNameCtrl.text.trim(),
+                          bio: _artistBioCtrl.text.trim(),
+                          avatarPathOrUrl: _artistAvatarCtrl.text.trim(),
+                        );
+                        if (!mounted) return;
+                        if (err != null) {
+                          _notice(err);
+                          return;
+                        }
                         _notice(
-                          'Đã gửi hồ sơ Artist: ${_artistNameCtrl.text.trim()} (Preview).',
+                          'Đã gửi hồ sơ Artist "${_artistNameCtrl.text.trim()}" lên Spytify Cloud chờ duyệt!',
                         );
                         setState(() {
                           _showArtistForm = false;
@@ -362,14 +587,17 @@ class _CatalogScreenState extends State<CatalogScreen> {
     final c = widget.controller;
     final p = c.palette;
     final overview = c.catalogOverview;
+    if (c.catalogLoading &&
+        (overview == null ||
+            (overview.artistsCount == 0 && overview.albums.isEmpty))) {
+      return _CatalogLoadingView(palette: p);
+    }
     if (overview == null) {
       return Center(
-        child: c.catalogLoading
-            ? CircularProgressIndicator(color: p.accent, strokeWidth: 2.5)
-            : Text(
-                'Chưa tải được kho nhạc Spytify Artist.',
-                style: TextStyle(fontSize: 13, color: p.textSecondary),
-              ),
+        child: Text(
+          'Chưa tải được kho nhạc Spytify Artist.',
+          style: TextStyle(fontSize: 13, color: p.textSecondary),
+        ),
       );
     }
 
@@ -530,22 +758,29 @@ class _CatalogScreenState extends State<CatalogScreen> {
                 ),
               ),
               const SizedBox(width: 10),
-              OutlinedButton.icon(
-                onPressed: () =>
-                    setState(() => _showArtistForm = !_showArtistForm),
-                style: OutlinedButton.styleFrom(
-                  foregroundColor: p.textPrimary,
-                  side: BorderSide(color: p.border),
-                  shape: const StadiumBorder(),
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 14,
-                    vertical: 10,
+              SpyHoverImpact(
+                scale: 1.04,
+                glowColor: p.accent,
+                glowAlpha: 0.22,
+                glowBlur: 12,
+                borderRadius: BorderRadius.circular(999),
+                child: OutlinedButton.icon(
+                  onPressed: () =>
+                      setState(() => _showArtistForm = !_showArtistForm),
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: p.textPrimary,
+                    side: BorderSide(color: p.border),
+                    shape: const StadiumBorder(),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 14,
+                      vertical: 10,
+                    ),
                   ),
-                ),
-                icon: SpyIcon('user', size: 14, color: p.textPrimary),
-                label: const Text(
-                  'Đăng ký Artist',
-                  style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
+                  icon: SpyIcon('user', size: 14, color: p.textPrimary),
+                  label: const Text(
+                    'Đăng ký Artist',
+                    style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
+                  ),
                 ),
               ),
             ],
@@ -598,45 +833,57 @@ class _CatalogScreenState extends State<CatalogScreen> {
                     ],
                   ),
                 ),
-                FilledButton.icon(
-                  onPressed: () => setState(() => _showArtistForm = true),
-                  style: FilledButton.styleFrom(
-                    backgroundColor: p.accent,
-                    foregroundColor: p.onAccent,
-                    shape: const StadiumBorder(),
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 14,
-                      vertical: 10,
+                SpyHoverImpact(
+                  scale: 1.04,
+                  glowColor: p.accent,
+                  glowAlpha: 0.32,
+                  glowBlur: 14,
+                  borderRadius: BorderRadius.circular(999),
+                  child: FilledButton.icon(
+                    onPressed: () => setState(() => _showArtistForm = true),
+                    style: FilledButton.styleFrom(
+                      backgroundColor: p.accent,
+                      foregroundColor: p.onAccent,
+                      shape: const StadiumBorder(),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 14,
+                        vertical: 10,
+                      ),
                     ),
-                  ),
-                  icon: const Icon(Icons.add_rounded, size: 15),
-                  label: const Text(
-                    'Đăng ký ngay',
-                    style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700),
+                    icon: const Icon(Icons.add_rounded, size: 15),
+                    label: const Text(
+                      'Đăng ký ngay',
+                      style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700),
+                    ),
                   ),
                 ),
                 const SizedBox(width: 8),
-                OutlinedButton.icon(
-                  onPressed: () => _notice(
-                    'Cần kết nối Spytify Cloud để gửi ticket hỗ trợ.',
-                  ),
-                  style: OutlinedButton.styleFrom(
-                    foregroundColor: p.textPrimary,
-                    side: BorderSide(color: p.border),
-                    shape: const StadiumBorder(),
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 14,
-                      vertical: 10,
+                SpyHoverImpact(
+                  scale: 1.04,
+                  glowColor: p.accent,
+                  glowAlpha: 0.22,
+                  glowBlur: 12,
+                  borderRadius: BorderRadius.circular(999),
+                  child: OutlinedButton.icon(
+                    onPressed: () => _openArtistTicketDialog(p),
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: p.textPrimary,
+                      side: BorderSide(color: p.border),
+                      shape: const StadiumBorder(),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 14,
+                        vertical: 10,
+                      ),
                     ),
-                  ),
-                  icon: Icon(
-                    Icons.send_rounded,
-                    size: 13,
-                    color: p.textSecondary,
-                  ),
-                  label: const Text(
-                    'Gửi ticket',
-                    style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
+                    icon: Icon(
+                      Icons.send_rounded,
+                      size: 13,
+                      color: p.textSecondary,
+                    ),
+                    label: const Text(
+                      'Gửi ticket',
+                      style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
+                    ),
                   ),
                 ),
               ],
@@ -659,37 +906,44 @@ class _CatalogScreenState extends State<CatalogScreen> {
               ),
               const Spacer(),
               if (_artistFilter != null)
-                InkWell(
-                  onTap: () => setState(() => _artistFilter = null),
+                SpyHoverImpact(
+                  scale: 1.05,
+                  glowColor: p.accent,
+                  glowAlpha: 0.22,
+                  glowBlur: 12,
                   borderRadius: BorderRadius.circular(999),
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 10,
-                      vertical: 6,
-                    ),
-                    decoration: BoxDecoration(
-                      color: p.surfaceElevated.withValues(alpha: 0.45),
-                      borderRadius: BorderRadius.circular(999),
-                      border: Border.all(color: p.border),
-                    ),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Icon(
-                          Icons.close_rounded,
-                          size: 12,
-                          color: p.textSecondary,
-                        ),
-                        const SizedBox(width: 4),
-                        Text(
-                          'Bỏ lọc',
-                          style: TextStyle(
-                            fontSize: 11,
-                            fontWeight: FontWeight.w600,
-                            color: p.textPrimary,
+                  child: InkWell(
+                    onTap: () => setState(() => _artistFilter = null),
+                    borderRadius: BorderRadius.circular(999),
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 6,
+                      ),
+                      decoration: BoxDecoration(
+                        color: p.surfaceElevated.withValues(alpha: 0.45),
+                        borderRadius: BorderRadius.circular(999),
+                        border: Border.all(color: p.border),
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(
+                            Icons.close_rounded,
+                            size: 12,
+                            color: p.textSecondary,
                           ),
-                        ),
-                      ],
+                          const SizedBox(width: 4),
+                          Text(
+                            'Bỏ lọc',
+                            style: TextStyle(
+                              fontSize: 11,
+                              fontWeight: FontWeight.w600,
+                              color: p.textPrimary,
+                            ),
+                          ),
+                        ],
+                      ),
                     ),
                   ),
                 ),
@@ -729,12 +983,18 @@ class _CatalogScreenState extends State<CatalogScreen> {
                     final selected = _artistFilter == name;
                     return SizedBox(
                       width: w,
-                      child: InkWell(
-                        onTap: () => setState(
-                          () => _artistFilter = selected ? null : name,
-                        ),
+                      child: SpyHoverImpact(
+                        scale: 1.02,
+                        glowColor: p.accent,
+                        glowAlpha: 0.06,
+                        glowBlur: 8,
                         borderRadius: BorderRadius.circular(16),
-                        child: Container(
+                        child: InkWell(
+                          onTap: () => setState(
+                            () => _artistFilter = selected ? null : name,
+                          ),
+                          borderRadius: BorderRadius.circular(16),
+                          child: Container(
                           padding: EdgeInsets.all(selected ? 10 : 0),
                           decoration: selected
                               ? BoxDecoration(
@@ -760,7 +1020,20 @@ class _CatalogScreenState extends State<CatalogScreen> {
                                       ),
                                     ),
                                     child: ClipOval(
-                                      child: _cover(p, name, radius: avatar),
+                                      child: _cover(
+                                        p,
+                                        name,
+                                        radius: avatar,
+                                        imageUrl: albums
+                                            .where(
+                                              (a) =>
+                                                  a.artist == name &&
+                                                  a.coverUrl != null &&
+                                                  a.coverUrl!.isNotEmpty,
+                                            )
+                                            .firstOrNull
+                                            ?.coverUrl,
+                                      ),
                                     ),
                                   ),
                                   Positioned(
@@ -823,6 +1096,7 @@ class _CatalogScreenState extends State<CatalogScreen> {
                           ),
                         ),
                       ),
+                    ),
                     );
                   }).toList(),
                 );
@@ -852,39 +1126,69 @@ class _CatalogScreenState extends State<CatalogScreen> {
                   color: Color(0xFF10B981),
                 ),
                 const Spacer(),
-                InkWell(
-                  onTap: () => setState(() => _artistFilter = null),
+                SpyHoverImpact(
+                  scale: 1.05,
+                  glowColor: p.accent,
+                  glowAlpha: 0.22,
+                  glowBlur: 12,
                   borderRadius: BorderRadius.circular(999),
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 10,
-                      vertical: 6,
-                    ),
-                    decoration: BoxDecoration(
-                      color: p.surfaceElevated.withValues(alpha: 0.45),
-                      borderRadius: BorderRadius.circular(999),
-                      border: Border.all(color: p.border),
-                    ),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Icon(
-                          Icons.close_rounded,
-                          size: 12,
-                          color: p.textSecondary,
-                        ),
-                        const SizedBox(width: 4),
-                        Text(
-                          'Tất cả album',
-                          style: TextStyle(
-                            fontSize: 11,
-                            fontWeight: FontWeight.w600,
-                            color: p.textPrimary,
+                  child: InkWell(
+                    onTap: () => setState(() => _artistFilter = null),
+                    borderRadius: BorderRadius.circular(999),
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 6,
+                      ),
+                      decoration: BoxDecoration(
+                        color: p.surfaceElevated.withValues(alpha: 0.45),
+                        borderRadius: BorderRadius.circular(999),
+                        border: Border.all(color: p.border),
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(
+                            Icons.close_rounded,
+                            size: 12,
+                            color: p.textSecondary,
                           ),
-                        ),
-                      ],
+                          const SizedBox(width: 4),
+                          Text(
+                            'Tất cả album',
+                            style: TextStyle(
+                              fontSize: 11,
+                              fontWeight: FontWeight.w600,
+                              color: p.textPrimary,
+                            ),
+                          ),
+                        ],
+                      ),
                     ),
                   ),
+                ),
+              ] else ...[
+                const Spacer(),
+                IconButton(
+                  tooltip: 'Làm mới Spytify Artist',
+                  onPressed: c.catalogLoading ? null : c.loadCatalog,
+                  iconSize: 16,
+                  padding: EdgeInsets.zero,
+                  constraints: const BoxConstraints(
+                    minWidth: 30,
+                    minHeight: 30,
+                  ),
+                  color: p.textSecondary,
+                  icon: c.catalogLoading
+                      ? SizedBox(
+                          width: 14,
+                          height: 14,
+                          child: CircularProgressIndicator(
+                            strokeWidth: 1.8,
+                            color: p.accent,
+                          ),
+                        )
+                      : const Icon(Icons.refresh_rounded),
                 ),
               ],
             ],
@@ -900,7 +1204,9 @@ class _CatalogScreenState extends State<CatalogScreen> {
               ),
               child: Text(
                 albums.isEmpty
-                    ? 'Chưa có album độc quyền nào. Nghệ sĩ sau khi được duyệt có thể phát hành album tại đây.'
+                    ? (!c.authSession.authenticated && c.rustReady
+                          ? 'Vui lòng đăng nhập tài khoản Spytify để tải danh sách nghệ sĩ và album từ Cloud.'
+                          : 'Chưa có album độc quyền nào. Nghệ sĩ sau khi được duyệt có thể phát hành album tại đây.')
                     : 'Không tìm thấy album phù hợp.',
                 style: TextStyle(fontSize: 12.5, color: p.textSecondary),
               ),
@@ -908,9 +1214,10 @@ class _CatalogScreenState extends State<CatalogScreen> {
           else
             LayoutBuilder(
             builder: (context, constraints) {
-              final cols = constraints.maxWidth >= 900 ? 4 : 2;
               const spacing = 16.0;
-              final w = (constraints.maxWidth - spacing * (cols - 1)) / cols;
+              final cols = (constraints.maxWidth / 176).floor().clamp(2, 6);
+              final w = ((constraints.maxWidth - spacing * (cols - 1)) / cols)
+                  .clamp(140.0, 176.0);
               return Wrap(
                 spacing: spacing,
                 runSpacing: 20,
@@ -918,11 +1225,17 @@ class _CatalogScreenState extends State<CatalogScreen> {
                   final selected = selectedAlbum?.id == album.id;
                   return SizedBox(
                     width: w,
-                    child: InkWell(
-                      onTap: () =>
-                          c.selectCatalogAlbum(selected ? null : album.id),
+                    child: SpyHoverImpact(
+                      scale: 1.02,
+                      glowColor: p.accent,
+                      glowAlpha: 0.10,
+                      glowBlur: 10,
                       borderRadius: BorderRadius.circular(16),
-                      child: Column(
+                      child: InkWell(
+                        onTap: () =>
+                            c.selectCatalogAlbum(selected ? null : album.id),
+                        borderRadius: BorderRadius.circular(16),
+                        child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           AspectRatio(
@@ -930,7 +1243,12 @@ class _CatalogScreenState extends State<CatalogScreen> {
                             child: Stack(
                               fit: StackFit.expand,
                               children: [
-                                _cover(p, album.title, radius: 16),
+                                _cover(
+                                  p,
+                                  album.title,
+                                  radius: 16,
+                                  imageUrl: album.coverUrl,
+                                ),
                                 DecoratedBox(
                                   decoration: BoxDecoration(
                                     borderRadius: BorderRadius.circular(16),
@@ -998,6 +1316,7 @@ class _CatalogScreenState extends State<CatalogScreen> {
                         ],
                       ),
                     ),
+                    ),
                   );
                 }).toList(),
               );
@@ -1039,7 +1358,7 @@ class _CatalogScreenState extends State<CatalogScreen> {
             emptyMessage: 'Không tìm thấy bài hát phù hợp.',
             onPlay: (t, _) => c.playTrack(t, queue: searchTracks),
             onToggleFavorite: c.toggleFavorite,
-            onDownloadOffline: c.downloadTrackOffline,
+            onDownloadOffline: (t) => showDownloadOptionsModal(context, c, t),
             onAddToAlbum: (t) => showAddToAlbumDialog(context, c, t),
           ),
         ],

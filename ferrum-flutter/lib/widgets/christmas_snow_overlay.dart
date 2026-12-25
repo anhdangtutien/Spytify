@@ -18,10 +18,14 @@ class _ChristmasSnowOverlayState extends State<ChristmasSnowOverlay>
   late final List<_Flake> _flakes;
   int _lastTickMs = 0;
   bool _lastBarOpen = false;
+  bool _lastMiniMode = false;
+  int _lastMeltTrigger = 0;
   double _pileLevel = 1.0;
 
   bool get _isBarExpanded =>
-      widget.controller.snapshot.hasTrack || widget.controller.playerBarOpen;
+      (widget.controller.snapshot.hasTrack ||
+          widget.controller.playerBarOpen) &&
+      !widget.controller.playerBarHidden;
 
   @override
   void initState() {
@@ -43,6 +47,8 @@ class _ChristmasSnowOverlayState extends State<ChristmasSnowOverlay>
       duration: const Duration(seconds: 10),
     )..addListener(_onFrame);
     _lastBarOpen = _isBarExpanded;
+    _lastMiniMode = widget.controller.miniPlayerMode;
+    _lastMeltTrigger = widget.controller.snowMeltTrigger;
     widget.controller.addListener(_syncTicker);
     _syncTicker();
   }
@@ -54,11 +60,16 @@ class _ChristmasSnowOverlayState extends State<ChristmasSnowOverlay>
 
   void _syncTicker() {
     if (!mounted) return;
+    final c = widget.controller;
     final barExpanded = _isBarExpanded;
-    if (barExpanded != _lastBarOpen) {
+    if (barExpanded != _lastBarOpen ||
+        c.miniPlayerMode != _lastMiniMode ||
+        c.snowMeltTrigger != _lastMeltTrigger) {
       _lastBarOpen = barExpanded;
-      if (widget.controller.snowMeltEnabled) {
-        _pileLevel = 0.15;
+      _lastMiniMode = c.miniPlayerMode;
+      _lastMeltTrigger = c.snowMeltTrigger;
+      if (c.snowMeltEnabled) {
+        _pileLevel = 0.0;
       }
     }
     if (_shouldAnimate) {
@@ -82,7 +93,11 @@ class _ChristmasSnowOverlayState extends State<ChristmasSnowOverlay>
     _lastTickMs = now;
 
     if (widget.controller.snowMeltEnabled) {
-      _pileLevel = (_pileLevel + dt * 0.12).clamp(0.15, 1.0);
+      if (widget.controller.playerBarHovered) {
+        _pileLevel = (_pileLevel - dt * 2.4).clamp(0.0, 1.0);
+      } else {
+        _pileLevel = (_pileLevel + dt * 0.09).clamp(0.0, 1.0);
+      }
     } else {
       _pileLevel = 1.0;
     }
@@ -115,9 +130,9 @@ class _ChristmasSnowOverlayState extends State<ChristmasSnowOverlay>
           meltEnabled: c.snowMeltEnabled,
           pileLevel: _pileLevel,
           isLight: c.palette.isLight,
-          barLedgeOffset: (c.snapshot.hasTrack || c.playerBarOpen)
-              ? 52.0
-              : 28.0,
+          barLedgeOffset: _isBarExpanded
+              ? (c.miniPlayerMode ? 54.0 : 52.0)
+              : 32.0,
         ),
       ),
     );
@@ -170,39 +185,83 @@ class _SnowPainter extends CustomPainter {
       );
     }
 
-    // Subtle snowdrift along the bottom edge (melts & re-accumulates smoothly)
-    final factor = meltEnabled ? pileLevel.clamp(0.15, 1.0) : 1.0;
-    final driftHeight = 9.0 * factor;
-    final driftPaint = Paint()
-      ..color = baseColor.withValues(alpha: 0.24 * factor);
-    final path = Path()..moveTo(0, size.height);
-    const segments = 16;
-    for (var i = 0; i <= segments; i++) {
-      final px = (size.width / segments) * i;
-      final wave = math.sin(i * 0.9) * (driftHeight * 0.45);
-      path.lineTo(px, size.height - driftHeight + wave);
-    }
-    path.lineTo(size.width, size.height);
-    path.close();
-    canvas.drawPath(path, driftPaint);
-
-    // Snow accumulated along the top ledge of the player bar / idle footer.
+    // Lush multi-mound snowbanks resting directly on top of the player bar / idle footer.
+    final factor = meltEnabled ? pileLevel.clamp(0.0, 1.0) : 1.0;
     final ledgeY = size.height - barLedgeOffset;
-    if (ledgeY > 8 && size.width > 0) {
-      final ledgeHeight = 6.5 * factor;
-      final ledgePaint = Paint()
-        ..color = baseColor.withValues(alpha: 0.28 * factor);
-      final ledgePath = Path()..moveTo(0, ledgeY);
-      const ledgeSegments = 24;
-      for (var i = 0; i <= ledgeSegments; i++) {
-        final px = (size.width / ledgeSegments) * i;
-        final wave = math.sin(i * 0.8 + 0.6) * (ledgeHeight * 0.42);
-        ledgePath.lineTo(px, ledgeY - ledgeHeight + wave);
+    if (factor > 0.01 && ledgeY > 12 && size.width > 0) {
+      // Back translucent drift layer for depth
+      final backPath = Path()..moveTo(0, ledgeY + 1);
+      final backMax = 15.0 * factor;
+      const backCount = 9;
+      final backW = size.width / backCount;
+      for (var i = 0; i < backCount; i++) {
+        final x0 = i * backW;
+        final x1 = x0 + backW;
+        final h = backMax * (0.48 + 0.52 * ((math.sin(i * 2.1 + 0.4) + 1) / 2));
+        backPath.quadraticBezierTo((x0 + x1) / 2, ledgeY - h * 1.45, x1, ledgeY - h * 0.22);
       }
-      ledgePath
-        ..lineTo(size.width, ledgeY)
+      backPath
+        ..lineTo(size.width, ledgeY + 1)
         ..close();
-      canvas.drawPath(ledgePath, ledgePaint);
+      final backPaint = Paint()
+        ..color = (isLight ? const Color(0xFF93C5FD) : Colors.white)
+            .withValues(alpha: (isLight ? 0.32 : 0.38) * factor);
+      canvas.drawPath(backPath, backPaint);
+
+      // Primary frosted snow mounds sitting along the top seam of PlayerBar
+      final frontPath = Path()..moveTo(0, ledgeY + 1.5);
+      final crestPath = Path();
+      final frontMax = 12.5 * factor;
+      const moundCount = 13;
+      final moundW = size.width / moundCount;
+      for (var i = 0; i < moundCount; i++) {
+        final x0 = i * moundW;
+        final x1 = x0 + moundW;
+        final cx = (x0 + x1) / 2;
+        final peak = frontMax * (0.42 + 0.58 * ((math.cos(i * 1.73 + 0.8) + 1) / 2));
+        final endDip = (i == moundCount - 1) ? 0.0 : peak * 0.16;
+        if (i == 0) {
+          frontPath.lineTo(0, ledgeY - peak * 0.25);
+          crestPath.moveTo(0, ledgeY - peak * 0.25);
+        }
+        frontPath.quadraticBezierTo(cx, ledgeY - peak * 1.55, x1, ledgeY - endDip);
+        crestPath.quadraticBezierTo(cx, ledgeY - peak * 1.55, x1, ledgeY - endDip);
+      }
+      frontPath
+        ..lineTo(size.width, ledgeY + 1.5)
+        ..close();
+
+      final snowShader = LinearGradient(
+        begin: Alignment.topCenter,
+        end: Alignment.bottomCenter,
+        colors: isLight
+            ? [
+                const Color(0xFFF0F9FF).withValues(alpha: 0.94 * factor),
+                const Color(0xFF93C5FD).withValues(alpha: 0.62 * factor),
+              ]
+            : [
+                Colors.white.withValues(alpha: 0.92 * factor),
+                const Color(0xFFDBEAFE).withValues(alpha: 0.68 * factor),
+              ],
+      ).createShader(Rect.fromLTWH(0, ledgeY - frontMax * 1.6, size.width, frontMax * 1.8));
+      canvas.drawPath(frontPath, Paint()..shader = snowShader);
+
+      // Soft highlight rim along mound crests
+      canvas.drawPath(
+        crestPath,
+        Paint()
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 1.6
+          ..color = Colors.white.withValues(alpha: 0.85 * factor),
+      );
+
+      // Subtle cool shadow on the seam where snow meets the bar
+      canvas.drawRect(
+        Rect.fromLTWH(0, ledgeY, size.width, 2.5),
+        Paint()
+          ..color = (isLight ? const Color(0xFF3B82F6) : Colors.black)
+              .withValues(alpha: 0.16 * factor),
+      );
     }
   }
 

@@ -100,7 +100,7 @@ class SpyPalette {
       mode == SpyThemeMode.christmas || mode == SpyThemeMode.christmasLight;
 
   Color get dialogSurface => isGlass
-      ? (isLight ? const Color(0xF7FFFFFF) : const Color(0xF5111116))
+      ? (isLight ? const Color(0xFFFFFFFF) : const Color(0xFF111114))
       : surface;
 
   static SpyPalette of(SpyThemeMode mode, Color accent) {
@@ -117,8 +117,8 @@ class SpyPalette {
           surface: const Color(0x52121522),
           surfaceElevated: const Color(0x6E1B1F30),
           sidebarBg: const Color(0x590A0C15),
-          border: const Color(0x28FFFFFF),
-          borderStrong: const Color(0x42FFFFFF),
+          border: const Color(0x0FFFFFFF),
+          borderStrong: const Color(0x1CFFFFFF),
           textPrimary: const Color(0xFFFFFFFF),
           textSecondary: const Color(0xFFA0A0AA),
           textMuted: const Color(0xFF71717A),
@@ -157,8 +157,8 @@ class SpyPalette {
           surface: const Color(0xFF0E0E12),
           surfaceElevated: const Color(0xFF16161C),
           sidebarBg: const Color(0xFF07070A),
-          border: const Color(0x14FFFFFF),
-          borderStrong: const Color(0x26FFFFFF),
+          border: const Color(0x0CFFFFFF),
+          borderStrong: const Color(0x18FFFFFF),
           textPrimary: const Color(0xFFFFFFFF),
           textSecondary: const Color(0xFFA0A0AA),
           textMuted: const Color(0xFF71717A),
@@ -276,6 +276,24 @@ ThemeData buildSpytifyThemeData(SpyPalette p) {
     ),
     dividerColor: p.border,
     dialogTheme: DialogThemeData(backgroundColor: p.dialogSurface),
+    snackBarTheme: SnackBarThemeData(
+      backgroundColor:
+          p.isLight ? const Color(0xFF0F172A) : const Color(0xFF181B26),
+      contentTextStyle: const TextStyle(
+        fontSize: 12.5,
+        fontWeight: FontWeight.w600,
+        color: Color(0xFFF8FAFC),
+      ),
+      actionTextColor: p.accent,
+      behavior: SnackBarBehavior.floating,
+      elevation: 10,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(12),
+        side: BorderSide(
+          color: p.isLight ? const Color(0xFF334155) : p.borderStrong,
+        ),
+      ),
+    ),
     fontFamily: 'Spotify Mix',
     fontFamilyFallback: const [
       'Plus Jakarta Sans',

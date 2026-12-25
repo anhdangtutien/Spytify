@@ -144,6 +144,21 @@ fn next_auto_index(
     }
 }
 
+fn normalize_local_path(raw: &str) -> String {
+    let trimmed = raw.trim().trim_matches('"');
+    if let Some(rest) = trimmed.strip_prefix("file:///") {
+        // On Windows file:///C:/foo -> C:/foo; keep leading slash for Unix paths.
+        if rest.len() >= 2 && rest.as_bytes()[1] == b':' {
+            return rest.to_string();
+        }
+        return format!("/{rest}");
+    }
+    if let Some(rest) = trimmed.strip_prefix("file://") {
+        return rest.to_string();
+    }
+    trimmed.to_string()
+}
+
 fn attach_track_to_sink(
     sink: &Sink,
     track: &TrackItem,
@@ -151,13 +166,39 @@ fn attach_track_to_sink(
     spectrum_24: &Arc<Mutex<[f32; 24]>>,
 ) -> Result<u64, String> {
     if track.source == TrackSource::Local {
-        let file = File::open(&track.path_or_url)
+        let clean_path = normalize_local_path(&track.path_or_url);
+        let ext_hint = std::path::Path::new(&clean_path)
+            .extension()
+            .and_then(|e| e.to_str())
+            .map(|e| e.to_ascii_lowercase());
+        let file = File::open(&clean_path)
             .map_err(|e| format!("Không mở được file: {e}"))?;
-        let source = Decoder::new(BufReader::new(file))
+        if let Ok(source) = SymphoniaStreamSource::new_from_media_source(
+            Box::new(file),
+            ext_hint.as_deref(),
+        ) {
+            let decoded_dur = source.total_duration().map(|d| d.as_secs()).unwrap_or(0);
+            let dur = if decoded_dur > 0 {
+                decoded_dur
+            } else {
+                probe_local_duration(&clean_path)
+                    .filter(|d| *d > 0)
+                    .unwrap_or(track.duration_secs)
+            };
+            let wrapped = EqSpectrumSource::new(
+                source,
+                Arc::clone(eq_params),
+                Arc::clone(spectrum_24),
+            );
+            sink.append(wrapped);
+            sink.play();
+            return Ok(dur);
+        }
+        let fallback_file = File::open(&clean_path)
+            .map_err(|e| format!("Không mở được file: {e}"))?;
+        let source = Decoder::new(BufReader::new(fallback_file))
             .map_err(|e| format!("Không giải mã được audio: {e}"))?;
-        // rodio::Decoder's symphonia backend computes a wrong Duration for
-        // some formats, so probe the local file with symphonia directly.
-        let dur = probe_local_duration(&track.path_or_url)
+        let dur = probe_local_duration(&clean_path)
             .filter(|d| *d > 0)
             .unwrap_or(track.duration_secs);
         let wrapped = EqSpectrumSource::new(
@@ -210,7 +251,18 @@ fn probe_local_duration(path: &str) -> Option<u64> {
             &MetadataOptions::default(),
         )
         .ok()?;
-    let track = probe.format.default_track()?;
+    let track = probe
+        .format
+        .tracks()
+        .iter()
+        .find(|t| {
+            t.codec_params.codec != CODEC_TYPE_NULL
+                && (t.codec_params.sample_rate.is_some() || t.codec_params.channels.is_some())
+                && symphonia::default::get_codecs()
+                    .make(&t.codec_params, &DecoderOptions::default())
+                    .is_ok()
+        })
+        .or_else(|| probe.format.default_track())?;
     let base = track.codec_params.time_base?;
     let frames = track.codec_params.n_frames?;
     let time = base.calc_time(frames);
@@ -361,11 +413,18 @@ struct SymphoniaStreamSource {
 
 impl SymphoniaStreamSource {
     fn new(reader: ProgressiveStreamReader, ext_hint: Option<&str>) -> Result<Self, String> {
+        Self::new_from_media_source(Box::new(reader), ext_hint)
+    }
+
+    fn new_from_media_source(
+        source: Box<dyn MediaSource>,
+        ext_hint: Option<&str>,
+    ) -> Result<Self, String> {
         let mut hint = Hint::new();
         if let Some(ext) = ext_hint {
             hint.with_extension(ext);
         }
-        let mss = MediaSourceStream::new(Box::new(reader), Default::default());
+        let mss = MediaSourceStream::new(source, Default::default());
         let format_opts = FormatOptions {
             enable_gapless: true,
             ..Default::default()
@@ -377,8 +436,22 @@ impl SymphoniaStreamSource {
         let (track_id, codec_params, total_duration) = {
             let track = probed
                 .format
-                .default_track()
-                .filter(|t| t.codec_params.codec != CODEC_TYPE_NULL)
+                .tracks()
+                .iter()
+                .find(|t| {
+                    t.codec_params.codec != CODEC_TYPE_NULL
+                        && (t.codec_params.sample_rate.is_some()
+                            || t.codec_params.channels.is_some())
+                        && symphonia::default::get_codecs()
+                            .make(&t.codec_params, &DecoderOptions::default())
+                            .is_ok()
+                })
+                .or_else(|| {
+                    probed
+                        .format
+                        .default_track()
+                        .filter(|t| t.codec_params.codec != CODEC_TYPE_NULL)
+                })
                 .or_else(|| {
                     probed
                         .format
@@ -657,7 +730,14 @@ impl AudioEngine {
                             .await?;
                     Ok((url, track.duration_secs))
                 }
-                TrackSource::Catalog => Ok((track.path_or_url.clone(), track.duration_secs)),
+                TrackSource::Catalog => {
+                    let url = crate::catalog::resolve_catalog_stream_url(
+                        &track.id,
+                        &track.path_or_url,
+                    )
+                    .await?;
+                    Ok((url, track.duration_secs))
+                }
                 TrackSource::Local => Err("Local track uses file reader".to_string()),
             }
         })?;
@@ -1022,7 +1102,11 @@ impl AudioEngine {
             loop {
                 let tick = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
                     match rx.recv_timeout(Duration::from_millis(80)) {
-                        Ok(AudioCommand::PlayTrack { track, reply }) => {
+                        Ok(AudioCommand::PlayTrack { mut track, reply }) => {
+                            if track.source == TrackSource::Local && track.cover_art.is_none() {
+                                let clean = normalize_local_path(&track.path_or_url);
+                                track.cover_art = crate::library_db::extract_local_cover_path(&clean);
+                            }
                             if stream_handle.is_none() {
                                 init_output(&mut sink, &mut _stream, &mut stream_handle, volume);
                             }
@@ -1937,6 +2021,47 @@ mod tests {
         let stopped = engine.stop();
         assert!(!stopped.has_track);
         assert!(!stopped.is_playing);
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn symphonia_local_wav_decodes_samples_and_duration() {
+        let dir = std::env::temp_dir().join(format!("spytify_local_sym_{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let wav_path = dir.join("sample.wav");
+        let sample_rate: u32 = 44100;
+        let num_samples: u32 = 44100; // 1 second mono 16-bit PCM
+        let data_size = num_samples * 2;
+        let mut bytes = Vec::with_capacity(44 + data_size as usize);
+        bytes.extend_from_slice(b"RIFF");
+        bytes.extend_from_slice(&(36 + data_size).to_le_bytes());
+        bytes.extend_from_slice(b"WAVE");
+        bytes.extend_from_slice(b"fmt ");
+        bytes.extend_from_slice(&16u32.to_le_bytes());
+        bytes.extend_from_slice(&1u16.to_le_bytes());
+        bytes.extend_from_slice(&1u16.to_le_bytes());
+        bytes.extend_from_slice(&sample_rate.to_le_bytes());
+        bytes.extend_from_slice(&(sample_rate * 2).to_le_bytes());
+        bytes.extend_from_slice(&2u16.to_le_bytes());
+        bytes.extend_from_slice(&16u16.to_le_bytes());
+        bytes.extend_from_slice(b"data");
+        bytes.extend_from_slice(&data_size.to_le_bytes());
+        for i in 0..num_samples {
+            let t = i as f32 / sample_rate as f32;
+            let s = ((t * 440.0 * std::f32::consts::TAU).sin() * 8000.0) as i16;
+            bytes.extend_from_slice(&s.to_le_bytes());
+        }
+        std::fs::write(&wav_path, &bytes).unwrap();
+
+        let normalized = normalize_local_path(&format!("file:///{}", wav_path.to_string_lossy()));
+        let file = File::open(&normalized).expect("open normalized wav");
+        let source = SymphoniaStreamSource::new_from_media_source(Box::new(file), Some("wav"))
+            .expect("decode local wav via symphonia");
+        assert_eq!(source.channels(), 1);
+        assert_eq!(source.sample_rate(), sample_rate);
+        assert_eq!(source.total_duration().map(|d| d.as_secs()), Some(1));
+        assert_eq!(source.take(512).count(), 512);
 
         let _ = std::fs::remove_dir_all(&dir);
     }

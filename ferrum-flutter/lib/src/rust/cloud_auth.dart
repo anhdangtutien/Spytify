@@ -7,6 +7,49 @@ import 'frb_generated.dart';
 
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
+class AccountLookupDto {
+  final bool found;
+  final String userId;
+  final String username;
+  final String displayName;
+  final String email;
+  final String maskedEmail;
+  final bool has2Fa;
+
+  const AccountLookupDto({
+    required this.found,
+    required this.userId,
+    required this.username,
+    required this.displayName,
+    required this.email,
+    required this.maskedEmail,
+    required this.has2Fa,
+  });
+
+  @override
+  int get hashCode =>
+      found.hashCode ^
+      userId.hashCode ^
+      username.hashCode ^
+      displayName.hashCode ^
+      email.hashCode ^
+      maskedEmail.hashCode ^
+      has2Fa.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is AccountLookupDto &&
+          runtimeType == other.runtimeType &&
+          found == other.found &&
+          userId == other.userId &&
+          username == other.username &&
+          displayName == other.displayName &&
+          email == other.email &&
+          maskedEmail == other.maskedEmail &&
+          has2Fa == other.has2Fa;
+}
+
 class AuthSessionDto {
   final String userId;
   final String email;
