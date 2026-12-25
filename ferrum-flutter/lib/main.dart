@@ -38,6 +38,8 @@ import 'package:spytify_ferrum/widgets/visualizer_strip.dart';
 
 Future<void> main(List<String> args) async {
   WidgetsFlutterBinding.ensureInitialized();
+  // Mặc định của Flutter là 100 MB, quá nhiều so với mốc 300 MB của app.
+  PaintingBinding.instance.imageCache.maximumSizeBytes = 48 << 20;
   var rustReady = false;
   String? initError;
   if (!kIsWeb && Platform.isWindows) {

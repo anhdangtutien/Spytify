@@ -534,7 +534,7 @@ void main() {
       controller.setSection(NavSection.search);
       await tester.pumpAndSettle();
       expect(controller.palette.isLight, isTrue);
-      expect(find.text('Trên máy'), findsOneWidget);
+      expect(find.text('On device'), findsOneWidget);
 
       controller.setThemeMode(SpyThemeMode.dark);
       await tester.pump();

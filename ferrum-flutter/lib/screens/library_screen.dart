@@ -1,4 +1,5 @@
 import 'package:material_ui/material_ui.dart';
+import 'package:spytify_ferrum/l10n/tr.dart';
 import 'package:spytify_ferrum/platform/win32_bridge.dart';
 import 'package:spytify_ferrum/src/rust/library_db.dart';
 import 'package:spytify_ferrum/src/rust/models.dart';
@@ -24,11 +25,19 @@ enum _Shelf {
   soundCloud(5, 'SoundCloud', 'soundcloud'),
   audius(6, 'Audius', 'audius');
 
-  const _Shelf(this.tab, this.label, this.icon);
+  const _Shelf(this.tab, this._viLabel, this.icon);
 
   final int tab;
-  final String label;
+  final String _viLabel;
   final String icon;
+
+  String get label => switch (this) {
+    favorites => tr(_viLabel, 'Liked songs'),
+    history => tr(_viLabel, 'Recently played'),
+    local => tr(_viLabel, 'Local music'),
+    albums => tr(_viLabel, 'Your albums'),
+    _ => _viLabel,
+  };
 
   static _Shelf ofTab(int tab) =>
       values.firstWhere((s) => s.tab == tab, orElse: () => favorites);
@@ -41,21 +50,51 @@ enum _Shelf {
   };
 
   String get note => switch (this) {
-    favorites => 'Những bài bạn đã thả tim.',
-    history => 'Những bài bạn nghe gần đây.',
-    local => 'Nhạc lấy từ thư mục trên máy của bạn.',
-    albums => 'Những danh sách bạn tự tạo hoặc nhập từ link.',
-    youTube => 'Những bài YouTube bạn đã nghe hoặc thả tim.',
-    soundCloud => 'Những bài SoundCloud bạn đã nghe hoặc thả tim.',
-    audius => 'Những bài Audius bạn đã nghe hoặc thả tim.',
+    favorites => tr('Những bài bạn đã thả tim.', 'Songs you liked.'),
+    history => tr('Những bài bạn nghe gần đây.', 'Songs you played recently.'),
+    local => tr(
+      'Nhạc lấy từ thư mục trên máy của bạn.',
+      'Music from folders on your device.',
+    ),
+    albums => tr(
+      'Những danh sách bạn tự tạo hoặc nhập từ link.',
+      'Lists you made or imported from a link.',
+    ),
+    youTube => tr(
+      'Những bài YouTube bạn đã nghe hoặc thả tim.',
+      'YouTube songs you played or liked.',
+    ),
+    soundCloud => tr(
+      'Những bài SoundCloud bạn đã nghe hoặc thả tim.',
+      'SoundCloud songs you played or liked.',
+    ),
+    audius => tr(
+      'Những bài Audius bạn đã nghe hoặc thả tim.',
+      'Audius songs you played or liked.',
+    ),
   };
 
   String get emptyText => switch (this) {
-    favorites => 'Chưa có bài yêu thích. Bấm hình trái tim ở bất kỳ bài nào.',
-    history => 'Chưa có gì ở đây. Nghe một bài là bài đó sẽ hiện ra.',
-    local => 'Chọn thư mục chứa nhạc FLAC, MP3 hoặc WAV để bắt đầu.',
-    albums => 'Album này chưa có bài hát nào.',
-    _ => 'Chưa có bài nào từ $label. Chọn một thể loại để tìm nhạc.',
+    favorites => tr(
+      'Chưa có bài yêu thích. Bấm hình trái tim ở bất kỳ bài nào.',
+      'No liked songs yet. Tap the heart on any song.',
+    ),
+    history => tr(
+      'Chưa có gì ở đây. Nghe một bài là bài đó sẽ hiện ra.',
+      'Nothing here yet. Play a song and it shows up.',
+    ),
+    local => tr(
+      'Chọn thư mục chứa nhạc FLAC, MP3 hoặc WAV để bắt đầu.',
+      'Pick a folder with FLAC, MP3 or WAV files to start.',
+    ),
+    albums => tr(
+      'Album này chưa có bài hát nào.',
+      'This album has no songs yet.',
+    ),
+    _ => tr(
+      'Chưa có bài nào từ $label. Chọn một thể loại để tìm nhạc.',
+      'No songs from $label yet. Pick a genre to find some.',
+    ),
   };
 
   /// Gợi ý tìm kiếm nhanh cho từng nguồn nhạc.
@@ -228,7 +267,9 @@ class _ShelfPanel extends StatelessWidget {
       return _ShelfRow(
         palette: p,
         label: item.label,
-        note: item.source == null ? '${tracks.length} bài' : null,
+        note: item.source == null
+            ? tr('${tracks.length} bài', '${tracks.length} songs')
+            : null,
         leading: item.source == null && tracks.isNotEmpty
             ? SpyArt(
                 palette: p,
@@ -253,7 +294,10 @@ class _ShelfPanel extends StatelessWidget {
               children: [
                 Padding(
                   padding: const EdgeInsets.fromLTRB(8, 8, 8, 6),
-                  child: Text('Kho nhạc', style: spyDisplayStyle(p, size: 26)),
+                  child: Text(
+                    tr('Kho nhạc', 'Library'),
+                    style: spyDisplayStyle(p, size: 26),
+                  ),
                 ),
                 for (final item in const [
                   _Shelf.favorites,
@@ -272,7 +316,7 @@ class _ShelfPanel extends StatelessWidget {
                         ),
                       ),
                       IconButton(
-                        tooltip: 'Tạo album mới',
+                        tooltip: tr('Tạo album mới', 'New album'),
                         onPressed: () => _createAlbum(context, c),
                         color: p.textPrimary,
                         icon: const Icon(Icons.add_rounded),
@@ -284,7 +328,10 @@ class _ShelfPanel extends StatelessWidget {
                   Padding(
                     padding: const EdgeInsets.fromLTRB(8, 2, 8, 8),
                     child: Text(
-                      'Bấm dấu cộng để tạo album đầu tiên.',
+                      tr(
+                        'Bấm dấu cộng để tạo album đầu tiên.',
+                        'Use the plus button to make your first album.',
+                      ),
                       style: TextStyle(fontSize: 14, color: p.textSecondary),
                     ),
                   ),
@@ -292,7 +339,10 @@ class _ShelfPanel extends StatelessWidget {
                   _ShelfRow(
                     palette: p,
                     label: item.name,
-                    note: '${item.trackCount} bài',
+                    note: tr(
+                      '${item.trackCount} bài',
+                      '${item.trackCount} songs',
+                    ),
                     leading: SpyArt(
                       palette: p,
                       url: item.coverArt,
@@ -304,7 +354,7 @@ class _ShelfPanel extends StatelessWidget {
                 Padding(
                   padding: const EdgeInsets.fromLTRB(8, 16, 8, 6),
                   child: Text(
-                    'Nguồn nhạc',
+                    tr('Nguồn nhạc', 'Sources'),
                     style: spyDisplayStyle(p, size: 20),
                   ),
                 ),
@@ -327,7 +377,7 @@ class _ShelfPanel extends StatelessWidget {
           const SizedBox(height: 8),
           SpyPillButton(
             palette: p,
-            label: 'Nhập từ link',
+            label: tr('Nhập từ link', 'Import from link'),
             icon: Icons.link_rounded,
             onTap: () => _importAlbum(context, c),
           ),
@@ -449,16 +499,19 @@ class _CompactShelves extends StatelessWidget {
           child: Row(
             children: [
               Expanded(
-                child: Text('Kho nhạc', style: spyDisplayStyle(p, size: 30)),
+                child: Text(
+                  tr('Kho nhạc', 'Library'),
+                  style: spyDisplayStyle(p, size: 30),
+                ),
               ),
               IconButton(
-                tooltip: 'Nhập từ link',
+                tooltip: tr('Nhập từ link', 'Import from link'),
                 onPressed: () => _importAlbum(context, c),
                 color: p.textPrimary,
                 icon: const Icon(Icons.link_rounded),
               ),
               IconButton(
-                tooltip: 'Tạo album mới',
+                tooltip: tr('Tạo album mới', 'New album'),
                 onPressed: () => _createAlbum(context, c),
                 color: p.textPrimary,
                 icon: const Icon(Icons.add_rounded),
@@ -574,7 +627,10 @@ class _TrackListPageState extends State<_TrackListPage> {
               padding: EdgeInsets.symmetric(horizontal: side, vertical: 40),
               child: Text(
                 query.isNotEmpty
-                    ? 'Không có bài nào khớp với "${_searchCtrl.text.trim()}".'
+                    ? tr(
+                        'Không có bài nào khớp với "${_searchCtrl.text.trim()}".',
+                        'Nothing matches "${_searchCtrl.text.trim()}".',
+                      )
                     : shelf.emptyText,
                 style: TextStyle(fontSize: 16, color: p.textSecondary),
               ),
@@ -617,7 +673,10 @@ class _TrackListPageState extends State<_TrackListPage> {
     final album = widget.album;
     final minutes =
         tracks.fold<int>(0, (sum, t) => sum + t.durationSecs.toInt()) ~/ 60;
-    final count = '${tracks.length} bài, $minutes phút';
+    final count = tr(
+      '${tracks.length} bài, $minutes phút',
+      '${tracks.length} songs, $minutes min',
+    );
     final note = album == null ? shelf.note : c.albumDescription(album.id);
     final title = album?.name ?? shelf.label;
 
@@ -646,7 +705,7 @@ class _TrackListPageState extends State<_TrackListPage> {
 
     final play = SpyPillButton(
       palette: p,
-      label: 'Phát',
+      label: tr('Phát', 'Play'),
       icon: Icons.play_arrow_rounded,
       primary: true,
       onTap: tracks.isEmpty
@@ -655,7 +714,7 @@ class _TrackListPageState extends State<_TrackListPage> {
     );
     final shuffle = SpyPillButton(
       palette: p,
-      label: 'Trộn bài',
+      label: tr('Trộn bài', 'Shuffle'),
       icon: Icons.shuffle_rounded,
       onTap: tracks.isEmpty ? null : () => _shuffle(tracks),
     );
@@ -759,12 +818,12 @@ class _TrackListPageState extends State<_TrackListPage> {
       style: TextStyle(fontSize: 15, color: p.textPrimary),
       decoration: spyFieldDecoration(
         p,
-        hint: 'Tìm trong danh sách',
+        hint: tr('Tìm trong danh sách', 'Search this list'),
         prefix: Icon(Icons.search_rounded, color: p.textSecondary),
         suffix: _searchCtrl.text.isEmpty
             ? null
             : IconButton(
-                tooltip: 'Xóa nội dung tìm',
+                tooltip: tr('Xóa nội dung tìm', 'Clear search'),
                 onPressed: () => setState(_searchCtrl.clear),
                 color: p.textSecondary,
                 iconSize: 18,
@@ -796,14 +855,16 @@ class _TrackListPageState extends State<_TrackListPage> {
           children: [
             SpyPillButton(
               palette: p,
-              label: folder.isEmpty ? 'Chọn thư mục' : 'Đổi thư mục',
+              label: folder.isEmpty
+                  ? tr('Chọn thư mục', 'Choose folder')
+                  : tr('Đổi thư mục', 'Change folder'),
               icon: Icons.folder_open_rounded,
               height: 44,
               onTap: _pickFolder,
             ),
             SpyPillButton(
               palette: p,
-              label: 'Mở một file nhạc',
+              label: tr('Mở một file nhạc', 'Open a music file'),
               icon: Icons.audio_file_outlined,
               height: 44,
               onTap: _pickFile,
@@ -811,7 +872,7 @@ class _TrackListPageState extends State<_TrackListPage> {
             if (folder.isNotEmpty)
               SpyPillButton(
                 palette: p,
-                label: 'Quét lại',
+                label: tr('Quét lại', 'Rescan'),
                 icon: Icons.refresh_rounded,
                 height: 44,
                 onTap: () => c.scanLocalFolder(folder),
@@ -836,12 +897,12 @@ class _TrackListPageState extends State<_TrackListPage> {
         );
     return [
       action(
-        'Thêm bài hát',
+        tr('Thêm bài hát', 'Add songs'),
         Icons.playlist_add_rounded,
         () => showAddTracksToAlbumDialog(context, c, album),
       ),
       action(
-        'Tải xuống album',
+        tr('Tải xuống album', 'Download album'),
         Icons.download_rounded,
         tracks.isEmpty
             ? null
@@ -853,12 +914,12 @@ class _TrackListPageState extends State<_TrackListPage> {
               ),
       ),
       action(
-        'Sửa album',
+        tr('Sửa album', 'Edit album'),
         Icons.edit_outlined,
         () => showEditAlbumDialog(context, c, album),
       ),
       action(
-        'Xóa album',
+        tr('Xóa album', 'Delete album'),
         Icons.delete_outline_rounded,
         () => confirmDeleteAlbum(context, c, album),
       ),
@@ -942,8 +1003,12 @@ class _AlbumGrid extends StatelessWidget {
         const SizedBox(height: 8),
         Text(
           c.albums.isEmpty
-              ? 'Bạn chưa có album nào. Tạo một album mới, hoặc dán link '
-                    'playlist để lấy cả danh sách về.'
+              ? tr(
+                  'Bạn chưa có album nào. Tạo một album mới, hoặc dán link '
+                      'playlist để lấy cả danh sách về.',
+                  'No albums yet. Make a new one, or paste a playlist link '
+                      'to import the whole list.',
+                )
               : _Shelf.albums.note,
           style: TextStyle(fontSize: 16, height: 1.45, color: p.textSecondary),
         ),
@@ -954,7 +1019,7 @@ class _AlbumGrid extends StatelessWidget {
           children: [
             SpyPillButton(
               palette: p,
-              label: 'Tạo album mới',
+              label: tr('Tạo album mới', 'New album'),
               icon: Icons.add_rounded,
               primary: true,
               onTap: () => _createAlbum(context, c),
@@ -962,7 +1027,7 @@ class _AlbumGrid extends StatelessWidget {
             if (compact)
               SpyPillButton(
                 palette: p,
-                label: 'Nhập từ link',
+                label: tr('Nhập từ link', 'Import from link'),
                 icon: Icons.link_rounded,
                 onTap: () => _importAlbum(context, c),
               ),
@@ -1042,7 +1107,7 @@ class _AlbumCard extends StatelessWidget {
                   ),
                 ),
                 Text(
-                  '${album.trackCount} bài',
+                  tr('${album.trackCount} bài', '${album.trackCount} songs'),
                   style: TextStyle(fontSize: 14, color: palette.textSecondary),
                 ),
               ],

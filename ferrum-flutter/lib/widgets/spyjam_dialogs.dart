@@ -1507,6 +1507,7 @@ class _ServerSettingsDialogState extends State<_ServerSettingsDialog> {
                             size: 16,
                             color: m.$5 ? p.accent : p.textPrimary,
                           ),
+                          cacheWidth: 136,
                         )
                       : Icon(
                           m.$5
@@ -2222,6 +2223,7 @@ class _ServerSettingsDialogState extends State<_ServerSettingsDialog> {
                                 fit: BoxFit.cover,
                                 filterQuality: FilterQuality.high,
                                 errorBuilder: (_, _, _) => fallback,
+                                cacheWidth: 152,
                               )
                             : fallback,
                       );
@@ -2681,6 +2683,7 @@ class _BotCustomizerDialogState extends State<_BotCustomizerDialog> {
                               _emoji,
                               style: const TextStyle(fontSize: 20),
                             ),
+                            cacheWidth: 160,
                           )
                         : Text(_emoji, style: const TextStyle(fontSize: 20)),
                   ),
@@ -3117,6 +3120,7 @@ class _SpyJamInviteDialogState extends State<_SpyJamInviteDialog> {
                                                     ),
                                                   ),
                                                 ),
+                                            cacheWidth: 128,
                                           )
                                         : ColoredBox(
                                             color: p.accent.withValues(
@@ -4751,6 +4755,7 @@ class _MemberProfileDialog extends StatelessWidget {
           fit: BoxFit.cover,
           filterQuality: FilterQuality.high,
           errorBuilder: (_, _, _) => fallback,
+          cacheWidth: 240,
         ),
       );
     }
@@ -4763,6 +4768,7 @@ class _MemberProfileDialog extends StatelessWidget {
           fit: BoxFit.cover,
           filterQuality: FilterQuality.high,
           errorBuilder: (_, _, _) => fallback,
+          cacheWidth: 240,
         ),
       );
     }
@@ -4810,6 +4816,7 @@ class _MemberProfileDialog extends StatelessWidget {
         gaplessPlayback: true,
         filterQuality: FilterQuality.high,
         errorBuilder: (_, _, _) => fallback,
+        cacheWidth: 512,
       );
     }
     if (src.startsWith('http://') || src.startsWith('https://')) {
@@ -4818,6 +4825,7 @@ class _MemberProfileDialog extends StatelessWidget {
         fit: BoxFit.cover,
         filterQuality: FilterQuality.high,
         errorBuilder: (_, _, _) => fallback,
+        cacheWidth: 512,
       );
     }
     return fallback;
@@ -5194,6 +5202,7 @@ class _SpyJamProfileEditorDialogState
           gaplessPlayback: true,
           filterQuality: FilterQuality.high,
           errorBuilder: (_, _, _) => fallback,
+          cacheWidth: 1024,
         );
       } catch (_) {
         return fallback;
@@ -5204,6 +5213,7 @@ class _SpyJamProfileEditorDialogState
         fit: BoxFit.cover,
         filterQuality: FilterQuality.high,
         errorBuilder: (_, _, _) => fallback,
+        cacheWidth: 1024,
       );
     } else {
       final f = File(src);
@@ -5213,6 +5223,7 @@ class _SpyJamProfileEditorDialogState
         fit: BoxFit.cover,
         filterQuality: FilterQuality.high,
         errorBuilder: (_, _, _) => fallback,
+        cacheWidth: 1024,
       );
     }
     return circle ? ClipOval(child: SizedBox.expand(child: img)) : img;

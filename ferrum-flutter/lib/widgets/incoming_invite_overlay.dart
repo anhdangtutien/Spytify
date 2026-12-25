@@ -58,6 +58,7 @@ class _IncomingInviteOverlayState extends State<IncomingInviteOverlay>
         height: 44,
         fit: BoxFit.cover,
         errorBuilder: (_, _, _) => fallback,
+        cacheWidth: 176,
       );
     }
     return fallback;
@@ -91,16 +92,14 @@ class _IncomingInviteOverlayState extends State<IncomingInviteOverlay>
               color: opaqueBg,
               borderRadius: BorderRadius.circular(16),
               border: Border.all(
-                color: const Color(0xFF10B981).withValues(
-                  alpha: 0.45 + 0.4 * t,
-                ),
+                color: const Color(0xFF10B981)
+                    .withValues(alpha: 0.45 + 0.4 * t),
                 width: 1.5,
               ),
               boxShadow: [
                 BoxShadow(
-                  color: const Color(0xFF10B981).withValues(
-                    alpha: 0.14 + 0.18 * t,
-                  ),
+                  color: const Color(0xFF10B981)
+                      .withValues(alpha: 0.14 + 0.18 * t),
                   blurRadius: 22 + 8 * t,
                 ),
                 BoxShadow(

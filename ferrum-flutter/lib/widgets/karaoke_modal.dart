@@ -14,13 +14,6 @@ import 'package:spytify_ferrum/widgets/spy_icon.dart';
 import 'package:spytify_ferrum/widgets/track_table.dart';
 import 'package:webview_windows/webview_windows.dart';
 
-Future<void> showKaraokeModal(
-  BuildContext context,
-  FerrumController controller,
-) async {
-  controller.openKaraokeOverlay();
-}
-
 class KaraokeOverlay extends StatefulWidget {
   const KaraokeOverlay({super.key, required this.controller});
 
@@ -182,8 +175,9 @@ class _KaraokeOverlayState extends State<KaraokeOverlay> {
 
   Future<void> _maybeLoadActiveMedia() async {
     final vid = _currentYouTubeVideoId();
-    final localVideo =
-        vid == null ? widget.controller.currentLocalVideoPath() : null;
+    final localVideo = vid == null
+        ? widget.controller.currentLocalVideoPath()
+        : null;
     final nextKey = vid != null
         ? 'yt:$vid'
         : (localVideo != null ? 'local:$localVideo' : null);
@@ -336,45 +330,45 @@ class _KaraokeOverlayState extends State<KaraokeOverlay> {
                           ),
                         ),
                       ),
-                  if (_loadingIframe)
-                    Positioned(
-                      right: 10,
-                      bottom: 10,
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 8,
-                          vertical: 5,
-                        ),
-                        decoration: BoxDecoration(
-                          color: Colors.black.withValues(alpha: 0.72),
-                          borderRadius: BorderRadius.circular(999),
-                          border: Border.all(
-                            color: Colors.white.withValues(alpha: 0.16),
+                    if (_loadingIframe)
+                      Positioned(
+                        right: 10,
+                        bottom: 10,
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 8,
+                            vertical: 5,
+                          ),
+                          decoration: BoxDecoration(
+                            color: Colors.black.withValues(alpha: 0.72),
+                            borderRadius: BorderRadius.circular(999),
+                            border: Border.all(
+                              color: Colors.white.withValues(alpha: 0.16),
+                            ),
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              SizedBox(
+                                width: 11,
+                                height: 11,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 1.8,
+                                  color: p.accent,
+                                ),
+                              ),
+                              const SizedBox(width: 6),
+                              const Text(
+                                'Đang tải YouTube...',
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  color: Colors.white70,
+                                ),
+                              ),
+                            ],
                           ),
                         ),
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            SizedBox(
-                              width: 11,
-                              height: 11,
-                              child: CircularProgressIndicator(
-                                strokeWidth: 1.8,
-                                color: p.accent,
-                              ),
-                            ),
-                            const SizedBox(width: 6),
-                            const Text(
-                              'Đang tải YouTube...',
-                              style: TextStyle(
-                                fontSize: 10,
-                                color: Colors.white70,
-                              ),
-                            ),
-                          ],
-                        ),
                       ),
-                    ),
                   ],
                 ),
               ),
@@ -462,9 +456,7 @@ class _KaraokeOverlayState extends State<KaraokeOverlay> {
                   decoration: BoxDecoration(
                     color: p.accent.withValues(alpha: 0.14),
                     borderRadius: BorderRadius.circular(14),
-                    border: Border.all(
-                      color: p.accent.withValues(alpha: 0.35),
-                    ),
+                    border: Border.all(color: p.accent.withValues(alpha: 0.35)),
                   ),
                   alignment: Alignment.center,
                   child: Icon(
@@ -530,6 +522,7 @@ class _KaraokeOverlayState extends State<KaraokeOverlay> {
                       child: AnimatedDefaultTextStyle(
                         duration: const Duration(milliseconds: 220),
                         style: TextStyle(
+                          fontFamily: kSpyTextFont,
                           fontSize: active
                               ? (splitLayout ? 22 : 24)
                               : (splitLayout ? 16 : 20),
@@ -600,18 +593,9 @@ class _KaraokeOverlayState extends State<KaraokeOverlay> {
         );
 
         return Material(
-          color: p.isLight ? p.background : const Color(0xFF0A0A0E),
+          color: p.canvas,
           child: Container(
-            decoration: BoxDecoration(
-              gradient: RadialGradient(
-                center: const Alignment(0, -0.3),
-                radius: 1.25,
-                colors: [
-                  p.accent.withValues(alpha: 0.08),
-                  p.isLight ? p.background : const Color(0xFF09090D),
-                ],
-              ),
-            ),
+            color: p.canvas,
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
@@ -635,186 +619,192 @@ class _KaraokeOverlayState extends State<KaraokeOverlay> {
                       border: Border(bottom: BorderSide(color: p.border)),
                     ),
                     child: Row(
-                    children: [
-                      buildTrackArtwork(
-                        url: s.coverArt,
-                        palette: p,
-                        size: 36,
-                        radius: 8,
-                        active: s.isPlaying,
-                      ),
-                      const SizedBox(width: 12),
-                      Expanded(
-                        child: Column(
-                          mainAxisAlignment: MainAxisAlignment.center,
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              s.hasTrack ? s.title : 'Chưa chọn bài hát',
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(
-                                fontSize: 13.5,
-                                fontWeight: FontWeight.w800,
-                                color: p.textPrimary,
-                              ),
-                            ),
-                            if (s.hasTrack && s.artist.isNotEmpty)
+                      children: [
+                        buildTrackArtwork(
+                          url: s.coverArt,
+                          palette: p,
+                          size: 36,
+                          radius: 8,
+                          active: s.isPlaying,
+                        ),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: Column(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
                               Text(
-                                s.artist,
+                                s.hasTrack ? s.title : 'Chưa chọn bài hát',
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
                                 style: TextStyle(
-                                  fontSize: 11,
-                                  color: p.textMuted,
-                                ),
-                              ),
-                          ],
-                        ),
-                      ),
-                      const SizedBox(width: 12),
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 10,
-                          vertical: 5,
-                        ),
-                        decoration: BoxDecoration(
-                          color: p.surfaceElevated,
-                          borderRadius: BorderRadius.circular(999),
-                          border: Border.all(color: p.border),
-                        ),
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            InkWell(
-                              onTap: () => setState(() => _offsetSec -= 0.5),
-                              child: Text(
-                                '-0.5s',
-                                style: TextStyle(
-                                  fontSize: 11,
-                                  fontWeight: FontWeight.w600,
-                                  color: p.textSecondary,
-                                ),
-                              ),
-                            ),
-                            Padding(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 10,
-                              ),
-                              child: Text(
-                                '${_offsetSec.toStringAsFixed(1)}s',
-                                style: TextStyle(
-                                  fontSize: 11,
-                                  fontWeight: FontWeight.w700,
+                                  fontSize: 13.5,
+                                  fontWeight: FontWeight.w800,
                                   color: p.textPrimary,
                                 ),
                               ),
-                            ),
-                            InkWell(
-                              onTap: () => setState(() => _offsetSec += 0.5),
-                              child: Text(
-                                '+0.5s',
-                                style: TextStyle(
-                                  fontSize: 11,
-                                  fontWeight: FontWeight.w600,
-                                  color: p.textSecondary,
+                              if (s.hasTrack && s.artist.isNotEmpty)
+                                Text(
+                                  s.artist,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    fontSize: 12,
+                                    color: p.textMuted,
+                                  ),
+                                ),
+                            ],
+                          ),
+                        ),
+                        const SizedBox(width: 12),
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 10,
+                            vertical: 5,
+                          ),
+                          decoration: BoxDecoration(
+                            color: p.surfaceElevated,
+                            borderRadius: BorderRadius.circular(999),
+                            border: Border.all(color: p.border),
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              InkWell(
+                                onTap: () => setState(() => _offsetSec -= 0.5),
+                                child: Text(
+                                  '-0.5s',
+                                  style: TextStyle(
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.w600,
+                                    color: p.textSecondary,
+                                  ),
                                 ),
                               ),
+                              Padding(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 10,
+                                ),
+                                child: Text(
+                                  '${_offsetSec.toStringAsFixed(1)}s',
+                                  style: TextStyle(
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.w700,
+                                    color: p.textPrimary,
+                                  ),
+                                ),
+                              ),
+                              InkWell(
+                                onTap: () => setState(() => _offsetSec += 0.5),
+                                child: Text(
+                                  '+0.5s',
+                                  style: TextStyle(
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.w600,
+                                    color: p.textSecondary,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        InkWell(
+                          onTap: () => c.setEq10Bands(
+                            enabled: s.eqEnabled,
+                            gains: bands,
+                            vocalCut: !s.vocalCut,
+                          ),
+                          borderRadius: BorderRadius.circular(999),
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 12,
+                              vertical: 6,
                             ),
-                          ],
+                            decoration: BoxDecoration(
+                              color: s.vocalCut
+                                  ? p.accent.withValues(alpha: 0.18)
+                                  : p.surfaceElevated,
+                              borderRadius: BorderRadius.circular(999),
+                              border: Border.all(
+                                color: s.vocalCut ? p.accent : p.border,
+                              ),
+                            ),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Icon(
+                                  Icons.volume_off_rounded,
+                                  size: 13,
+                                  color: s.vocalCut
+                                      ? p.accent
+                                      : p.textSecondary,
+                                ),
+                                const SizedBox(width: 6),
+                                Text(
+                                  'TÁCH GIỌNG CA SĨ',
+                                  style: TextStyle(
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.w700,
+                                    color: s.vocalCut
+                                        ? p.accent
+                                        : p.textSecondary,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
                         ),
-                      ),
-                      const SizedBox(width: 8),
-                      InkWell(
-                        onTap: () => c.setEq10Bands(
-                          enabled: s.eqEnabled,
-                          gains: bands,
-                          vocalCut: !s.vocalCut,
-                        ),
-                        borderRadius: BorderRadius.circular(999),
-                        child: Container(
+                        const SizedBox(width: 8),
+                        Container(
                           padding: const EdgeInsets.symmetric(
                             horizontal: 12,
                             vertical: 6,
                           ),
                           decoration: BoxDecoration(
-                            color: s.vocalCut
-                                ? p.accent.withValues(alpha: 0.18)
-                                : p.surfaceElevated,
+                            color: p.accent.withValues(alpha: 0.16),
                             borderRadius: BorderRadius.circular(999),
                             border: Border.all(
-                              color: s.vocalCut ? p.accent : p.border,
+                              color: p.accent.withValues(alpha: 0.45),
                             ),
                           ),
                           child: Row(
                             mainAxisSize: MainAxisSize.min,
                             children: [
                               Icon(
-                                Icons.volume_off_rounded,
+                                Icons.mic_rounded,
                                 size: 13,
-                                color: s.vocalCut ? p.accent : p.textSecondary,
+                                color: p.accent,
                               ),
-                              const SizedBox(width: 6),
+                              const SizedBox(width: 5),
                               Text(
-                                'TÁCH GIỌNG CA SĨ',
+                                'KARAOKE',
                                 style: TextStyle(
-                                  fontSize: 10.5,
-                                  fontWeight: FontWeight.w700,
-                                  color: s.vocalCut
-                                      ? p.accent
-                                      : p.textSecondary,
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w800,
+                                  color: p.accent,
                                 ),
                               ),
                             ],
                           ),
                         ),
-                      ),
-                      const SizedBox(width: 8),
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 12,
-                          vertical: 6,
-                        ),
-                        decoration: BoxDecoration(
-                          color: p.accent.withValues(alpha: 0.16),
-                          borderRadius: BorderRadius.circular(999),
-                          border: Border.all(
-                            color: p.accent.withValues(alpha: 0.45),
+                        const SizedBox(width: 8),
+                        IconButton(
+                          tooltip: 'Đóng Karaoke',
+                          onPressed: c.closeKaraokeOverlay,
+                          style: IconButton.styleFrom(
+                            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                            minimumSize: const Size(32, 32),
+                            padding: EdgeInsets.zero,
+                          ),
+                          icon: Icon(
+                            Icons.close_rounded,
+                            size: 19,
+                            color: p.textSecondary,
                           ),
                         ),
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Icon(Icons.mic_rounded, size: 13, color: p.accent),
-                            const SizedBox(width: 5),
-                            Text(
-                              'KARAOKE',
-                              style: TextStyle(
-                                fontSize: 10.5,
-                                fontWeight: FontWeight.w800,
-                                color: p.accent,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      IconButton(
-                        tooltip: 'Đóng Karaoke',
-                        onPressed: c.closeKaraokeOverlay,
-                        style: IconButton.styleFrom(
-                          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                          minimumSize: const Size(32, 32),
-                          padding: EdgeInsets.zero,
-                        ),
-                        icon: Icon(
-                          Icons.close_rounded,
-                          size: 19,
-                          color: p.textSecondary,
-                        ),
-                      ),
-                    ],
-                  ),
+                      ],
+                    ),
                   ),
                 ),
                 Expanded(
@@ -823,10 +813,7 @@ class _KaraokeOverlayState extends State<KaraokeOverlay> {
                       if (constraints.maxWidth >= 860) {
                         return Row(
                           children: [
-                            Expanded(
-                              flex: 5,
-                              child: _buildMediaPanel(c, p),
-                            ),
+                            Expanded(flex: 5, child: _buildMediaPanel(c, p)),
                             Expanded(
                               flex: 6,
                               child: Container(

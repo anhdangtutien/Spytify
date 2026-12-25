@@ -1,4 +1,5 @@
 import 'package:material_ui/material_ui.dart';
+import 'package:spytify_ferrum/l10n/tr.dart';
 import 'package:spytify_ferrum/app_version.dart';
 import 'package:spytify_ferrum/l10n/app_strings.dart';
 import 'package:spytify_ferrum/screens/home_screen.dart';
@@ -109,14 +110,17 @@ class SpyMobileShell extends StatelessWidget {
                           icon: const Icon(Icons.phonelink_rounded),
                         ),
                         IconButton(
-                          tooltip: 'Giao diện',
+                          tooltip: tr('Giao diện', 'Appearance'),
                           onPressed: () => showAppearanceDialog(context, c),
                           color: p.textPrimary,
                           iconSize: 22,
                           icon: const Icon(Icons.palette_outlined),
                         ),
                         IconButton(
-                          tooltip: 'Hồ sơ và cài đặt',
+                          tooltip: tr(
+                            'Hồ sơ và cài đặt',
+                            'Profile and settings',
+                          ),
                           onPressed: () => c.setSection(NavSection.settings),
                           icon: CircleAvatar(
                             radius: 16,
@@ -292,13 +296,15 @@ class _MobilePlayer extends StatelessWidget {
                 ),
               ),
               IconButton(
-                tooltip: 'Hàng đợi',
+                tooltip: tr('Hàng đợi', 'Queue'),
                 onPressed: () => showQueueModal(context, c),
                 color: p.textPrimary,
                 icon: const Icon(Icons.queue_music_rounded),
               ),
               IconButton.filled(
-                tooltip: snap.isPlaying ? 'Tạm dừng' : 'Phát',
+                tooltip: snap.isPlaying
+                    ? tr('Tạm dừng', 'Pause')
+                    : tr('Phát', 'Play'),
                 onPressed: c.togglePause,
                 style: IconButton.styleFrom(
                   backgroundColor: p.accent,
@@ -311,7 +317,7 @@ class _MobilePlayer extends StatelessWidget {
                 ),
               ),
               IconButton(
-                tooltip: 'Bài tiếp',
+                tooltip: tr('Bài tiếp', 'Next'),
                 onPressed: snap.queueLen > 1 ? c.nextTrack : null,
                 color: p.textPrimary,
                 icon: const Icon(Icons.skip_next_rounded),
@@ -340,6 +346,16 @@ class _MobileCatalogBody extends StatelessWidget {
       children: [
         Text('Spytify Artist', style: spyDisplayStyle(p, size: 30)),
         const SizedBox(height: 10),
+        if (tracks.isEmpty)
+          Text(
+            c.catalogLoading
+                ? tr('Đang tải kho nhạc...', 'Loading the catalog...')
+                : tr(
+                    'Chưa có bài nào từ nghệ sĩ Spytify.',
+                    'No songs from Spytify artists yet.',
+                  ),
+            style: TextStyle(fontSize: 14, color: p.textSecondary),
+          ),
         for (final (index, track) in tracks.indexed)
           SpyTrackRow(
             controller: c,

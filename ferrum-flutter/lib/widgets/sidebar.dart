@@ -1,4 +1,5 @@
 import 'package:material_ui/material_ui.dart';
+import 'package:spytify_ferrum/l10n/tr.dart';
 import 'package:spytify_ferrum/app_version.dart';
 import 'package:spytify_ferrum/l10n/app_strings.dart';
 import 'package:spytify_ferrum/state/ferrum_controller.dart';
@@ -87,7 +88,7 @@ class SpySidebar extends StatelessWidget {
               children: [
                 const SizedBox(height: 8),
                 IconButton(
-                  tooltip: 'Mở rộng menu',
+                  tooltip: tr('Mở rộng menu', 'Expand menu'),
                   onPressed: c.toggleSidebar,
                   iconSize: 44,
                   icon: SpyIcon('spytify_mark', size: 44, color: p.textPrimary),
@@ -188,7 +189,7 @@ class SpySidebar extends StatelessWidget {
                 ),
               ),
               IconButton(
-                tooltip: 'Thu gọn menu',
+                tooltip: tr('Thu gọn menu', 'Collapse menu'),
                 onPressed: c.toggleSidebar,
                 iconSize: 20,
                 color: p.textSecondary,
@@ -236,7 +237,7 @@ class SpySidebar extends StatelessWidget {
                         ),
                       ),
                       IconButton(
-                        tooltip: 'Chọn thư mục',
+                        tooltip: tr('Chọn thư mục', 'Choose folder'),
                         onPressed: onPickFolder,
                         iconSize: 18,
                         color: p.textSecondary,

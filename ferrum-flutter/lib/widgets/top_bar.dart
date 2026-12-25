@@ -5,6 +5,7 @@ import 'dart:io';
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:spytify_ferrum/l10n/tr.dart';
 import 'package:spytify_ferrum/l10n/app_strings.dart';
 import 'package:spytify_ferrum/platform/win32_bridge.dart';
 import 'package:spytify_ferrum/state/ferrum_controller.dart';
@@ -281,7 +282,7 @@ class _SpyTopBarState extends State<SpyTopBar> {
                   child: Row(
                     children: [
                       Text(
-                        isTyping ? 'GỢI Ý TỪ KHÓA BÀI HÁT' : 'LỊCH SỬ TÌM KIẾM',
+                        isTyping ? tr('GỢI Ý TỪ KHÓA BÀI HÁT', 'SUGGESTIONS') : tr('LỊCH SỬ TÌM KIẾM', 'SEARCH HISTORY'),
                         style: TextStyle(
                           fontSize: 10,
                           fontWeight: FontWeight.w800,
@@ -303,7 +304,7 @@ class _SpyTopBarState extends State<SpyTopBar> {
                               vertical: 2,
                             ),
                             child: Text(
-                              'Xóa tất cả',
+                              tr('Xóa tất cả', 'Clear all'),
                               style: TextStyle(
                                 fontSize: 10.5,
                                 fontWeight: FontWeight.w600,
@@ -319,7 +320,7 @@ class _SpyTopBarState extends State<SpyTopBar> {
                   Padding(
                     padding: const EdgeInsets.fromLTRB(14, 6, 14, 12),
                     child: Text(
-                      'Nhấn Enter để tìm "$query"',
+                      tr('Nhấn Enter để tìm "$query"', 'Press Enter to search "$query"'),
                       style: TextStyle(fontSize: 12, color: p.textSecondary),
                     ),
                   )
@@ -573,7 +574,7 @@ class _SpyTopBarState extends State<SpyTopBar> {
                 ),
                 _TopCircleButton(
                   palette: p,
-                  tooltip: 'Quay lại',
+                  tooltip: tr('Quay lại', 'Back'),
                   icon: 'chevron-left',
                   size: 36,
                   iconSize: 18,
@@ -582,7 +583,7 @@ class _SpyTopBarState extends State<SpyTopBar> {
                 ),
                 _TopCircleButton(
                   palette: p,
-                  tooltip: 'Tiến lên',
+                  tooltip: tr('Tiến lên', 'Forward'),
                   icon: 'chevron-right',
                   size: 36,
                   iconSize: 18,
@@ -647,7 +648,7 @@ class _SpyTopBarState extends State<SpyTopBar> {
                     glowBlur: 12,
                     circle: true,
                     child: Tooltip(
-                      message: 'Chọn ngôn ngữ',
+                      message: tr('Chọn ngôn ngữ', 'Language'),
                       child: InkWell(
                         customBorder: const CircleBorder(),
                         onTap: () async {
@@ -767,14 +768,14 @@ class _SpyTopBarState extends State<SpyTopBar> {
               capsule([
                 _WindowControlButton(
                   palette: p,
-                  tooltip: 'Thu nhỏ xuống khay (chạy nền)',
+                  tooltip: tr('Thu nhỏ xuống khay (chạy nền)', 'Minimize to tray'),
                   icon: 'minus',
                   iconSize: 14,
                   onTap: Win32Bridge.hideToTray,
                 ),
                 _WindowControlButton(
                   palette: p,
-                  tooltip: _maximized ? 'Khôi phục cửa sổ' : 'Phóng to',
+                  tooltip: _maximized ? tr('Khôi phục cửa sổ', 'Restore window') : tr('Phóng to', 'Maximize'),
                   icon: _maximized ? 'copy' : 'square',
                   iconSize: _maximized ? 12 : 12,
                   rotation: _maximized ? 3.14159 : 0,
@@ -782,7 +783,7 @@ class _SpyTopBarState extends State<SpyTopBar> {
                 ),
                 _WindowControlButton(
                   palette: p,
-                  tooltip: c.minimizeToTray ? 'Thu xuống nền' : 'Đóng ứng dụng',
+                  tooltip: c.minimizeToTray ? tr('Thu xuống nền', 'Hide to tray') : tr('Đóng ứng dụng', 'Close app'),
                   icon: 'close',
                   iconSize: 16,
                   danger: true,
@@ -849,6 +850,7 @@ class _SpyTopBarState extends State<SpyTopBar> {
               fit: BoxFit.cover,
               filterQuality: FilterQuality.high,
               errorBuilder: (_, _, _) => fallback,
+              cacheWidth: 128,
             ),
           );
         }
@@ -863,6 +865,7 @@ class _SpyTopBarState extends State<SpyTopBar> {
             fit: BoxFit.cover,
             filterQuality: FilterQuality.high,
             errorBuilder: (_, _, _) => fallback,
+            cacheWidth: 128,
           ),
         );
       }
@@ -876,6 +879,7 @@ class _SpyTopBarState extends State<SpyTopBar> {
             fit: BoxFit.cover,
             filterQuality: FilterQuality.high,
             errorBuilder: (_, _, _) => fallback,
+            cacheWidth: 128,
           ),
         );
       }
@@ -956,7 +960,7 @@ class _SpyTopBarState extends State<SpyTopBar> {
                         ),
                       )
                     : IconButton(
-                        tooltip: 'Xóa ô tìm kiếm',
+                        tooltip: tr('Xóa ô tìm kiếm', 'Clear search'),
                         onPressed: _clearSearch,
                         padding: EdgeInsets.zero,
                         icon: SpyIcon('x', size: 16, color: p.textSecondary),

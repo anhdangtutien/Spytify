@@ -56,6 +56,7 @@ Widget buildProfileMediaImage(
       fit: BoxFit.cover,
       filterQuality: FilterQuality.high,
       errorBuilder: (_, _, _) => fallback,
+      cacheWidth: 1024,
     );
   }
   if (_isNetworkUrl(clean)) {
@@ -66,6 +67,7 @@ Widget buildProfileMediaImage(
       fit: BoxFit.cover,
       filterQuality: FilterQuality.high,
       errorBuilder: (_, _, _) => fallback,
+      cacheWidth: 1024,
     );
   }
   return Image.file(
@@ -75,6 +77,7 @@ Widget buildProfileMediaImage(
     fit: BoxFit.cover,
     filterQuality: FilterQuality.high,
     errorBuilder: (_, _, _) => fallback,
+    cacheWidth: 1024,
   );
 }
 

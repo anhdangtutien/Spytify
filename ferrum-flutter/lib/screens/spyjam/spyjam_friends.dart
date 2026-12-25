@@ -1148,6 +1148,7 @@ class _DmConversationState extends State<_DmConversation> {
                             image,
                             fit: BoxFit.cover,
                             errorBuilder: (_, _, _) => const SizedBox.shrink(),
+                            cacheWidth: 800,
                           ),
                         ),
                       ),

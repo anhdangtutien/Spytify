@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart';
+import 'package:spytify_ferrum/l10n/tr.dart';
 import 'package:spytify_ferrum/services/artist_avatar_service.dart';
 import 'package:spytify_ferrum/services/realtime_presence_service.dart';
 import 'package:spytify_ferrum/src/rust/models.dart';
@@ -69,29 +70,29 @@ const List<(String, String)> _kTrendFallback = [
   ('Taste', 'Sabrina Carpenter'),
 ];
 
-const List<String> _kDailyMixTitles = [
-  'Giai điệu hôm nay',
-  'Khám phá trong ngày',
-  'Chill & Thư giãn',
-  'Bùng nổ năng lượng',
-  'Tuyển chọn Á - Âu',
-  'Nghe lại yêu thích',
-  'Lái xe đêm',
+List<String> get _dailyMixTitles => [
+  tr('Giai điệu hôm nay', 'Tunes for today'),
+  tr('Khám phá trong ngày', 'Daily discovery'),
+  tr('Chill & Thư giãn', 'Chill & relax'),
+  tr('Bùng nổ năng lượng', 'Energy boost'),
+  tr('Tuyển chọn Á - Âu', 'East meets West'),
+  tr('Nghe lại yêu thích', 'Favorites again'),
+  tr('Lái xe đêm', 'Night drive'),
 ];
 
 String _moodLabel(String mood) {
   return switch (mood) {
     'US-UK' => 'Billboard US/UK Hot 100',
     'UK Top 40' => 'UK Top 40',
-    'V-Pop' => 'V-Pop Thịnh Hành',
+    'V-Pop' => tr('V-Pop Thịnh Hành', 'V-Pop Trending'),
     'K-Pop' => 'K-Pop Viral & Hits',
     'J-Pop' => 'J-Pop & Anime',
-    'Pop Hits' => 'Pop Toàn Cầu',
+    'Pop Hits' => tr('Pop Toàn Cầu', 'Global Pop'),
     'Rap / Hip-Hop' => 'Hip-Hop & Rap',
     'R&B / Soul' => 'R&B & Soul',
     'EDM' => 'EDM & Dance',
     'Rock / Indie' => 'Rock & Alternative',
-    'Ballad' => 'Ballad Việt',
+    'Ballad' => tr('Ballad Việt', 'Vietnamese Ballads'),
     'Latin' => 'Latin & Reggaeton',
     'Acoustic' => 'Acoustic & Indie',
     'Lo-fi Chill' => 'Lo-Fi & Chill',
@@ -258,7 +259,10 @@ class _HomeScreenState extends State<HomeScreen> {
       badgeLabel: guests.isEmpty ? 'ALBUM MIX' : 'SPY MIX',
       title: '${artist.name} Mix',
       subtitle: guests.isEmpty
-          ? 'Những bài của ${artist.name} bạn nghe nhiều nhất'
+          ? tr(
+              'Những bài của ${artist.name} bạn nghe nhiều nhất',
+              'Your most played songs by ${artist.name}',
+            )
           : [artist, ...guests].map((a) => a.name).join(', '),
       artistName: artist.name,
       accent: c.palette.accent,
@@ -314,7 +318,7 @@ class _HomeScreenState extends State<HomeScreen> {
     };
     return _DailyMix(
       number: index + 1,
-      title: _kDailyMixTitles[index],
+      title: _dailyMixTitles[index],
       artists: artists.isEmpty ? const ['Spytify'] : artists.take(3).toList(),
       tracks: tracks,
       coverUrl: tracks
@@ -409,7 +413,9 @@ class _HomeScreenState extends State<HomeScreen> {
     final mixes = hasHistory ? _buildDailyMixes() : const <_DailyMix>[];
     final first = _Section(
       palette: p,
-      title: hasHistory ? 'Hồ sơ nhạc hôm nay' : 'Đang thịnh hành',
+      title: hasHistory
+          ? tr('Hồ sơ nhạc hôm nay', "Today's music file")
+          : tr('Đang thịnh hành', 'Trending now'),
       compact: compact,
       trailing: hasHistory ? null : _buildMoodPicker(),
       child: _buildShelf([
@@ -470,7 +476,7 @@ class _HomeScreenState extends State<HomeScreen> {
               gap,
               _Section(
                 palette: p,
-                title: 'Nghệ sĩ nghe nhiều',
+                title: tr('Nghệ sĩ nghe nhiều', 'Top artists'),
                 compact: compact,
                 child: _buildShelf([
                   for (final artist in artists)
@@ -479,7 +485,10 @@ class _HomeScreenState extends State<HomeScreen> {
                       size: cardSize,
                       round: true,
                       title: artist.name,
-                      subtitle: '${artist.plays} lượt nghe',
+                      subtitle: tr(
+                        '${artist.plays} lượt nghe',
+                        '${artist.plays} plays',
+                      ),
                       url: artist.artUrl,
                       artLabel: artist.name,
                       onTap: () => _openArtistMix(artist),
@@ -491,7 +500,7 @@ class _HomeScreenState extends State<HomeScreen> {
                 gap,
                 _Section(
                   palette: p,
-                  title: 'Mix nhiều nghệ sĩ',
+                  title: tr('Mix nhiều nghệ sĩ', 'Mixes from several artists'),
                   compact: compact,
                   child: _buildShelf([
                     for (var i = 0; i < artists.length; i++)
@@ -502,7 +511,7 @@ class _HomeScreenState extends State<HomeScreen> {
               gap,
               _Section(
                 palette: p,
-                title: 'Đang thịnh hành',
+                title: tr('Đang thịnh hành', 'Trending now'),
                 compact: compact,
                 trailing: _buildMoodPicker(),
                 child: _buildShelf(_trendingCards(cardSize), cardSize),
@@ -559,7 +568,7 @@ class _Hero extends StatelessWidget {
     final displayName = c.authSession.displayName.trim();
     final name = c.authSession.authenticated && displayName.isNotEmpty
         ? displayName
-        : 'bạn';
+        : tr('bạn', 'you');
     // Tên càng dài chữ càng nhỏ để không đè lên logo.
     final scale = name.length <= 9 ? 1.0 : (name.length <= 16 ? 0.72 : 0.54);
     final titleStyle = spyDisplayStyle(
@@ -574,8 +583,8 @@ class _Hero extends StatelessWidget {
       height: 56,
       busy: c.smartDjLoading && !snap.hasTrack,
       label: snap.isPlaying
-          ? 'Tạm dừng'
-          : (snap.hasTrack ? 'Phát tiếp' : 'Phát'),
+          ? tr('Tạm dừng', 'Pause')
+          : (snap.hasTrack ? tr('Phát tiếp', 'Resume') : tr('Phát', 'Play')),
       icon: snap.isPlaying ? Icons.pause_rounded : Icons.play_arrow_rounded,
       onTap: snap.hasTrack ? c.togglePause : () => onMood(c.selectedMood),
     );
@@ -593,7 +602,7 @@ class _Hero extends StatelessWidget {
         Builder(
           builder: (anchor) => SpyChoicePill(
             palette: p,
-            label: isQuick ? 'Thêm' : c.selectedMood,
+            label: isQuick ? tr('Thêm', 'More') : c.selectedMood,
             selected: !isQuick,
             trailing: Icons.expand_more_rounded,
             onTap: () => onMoreMoods(anchor),
@@ -603,7 +612,7 @@ class _Hero extends StatelessWidget {
     );
     final copy = [
       Text(
-        'Tần số\ncủa $name',
+        tr('Tần số\ncủa $name', 'Tuned for\n$name'),
         maxLines: 2,
         overflow: TextOverflow.ellipsis,
         style: titleStyle,
@@ -611,8 +620,14 @@ class _Hero extends StatelessWidget {
       const SizedBox(height: 8),
       Text(
         hasHistory
-            ? 'Sóng riêng, dò theo gu nghe của bạn.'
-            : 'Nghe bài đầu tiên, Spytify sẽ dò ra gu của bạn.',
+            ? tr(
+                'Sóng riêng, dò theo gu nghe của bạn.',
+                'A private wave, tuned to what you play.',
+              )
+            : tr(
+                'Nghe bài đầu tiên, Spytify sẽ dò ra gu của bạn.',
+                'Play your first song and Spytify will find your taste.',
+              ),
         style: TextStyle(fontSize: compact ? 16 : 18, color: p.textPrimary),
       ),
       SizedBox(height: compact ? 16 : 24),
@@ -833,7 +848,7 @@ class _CoverCardState extends State<_CoverCard> {
                 right: 10,
                 top: w.size - 54,
                 child: IconButton.filled(
-                  tooltip: 'Phát ${w.title}',
+                  tooltip: tr('Phát ${w.title}', 'Play ${w.title}'),
                   onPressed: w.onPlay,
                   style: IconButton.styleFrom(
                     backgroundColor: p.accent,
@@ -909,7 +924,7 @@ class _FriendsCard extends StatelessWidget {
               Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 10),
                 child: Text(
-                  'Bạn bè đang nghe',
+                  tr('Bạn bè đang nghe', 'Friends listening'),
                   style: spyDisplayStyle(p, size: 26),
                 ),
               ),
@@ -922,8 +937,14 @@ class _FriendsCard extends StatelessWidget {
                     children: [
                       Text(
                         signedIn
-                            ? 'Chưa có ai mở nhạc. Khi bạn bè nghe bài nào, bài đó hiện ở đây.'
-                            : 'Đăng nhập để thấy bạn bè đang nghe bài gì.',
+                            ? tr(
+                                'Chưa có ai mở nhạc. Khi bạn bè nghe bài nào, bài đó hiện ở đây.',
+                                'Nobody is playing music yet. Songs your friends play show up here.',
+                              )
+                            : tr(
+                                'Đăng nhập để thấy bạn bè đang nghe bài gì.',
+                                'Sign in to see what your friends are playing.',
+                              ),
                         style: TextStyle(
                           fontSize: 15,
                           height: 1.45,
@@ -933,7 +954,9 @@ class _FriendsCard extends StatelessWidget {
                       const SizedBox(height: 14),
                       SpyPillButton(
                         palette: p,
-                        label: signedIn ? 'Mở Spy Jam' : 'Đăng nhập',
+                        label: signedIn
+                            ? tr('Mở Spy Jam', 'Open Spy Jam')
+                            : tr('Đăng nhập', 'Sign in'),
                         onTap: signedIn
                             ? () => c.setSection(NavSection.spyjam)
                             : () => showAuthModal(context, c),
@@ -956,7 +979,7 @@ class _FriendsCard extends StatelessWidget {
         ? friend.username
         : friend.displayName.trim();
     return Tooltip(
-      message: 'Tìm bài $listening',
+      message: tr('Tìm bài $listening', 'Find $listening'),
       child: InkWell(
         onTap: () => onFind(listening),
         borderRadius: BorderRadius.circular(20),

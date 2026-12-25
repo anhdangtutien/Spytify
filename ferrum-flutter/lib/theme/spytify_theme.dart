@@ -277,31 +277,6 @@ class SpyPalette {
   }
 }
 
-class SpyHairlineDivider extends StatelessWidget {
-  const SpyHairlineDivider({super.key, required this.palette});
-
-  final SpyPalette palette;
-
-  @override
-  Widget build(BuildContext context) {
-    final color = palette.isLight
-        ? const Color(0x18000000)
-        : (palette.isChristmas
-              ? const Color(0x1AA7F3D0)
-              : const Color(0x1CFFFFFF));
-    return Container(
-      height: 1,
-      margin: const EdgeInsets.symmetric(horizontal: 16),
-      decoration: BoxDecoration(
-        gradient: LinearGradient(
-          colors: [Colors.transparent, color, color, Colors.transparent],
-          stops: const [0.0, 0.1, 0.9, 1.0],
-        ),
-      ),
-    );
-  }
-}
-
 const String kSpyTextFont = 'Be Vietnam Pro';
 const String kSpyDisplayFont = 'Phudu';
 
@@ -360,7 +335,6 @@ ThemeData buildSpytifyThemeData(SpyPalette p) {
     fontFamily: kSpyTextFont,
     fontFamilyFallback: const [
       'Plus Jakarta Sans',
-      'Montserrat',
       'Segoe UI Emoji',
       'Segoe UI Symbol',
       'Segoe UI',

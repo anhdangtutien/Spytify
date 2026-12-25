@@ -161,8 +161,9 @@ class _MiniTheatreOverlayState extends State<MiniTheatreOverlay> {
 
   Future<void> _maybeLoadActiveMedia() async {
     final vid = _currentYouTubeVideoId();
-    final localVideo =
-        vid == null ? widget.controller.currentLocalVideoPath() : null;
+    final localVideo = vid == null
+        ? widget.controller.currentLocalVideoPath()
+        : null;
     final isLive = vid != null && widget.controller.isLiveStream;
     final nextKey = vid != null
         ? 'yt:$vid'
@@ -396,12 +397,7 @@ class _MiniTheatreOverlayState extends State<MiniTheatreOverlay> {
         bottom: 0,
         width: 1,
         height: 1,
-        child: IgnorePointer(
-          child: Opacity(
-            opacity: 0.0,
-            child: Webview(wv),
-          ),
-        ),
+        child: IgnorePointer(child: Opacity(opacity: 0.0, child: Webview(wv))),
       );
     }
 
@@ -596,36 +592,38 @@ class _TheatreCardContentState extends State<_TheatreCardContent> {
               ),
             ),
           if (widget.loadingIframe)
-          Positioned(
-            right: 10,
-            bottom: 10,
-            child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
-              decoration: BoxDecoration(
-                color: Colors.black.withValues(alpha: 0.72),
-                borderRadius: BorderRadius.circular(999),
-                border: Border.all(color: Colors.white.withValues(alpha: 0.16)),
-              ),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  SizedBox(
-                    width: 11,
-                    height: 11,
-                    child: CircularProgressIndicator(
-                      strokeWidth: 1.8,
-                      color: p.accent,
+            Positioned(
+              right: 10,
+              bottom: 10,
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
+                decoration: BoxDecoration(
+                  color: Colors.black.withValues(alpha: 0.72),
+                  borderRadius: BorderRadius.circular(999),
+                  border: Border.all(
+                    color: Colors.white.withValues(alpha: 0.16),
+                  ),
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    SizedBox(
+                      width: 11,
+                      height: 11,
+                      child: CircularProgressIndicator(
+                        strokeWidth: 1.8,
+                        color: p.accent,
+                      ),
                     ),
-                  ),
-                  const SizedBox(width: 6),
-                  const Text(
-                    'Đang tải YouTube...',
-                    style: TextStyle(fontSize: 10, color: Colors.white70),
-                  ),
-                ],
+                    const SizedBox(width: 6),
+                    const Text(
+                      'Đang tải YouTube...',
+                      style: TextStyle(fontSize: 12, color: Colors.white70),
+                    ),
+                  ],
+                ),
               ),
             ),
-          ),
         ],
       ),
     );
@@ -671,26 +669,14 @@ class _TheatreCardContentState extends State<_TheatreCardContent> {
                 'Nút phóng to (⤢)',
                 'Đổi 3 chế độ: Nhỏ → Trung bình → Toàn màn hình',
               ),
-              _helpRow(
-                p,
-                'Đúp chuột nửa trái / phím ←',
-                'Lùi nhanh 5 giây',
-              ),
+              _helpRow(p, 'Đúp chuột nửa trái / phím ←', 'Lùi nhanh 5 giây'),
               _helpRow(
                 p,
                 'Đúp chuột nửa phải / phím →',
                 'Tua tới nhanh 5 giây',
               ),
-              _helpRow(
-                p,
-                'Phím Space',
-                'Phát / Tạm dừng bài hát',
-              ),
-              _helpRow(
-                p,
-                'Phím Esc',
-                'Đóng cửa sổ Mini Theatre',
-              ),
+              _helpRow(p, 'Phím Space', 'Phát / Tạm dừng bài hát'),
+              _helpRow(p, 'Phím Esc', 'Đóng cửa sổ Mini Theatre'),
               const SizedBox(height: 10),
               Container(
                 width: double.infinity,
@@ -705,7 +691,7 @@ class _TheatreCardContentState extends State<_TheatreCardContent> {
                 ),
                 child: Text(
                   'Trạng thái: ${widget.videoStatus}',
-                  style: TextStyle(fontSize: 11.5, color: p.textSecondary),
+                  style: TextStyle(fontSize: 13, color: p.textSecondary),
                 ),
               ),
             ],
@@ -736,7 +722,7 @@ class _TheatreCardContentState extends State<_TheatreCardContent> {
             child: Text(
               keyLabel,
               style: TextStyle(
-                fontSize: 12,
+                fontSize: 13,
                 fontWeight: FontWeight.w700,
                 color: p.textPrimary,
               ),
@@ -745,7 +731,7 @@ class _TheatreCardContentState extends State<_TheatreCardContent> {
           Expanded(
             child: Text(
               desc,
-              style: TextStyle(fontSize: 12, color: p.textSecondary),
+              style: TextStyle(fontSize: 13, color: p.textSecondary),
             ),
           ),
         ],
@@ -766,7 +752,7 @@ class _TheatreCardContentState extends State<_TheatreCardContent> {
       color: Colors.transparent,
       child: Container(
         decoration: BoxDecoration(
-          color: p.isLight ? p.surface : const Color(0xFF0A0A0D),
+          color: p.surfaceElevated,
           borderRadius: isFullscreen
               ? BorderRadius.zero
               : BorderRadius.circular(14),
@@ -796,14 +782,12 @@ class _TheatreCardContentState extends State<_TheatreCardContent> {
                 onPanUpdate: isFullscreen
                     ? null
                     : (d) => widget.onHeaderDrag(d.delta),
-                onPanEnd: isFullscreen
-                    ? null
-                    : (_) => widget.onHeaderDragEnd(),
+                onPanEnd: isFullscreen ? null : (_) => widget.onHeaderDragEnd(),
                 child: Container(
-                  height: 36,
+                  height: 40,
                   padding: const EdgeInsets.fromLTRB(8, 0, 6, 0),
                   decoration: BoxDecoration(
-                    color: p.isLight ? p.chrome : const Color(0xFF0D0D11),
+                    color: p.surfaceElevated,
                     border: Border(bottom: BorderSide(color: p.border)),
                   ),
                   child: Row(
@@ -842,7 +826,7 @@ class _TheatreCardContentState extends State<_TheatreCardContent> {
                                 child: Text(
                                   widget.sourceLabel,
                                   style: TextStyle(
-                                    fontSize: 9,
+                                    fontSize: 12,
                                     fontWeight: FontWeight.w800,
                                     letterSpacing: 0.4,
                                     color: badgeColor,
@@ -857,7 +841,7 @@ class _TheatreCardContentState extends State<_TheatreCardContent> {
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
                                 style: TextStyle(
-                                  fontSize: 11.5,
+                                  fontSize: 13,
                                   fontWeight: FontWeight.w700,
                                   color: p.textPrimary,
                                 ),
@@ -866,78 +850,80 @@ class _TheatreCardContentState extends State<_TheatreCardContent> {
                           ],
                         ),
                       ),
-                  if (widget.sourceRaw.toLowerCase() == 'youtube')
-                    IconButton(
-                      tooltip: widget.captionsEnabled
-                          ? 'Tắt phụ đề (CC)'
-                          : 'Bật phụ đề (CC)',
-                      onPressed: widget.onToggleCaptions,
-                      iconSize: 15,
-                      style: IconButton.styleFrom(
-                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                        minimumSize: const Size(24, 24),
-                        padding: EdgeInsets.zero,
+                      if (widget.sourceRaw.toLowerCase() == 'youtube')
+                        IconButton(
+                          tooltip: widget.captionsEnabled
+                              ? 'Tắt phụ đề (CC)'
+                              : 'Bật phụ đề (CC)',
+                          onPressed: widget.onToggleCaptions,
+                          iconSize: 18,
+                          style: IconButton.styleFrom(
+                            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                            minimumSize: const Size(32, 32),
+                            padding: EdgeInsets.zero,
+                          ),
+                          color: widget.captionsEnabled
+                              ? p.accent
+                              : p.textMuted,
+                          icon: Icon(
+                            widget.captionsEnabled
+                                ? Icons.closed_caption_rounded
+                                : Icons.closed_caption_off_rounded,
+                          ),
+                        ),
+                      IconButton(
+                        tooltip: 'Hướng dẫn sử dụng',
+                        onPressed: () => _showHelpDialog(context, p),
+                        iconSize: 18,
+                        style: IconButton.styleFrom(
+                          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                          minimumSize: const Size(32, 32),
+                          padding: EdgeInsets.zero,
+                        ),
+                        color: p.textMuted,
+                        icon: const Icon(Icons.help_outline_rounded),
                       ),
-                      color: widget.captionsEnabled ? p.accent : p.textMuted,
-                      icon: Icon(
-                        widget.captionsEnabled
-                            ? Icons.closed_caption_rounded
-                            : Icons.closed_caption_off_rounded,
+                      if (!isFullscreen)
+                        IconButton(
+                          tooltip: 'Đổi góc hiển thị',
+                          onPressed: widget.onCycleCorner,
+                          iconSize: 18,
+                          style: IconButton.styleFrom(
+                            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                            minimumSize: const Size(32, 32),
+                            padding: EdgeInsets.zero,
+                          ),
+                          color: p.textSecondary,
+                          icon: const Icon(Icons.grid_view_rounded),
+                        ),
+                      IconButton(
+                        tooltip: 'Phóng to / Thu nhỏ (3 chế độ)',
+                        onPressed: c.cycleMiniTheatreSize,
+                        iconSize: 18,
+                        style: IconButton.styleFrom(
+                          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                          minimumSize: const Size(32, 32),
+                          padding: EdgeInsets.zero,
+                        ),
+                        color: p.textSecondary,
+                        icon: Icon(
+                          isFullscreen
+                              ? Icons.close_fullscreen_rounded
+                              : Icons.open_in_full_rounded,
+                        ),
                       ),
-                    ),
-                  IconButton(
-                    tooltip: 'Hướng dẫn sử dụng',
-                    onPressed: () => _showHelpDialog(context, p),
-                    iconSize: 14,
-                    style: IconButton.styleFrom(
-                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                      minimumSize: const Size(24, 24),
-                      padding: EdgeInsets.zero,
-                    ),
-                    color: p.textMuted,
-                    icon: const Icon(Icons.help_outline_rounded),
-                  ),
-                  if (!isFullscreen)
-                    IconButton(
-                      tooltip: 'Đổi góc hiển thị',
-                      onPressed: widget.onCycleCorner,
-                      iconSize: 14,
-                      style: IconButton.styleFrom(
-                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                        minimumSize: const Size(24, 24),
-                        padding: EdgeInsets.zero,
+                      IconButton(
+                        tooltip: 'Đóng',
+                        onPressed: c.closeMiniTheatre,
+                        iconSize: 18,
+                        style: IconButton.styleFrom(
+                          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                          minimumSize: const Size(32, 32),
+                          padding: EdgeInsets.zero,
+                        ),
+                        color: p.textMuted,
+                        icon: const Icon(Icons.close_rounded),
                       ),
-                      color: p.textSecondary,
-                      icon: const Icon(Icons.grid_view_rounded),
-                    ),
-                  IconButton(
-                    tooltip: 'Phóng to / Thu nhỏ (3 chế độ)',
-                    onPressed: c.cycleMiniTheatreSize,
-                    iconSize: 14,
-                    style: IconButton.styleFrom(
-                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                      minimumSize: const Size(24, 24),
-                      padding: EdgeInsets.zero,
-                    ),
-                    color: p.textSecondary,
-                    icon: Icon(
-                      isFullscreen
-                          ? Icons.close_fullscreen_rounded
-                          : Icons.open_in_full_rounded,
-                    ),
-                  ),
-                  IconButton(
-                    tooltip: 'Đóng',
-                    onPressed: c.closeMiniTheatre,
-                    iconSize: 15,
-                    style: IconButton.styleFrom(
-                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                      minimumSize: const Size(24, 24),
-                      padding: EdgeInsets.zero,
-                    ),
-                    color: p.textMuted,
-                    icon: const Icon(Icons.close_rounded),
-                  ),
                     ],
                   ),
                 ),
@@ -947,11 +933,7 @@ class _TheatreCardContentState extends State<_TheatreCardContent> {
               child: isFullscreen
                   ? Container(
                       color: Colors.black,
-                      child: _buildMediaCanvas(
-                        p,
-                        s,
-                        fallbackIconSize: 56,
-                      ),
+                      child: _buildMediaCanvas(p, s, fallbackIconSize: 56),
                     )
                   : MouseRegion(
                       onEnter: (_) => setState(() => _hovering = true),

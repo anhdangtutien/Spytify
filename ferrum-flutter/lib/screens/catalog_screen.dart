@@ -147,7 +147,7 @@ class _CatalogScreenState extends State<CatalogScreen> {
       context: context,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setDlg) => AlertDialog(
-          backgroundColor: p.isLight ? Colors.white : const Color(0xFF101118),
+          backgroundColor: p.dialogSurface,
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(16),
             side: BorderSide(color: p.borderStrong),
@@ -167,7 +167,7 @@ class _CatalogScreenState extends State<CatalogScreen> {
               children: [
                 TextField(
                   controller: emailCtrl,
-                  style: TextStyle(fontSize: 12.5, color: p.textPrimary),
+                  style: TextStyle(fontSize: 13, color: p.textPrimary),
                   decoration: InputDecoration(
                     labelText: 'Email liên hệ',
                     isDense: true,
@@ -181,7 +181,7 @@ class _CatalogScreenState extends State<CatalogScreen> {
                 const SizedBox(height: 10),
                 TextField(
                   controller: titleCtrl,
-                  style: TextStyle(fontSize: 12.5, color: p.textPrimary),
+                  style: TextStyle(fontSize: 13, color: p.textPrimary),
                   decoration: InputDecoration(
                     labelText: 'Tiêu đề',
                     isDense: true,
@@ -197,7 +197,7 @@ class _CatalogScreenState extends State<CatalogScreen> {
                   controller: descCtrl,
                   minLines: 3,
                   maxLines: 5,
-                  style: TextStyle(fontSize: 12.5, color: p.textPrimary),
+                  style: TextStyle(fontSize: 13, color: p.textPrimary),
                   decoration: InputDecoration(
                     labelText: 'Nội dung cần hỗ trợ',
                     hintText: 'Mô tả vấn đề hoặc yêu cầu xét duyệt Artist...',
@@ -262,7 +262,7 @@ class _CatalogScreenState extends State<CatalogScreen> {
   void _notice(String message) {
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
-        content: Text(message, style: const TextStyle(fontSize: 12)),
+        content: Text(message, style: const TextStyle(fontSize: 13)),
         duration: const Duration(seconds: 2),
       ),
     );
@@ -301,7 +301,7 @@ class _CatalogScreenState extends State<CatalogScreen> {
       child: Text(
         label,
         style: TextStyle(
-          fontSize: 11.5,
+          fontSize: 13,
           fontWeight: FontWeight.w600,
           color: p.textSecondary,
         ),
@@ -314,9 +314,7 @@ class _CatalogScreenState extends State<CatalogScreen> {
     return Container(
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
-        color: p.isGlass
-            ? p.surface.withValues(alpha: 0.5)
-            : (p.isLight ? p.surface : const Color(0xCC0B0B12)),
+        color: p.isGlass ? p.surface.withValues(alpha: 0.5) : p.surface,
         borderRadius: BorderRadius.circular(16),
         border: Border.all(color: p.border),
       ),
@@ -373,7 +371,7 @@ class _CatalogScreenState extends State<CatalogScreen> {
                       child: TextField(
                         controller: _artistNameCtrl,
                         onChanged: (_) => setState(() {}),
-                        style: TextStyle(fontSize: 12, color: p.textPrimary),
+                        style: TextStyle(fontSize: 13, color: p.textPrimary),
                         decoration: InputDecoration(
                           filled: true,
                           fillColor: p.surface,
@@ -427,13 +425,13 @@ class _CatalogScreenState extends State<CatalogScreen> {
                             child: TextField(
                               controller: _artistAvatarCtrl,
                               style: TextStyle(
-                                fontSize: 12,
+                                fontSize: 13,
                                 color: p.textPrimary,
                               ),
                               decoration: InputDecoration(
                                 hintText: 'https://...',
                                 hintStyle: TextStyle(
-                                  fontSize: 12,
+                                  fontSize: 13,
                                   color: p.textMuted,
                                 ),
                                 filled: true,
@@ -481,7 +479,7 @@ class _CatalogScreenState extends State<CatalogScreen> {
                       ),
                       label: const Text(
                         'Chọn ảnh từ máy',
-                        style: TextStyle(fontSize: 10.5),
+                        style: TextStyle(fontSize: 12),
                       ),
                     ),
                   ],
@@ -495,7 +493,7 @@ class _CatalogScreenState extends State<CatalogScreen> {
             controller: _artistBioCtrl,
             maxLines: 3,
             minLines: 2,
-            style: TextStyle(fontSize: 12, color: p.textPrimary),
+            style: TextStyle(fontSize: 13, color: p.textPrimary),
             decoration: InputDecoration(
               filled: true,
               fillColor: p.surface,
@@ -531,7 +529,7 @@ class _CatalogScreenState extends State<CatalogScreen> {
                     vertical: 9,
                   ),
                 ),
-                child: const Text('Hủy', style: TextStyle(fontSize: 11.5)),
+                child: const Text('Hủy', style: TextStyle(fontSize: 13)),
               ),
               const SizedBox(width: 8),
               FilledButton.icon(
@@ -572,7 +570,7 @@ class _CatalogScreenState extends State<CatalogScreen> {
                 icon: Icon(Icons.send_rounded, size: 13, color: p.onAccent),
                 label: const Text(
                   'Gửi hồ sơ',
-                  style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700),
+                  style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700),
                 ),
               ),
             ],
@@ -651,9 +649,7 @@ class _CatalogScreenState extends State<CatalogScreen> {
         Container(
           padding: const EdgeInsets.all(20),
           decoration: BoxDecoration(
-            color: p.isGlass
-                ? p.surface.withValues(alpha: 0.55)
-                : (p.isLight ? p.surface : const Color(0xCC0B0B12)),
+            color: p.isGlass ? p.surface.withValues(alpha: 0.55) : p.surface,
             borderRadius: BorderRadius.circular(16),
             border: Border.all(color: p.border),
           ),
@@ -706,7 +702,7 @@ class _CatalogScreenState extends State<CatalogScreen> {
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: TextStyle(
-                              fontSize: 10.5,
+                              fontSize: 12,
                               fontWeight: FontWeight.w600,
                               color: p.textSecondary,
                             ),
@@ -719,7 +715,7 @@ class _CatalogScreenState extends State<CatalogScreen> {
                       'Kho nhạc độc quyền từ các nghệ sĩ của Spytify',
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: TextStyle(fontSize: 12, color: p.textMuted),
+                      style: TextStyle(fontSize: 13, color: p.textMuted),
                     ),
                   ],
                 ),
@@ -731,10 +727,10 @@ class _CatalogScreenState extends State<CatalogScreen> {
                 child: TextField(
                   controller: _searchCtrl,
                   onChanged: (v) => setState(() => _query = v),
-                  style: TextStyle(fontSize: 12, color: p.textPrimary),
+                  style: TextStyle(fontSize: 13, color: p.textPrimary),
                   decoration: InputDecoration(
                     hintText: 'Tìm bài, album, ca sĩ...',
-                    hintStyle: TextStyle(fontSize: 12, color: p.textMuted),
+                    hintStyle: TextStyle(fontSize: 13, color: p.textMuted),
                     prefixIcon: Padding(
                       padding: const EdgeInsets.all(10),
                       child: SpyIcon('search', size: 13, color: p.textMuted),
@@ -779,7 +775,7 @@ class _CatalogScreenState extends State<CatalogScreen> {
                   icon: SpyIcon('user', size: 14, color: p.textPrimary),
                   label: const Text(
                     'Đăng ký Artist',
-                    style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
+                    style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
                   ),
                 ),
               ),
@@ -793,9 +789,7 @@ class _CatalogScreenState extends State<CatalogScreen> {
           Container(
             padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
             decoration: BoxDecoration(
-              color: p.isGlass
-                  ? p.surface.withValues(alpha: 0.45)
-                  : (p.isLight ? p.surface : const Color(0xCC0B0B12)),
+              color: p.isGlass ? p.surface.withValues(alpha: 0.45) : p.surface,
               borderRadius: BorderRadius.circular(16),
               border: Border.all(color: p.border),
             ),
@@ -828,7 +822,7 @@ class _CatalogScreenState extends State<CatalogScreen> {
                       const SizedBox(height: 2),
                       Text(
                         'Gửi hồ sơ để admin xét duyệt quyền đăng nhạc.',
-                        style: TextStyle(fontSize: 11, color: p.textMuted),
+                        style: TextStyle(fontSize: 12, color: p.textMuted),
                       ),
                     ],
                   ),
@@ -853,7 +847,10 @@ class _CatalogScreenState extends State<CatalogScreen> {
                     icon: const Icon(Icons.add_rounded, size: 15),
                     label: const Text(
                       'Đăng ký ngay',
-                      style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700),
+                      style: TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w700,
+                      ),
                     ),
                   ),
                 ),
@@ -882,7 +879,10 @@ class _CatalogScreenState extends State<CatalogScreen> {
                     ),
                     label: const Text(
                       'Gửi ticket',
-                      style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
+                      style: TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w600,
+                      ),
                     ),
                   ),
                 ),
@@ -937,7 +937,7 @@ class _CatalogScreenState extends State<CatalogScreen> {
                           Text(
                             'Bỏ lọc',
                             style: TextStyle(
-                              fontSize: 11,
+                              fontSize: 12,
                               fontWeight: FontWeight.w600,
                               color: p.textPrimary,
                             ),
@@ -962,7 +962,7 @@ class _CatalogScreenState extends State<CatalogScreen> {
                 allTracks.isEmpty
                     ? 'Chưa có nghệ sĩ nào đăng ký trên Spytify Artist. Hãy bấm "Đăng ký ngay" ở trên để gửi hồ sơ từ đầu.'
                     : 'Không tìm thấy nghệ sĩ phù hợp.',
-                style: TextStyle(fontSize: 12.5, color: p.textSecondary),
+                style: TextStyle(fontSize: 13, color: p.textSecondary),
               ),
             )
           else
@@ -995,108 +995,108 @@ class _CatalogScreenState extends State<CatalogScreen> {
                           ),
                           borderRadius: BorderRadius.circular(16),
                           child: Container(
-                          padding: EdgeInsets.all(selected ? 10 : 0),
-                          decoration: selected
-                              ? BoxDecoration(
-                                  color: p.surfaceElevated.withValues(
-                                    alpha: 0.4,
-                                  ),
-                                  borderRadius: BorderRadius.circular(16),
-                                  border: Border.all(color: p.border),
-                                )
-                              : null,
-                          child: Column(
-                            children: [
-                              Stack(
-                                children: [
-                                  Container(
-                                    width: avatar,
-                                    height: avatar,
-                                    decoration: BoxDecoration(
-                                      shape: BoxShape.circle,
-                                      border: Border.all(
-                                        color: selected ? p.accent : p.border,
-                                        width: selected ? 2 : 1,
-                                      ),
+                            padding: EdgeInsets.all(selected ? 10 : 0),
+                            decoration: selected
+                                ? BoxDecoration(
+                                    color: p.surfaceElevated.withValues(
+                                      alpha: 0.4,
                                     ),
-                                    child: ClipOval(
-                                      child: _cover(
-                                        p,
-                                        name,
-                                        radius: avatar,
-                                        imageUrl: albums
-                                            .where(
-                                              (a) =>
-                                                  a.artist == name &&
-                                                  a.coverUrl != null &&
-                                                  a.coverUrl!.isNotEmpty,
-                                            )
-                                            .firstOrNull
-                                            ?.coverUrl,
-                                      ),
-                                    ),
-                                  ),
-                                  Positioned(
-                                    right: avatar * 0.06,
-                                    bottom: avatar * 0.06,
-                                    child: Container(
-                                      width: 22,
-                                      height: 22,
+                                    borderRadius: BorderRadius.circular(16),
+                                    border: Border.all(color: p.border),
+                                  )
+                                : null,
+                            child: Column(
+                              children: [
+                                Stack(
+                                  children: [
+                                    Container(
+                                      width: avatar,
+                                      height: avatar,
                                       decoration: BoxDecoration(
-                                        color: const Color(0xFF10B981),
                                         shape: BoxShape.circle,
                                         border: Border.all(
-                                          color: p.chrome,
-                                          width: 2,
+                                          color: selected ? p.accent : p.border,
+                                          width: selected ? 2 : 1,
                                         ),
                                       ),
-                                      alignment: Alignment.center,
-                                      child: const Icon(
-                                        Icons.check_rounded,
-                                        size: 12,
-                                        color: Colors.white,
+                                      child: ClipOval(
+                                        child: _cover(
+                                          p,
+                                          name,
+                                          radius: avatar,
+                                          imageUrl: albums
+                                              .where(
+                                                (a) =>
+                                                    a.artist == name &&
+                                                    a.coverUrl != null &&
+                                                    a.coverUrl!.isNotEmpty,
+                                              )
+                                              .firstOrNull
+                                              ?.coverUrl,
+                                        ),
                                       ),
                                     ),
-                                  ),
-                                ],
-                              ),
-                              const SizedBox(height: 10),
-                              Row(
-                                mainAxisAlignment: MainAxisAlignment.center,
-                                children: [
-                                  Flexible(
-                                    child: Text(
-                                      name,
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: TextStyle(
-                                        fontSize: 13.5,
-                                        fontWeight: FontWeight.w700,
-                                        color: p.textPrimary,
+                                    Positioned(
+                                      right: avatar * 0.06,
+                                      bottom: avatar * 0.06,
+                                      child: Container(
+                                        width: 22,
+                                        height: 22,
+                                        decoration: BoxDecoration(
+                                          color: p.success,
+                                          shape: BoxShape.circle,
+                                          border: Border.all(
+                                            color: p.chrome,
+                                            width: 2,
+                                          ),
+                                        ),
+                                        alignment: Alignment.center,
+                                        child: const Icon(
+                                          Icons.check_rounded,
+                                          size: 12,
+                                          color: Colors.white,
+                                        ),
                                       ),
                                     ),
-                                  ),
-                                  const SizedBox(width: 4),
-                                  const Icon(
-                                    Icons.check_circle_rounded,
-                                    size: 14,
-                                    color: Color(0xFF10B981),
-                                  ),
-                                ],
-                              ),
-                              const SizedBox(height: 2),
-                              Text(
-                                '${list.length} album · $trackCount bài',
-                                style: TextStyle(
-                                  fontSize: 11.5,
-                                  color: p.textMuted,
+                                  ],
                                 ),
-                              ),
-                            ],
+                                const SizedBox(height: 10),
+                                Row(
+                                  mainAxisAlignment: MainAxisAlignment.center,
+                                  children: [
+                                    Flexible(
+                                      child: Text(
+                                        name,
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: TextStyle(
+                                          fontSize: 13.5,
+                                          fontWeight: FontWeight.w700,
+                                          color: p.textPrimary,
+                                        ),
+                                      ),
+                                    ),
+                                    const SizedBox(width: 4),
+                                    Icon(
+                                      Icons.check_circle_rounded,
+                                      size: 14,
+                                      color: p.success,
+                                    ),
+                                  ],
+                                ),
+                                const SizedBox(height: 2),
+                                Text(
+                                  '${list.length} album · $trackCount bài',
+                                  style: TextStyle(
+                                    fontSize: 13,
+                                    color: p.textMuted,
+                                  ),
+                                ),
+                              ],
+                            ),
                           ),
                         ),
                       ),
-                    ),
                     );
                   }).toList(),
                 );
@@ -1120,11 +1120,7 @@ class _CatalogScreenState extends State<CatalogScreen> {
               ),
               if (_artistFilter != null) ...[
                 const SizedBox(width: 6),
-                const Icon(
-                  Icons.check_circle_rounded,
-                  size: 14,
-                  color: Color(0xFF10B981),
-                ),
+                Icon(Icons.check_circle_rounded, size: 14, color: p.success),
                 const Spacer(),
                 SpyHoverImpact(
                   scale: 1.05,
@@ -1157,7 +1153,7 @@ class _CatalogScreenState extends State<CatalogScreen> {
                           Text(
                             'Tất cả album',
                             style: TextStyle(
-                              fontSize: 11,
+                              fontSize: 12,
                               fontWeight: FontWeight.w600,
                               color: p.textPrimary,
                             ),
@@ -1208,120 +1204,124 @@ class _CatalogScreenState extends State<CatalogScreen> {
                           ? 'Vui lòng đăng nhập tài khoản Spytify để tải danh sách nghệ sĩ và album từ Cloud.'
                           : 'Chưa có album độc quyền nào. Nghệ sĩ sau khi được duyệt có thể phát hành album tại đây.')
                     : 'Không tìm thấy album phù hợp.',
-                style: TextStyle(fontSize: 12.5, color: p.textSecondary),
+                style: TextStyle(fontSize: 13, color: p.textSecondary),
               ),
             )
           else
             LayoutBuilder(
-            builder: (context, constraints) {
-              const spacing = 16.0;
-              final cols = (constraints.maxWidth / 176).floor().clamp(2, 6);
-              final w = ((constraints.maxWidth - spacing * (cols - 1)) / cols)
-                  .clamp(140.0, 176.0);
-              return Wrap(
-                spacing: spacing,
-                runSpacing: 20,
-                children: visibleAlbums.map((album) {
-                  final selected = selectedAlbum?.id == album.id;
-                  return SizedBox(
-                    width: w,
-                    child: SpyHoverImpact(
-                      scale: 1.02,
-                      glowColor: p.accent,
-                      glowAlpha: 0.10,
-                      glowBlur: 10,
-                      borderRadius: BorderRadius.circular(16),
-                      child: InkWell(
-                        onTap: () =>
-                            c.selectCatalogAlbum(selected ? null : album.id),
+              builder: (context, constraints) {
+                const spacing = 16.0;
+                final cols = (constraints.maxWidth / 176).floor().clamp(2, 6);
+                final w = ((constraints.maxWidth - spacing * (cols - 1)) / cols)
+                    .clamp(140.0, 176.0);
+                return Wrap(
+                  spacing: spacing,
+                  runSpacing: 20,
+                  children: visibleAlbums.map((album) {
+                    final selected = selectedAlbum?.id == album.id;
+                    return SizedBox(
+                      width: w,
+                      child: SpyHoverImpact(
+                        scale: 1.02,
+                        glowColor: p.accent,
+                        glowAlpha: 0.10,
+                        glowBlur: 10,
                         borderRadius: BorderRadius.circular(16),
-                        child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          AspectRatio(
-                            aspectRatio: 1,
-                            child: Stack(
-                              fit: StackFit.expand,
-                              children: [
-                                _cover(
-                                  p,
-                                  album.title,
-                                  radius: 16,
-                                  imageUrl: album.coverUrl,
-                                ),
-                                DecoratedBox(
-                                  decoration: BoxDecoration(
-                                    borderRadius: BorderRadius.circular(16),
-                                    border: Border.all(
-                                      color: selected ? p.accent : p.border,
-                                      width: selected ? 2 : 1,
+                        child: InkWell(
+                          onTap: () =>
+                              c.selectCatalogAlbum(selected ? null : album.id),
+                          borderRadius: BorderRadius.circular(16),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              AspectRatio(
+                                aspectRatio: 1,
+                                child: Stack(
+                                  fit: StackFit.expand,
+                                  children: [
+                                    _cover(
+                                      p,
+                                      album.title,
+                                      radius: 16,
+                                      imageUrl: album.coverUrl,
                                     ),
-                                  ),
-                                ),
-                                Positioned(
-                                  left: 0,
-                                  right: 0,
-                                  bottom: 14,
-                                  child: Row(
-                                    children: [
-                                      Container(
-                                        width: 6,
-                                        height: 26,
-                                        color: Colors.white,
-                                      ),
-                                      const SizedBox(width: 6),
-                                      Expanded(
-                                        child: Container(
-                                          padding: const EdgeInsets.symmetric(
-                                            horizontal: 8,
-                                            vertical: 4,
-                                          ),
-                                          color: const Color(0xDB0D0D12),
-                                          child: Text(
-                                            album.title,
-                                            maxLines: 1,
-                                            overflow: TextOverflow.ellipsis,
-                                            style: const TextStyle(
-                                              fontSize: 13,
-                                              fontWeight: FontWeight.w800,
-                                              color: Colors.white,
-                                            ),
-                                          ),
+                                    DecoratedBox(
+                                      decoration: BoxDecoration(
+                                        borderRadius: BorderRadius.circular(16),
+                                        border: Border.all(
+                                          color: selected ? p.accent : p.border,
+                                          width: selected ? 2 : 1,
                                         ),
                                       ),
-                                    ],
-                                  ),
+                                    ),
+                                    Positioned(
+                                      left: 0,
+                                      right: 0,
+                                      bottom: 14,
+                                      child: Row(
+                                        children: [
+                                          Container(
+                                            width: 6,
+                                            height: 26,
+                                            color: Colors.white,
+                                          ),
+                                          const SizedBox(width: 6),
+                                          Expanded(
+                                            child: Container(
+                                              padding:
+                                                  const EdgeInsets.symmetric(
+                                                    horizontal: 8,
+                                                    vertical: 4,
+                                                  ),
+                                              color: const Color(0xDB0D0D12),
+                                              child: Text(
+                                                album.title,
+                                                maxLines: 1,
+                                                overflow: TextOverflow.ellipsis,
+                                                style: const TextStyle(
+                                                  fontSize: 13,
+                                                  fontWeight: FontWeight.w800,
+                                                  color: Colors.white,
+                                                ),
+                                              ),
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                  ],
                                 ),
-                              ],
-                            ),
+                              ),
+                              const SizedBox(height: 8),
+                              Text(
+                                album.title,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  fontSize: 13,
+                                  fontWeight: FontWeight.w700,
+                                  color: p.textPrimary,
+                                ),
+                              ),
+                              const SizedBox(height: 2),
+                              Text(
+                                '${album.artist} • ${album.trackCount} bài',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  color: p.textMuted,
+                                ),
+                              ),
+                            ],
                           ),
-                          const SizedBox(height: 8),
-                          Text(
-                            album.title,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              fontSize: 13,
-                              fontWeight: FontWeight.w700,
-                              color: p.textPrimary,
-                            ),
-                          ),
-                          const SizedBox(height: 2),
-                          Text(
-                            '${album.artist} • ${album.trackCount} bài',
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(fontSize: 11, color: p.textMuted),
-                          ),
-                        ],
+                        ),
                       ),
-                    ),
-                    ),
-                  );
-                }).toList(),
-              );
-            },
-          ),
+                    );
+                  }).toList(),
+                );
+              },
+            ),
         ],
         if (selectedAlbum != null)
           SpyAlbumDetail(

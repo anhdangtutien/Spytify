@@ -139,7 +139,11 @@ class SpyCoverAutoZoom {
   static Future<double> _measure({String? assetPath, String? url}) async {
     final bytes = await _bytesFor(assetPath: assetPath, url: url);
     if (bytes == null) return 1;
-    final codec = await ui.instantiateImageCodec(bytes);
+    final codec = await ui.instantiateImageCodec(
+      bytes,
+      targetWidth: 256,
+      allowUpscaling: false,
+    );
     final frame = await codec.getNextFrame();
     final image = frame.image;
     final w = image.width;
@@ -286,6 +290,14 @@ class _SpyCoverImageState extends State<SpyCoverImage> {
     }
   }
 
+  /// Bìa trên mạng có thể tới 3000 px; giải mã nguyên cỡ tốn vài chục MB mỗi ảnh.
+  static ImageProvider _sized(ImageProvider source) => ResizeImage(
+    source,
+    width: 720,
+    height: 720,
+    policy: ResizeImagePolicy.fit,
+  );
+
   @override
   Widget build(BuildContext context) {
     final fallback = widget.fallback ?? const SizedBox.shrink();
@@ -299,8 +311,8 @@ class _SpyCoverImageState extends State<SpyCoverImage> {
     final hasLocalUrl = !hasFile && _isLocalFileUrl(url);
     Widget? image;
     if (hasFile) {
-      image = Image.file(
-        File(filePath),
+      image = Image(
+        image: _sized(FileImage(File(filePath))),
         fit: widget.fit,
         alignment: widget.alignment,
         filterQuality: FilterQuality.high,
@@ -308,8 +320,8 @@ class _SpyCoverImageState extends State<SpyCoverImage> {
         errorBuilder: (_, _, _) => fallback,
       );
     } else if (hasLocalUrl) {
-      image = Image.file(
-        File(url!),
+      image = Image(
+        image: _sized(FileImage(File(url!))),
         fit: widget.fit,
         alignment: widget.alignment,
         filterQuality: FilterQuality.high,
@@ -317,8 +329,8 @@ class _SpyCoverImageState extends State<SpyCoverImage> {
         errorBuilder: (_, _, _) => fallback,
       );
     } else if (hasUrl) {
-      image = Image.network(
-        url,
+      image = Image(
+        image: _sized(NetworkImage(url)),
         fit: widget.fit,
         alignment: widget.alignment,
         filterQuality: FilterQuality.high,
@@ -326,8 +338,8 @@ class _SpyCoverImageState extends State<SpyCoverImage> {
         errorBuilder: (_, _, _) => fallback,
       );
     } else if (widget.assetPath != null && widget.assetPath!.isNotEmpty) {
-      image = Image.asset(
-        widget.assetPath!,
+      image = Image(
+        image: _sized(AssetImage(widget.assetPath!)),
         fit: widget.fit,
         alignment: widget.alignment,
         filterQuality: FilterQuality.high,

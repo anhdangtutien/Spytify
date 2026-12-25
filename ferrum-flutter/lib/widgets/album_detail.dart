@@ -170,9 +170,7 @@ class _SpyAlbumDetailState extends State<SpyAlbumDetail>
 
     return Container(
       decoration: BoxDecoration(
-        color: p.isGlass
-            ? p.surface.withValues(alpha: 0.55)
-            : (p.isLight ? p.surface : const Color(0xCC0B0B12)),
+        color: p.isGlass ? p.surface.withValues(alpha: 0.55) : p.surface,
         borderRadius: BorderRadius.circular(16),
         border: Border.all(color: p.border),
       ),
@@ -249,7 +247,7 @@ class _SpyAlbumDetailState extends State<SpyAlbumDetail>
                               Text(
                                 'Quay lại tất cả Album',
                                 style: TextStyle(
-                                  fontSize: 12,
+                                  fontSize: 13,
                                   fontWeight: FontWeight.w600,
                                   color: p.textPrimary,
                                 ),
@@ -422,7 +420,7 @@ class _SpyAlbumDetailState extends State<SpyAlbumDetail>
                                 Text(
                                   widget.overline,
                                   style: TextStyle(
-                                    fontSize: 12,
+                                    fontSize: 13,
                                     fontWeight: FontWeight.w600,
                                     color: p.textSecondary,
                                   ),
@@ -475,7 +473,7 @@ class _SpyAlbumDetailState extends State<SpyAlbumDetail>
                                                   .substring(0, 1)
                                                   .toUpperCase(),
                                         style: TextStyle(
-                                          fontSize: 10,
+                                          fontSize: 12,
                                           fontWeight: FontWeight.w700,
                                           color: p.textPrimary,
                                         ),
@@ -485,7 +483,7 @@ class _SpyAlbumDetailState extends State<SpyAlbumDetail>
                                     Text(
                                       widget.artist,
                                       style: TextStyle(
-                                        fontSize: 12,
+                                        fontSize: 13,
                                         fontWeight: FontWeight.w600,
                                         color: p.textPrimary,
                                       ),
@@ -494,7 +492,7 @@ class _SpyAlbumDetailState extends State<SpyAlbumDetail>
                                     Text(
                                       '${tracks.length} bài hát',
                                       style: TextStyle(
-                                        fontSize: 12,
+                                        fontSize: 13,
                                         color: p.textSecondary,
                                       ),
                                     ),
@@ -502,24 +500,24 @@ class _SpyAlbumDetailState extends State<SpyAlbumDetail>
                                     Text(
                                       '$minutes phút',
                                       style: TextStyle(
-                                        fontSize: 12,
+                                        fontSize: 13,
                                         color: p.textSecondary,
                                       ),
                                     ),
                                     if (losslessCount > 0) ...[
                                       _metaDot(p),
-                                      const Icon(
+                                      Icon(
                                         Icons.check_circle_rounded,
                                         size: 14,
-                                        color: Color(0xFF10B981),
+                                        color: p.success,
                                       ),
                                       const SizedBox(width: 4),
                                       Text(
                                         '$losslessCount/${tracks.length}',
-                                        style: const TextStyle(
-                                          fontSize: 12,
+                                        style: TextStyle(
+                                          fontSize: 13,
                                           fontWeight: FontWeight.w600,
-                                          color: Color(0xFF10B981),
+                                          color: p.success,
                                         ),
                                       ),
                                     ],
@@ -613,10 +611,10 @@ class _SpyAlbumDetailState extends State<SpyAlbumDetail>
                   child: TextField(
                     controller: _searchCtrl,
                     onChanged: (v) => setState(() => _query = v),
-                    style: TextStyle(fontSize: 12, color: p.textPrimary),
+                    style: TextStyle(fontSize: 13, color: p.textPrimary),
                     decoration: InputDecoration(
                       hintText: 'Tìm trong album...',
-                      hintStyle: TextStyle(fontSize: 12, color: p.textMuted),
+                      hintStyle: TextStyle(fontSize: 13, color: p.textMuted),
                       prefixIcon: Padding(
                         padding: const EdgeInsets.all(9),
                         child: SpyIcon('search', size: 13, color: p.textMuted),
@@ -652,10 +650,7 @@ class _SpyAlbumDetailState extends State<SpyAlbumDetail>
                         tracks.isEmpty
                             ? 'Album chưa có bài hát nào.'
                             : 'Không tìm thấy bài hát phù hợp.',
-                        style: TextStyle(
-                          fontSize: 12.5,
-                          color: p.textSecondary,
-                        ),
+                        style: TextStyle(fontSize: 13, color: p.textSecondary),
                       ),
                     ),
                   )
@@ -671,7 +666,7 @@ class _SpyAlbumDetailState extends State<SpyAlbumDetail>
                                 '#',
                                 textAlign: TextAlign.center,
                                 style: TextStyle(
-                                  fontSize: 10.5,
+                                  fontSize: 12,
                                   fontWeight: FontWeight.w600,
                                   color: p.textMuted,
                                 ),
@@ -682,7 +677,7 @@ class _SpyAlbumDetailState extends State<SpyAlbumDetail>
                               child: Text(
                                 'TIÊU ĐỀ',
                                 style: TextStyle(
-                                  fontSize: 10.5,
+                                  fontSize: 12,
                                   fontWeight: FontWeight.w600,
                                   letterSpacing: 0.8,
                                   color: p.textMuted,
@@ -694,7 +689,7 @@ class _SpyAlbumDetailState extends State<SpyAlbumDetail>
                               child: Text(
                                 'NGUỒN',
                                 style: TextStyle(
-                                  fontSize: 10.5,
+                                  fontSize: 12,
                                   fontWeight: FontWeight.w600,
                                   letterSpacing: 0.8,
                                   color: p.textMuted,
@@ -743,7 +738,7 @@ class _SpyAlbumDetailState extends State<SpyAlbumDetail>
 
   Widget _metaDot(SpyPalette p) => Padding(
     padding: const EdgeInsets.symmetric(horizontal: 7),
-    child: Text('•', style: TextStyle(fontSize: 12, color: p.textMuted)),
+    child: Text('•', style: TextStyle(fontSize: 13, color: p.textMuted)),
   );
 }
 
@@ -895,7 +890,7 @@ class _AlbumTrackRowState extends State<_AlbumTrackRow> {
                           '${widget.index + 1}',
                           textAlign: TextAlign.center,
                           style: TextStyle(
-                            fontSize: 12,
+                            fontSize: 13,
                             fontWeight: isActive
                                 ? FontWeight.w700
                                 : FontWeight.w400,
@@ -941,7 +936,7 @@ class _AlbumTrackRowState extends State<_AlbumTrackRow> {
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                               style: TextStyle(
-                                fontSize: 11.5,
+                                fontSize: 13,
                                 color: p.textSecondary,
                               ),
                             ),
@@ -957,7 +952,7 @@ class _AlbumTrackRowState extends State<_AlbumTrackRow> {
                     _sourceLabel(track.source),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: TextStyle(fontSize: 11.5, color: p.textSecondary),
+                    style: TextStyle(fontSize: 13, color: p.textSecondary),
                   ),
                 ),
                 SizedBox(
@@ -968,25 +963,25 @@ class _AlbumTrackRowState extends State<_AlbumTrackRow> {
                             Container(
                               width: 20,
                               height: 20,
-                              decoration: const BoxDecoration(
+                              decoration: BoxDecoration(
                                 shape: BoxShape.circle,
-                                color: Color(0xFF10B981),
+                                color: p.success,
                               ),
                               alignment: Alignment.center,
-                              child: const Icon(
+                              child: Icon(
                                 Icons.check_rounded,
                                 size: 13,
-                                color: Color(0xFF04150F),
+                                color: p.canvas,
                               ),
                             ),
                             const SizedBox(width: 6),
-                            const Text(
+                            Text(
                               'LOSSLESS',
                               style: TextStyle(
-                                fontSize: 10.5,
+                                fontSize: 12,
                                 fontWeight: FontWeight.w800,
                                 letterSpacing: 0.4,
-                                color: Color(0xFF10B981),
+                                color: p.success,
                               ),
                             ),
                           ],
@@ -1022,7 +1017,7 @@ class _AlbumTrackRowState extends State<_AlbumTrackRow> {
                     formatTrackDuration(track.durationSecs.toInt()),
                     textAlign: TextAlign.right,
                     style: TextStyle(
-                      fontSize: 11.5,
+                      fontSize: 13,
                       color: p.textSecondary,
                       fontFeatures: const [FontFeature.tabularFigures()],
                     ),

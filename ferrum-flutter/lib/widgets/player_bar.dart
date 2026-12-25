@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart';
+import 'package:spytify_ferrum/l10n/tr.dart';
 import 'package:spytify_ferrum/widgets/album_dialogs.dart';
 import 'package:spytify_ferrum/src/rust/models.dart';
 import 'package:spytify_ferrum/state/ferrum_controller.dart';
@@ -97,7 +98,10 @@ class _PlayerBarState extends State<PlayerBar> {
     required bool active,
   }) {
     return IconButton(
-      tooltip: 'Phát chế độ Rạp hát (3 chế độ phóng to)',
+      tooltip: tr(
+        'Phát chế độ Rạp hát (3 chế độ phóng to)',
+        'Video window (3 sizes)',
+      ),
       onPressed: widget.controller.toggleMiniTheatre,
       style: _buttonStyle,
       icon: _sourceBadgeIcon(
@@ -220,8 +224,8 @@ class _PlayerBarState extends State<PlayerBar> {
                         ),
                         IconButton(
                           tooltip: vol <= 0.01
-                              ? 'Bật tiếng (M)'
-                              : 'Tắt tiếng (M)',
+                              ? tr('Bật tiếng (M)', 'Unmute (M)')
+                              : tr('Tắt tiếng (M)', 'Mute (M)'),
                           onPressed: widget.controller.toggleMute,
                           style: IconButton.styleFrom(
                             tapTargetSize: MaterialTapTargetSize.shrinkWrap,
@@ -264,7 +268,7 @@ class _PlayerBarState extends State<PlayerBar> {
         : (vol < 0.5 ? Icons.volume_down_rounded : Icons.volume_up_rounded);
     return IconButton(
       key: _volumeButtonKey,
-      tooltip: 'Âm lượng ($pct%)',
+      tooltip: tr('Âm lượng ($pct%)', 'Volume ($pct%)'),
       onPressed: _toggleVolumePopover,
       style: _buttonStyle,
       icon: Icon(
@@ -388,12 +392,17 @@ class _PlayerBarState extends State<PlayerBar> {
 
     final nextQueueIdx = snap.queueIndex + 1;
     final nextTooltip = (nextQueueIdx < controller.queue.length)
-        ? 'Bài tiếp theo: ${controller.queue[nextQueueIdx].title} · ${controller.queue[nextQueueIdx].artist}'
-        : 'Bài tiếp';
+        ? tr(
+            'Bài tiếp theo: ${controller.queue[nextQueueIdx].title} · ${controller.queue[nextQueueIdx].artist}',
+            'Up next: ${controller.queue[nextQueueIdx].title} · ${controller.queue[nextQueueIdx].artist}',
+          )
+        : tr('Bài tiếp', 'Next');
 
     final favorite = snap.hasTrack
         ? IconButton(
-            tooltip: isFav ? 'Bỏ yêu thích' : 'Yêu thích',
+            tooltip: isFav
+                ? tr('Bỏ yêu thích', 'Unlike')
+                : tr('Yêu thích', 'Like'),
             onPressed: controller.toggleCurrentTrackFavorite,
             style: _buttonStyle,
             icon: Icon(
@@ -435,7 +444,7 @@ class _PlayerBarState extends State<PlayerBar> {
                 )
               else
                 Text(
-                  'Chưa phát bài hát',
+                  tr('Chưa phát bài hát', 'Nothing playing'),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(fontSize: 15, color: p.textSecondary),
@@ -459,14 +468,14 @@ class _PlayerBarState extends State<PlayerBar> {
       children: [
         _playerIconButton(
           palette: p,
-          tooltip: 'Trộn bài',
+          tooltip: tr('Trộn bài', 'Shuffle'),
           icon: 'shuffle',
           color: snap.shuffle ? p.accent : p.textPrimary,
           onPressed: controller.toggleShuffle,
         ),
         _playerIconButton(
           palette: p,
-          tooltip: 'Bài trước',
+          tooltip: tr('Bài trước', 'Previous'),
           icon: 'skip-back',
           size: 24,
           onPressed: snap.queueLen > 1 ? controller.prevTrack : null,
@@ -487,7 +496,10 @@ class _PlayerBarState extends State<PlayerBar> {
         ),
         _playerIconButton(
           palette: p,
-          tooltip: 'Chế độ lặp: ${snap.repeatMode}',
+          tooltip: tr(
+            'Chế độ lặp: ${snap.repeatMode}',
+            'Repeat: ${snap.repeatMode}',
+          ),
           icon: snap.repeatMode == 'one' ? 'repeat-one' : 'repeat',
           color: snap.repeatMode == 'off' ? p.textPrimary : p.accent,
           onPressed: controller.cycleRepeatMode,
@@ -554,20 +566,26 @@ class _PlayerBarState extends State<PlayerBar> {
                     SizedBox(width: wide ? 14 : 6),
                     _playerIconButton(
                       palette: p,
-                      tooltip: 'Cài đặt âm thanh (EQ, Crossfade, Sóng nhạc, Hẹn giờ)',
+                      tooltip: tr(
+                        'Cài đặt âm thanh (EQ, Crossfade, Sóng nhạc, Hẹn giờ)',
+                        'Sound settings (EQ, crossfade, waves, timer)',
+                      ),
                       icon: 'audio-settings',
                       onPressed: () => showEqualizerModal(context, controller),
                     ),
                     _playerIconButton(
                       palette: p,
-                      tooltip: 'Karaoke & Lời bài hát đồng bộ',
+                      tooltip: tr(
+                        'Karaoke & Lời bài hát đồng bộ',
+                        'Karaoke and synced lyrics',
+                      ),
                       icon: 'lyrics',
                       color: controller.karaokeOpen ? p.accent : null,
                       onPressed: controller.toggleKaraokeOverlay,
                     ),
                     _playerIconButton(
                       palette: p,
-                      tooltip: 'Hàng chờ phát',
+                      tooltip: tr('Hàng chờ phát', 'Queue'),
                       icon: 'queue',
                       onPressed: () => showQueueModal(context, controller),
                     ),
@@ -581,13 +599,19 @@ class _PlayerBarState extends State<PlayerBar> {
                         ),
                       _playerIconButton(
                         palette: p,
-                        tooltip: 'Ghim Mini Player nổi',
+                        tooltip: tr(
+                          'Ghim Mini Player nổi',
+                          'Pin floating mini player',
+                        ),
                         icon: 'pin',
                         onPressed: controller.toggleFloatingMiniPlayer,
                       ),
                       _playerIconButton(
                         palette: p,
-                        tooltip: 'Thu nhỏ thanh phát nhạc',
+                        tooltip: tr(
+                          'Thu nhỏ thanh phát nhạc',
+                          'Collapse player',
+                        ),
                         icon: 'chevron-down',
                         onPressed: () => controller.setPlayerBarOpen(false),
                       ),
@@ -625,7 +649,7 @@ class _PlayerBarState extends State<PlayerBar> {
     final c = widget.controller;
     return Builder(
       builder: (anchor) => IconButton(
-        tooltip: 'Thêm',
+        tooltip: tr('Thêm', 'More'),
         style: _buttonStyle,
         onPressed: () async {
           final action = await showSpyAnchoredPopover<VoidCallback>(
@@ -638,31 +662,31 @@ class _PlayerBarState extends State<PlayerBar> {
               if (track != null) ...[
                 SpyPopoverItem(
                   value: () => showAddToAlbumDialog(context, c, track),
-                  label: 'Thêm vào Album',
+                  label: tr('Thêm vào Album', 'Add to album'),
                   icon: Icons.create_new_folder_outlined,
                 ),
                 SpyPopoverItem(
                   value: () => showDownloadOptionsModal(context, c, track),
-                  label: 'Tải xuống Offline',
+                  label: tr('Tải xuống Offline', 'Download'),
                   icon: Icons.file_download_outlined,
                 ),
               ],
               if (compact && hasTheatre)
                 SpyPopoverItem(
                   value: c.toggleMiniTheatre,
-                  label: 'Chế độ rạp hát',
+                  label: tr('Chế độ rạp hát', 'Video window'),
                   icon: Icons.theaters_outlined,
                   selected: c.miniTheatreOpen,
                 ),
               if (compact) ...[
                 SpyPopoverItem(
                   value: c.toggleFloatingMiniPlayer,
-                  label: 'Ghim Mini Player nổi',
+                  label: tr('Ghim Mini Player nổi', 'Pin floating mini player'),
                   icon: Icons.push_pin_outlined,
                 ),
                 SpyPopoverItem(
                   value: () => c.setPlayerBarOpen(false),
-                  label: 'Thu nhỏ thanh phát nhạc',
+                  label: tr('Thu nhỏ thanh phát nhạc', 'Collapse player'),
                   icon: Icons.keyboard_arrow_down_rounded,
                 ),
               ],
@@ -959,7 +983,7 @@ class _NextTrackPopover extends StatelessWidget {
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
                         Text(
-                          'BÀI TIẾP THEO',
+                          tr('BÀI TIẾP THEO', 'UP NEXT'),
                           style: TextStyle(
                             fontSize: 10,
                             fontWeight: FontWeight.w800,

@@ -5,6 +5,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/painting.dart' show FileImage;
+import 'package:spytify_ferrum/l10n/tr.dart';
 import 'package:spytify_ferrum/app_version.dart';
 import 'package:spytify_ferrum/platform/win32_bridge.dart';
 import 'package:spytify_ferrum/services/apple_music_charts_service.dart';
@@ -228,6 +229,7 @@ class SavedAccountEntry {
 
 class FerrumController extends ChangeNotifier {
   FerrumController({this.rustReady = false, String? initError}) {
+    spyLanguage = _locale;
     _presenceService.onPresenceChanged = _refreshMemberOnlineStates;
     _presenceService.onVoiceInviteReceived = _handleIncomingVoiceInvite;
     _presenceService.onVoiceInviteCancelled = _handleIncomingVoiceCancel;
@@ -525,7 +527,13 @@ class FerrumController extends ChangeNotifier {
 
   // Chặng 7-9: Splash, Language, Smart DJ, Lyrics & 2FA TOTP
   bool isBootstrapping = false;
-  String locale = 'vi';
+  String _locale = 'vi';
+  String get locale => _locale;
+  set locale(String value) {
+    _locale = value;
+    spyLanguage = value;
+  }
+
   double _preMuteVolume = 0.8;
   String selectedMood = 'US-UK';
   List<TrackItem> smartDjTracks = [];

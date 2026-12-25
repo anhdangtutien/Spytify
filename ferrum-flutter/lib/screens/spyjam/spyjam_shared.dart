@@ -80,6 +80,7 @@ Widget _buildSpyJamBannerImage(String? raw, {required Widget fallback}) {
       fit: BoxFit.cover,
       filterQuality: FilterQuality.high,
       errorBuilder: (_, _, _) => fallback,
+      cacheWidth: 1280,
     );
   }
   if (src.startsWith('data:image/')) {
@@ -107,6 +108,7 @@ Widget _buildSpyJamBannerImage(String? raw, {required Widget fallback}) {
       gaplessPlayback: true,
       filterQuality: FilterQuality.high,
       errorBuilder: (_, _, _) => fallback,
+      cacheWidth: 1280,
     );
   }
   final file = File(src);
@@ -118,6 +120,7 @@ Widget _buildSpyJamBannerImage(String? raw, {required Widget fallback}) {
       fit: BoxFit.cover,
       filterQuality: FilterQuality.high,
       errorBuilder: (_, _, _) => fallback,
+      cacheWidth: 1280,
     );
   }
   return fallback;
@@ -138,6 +141,7 @@ Widget _buildSpyJamAvatarImage(
       fit: BoxFit.cover,
       filterQuality: FilterQuality.high,
       errorBuilder: (_, _, _) => fallback,
+      cacheWidth: (size * 3).round(),
     );
   }
   if (src.startsWith('data:image/')) {
@@ -165,6 +169,7 @@ Widget _buildSpyJamAvatarImage(
       gaplessPlayback: true,
       filterQuality: FilterQuality.high,
       errorBuilder: (_, _, _) => fallback,
+      cacheWidth: (size * 3).round(),
     );
   }
   final file = File(src);
@@ -176,6 +181,7 @@ Widget _buildSpyJamAvatarImage(
       fit: BoxFit.cover,
       filterQuality: FilterQuality.high,
       errorBuilder: (_, _, _) => fallback,
+      cacheWidth: (size * 3).round(),
     );
   }
   return fallback;

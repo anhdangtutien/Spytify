@@ -363,6 +363,7 @@ class _MessageTileState extends State<_MessageTile> {
                               filterQuality: FilterQuality.high,
                               errorBuilder: (_, _, _) =>
                                   const SizedBox.shrink(),
+                              cacheWidth: 800,
                             ),
                           ),
                         ),

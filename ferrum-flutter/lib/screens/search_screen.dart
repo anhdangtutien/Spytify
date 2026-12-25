@@ -1,4 +1,5 @@
 import 'package:material_ui/material_ui.dart';
+import 'package:spytify_ferrum/l10n/tr.dart';
 import 'package:spytify_ferrum/src/rust/models.dart';
 import 'package:spytify_ferrum/state/ferrum_controller.dart';
 import 'package:spytify_ferrum/theme/ref_art.dart';
@@ -25,6 +26,19 @@ const List<String> _kGenres = [
   'Rock & Indie',
   'Acoustic',
 ];
+
+const Map<String, String> _kEnglishLabels = {
+  'Nhạc Việt': 'V-Pop',
+  'Bảng xếp hạng': 'Charts',
+  'Phát hành mới': 'New releases',
+  'Tập trung': 'Focus',
+  'Thư giãn': 'Relax',
+  'Lái xe đêm': 'Night drive',
+  'Tất cả': 'All',
+  'Trên máy': 'On device',
+};
+
+String _localized(String label) => tr(label, _kEnglishLabels[label] ?? label);
 
 const List<(String, String)> _kSources = [
   ('all', 'Tất cả'),
@@ -75,7 +89,7 @@ class SearchScreen extends StatelessWidget {
           if (compact) ...[
             const SizedBox(height: 8),
             Text(
-              'Tìm kiếm',
+              tr('Tìm kiếm', 'Search'),
               style: spyDisplayStyle(controller.palette, size: 40),
             ),
             const SizedBox(height: 10),
@@ -98,7 +112,7 @@ class SearchScreen extends StatelessWidget {
         for (final (id, label) in _kSources)
           SpyChoicePill(
             palette: p,
-            label: label,
+            label: _localized(label),
             selected: controller.searchFilter == id,
             onTap: () => controller.setSearchFilter(id),
           ),
@@ -134,11 +148,14 @@ class SearchScreen extends StatelessWidget {
       return c.localTracks.isEmpty
           ? _Message(
               palette: p,
-              title: 'Chưa có bài hát trên máy',
-              detail: 'Chọn thư mục trong mục Nhạc trên máy để tìm cả khi không có mạng.',
+              title: tr('Chưa có bài hát trên máy', 'No songs on this device'),
+              detail: tr(
+                'Chọn thư mục trong mục Nhạc trên máy để tìm cả khi không có mạng.',
+                'Pick a folder in Local music to search it offline too.',
+              ),
               action: SpyPillButton(
                 palette: p,
-                label: 'Mở Nhạc trên máy',
+                label: tr('Mở Nhạc trên máy', 'Open Local music'),
                 onTap: () => c.setLibraryTab(2),
               ),
             )
@@ -148,7 +165,7 @@ class SearchScreen extends StatelessWidget {
       return Center(
         child: CircularProgressIndicator(
           color: p.accent,
-          semanticsLabel: 'Đang tìm',
+          semanticsLabel: tr('Đang tìm', 'Searching'),
         ),
       );
     }
@@ -157,15 +174,18 @@ class SearchScreen extends StatelessWidget {
       final notice = c.statusNotice;
       return _Message(
         palette: p,
-        title: 'Chưa bắt được sóng',
+        title: tr('Chưa bắt được sóng', 'No signal found'),
         detail: notice != null && notice.startsWith('Lỗi')
             ? notice
-            : 'Không có bài nào khớp với “${c.searchQuery}”. Thử tên khác ngắn hơn.',
+            : tr(
+                'Không có bài nào khớp với “${c.searchQuery}”. Thử tên khác ngắn hơn.',
+                'Nothing matches “${c.searchQuery}”. Try a shorter name.',
+              ),
         action: c.searchFilter == 'all'
             ? null
             : SpyPillButton(
                 palette: p,
-                label: 'Tìm ở mọi nguồn',
+                label: tr('Tìm ở mọi nguồn', 'Search every source'),
                 onTap: () => c.setSearchFilter('all'),
               ),
       );
@@ -237,12 +257,14 @@ class SearchScreen extends StatelessWidget {
                   children: [
                     Expanded(
                       child: Text(
-                        browsing ? 'Nhạc trên máy' : 'Các bài khác',
+                        browsing
+                            ? tr('Nhạc trên máy', 'Local music')
+                            : tr('Các bài khác', 'More songs'),
                         style: spyDisplayStyle(p, size: compact ? 26 : 30),
                       ),
                     ),
                     Text(
-                      '${tracks.length} bài',
+                      tr('${tracks.length} bài', '${tracks.length} songs'),
                       style: TextStyle(fontSize: 14, color: p.textSecondary),
                     ),
                   ],
@@ -328,7 +350,7 @@ class _SearchFieldState extends State<_SearchField> {
                 textInputAction: TextInputAction.search,
                 style: TextStyle(fontSize: 16, color: p.textPrimary),
                 decoration: InputDecoration.collapsed(
-                  hintText: 'Tìm bài hát, nghệ sĩ',
+                  hintText: tr('Tìm bài hát, nghệ sĩ', 'Search songs, artists'),
                   hintStyle: TextStyle(fontSize: 16, color: p.textSecondary),
                 ),
               ),
@@ -338,7 +360,7 @@ class _SearchFieldState extends State<_SearchField> {
               builder: (context, value, _) => value.text.isEmpty
                   ? const SizedBox(width: 14)
                   : IconButton(
-                      tooltip: 'Xóa từ khóa',
+                      tooltip: tr('Xóa từ khóa', 'Clear search'),
                       onPressed: _clear,
                       iconSize: 20,
                       color: p.textPrimary,
@@ -409,7 +431,7 @@ class _TopResult extends StatelessWidget {
           children: [
             SpyPillButton(
               palette: p,
-              label: 'Phát',
+              label: tr('Phát', 'Play'),
               icon: Icons.play_arrow_rounded,
               primary: true,
               height: stacked ? 52 : 46,
@@ -418,7 +440,7 @@ class _TopResult extends StatelessWidget {
             if (stacked)
               SpyPillButton(
                 palette: p,
-                label: 'Vào hàng chờ',
+                label: tr('Vào hàng chờ', 'Add to queue'),
                 icon: Icons.queue_music_rounded,
                 height: 52,
                 onTap: () => enqueueWithNotice(context, controller, track),
@@ -460,7 +482,7 @@ class _GenreGrid extends StatelessWidget {
               child: Padding(
                 padding: EdgeInsets.only(left: compact ? 0 : 4, bottom: 14),
                 child: Text(
-                  'Hôm nay dò kênh nào',
+                  tr('Hôm nay dò kênh nào', 'Pick a channel for today'),
                   style: spyDisplayStyle(
                     controller.palette,
                     size: compact ? 26 : 40,
@@ -483,7 +505,8 @@ class _GenreGrid extends StatelessWidget {
                 itemCount: _kGenres.length,
                 itemBuilder: (context, index) => _GenreTile(
                   palette: controller.palette,
-                  label: _kGenres[index],
+                  genre: _kGenres[index],
+                  label: _localized(_kGenres[index]),
                   compact: compact,
                   onTap: () => controller.search(_kGenres[index]),
                 ),
@@ -499,12 +522,16 @@ class _GenreGrid extends StatelessWidget {
 class _GenreTile extends StatefulWidget {
   const _GenreTile({
     required this.palette,
+    required this.genre,
     required this.label,
     required this.compact,
     required this.onTap,
   });
 
   final SpyPalette palette;
+
+  /// Tên gốc, dùng để tìm ảnh nền.
+  final String genre;
   final String label;
   final bool compact;
   final VoidCallback onTap;
@@ -519,7 +546,7 @@ class _GenreTileState extends State<_GenreTile> {
   @override
   Widget build(BuildContext context) {
     final p = widget.palette;
-    final art = refArtFor(widget.label);
+    final art = refArtFor(widget.genre);
     return Semantics(
       button: true,
       child: Material(
@@ -549,7 +576,11 @@ class _GenreTileState extends State<_GenreTile> {
                         child: AnimatedOpacity(
                           opacity: _lit ? 0.95 : 0.6,
                           duration: const Duration(milliseconds: 160),
-                          child: Image.asset(art, fit: BoxFit.cover),
+                          child: Image.asset(
+                            art,
+                            fit: BoxFit.cover,
+                            cacheWidth: 512,
+                          ),
                         ),
                       ),
                     ),
