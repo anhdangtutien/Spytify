@@ -507,8 +507,10 @@ class _SpyTopBarState extends State<SpyTopBar> {
 
     return GestureDetector(
       behavior: HitTestBehavior.translucent,
-      onPanStart: (_) => Win32Bridge.dragWindow(),
-      onDoubleTap: toggleWindowMaximized,
+      onPanStart: Win32Bridge.drawsWindowFrame
+          ? (_) => Win32Bridge.dragWindow()
+          : null,
+      onDoubleTap: Win32Bridge.drawsWindowFrame ? toggleWindowMaximized : null,
       child: Padding(
         padding: const EdgeInsets.only(
           top: ShellMetrics.margin,
@@ -727,8 +729,10 @@ class _SpyTopBarState extends State<SpyTopBar> {
                   ),
                 ),
               ]),
-              const SizedBox(width: 12),
-              capsule([SpyWindowControls(controller: c)]),
+              if (Win32Bridge.drawsWindowFrame) ...[
+                const SizedBox(width: 12),
+                capsule([SpyWindowControls(controller: c)]),
+              ],
             ],
           ),
         ),

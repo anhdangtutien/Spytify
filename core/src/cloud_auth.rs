@@ -634,7 +634,16 @@ fn open_system_browser(url: &str) -> Result<(), String> {
             .map_err(|e| tr_format!("Không mở được trình duyệt: {e}", "Couldn't open the browser: {e}"))?;
         return Ok(());
     }
-    #[cfg(not(target_os = "windows"))]
+    #[cfg(any(target_os = "macos", target_os = "linux"))]
+    {
+        let opener = if cfg!(target_os = "macos") { "open" } else { "xdg-open" };
+        std::process::Command::new(opener)
+            .arg(url)
+            .spawn()
+            .map_err(|e| tr_format!("Không mở được trình duyệt: {e}", "Couldn't open the browser: {e}"))?;
+        Ok(())
+    }
+    #[cfg(not(any(target_os = "windows", target_os = "macos", target_os = "linux")))]
     {
         let _ = url;
         Err(tr("Đăng nhập Google chưa hỗ trợ trên thiết bị này. Hãy đăng nhập bằng email.", "Google sign-in isn't available on this device yet. Sign in with your email.").to_string())

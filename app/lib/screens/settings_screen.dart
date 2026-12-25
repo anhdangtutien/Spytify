@@ -1749,7 +1749,7 @@ class _SystemPage extends StatelessWidget {
             children: [
               _ToggleSetting(
                 palette: p,
-                title: tr('Khởi động cùng Windows', 'Start with Windows'),
+                title: tr('Khởi động cùng máy', 'Open at startup'),
                 note: tr(
                   'Tự mở Spytify khi bật máy.',
                   'Open Spytify when the computer starts.',
@@ -1757,19 +1757,31 @@ class _SystemPage extends StatelessWidget {
                 value: c.launchAtStartup,
                 onChanged: c.setLaunchAtStartup,
               ),
-              _ToggleSetting(
-                palette: p,
-                title: tr(
-                  'Chạy ngầm ở khay hệ thống',
-                  'Keep running in the tray',
+              // Bản Linux chưa có khay hệ thống, đóng cửa sổ là thoát.
+              if (!Platform.isLinux)
+                _ToggleSetting(
+                  palette: p,
+                  title: Platform.isMacOS
+                      ? tr(
+                          'Chạy tiếp khi đóng cửa sổ',
+                          'Keep running when closed',
+                        )
+                      : tr(
+                          'Chạy ngầm ở khay hệ thống',
+                          'Keep running in the tray',
+                        ),
+                  note: Platform.isMacOS
+                      ? tr(
+                          'Đóng cửa sổ thì nhạc vẫn phát. Bấm icon ở Dock để mở lại.',
+                          'Music keeps playing after you close the window. Click the Dock icon to reopen it.',
+                        )
+                      : tr(
+                          'Bấm nút đóng thì app ẩn xuống khay và nhạc vẫn phát.',
+                          'Closing the window hides the app in the tray and music keeps playing.',
+                        ),
+                  value: c.minimizeToTray,
+                  onChanged: c.setMinimizeToTray,
                 ),
-                note: tr(
-                  'Bấm nút đóng thì app ẩn xuống khay và nhạc vẫn phát.',
-                  'Closing the window hides the app in the tray and music keeps playing.',
-                ),
-                value: c.minimizeToTray,
-                onChanged: c.setMinimizeToTray,
-              ),
               _ToggleSetting(
                 palette: p,
                 title: tr(

@@ -62,7 +62,19 @@ class _LiveKitRoomHostState extends State<LiveKitRoomHost> {
     super.initState();
     c.addListener(_sync);
     c.voiceRoom.addListener(_sync);
-    if (!kIsWeb && Platform.isWindows && c.rustReady) unawaited(_open());
+    if (kIsWeb || !c.rustReady) return;
+    if (Platform.isWindows) {
+      unawaited(_open());
+    } else if (Platform.isMacOS || Platform.isLinux) {
+      scheduleMicrotask(
+        () => c.voiceRoomFailed(
+          tr(
+            'Phòng thoại hiện chỉ có trên bản Windows.',
+            'Voice rooms are only available on Windows for now.',
+          ),
+        ),
+      );
+    }
   }
 
   @override

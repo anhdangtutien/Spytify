@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Spytify
+Comment=Listen to music with friends
+Comment[vi]=Nghe nhạc cùng bạn bè
+Exec=spytify %u
+Icon=spytify
+Terminal=false
+Categories=AudioVideo;Audio;Player;
+MimeType=x-scheme-handler/spytify;
+StartupWMClass=stream.spytify.Spytify

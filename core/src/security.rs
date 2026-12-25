@@ -238,6 +238,26 @@ fn read_secure_store_file(path: &Path) -> serde_json::Map<String, serde_json::Va
         .unwrap_or_default()
 }
 
+/// Only the current user may read the file. macOS and Linux have no DPAPI, so
+/// this is what keeps other accounts on the computer out.
+#[cfg(unix)]
+fn write_private(path: &Path, body: &[u8]) -> std::io::Result<()> {
+    use std::io::Write;
+    use std::os::unix::fs::OpenOptionsExt;
+    let _ = std::fs::remove_file(path);
+    std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .mode(0o600)
+        .open(path)?
+        .write_all(body)
+}
+
+#[cfg(not(unix))]
+fn write_private(path: &Path, body: &[u8]) -> std::io::Result<()> {
+    std::fs::write(path, body)
+}
+
 fn write_secure_store_file(
     path: &Path,
     map: &serde_json::Map<String, serde_json::Value>,
@@ -247,7 +267,7 @@ fn write_secure_store_file(
     }
     let tmp = path.with_extension("json.tmp");
     let body = serde_json::Value::Object(map.clone()).to_string();
-    std::fs::write(&tmp, body).map_err(|e| e.to_string())?;
+    write_private(&tmp, body.as_bytes()).map_err(|e| e.to_string())?;
     std::fs::rename(&tmp, path).map_err(|e| e.to_string())
 }
 
@@ -460,6 +480,13 @@ mod tests {
         {
             assert!(raw_json.contains("enc1:"));
             assert!(!raw_json.contains(secret));
+        }
+
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = std::fs::metadata(secure_store_file_in(&test_dir)).unwrap().permissions().mode();
+            assert_eq!(mode & 0o777, 0o600);
         }
 
         let loaded = secure_store_get_in_dir(&test_dir, key).unwrap();

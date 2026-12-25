@@ -341,8 +341,10 @@ class _KaraokeOverlayState extends State<KaraokeOverlay> {
     final c = widget.controller;
     return GestureDetector(
       behavior: HitTestBehavior.translucent,
-      onPanStart: (_) => Win32Bridge.dragWindow(),
-      onDoubleTap: toggleWindowMaximized,
+      onPanStart: Win32Bridge.drawsWindowFrame
+          ? (_) => Win32Bridge.dragWindow()
+          : null,
+      onDoubleTap: Win32Bridge.drawsWindowFrame ? toggleWindowMaximized : null,
       child: Padding(
         padding: const EdgeInsets.fromLTRB(24, 20, 24, 12),
         child: Row(
@@ -354,17 +356,18 @@ class _KaraokeOverlayState extends State<KaraokeOverlay> {
             ),
             const SizedBox(width: 14),
             Expanded(child: KaraokeTitle(controller: c)),
-            const SizedBox(width: 14),
-            SpyGlass(
-              palette: c.palette,
-              blurEnabled: !c.profile.lowPowerEffects,
-              radius: ShellMetrics.topBarHeight / 2,
-              rim: 6,
-              child: Material(
-                type: MaterialType.transparency,
-                child: SpyWindowControls(controller: c),
+            if (Win32Bridge.drawsWindowFrame) const SizedBox(width: 14),
+            if (Win32Bridge.drawsWindowFrame)
+              SpyGlass(
+                palette: c.palette,
+                blurEnabled: !c.profile.lowPowerEffects,
+                radius: ShellMetrics.topBarHeight / 2,
+                rim: 6,
+                child: Material(
+                  type: MaterialType.transparency,
+                  child: SpyWindowControls(controller: c),
+                ),
               ),
-            ),
           ],
         ),
       ),

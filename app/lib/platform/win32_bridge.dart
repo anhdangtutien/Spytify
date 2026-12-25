@@ -1,21 +1,30 @@
 import 'dart:io';
 
+import 'package:flutter/foundation.dart';
 import 'package:spytify_ferrum/l10n/tr.dart';
 import 'package:flutter/services.dart';
 import 'package:spytify_ferrum/platform/app_paths.dart';
 
-/// Bridge to the Win32 runner (`windows/runner/flutter_window.cpp`).
+/// Bridge to the desktop runners: `windows/runner/flutter_window.cpp`,
+/// `macos/Runner/MainFlutterWindow.swift`, `linux/runner/my_application.cc`.
 /// All calls are no-ops (or null) on platforms/test environments without the
 /// native handler, so widget tests stay green.
 class Win32Bridge {
   static const MethodChannel _channel = MethodChannel('spytify/platform');
 
-  /// [onOpenLink] nhận link `spytify://` mà Windows mở khi app đang chạy.
+  /// App tự vẽ thanh tiêu đề và viền cửa sổ. macOS và Linux dùng khung cửa sổ
+  /// có sẵn của hệ điều hành.
+  static bool drawsWindowFrame = !kIsWeb && Platform.isWindows;
+
+  static bool get _hasRunner =>
+      Platform.isWindows || Platform.isMacOS || Platform.isLinux;
+
+  /// [onOpenLink] nhận link `spytify://` được mở khi app đang chạy.
   static void setTrayActionHandler(
     void Function(String action)? handler, {
     void Function(String link)? onOpenLink,
   }) {
-    if (!Platform.isWindows) return;
+    if (!_hasRunner) return;
     _channel.setMethodCallHandler((call) async {
       if (call.method == 'trayAction' && call.arguments is String) {
         handler?.call(call.arguments as String);
@@ -24,10 +33,16 @@ class Win32Bridge {
       }
       return null;
     });
+    if (Platform.isMacOS) {
+      // macOS đưa link qua sự kiện, không qua tham số dòng lệnh.
+      _invoke('ready').then((link) {
+        if (link is String && link.isNotEmpty) onOpenLink?.call(link);
+      });
+    }
   }
 
   static Future<Object?> _invoke(String method, [Object? arguments]) async {
-    if (!Platform.isWindows) return null;
+    if (!_hasRunner) return null;
     try {
       return await _channel.invokeMethod<Object?>(method, arguments);
     } on MissingPluginException {

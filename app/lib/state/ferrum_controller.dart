@@ -8,6 +8,7 @@ import 'package:flutter/painting.dart' show FileImage;
 import 'package:spytify_ferrum/l10n/tr.dart';
 import 'package:spytify_ferrum/app_version.dart';
 import 'package:spytify_ferrum/platform/app_paths.dart';
+import 'package:spytify_ferrum/platform/unix_login_item.dart';
 import 'package:spytify_ferrum/platform/win32_bridge.dart';
 import 'package:spytify_ferrum/services/music_charts_service.dart';
 import 'package:spytify_ferrum/services/instrumental_finder.dart';
@@ -804,9 +805,7 @@ class FerrumController extends ChangeNotifier {
       snowMeltEnabled = saved.snowMeltEnabled;
       discordRpcEnabled = saved.discordRpcEnabled;
       minimizeToTray = saved.minimizeToTray;
-      if (!kIsWeb && Platform.isWindows) {
-        unawaited(Win32Bridge.setMinimizeToTray(minimizeToTray));
-      }
+      unawaited(Win32Bridge.setMinimizeToTray(minimizeToTray));
       launchAtStartup = saved.launchAtStartup;
       _loadOnboardingPrefsSync();
       profileAvatarPreset = saved.profileAvatarPreset.clamp(0, 5);
@@ -8664,9 +8663,7 @@ class FerrumController extends ChangeNotifier {
   void setMinimizeToTray(bool enabled) {
     if (minimizeToTray == enabled) return;
     minimizeToTray = enabled;
-    if (!kIsWeb && Platform.isWindows) {
-      unawaited(Win32Bridge.setMinimizeToTray(enabled));
-    }
+    unawaited(Win32Bridge.setMinimizeToTray(enabled));
     _persistSettings();
     statusNotice = enabled
         ? tr(
@@ -8716,15 +8713,17 @@ class FerrumController extends ChangeNotifier {
           ]);
         }
       } catch (_) {}
+    } else if (rustReady) {
+      await setUnixLoginItem(enabled);
     }
     statusNotice = enabled
         ? tr(
-            'Đã bật tự khởi động cùng Windows.',
-            'Spytify starts with Windows.',
+            'Đã bật tự khởi động cùng máy.',
+            'Spytify opens when the computer starts.',
           )
         : tr(
-            'Đã tắt tự khởi động cùng Windows.',
-            'Spytify no longer starts with Windows.',
+            'Đã tắt tự khởi động cùng máy.',
+            'Spytify no longer opens when the computer starts.',
           );
     notifyListeners();
   }
@@ -8747,6 +8746,8 @@ class FerrumController extends ChangeNotifier {
       dpapiStatus = readBack == sample
           ? (Platform.isIOS
                 ? 'Keychain OK'
+                : !Platform.isWindows
+                ? 'secure-store.json OK'
                 : 'DPAPI Encrypt/Decrypt OK (%APPDATA%\\snutify\\secure-store.json)')
           : 'DPAPI mismatch';
     } catch (e) {

@@ -510,7 +510,7 @@ class _FerrumShell extends StatelessWidget {
                 if (controller.updatePromptVisible)
                   UpdatePrompt(controller: controller),
                 SplashScreen(controller: controller),
-                if (!kIsWeb && Platform.isWindows && !isMobile)
+                if (Win32Bridge.drawsWindowFrame && !isMobile)
                   const _WindowResizeBorders(),
               ],
             ),

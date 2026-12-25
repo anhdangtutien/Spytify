@@ -11,7 +11,9 @@ class AppPaths {
   }
 
   /// `%APPDATA%\snutify` on Windows, `Library/Application Support/snutify`
-  /// inside the app container on iOS, otherwise null.
+  /// inside the app container on iOS, `~/.spytify` on macOS and Linux (the same
+  /// folder as the 1.x app). Null under `flutter test`, so tests never touch
+  /// the developer's own data.
   static String? get dataDir {
     if (kIsWeb) return null;
     if (Platform.isWindows) {
@@ -22,6 +24,12 @@ class AppPaths {
       final home = _env('HOME');
       return home == null ? null : '$home/Library/Application Support/snutify';
     }
+    if (Platform.isMacOS || Platform.isLinux) {
+      final home = _env('HOME');
+      return home == null || _env('FLUTTER_TEST') != null
+          ? null
+          : '$home/.spytify';
+    }
     return null;
   }
 
@@ -30,7 +38,7 @@ class AppPaths {
     return dir == null ? null : File('$dir${Platform.pathSeparator}$name');
   }
 
-  /// User-visible folder: Downloads on Windows; on iOS the app's Documents
+  /// User-visible folder: Downloads on a computer; on iOS the app's Documents
   /// folder, which shows up in the Files app and over the cable.
   static String? get userFilesDir {
     if (kIsWeb) return null;
@@ -38,7 +46,7 @@ class AppPaths {
       final home = _env('HOME');
       return home == null ? null : '$home/Documents';
     }
-    final profile = _env('USERPROFILE');
+    final profile = _env(Platform.isWindows ? 'USERPROFILE' : 'HOME');
     return profile == null
         ? null
         : '$profile${Platform.pathSeparator}Downloads';
