@@ -1,3 +1,4 @@
+import 'package:spytify_ferrum/l10n/tr.dart';
 import 'package:material_ui/material_ui.dart' as material;
 import 'package:material_ui/material_ui.dart'
     hide AlertDialog, Dialog, showDialog;
@@ -31,9 +32,10 @@ class SpyPopupRoute<T> extends RawDialogRoute<T> {
     required bool still,
     super.barrierColor = Colors.transparent,
     super.barrierDismissible,
-    super.barrierLabel = 'Đóng',
+    String? barrierLabel,
   }) : _closing = still ? Duration.zero : kGrainRevealOut,
        super(
+         barrierLabel: barrierLabel ?? tr('Đóng', 'Close'),
          transitionDuration: still ? Duration.zero : kGrainRevealIn,
          transitionBuilder: (_, _, _, child) => child,
        );

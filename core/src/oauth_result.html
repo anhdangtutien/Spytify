@@ -1,0 +1,164 @@
+<!DOCTYPE html>
+<html lang="__LANG__">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark light">
+<title>Spytify</title>
+<link rel="icon" type="image/png" href="data:image/png;base64,__LOGO__">
+<style>
+  @font-face { font-family: Phudu; src: url(data:font/ttf;base64,__FONT__); }
+  :root { --bg: #000; --text: #fff; --muted: #b0b0b0; --dot: 255, 255, 255; --accent: #ff4163; }
+  @media (prefers-color-scheme: light) {
+    :root { --bg: #fff; --text: #0a0a0a; --muted: #555; --dot: 0, 0, 0; --accent: #d81f45; }
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; min-height: 100vh; display: grid; place-items: center; padding: 32px 24px;
+    background: var(--bg); color: var(--text); text-align: center;
+    font: 18px/1.55 "Be Vietnam Pro", "Segoe UI", system-ui, sans-serif;
+  }
+  #wave { position: fixed; inset: 0; width: 100%; height: 100%; }
+  main { position: relative; max-width: 560px; }
+  #logo { display: block; width: 240px; height: 240px; margin: 0 auto 20px; }
+  h1 { margin: 0 0 12px; font: 700 clamp(40px, 7vw, 64px)/1.08 Phudu, "Segoe UI", sans-serif; text-transform: uppercase; text-wrap: balance; }
+  p { margin: 0; color: var(--muted); text-wrap: pretty; }
+  button {
+    margin-top: 32px; min-height: 52px; padding: 0 32px; border: 0; border-radius: 26px;
+    background: var(--text); color: var(--bg); font: 700 17px/1 inherit; font-family: inherit; cursor: pointer;
+  }
+  button:hover { opacity: .86; }
+  button:focus-visible { outline: 3px solid var(--accent); outline-offset: 4px; }
+  [hidden] { display: none; }
+</style>
+</head>
+<body>
+<canvas id="wave" aria-hidden="true"></canvas>
+<main>
+  <canvas id="logo" aria-hidden="true"></canvas>
+  <div role="status">
+    <h1 id="title"></h1>
+    <p id="message"></p>
+  </div>
+  <button id="close" type="button" hidden></button>
+</main>
+<script>
+const text = {
+  en: {
+    loading: ['Signing you in', 'This only takes a moment.'],
+    success: ["You're signed in", 'Your Google account is connected. You can go back to Spytify.'],
+    error: ['Sign-in didn’t finish', 'Go back to Spytify and try again.'],
+    close: 'Close this tab',
+    manual: 'Your browser won’t let us close this tab. You can close it yourself.',
+  },
+  vi: {
+    loading: ['Đang đăng nhập', 'Chỉ mất một lát thôi.'],
+    success: ['Đăng nhập xong', 'Tài khoản Google của bạn đã được kết nối. Bạn quay lại Spytify nhé.'],
+    error: ['Chưa đăng nhập được', 'Bạn quay lại Spytify rồi thử lại nhé.'],
+    close: 'Đóng tab này',
+    manual: 'Trình duyệt không cho tự đóng tab. Bạn đóng tab này giúp nhé.',
+  },
+}[document.documentElement.lang];
+const element = (id) => document.getElementById(id);
+
+function show(state, detail) {
+  const [title, message] = text[state];
+  element('title').textContent = title;
+  element('message').textContent = detail || message;
+  document.title = `${title} - Spytify`;
+  element('close').hidden = state === 'loading';
+}
+element('close').textContent = text.close;
+element('close').onclick = () => {
+  window.close();
+  setTimeout(() => { element('message').textContent = text.manual; }, 200);
+};
+
+// ---- Sóng và logo bằng hạt pixel ----
+const still = matchMedia('(prefers-reduced-motion: reduce)');
+const image = new Image();
+let logoCells = [];
+image.onload = () => {
+  const size = 52;
+  const sample = Object.assign(document.createElement('canvas'), { width: size, height: size });
+  const context = sample.getContext('2d', { willReadFrequently: true });
+  context.drawImage(image, 0, 0, size, size);
+  const { data } = context.getImageData(0, 0, size, size);
+  for (let i = 0; i < size * size; i++) {
+    if (data[i * 4 + 3] > 110) logoCells.push([i % size, Math.floor(i / size)]);
+  }
+  draw(performance.now());
+};
+image.src = 'data:image/png;base64,__LOGO__';
+
+function prepare(canvas) {
+  const ratio = devicePixelRatio || 1;
+  const width = canvas.clientWidth;
+  const height = canvas.clientHeight;
+  if (canvas.width !== Math.round(width * ratio) || canvas.height !== Math.round(height * ratio)) {
+    canvas.width = Math.round(width * ratio);
+    canvas.height = Math.round(height * ratio);
+  }
+  const context = canvas.getContext('2d');
+  context.setTransform(ratio, 0, 0, ratio, 0, 0);
+  context.clearRect(0, 0, width, height);
+  return [context, width, height];
+}
+function draw(now) {
+  const time = still.matches ? 0 : now / 1000;
+  const style = getComputedStyle(document.documentElement);
+  const [wave, width, height] = prepare(element('wave'));
+  wave.fillStyle = `rgba(${style.getPropertyValue('--dot')}, .3)`;
+  const step = 7;
+  for (let x = 0; x < width; x += step) {
+    const crest = height * 0.8 + Math.sin(x / 210 + time * 0.5) * 46 + Math.sin(x / 90 - time * 0.35) * 16;
+    for (let y = Math.max(0, Math.ceil((crest - 90) / step) * step); y < height; y += step) {
+      const depth = (y - crest) / 130;
+      const dot = 3.4 * Math.exp(-depth * depth * 2);
+      if (dot > 0.5) wave.fillRect(x, y, dot, dot);
+    }
+  }
+  const [logo, side] = prepare(element('logo'));
+  logo.fillStyle = style.getPropertyValue('--accent');
+  const cell = side / 52;
+  for (const [x, y] of logoCells) {
+    const dot = cell * (0.66 + 0.2 * Math.sin(time * 2 + x * 0.35 + y * 0.2));
+    logo.fillRect(x * cell, y * cell, dot, dot);
+  }
+}
+let last = 0;
+function loop(now) {
+  if (now - last > 40) {
+    last = now;
+    draw(now);
+  }
+  if (!still.matches) requestAnimationFrame(loop);
+}
+addEventListener('resize', () => draw(performance.now()));
+requestAnimationFrame(loop);
+
+// ---- Trả kết quả đăng nhập cho app ----
+(async () => {
+  show('loading');
+  const hash = new URLSearchParams(location.hash.slice(1));
+  const query = new URLSearchParams(location.search);
+  const read = (key) => hash.get(key) || query.get(key) || '';
+  const access_token = read('access_token');
+  const refresh_token = read('refresh_token');
+  const error = read('error_description') || read('error');
+  // Token không được nằm lại trong lịch sử trình duyệt.
+  history.replaceState(null, '', '/oauth/callback');
+  let delivered = false;
+  try {
+    const response = await fetch('/complete', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ access_token, refresh_token, error }),
+    });
+    delivered = response.ok;
+  } catch {}
+  show(access_token && delivered ? 'success' : 'error');
+})();
+</script>
+</body>
+</html>

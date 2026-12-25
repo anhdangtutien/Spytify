@@ -27,7 +27,7 @@ class _MemberSidebar extends StatelessWidget {
         c.authSession.authenticated &&
             c.authSession.displayName.trim().isNotEmpty
         ? c.authSession.displayName.trim()
-        : 'Khách';
+        : tr('Khách', 'Guest');
     final hasRealMembers = c.spyMembers.isNotEmpty;
     final onlineMembers = <SpyJamMember>[];
     final offlineMembers = <SpyJamMember>[];
@@ -74,7 +74,10 @@ class _MemberSidebar extends StatelessWidget {
       id: 'bot_rhythm',
       icon: Icons.graphic_eq_rounded,
       name: 'Rhythm',
-      subtitle: 'Bot nhạc, gõ ${c.customBotPrefix} để gọi',
+      subtitle: tr(
+        'Bot nhạc, gõ ${c.customBotPrefix} để gọi',
+        'Music bot, type ${c.customBotPrefix} to call it',
+      ),
       tags: kRhythmBotTags,
       online: true,
       isBot: true,
@@ -93,7 +96,7 @@ class _MemberSidebar extends StatelessWidget {
                 16 + MediaQuery.paddingOf(context).bottom,
               ),
               children: [
-                _memberSectionTitle(p, 'Đang online'),
+                _memberSectionTitle(p, tr('Đang online', 'Online')),
                 if (hasRealMembers) ...[
                   for (final m in onlineMembers)
                     _memberRow(
@@ -121,7 +124,10 @@ class _MemberSidebar extends StatelessWidget {
                         );
                         if (peer?.listening != null &&
                             peer!.listening!.trim().isNotEmpty) {
-                          return 'Nghe ${peer.listening!.trim()}';
+                          return tr(
+                            'Nghe ${peer.listening!.trim()}',
+                            'Listening to ${peer.listening!.trim()}',
+                          );
                         }
                         if (m.thought != null && m.thought!.trim().isNotEmpty) {
                           return m.thought!.trim();
@@ -139,7 +145,10 @@ class _MemberSidebar extends StatelessWidget {
                     const SizedBox(height: 14),
                     _memberSectionTitle(
                       p,
-                      'Ngoại tuyến, ${offlineMembers.length}',
+                      tr(
+                        'Ngoại tuyến, ${offlineMembers.length}',
+                        'Offline, ${offlineMembers.length}',
+                      ),
                     ),
                     for (final m in offlineMembers)
                       _memberRow(
@@ -180,7 +189,13 @@ class _MemberSidebar extends StatelessWidget {
                   rhythm,
                   if (others.isNotEmpty) ...[
                     const SizedBox(height: 14),
-                    _memberSectionTitle(p, 'Ngoại tuyến, ${others.length}'),
+                    _memberSectionTitle(
+                      p,
+                      tr(
+                        'Ngoại tuyến, ${others.length}',
+                        'Offline, ${others.length}',
+                      ),
+                    ),
                     for (final name in others)
                       _memberRow(
                         context,
@@ -306,10 +321,10 @@ class _MemberSidebar extends StatelessWidget {
             name: name,
             handle: handle,
             role: switch (roleLabel) {
-              'CHỦ' => 'Chủ server',
+              'CHỦ' => tr('Chủ server', 'Server owner'),
               'MOD' => 'Mod',
               'ADMIN' => 'Admin',
-              _ => 'Thành viên',
+              _ => tr('Thành viên', 'Member'),
             },
             onMessage: () => onMessageMember?.call(name),
           );
@@ -508,12 +523,15 @@ class _MemberHoverRowState extends State<_MemberHoverRow> {
                               ),
                               child: Text(
                                 widget.isBot
-                                    ? 'Bot nhạc'
+                                    ? tr('Bot nhạc', 'Music bot')
                                     : switch (widget.roleLabel) {
-                                        'CHỦ' => 'Chủ server',
+                                        'CHỦ' => tr(
+                                          'Chủ server',
+                                          'Server owner',
+                                        ),
                                         'MOD' => 'Mod',
                                         'ADMIN' => 'Admin',
-                                        _ => 'Thành viên',
+                                        _ => tr('Thành viên', 'Member'),
                                       },
                                 style: const TextStyle(
                                   fontSize: 9.5,
@@ -721,11 +739,14 @@ class _MemberHoverRowState extends State<_MemberHoverRow> {
                                   ),
                                   child: Text(
                                     widget.isBot
-                                        ? 'BOT NHẠC'
+                                        ? tr('BOT NHẠC', 'MUSIC BOT')
                                         : (widget.subtitle ??
                                               (widget.online
-                                                  ? 'Trực tuyến'
-                                                  : 'Ngoại tuyến')),
+                                                  ? tr('Trực tuyến', 'Online')
+                                                  : tr(
+                                                      'Ngoại tuyến',
+                                                      'Offline',
+                                                    ))),
                                     style: TextStyle(
                                       fontSize: 10.5,
                                       fontWeight: FontWeight.w700,
@@ -735,7 +756,9 @@ class _MemberHoverRowState extends State<_MemberHoverRow> {
                                 ),
                                 const Spacer(),
                                 Text(
-                                  widget.isBot ? 'Sẵn sàng' : 'Bấm để xem',
+                                  widget.isBot
+                                      ? tr('Sẵn sàng', 'Ready')
+                                      : tr('Bấm để xem', 'Click to view'),
                                   style: TextStyle(
                                     fontSize: 10.5,
                                     color: p.textMuted,

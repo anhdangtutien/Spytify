@@ -14,7 +14,7 @@ void main() {
       tester.view.devicePixelRatio = 1.0;
       addTearDown(tester.view.reset);
 
-      final controller = FerrumController(rustReady: false);
+      final controller = FerrumController(rustReady: false)..locale = 'vi';
       await tester.pumpWidget(SpytifyFerrumApp(controller: controller));
       await tester.pumpAndSettle();
 
@@ -39,7 +39,7 @@ void main() {
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.reset);
 
-    final controller = FerrumController(rustReady: false);
+    final controller = FerrumController(rustReady: false)..locale = 'vi';
     await tester.pumpWidget(SpytifyFerrumApp(controller: controller));
     controller.setPlayerBarOpen(true);
     await tester.pumpAndSettle();

@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:spytify_ferrum/l10n/tr.dart';
 import 'package:flutter/services.dart';
 import 'package:spytify_ferrum/app_version.dart';
 import 'package:spytify_ferrum/platform/win32_bridge.dart';
@@ -236,7 +237,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   ),
                 ),
                 Text(
-                  signedIn ? 'Đã đăng nhập' : 'Chưa đăng nhập',
+                  signedIn
+                      ? tr('Đã đăng nhập', 'Signed in')
+                      : tr('Chưa đăng nhập', 'Not signed in'),
                   style: TextStyle(fontSize: 14, color: p.textSecondary),
                 ),
               ],
@@ -250,13 +253,15 @@ class _SettingsScreenState extends State<SettingsScreen> {
       style: TextStyle(fontSize: 15, color: p.textPrimary),
       decoration: spyFieldDecoration(
         p,
-        hint: 'Tìm cài đặt',
+        hint: tr('Tìm cài đặt', 'Search settings'),
         prefix: Icon(Icons.search_rounded, color: p.textSecondary),
       ),
     );
     final session = SpyPillButton(
       palette: p,
-      label: signedIn ? 'Đăng xuất' : 'Đăng nhập',
+      label: signedIn
+          ? tr('Đăng xuất', 'Sign out')
+          : tr('Đăng nhập', 'Sign in'),
       primary: !signedIn,
       onTap: signedIn ? c.signOut : () => showAuthModal(context, c),
     );
@@ -277,7 +282,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
         Padding(
           padding: const EdgeInsets.all(12),
           child: Text(
-            'Không có cài đặt nào khớp.',
+            tr('Không có cài đặt nào khớp.', 'No matching settings.'),
             style: TextStyle(fontSize: 15, color: p.textSecondary),
           ),
         ),
@@ -324,7 +329,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
 
 String _displayName(FerrumController c) {
   final name = c.authSession.displayName.trim();
-  return c.authSession.authenticated && name.isNotEmpty ? name : 'Khách';
+  return c.authSession.authenticated && name.isNotEmpty
+      ? name
+      : tr('Khách', 'Guest');
 }
 
 void _notify(BuildContext context, String message) =>
@@ -604,7 +611,7 @@ class _CategoryContent extends StatelessWidget {
           children: [
             if (compact) ...[
               IconButton(
-                tooltip: 'Quay lại',
+                tooltip: tr('Quay lại', 'Back'),
                 onPressed: onBack,
                 color: p.textPrimary,
                 icon: const Icon(Icons.arrow_back_rounded),
@@ -897,26 +904,32 @@ class _AppearancePage extends StatelessWidget {
       children: [
         _Group(
           palette: p,
-          title: en ? 'Theme' : 'Nền',
+          title: en ? 'Theme' : tr('Nền', 'Background'),
           framed: false,
           children: [SpyAppearancePicker(controller: c)],
         ),
         if (p.isChristmas)
           _Group(
             palette: p,
-            title: 'Tuyết rơi',
+            title: tr('Tuyết rơi', 'Snowfall'),
             children: [
               _ToggleSetting(
                 palette: p,
-                title: 'Hiệu ứng tuyết',
-                note: 'Tuyết rơi khắp app khi dùng nền Giáng sinh.',
+                title: tr('Hiệu ứng tuyết', 'Snow effect'),
+                note: tr(
+                  'Tuyết rơi khắp app khi dùng nền Giáng sinh.',
+                  'Snow falls across the app with the Christmas background.',
+                ),
                 value: c.snowEnabled,
                 onChanged: c.setSnowEnabled,
               ),
               _ToggleSetting(
                 palette: p,
-                title: 'Tan tuyết',
-                note: 'Tuyết đọng lại rồi tan dần.',
+                title: tr('Tan tuyết', 'Melting snow'),
+                note: tr(
+                  'Tuyết đọng lại rồi tan dần.',
+                  'Snow settles, then slowly melts.',
+                ),
                 value: c.snowMeltEnabled,
                 onChanged: c.setSnowMeltEnabled,
               ),
@@ -924,36 +937,44 @@ class _AppearancePage extends StatelessWidget {
           ),
         _Group(
           palette: p,
-          title: en ? 'Smoothness' : 'Độ mượt',
+          title: en ? 'Smoothness' : tr('Độ mượt', 'Smoothness'),
           framed: false,
           children: [
             _Segments(
               palette: p,
               options: [
                 ('high', en ? 'High' : 'Cao'),
-                ('medium', en ? 'Medium' : 'Trung bình'),
-                ('low', en ? 'Low' : 'Thấp'),
+                ('medium', en ? 'Medium' : tr('Trung bình', 'Medium')),
+                ('low', en ? 'Low' : tr('Thấp', 'Low')),
               ],
               value: c.profile.mode,
               onChanged: c.setPerformanceMode,
             ),
             const SizedBox(height: 10),
             Text(switch (c.profile.mode) {
-              'high' => 'Tối đa 120 khung hình mỗi giây, đủ mọi hiệu ứng.',
-              'medium' => 'Khoảng 90 khung hình mỗi giây, nhẹ hơn cho máy yếu.',
-              _ =>
+              'high' => tr(
+                'Tối đa 120 khung hình mỗi giây, đủ mọi hiệu ứng.',
+                'Up to 120 frames per second with every effect.',
+              ),
+              'medium' => tr(
+                'Khoảng 90 khung hình mỗi giây, nhẹ hơn cho máy yếu.',
+                'About 90 frames per second, lighter on slower computers.',
+              ),
+              _ => tr(
                 'Khoảng 60 khung hình mỗi giây, tắt kính mờ và bớt hiệu ứng.',
+                'About 60 frames per second, no glass blur and fewer effects.',
+              ),
             }, style: TextStyle(fontSize: 15, color: p.textSecondary)),
           ],
         ),
         _Group(
           palette: p,
-          title: en ? 'Language' : 'Ngôn ngữ',
+          title: en ? 'Language' : tr('Ngôn ngữ', 'Language'),
           framed: false,
           children: [
             _Segments(
               palette: p,
-              options: const [('vi', 'Tiếng Việt'), ('en', 'English')],
+              options: const [('en', 'English'), ('vi', 'Tiếng Việt')],
               value: c.locale,
               onChanged: c.setLocale,
             ),
@@ -1014,7 +1035,7 @@ class _ProfilePageState extends State<_ProfilePage> {
       context,
       path,
       palette: c.palette,
-      title: 'Cắt ảnh bìa hồ sơ',
+      title: tr('Cắt ảnh bìa hồ sơ', 'Crop profile cover'),
       aspectRatio: 3,
     );
     if (cropped != null) c.setProfileBannerPath(cropped);
@@ -1026,7 +1047,7 @@ class _ProfilePageState extends State<_ProfilePage> {
     final bio = _bioCtrl.text.trim();
     if (name.isNotEmpty) c.updateDisplayName(name);
     if (bio.isNotEmpty) unawaited(c.updateCloudProfile(bio: bio));
-    _notify(context, 'Đã lưu hồ sơ.');
+    _notify(context, tr('Đã lưu hồ sơ.', 'Profile saved.'));
   }
 
   @override
@@ -1040,12 +1061,15 @@ class _ProfilePageState extends State<_ProfilePage> {
         children: [
           _Setting(
             palette: p,
-            title: 'Đăng nhập để tạo hồ sơ',
-            note: 'Tên, ảnh và lời giới thiệu được lưu theo tài khoản.',
+            title: tr('Đăng nhập để tạo hồ sơ', 'Sign in to create a profile'),
+            note: tr(
+              'Tên, ảnh và lời giới thiệu được lưu theo tài khoản.',
+              'Your name, picture and bio are saved to your account.',
+            ),
             actions: [
               _button(
                 p,
-                'Đăng nhập',
+                tr('Đăng nhập', 'Sign in'),
                 () => showAuthModal(context, c),
                 primary: true,
               ),
@@ -1081,8 +1105,12 @@ class _ProfilePageState extends State<_ProfilePage> {
                 spacing: 8,
                 runSpacing: 8,
                 children: [
-                  _button(p, 'Đổi ảnh đại diện', _pickAvatar),
-                  _button(p, 'Đổi ảnh bìa', _pickBanner),
+                  _button(
+                    p,
+                    tr('Đổi ảnh đại diện', 'Change picture'),
+                    _pickAvatar,
+                  ),
+                  _button(p, tr('Đổi ảnh bìa', 'Change cover'), _pickBanner),
                 ],
               ),
             ),
@@ -1091,7 +1119,7 @@ class _ProfilePageState extends State<_ProfilePage> {
         const SizedBox(height: 26),
         _Group(
           palette: p,
-          title: 'Hình có sẵn',
+          title: tr('Hình có sẵn', 'Built-in pictures'),
           framed: false,
           children: [
             Wrap(
@@ -1100,7 +1128,7 @@ class _ProfilePageState extends State<_ProfilePage> {
               children: [
                 for (final (index, icon) in kSpyAvatarIcons.indexed)
                   IconButton(
-                    tooltip: 'Hình số ${index + 1}',
+                    tooltip: tr('Hình số ${index + 1}', 'Picture ${index + 1}'),
                     isSelected: c.profileAvatarPreset == index,
                     onPressed: () => c.setProfileAvatarPreset(index),
                     style: IconButton.styleFrom(
@@ -1122,21 +1150,29 @@ class _ProfilePageState extends State<_ProfilePage> {
         SpyField(
           palette: p,
           controller: _nameCtrl,
-          label: 'Tên hiển thị',
+          label: tr('Tên hiển thị', 'Display name'),
           onSubmitted: (_) => _save(),
         ),
         const SizedBox(height: 18),
         SpyField(
           palette: p,
           controller: _bioCtrl,
-          label: 'Giới thiệu',
-          hint: 'Vài dòng về gu nhạc của bạn',
+          label: tr('Giới thiệu', 'About'),
+          hint: tr(
+            'Vài dòng về gu nhạc của bạn',
+            'A few lines about your music taste',
+          ),
           maxLines: 3,
         ),
         const SizedBox(height: 18),
         Align(
           alignment: Alignment.centerLeft,
-          child: _button(p, 'Lưu hồ sơ', _save, primary: true),
+          child: _button(
+            p,
+            tr('Lưu hồ sơ', 'Save profile'),
+            _save,
+            primary: true,
+          ),
         ),
       ],
     );
@@ -1158,7 +1194,7 @@ class _AudioPage extends StatelessWidget {
       children: [
         _Group(
           palette: p,
-          title: 'Âm lượng',
+          title: tr('Âm lượng', 'Volume'),
           framed: false,
           children: [
             Row(
@@ -1176,25 +1212,28 @@ class _AudioPage extends StatelessWidget {
                   ),
                 ),
                 const SizedBox(width: 12),
-                _button(p, 'Về 80%', () => c.setVolume(0.8)),
+                _button(p, tr('Về 80%', 'Set to 80%'), () => c.setVolume(0.8)),
               ],
             ),
           ],
         ),
         _Group(
           palette: p,
-          title: 'Chuyển bài mượt',
+          title: tr('Chuyển bài mượt', 'Crossfade'),
           framed: false,
           children: [
             Text(
-              'Bài sau nhỏ tiếng vào trong lúc bài trước nhỏ tiếng ra.',
+              tr(
+                'Bài sau nhỏ tiếng vào trong lúc bài trước nhỏ tiếng ra.',
+                'The next song fades in while the last one fades out.',
+              ),
               style: TextStyle(fontSize: 15, color: p.textSecondary),
             ),
             const SizedBox(height: 12),
             _Segments(
               palette: p,
-              options: const [
-                (0, 'Tắt'),
+              options: [
+                (0, tr('Tắt', 'Off')),
                 (3, '3s'),
                 (5, '5s'),
                 (8, '8s'),
@@ -1217,7 +1256,7 @@ class _AudioPage extends StatelessWidget {
                 SizedBox(
                   width: 72,
                   child: Text(
-                    '${c.crossfadeSecs} giây',
+                    tr('${c.crossfadeSecs} giây', '${c.crossfadeSecs} s'),
                     textAlign: TextAlign.right,
                     style: TextStyle(fontSize: 16, color: p.textPrimary),
                   ),
@@ -1245,12 +1284,21 @@ class _StoragePage extends StatelessWidget {
     final result = await controller.exportBackupJson();
     await Clipboard.setData(ClipboardData(text: result.json));
     if (!context.mounted) return;
-    final content = '${result.albumCount} album (${result.trackCount} bài)';
+    final content = tr(
+      '${result.albumCount} album (${result.trackCount} bài)',
+      '${result.albumCount} albums (${result.trackCount} songs)',
+    );
     _notify(
       context,
       result.savedPath != null
-          ? 'Đã lưu $content vào ${result.savedPath}.'
-          : 'Đã sao chép $content vào bộ nhớ tạm.',
+          ? tr(
+              'Đã lưu $content vào ${result.savedPath}.',
+              'Saved $content to ${result.savedPath}.',
+            )
+          : tr(
+              'Đã sao chép $content vào bộ nhớ tạm.',
+              'Copied $content to the clipboard.',
+            ),
     );
   }
 
@@ -1265,43 +1313,54 @@ class _StoragePage extends StatelessWidget {
       children: [
         _Group(
           palette: p,
-          title: 'Nhạc trên máy',
+          title: tr('Nhạc trên máy', 'Local music'),
           children: [
             _Setting(
               palette: p,
-              title: 'Thư mục nhạc',
-              note:
-                  '${folder.isEmpty ? 'Downloads/Spytify' : folder}\n'
-                  '${c.localTracks.length} bài',
+              title: tr('Thư mục nhạc', 'Music folder'),
+              note: tr(
+                '${folder.isEmpty ? 'Downloads/Spytify' : folder}\n'
+                    '${c.localTracks.length} bài',
+                '${folder.isEmpty ? 'Downloads/Spytify' : folder}\n${c.localTracks.length} songs',
+              ),
               actions: [
-                _button(p, 'Đổi thư mục', _pickFolder),
-                _button(p, 'Xem nhạc', () => c.setLibraryTab(2)),
+                _button(p, tr('Đổi thư mục', 'Change folder'), _pickFolder),
+                _button(
+                  p,
+                  tr('Xem nhạc', 'View music'),
+                  () => c.setLibraryTab(2),
+                ),
               ],
             ),
           ],
         ),
         _Group(
           palette: p,
-          title: 'Đồng bộ đám mây',
+          title: tr('Đồng bộ đám mây', 'Cloud sync'),
           children: [
             _Setting(
               palette: p,
               title: session.authenticated
-                  ? 'Đang bật cho ${session.email}'
-                  : 'Chưa bật',
-              note:
-                  'Album, bài yêu thích và ảnh đại diện theo bạn qua máy khác.',
+                  ? tr(
+                      'Đang bật cho ${session.email}',
+                      'On for ${session.email}',
+                    )
+                  : tr('Chưa bật', 'Off'),
+              note: tr(
+                'Album, bài yêu thích và ảnh đại diện theo bạn qua máy khác.',
+                'Albums, liked songs and your picture follow you to other devices.',
+              ),
               actions: [
                 session.authenticated
                     ? _button(
                         p,
-                        'Đồng bộ ngay',
+                        tr('Đồng bộ ngay', 'Sync now'),
                         c.syncFavoritesToCloud,
                         primary: true,
                       )
                     : _button(
                         p,
-                        'Đăng nhập',
+                        tr('Đăng nhập', 'Sign in'),
                         () => showAuthModal(context, c),
                         primary: true,
                       ),
@@ -1311,22 +1370,30 @@ class _StoragePage extends StatelessWidget {
         ),
         _Group(
           palette: p,
-          title: 'File sao lưu',
+          title: tr('File sao lưu', 'Backup file'),
           children: [
             _Setting(
               palette: p,
-              title: 'Xuất file sao lưu',
-              note: 'Lưu album kèm link bài hát, bài yêu thích và cài đặt.',
-              actions: [_button(p, 'Xuất file', () => _export(context))],
+              title: tr('Xuất file sao lưu', 'Export a backup'),
+              note: tr(
+                'Lưu album kèm link bài hát, bài yêu thích và cài đặt.',
+                'Saves albums with song links, liked songs and settings.',
+              ),
+              actions: [
+                _button(p, tr('Xuất file', 'Export'), () => _export(context)),
+              ],
             ),
             _Setting(
               palette: p,
-              title: 'Khôi phục từ file',
-              note: 'Nhập lại album và bài hát từ file .json.',
+              title: tr('Khôi phục từ file', 'Restore from a file'),
+              note: tr(
+                'Nhập lại album và bài hát từ file .json.',
+                'Bring back albums and songs from a .json file.',
+              ),
               actions: [
                 _button(
                   p,
-                  'Khôi phục',
+                  tr('Khôi phục', 'Restore'),
                   () => showRestoreBackupDialog(context, c),
                 ),
               ],
@@ -1359,12 +1426,19 @@ class _AccountPage extends StatelessWidget {
             children: [
               _Setting(
                 palette: p,
-                title: 'Bạn chưa đăng nhập',
-                note:
-                    'Đăng nhập để đồng bộ kho nhạc, tham gia Spy Jam và bảo vệ '
-                    'tài khoản.',
+                title: tr('Bạn chưa đăng nhập', 'You are not signed in'),
+                note: tr(
+                  'Đăng nhập để đồng bộ kho nhạc, tham gia Spy Jam và bảo vệ '
+                      'tài khoản.',
+                  'Sign in to sync your library, join Spy Jam and protect your account.',
+                ),
                 actions: [
-                  _button(p, 'Đăng nhập / Đăng ký', signIn, primary: true),
+                  _button(
+                    p,
+                    tr('Đăng nhập / Đăng ký', 'Sign in / Sign up'),
+                    signIn,
+                    primary: true,
+                  ),
                 ],
               ),
             ],
@@ -1380,17 +1454,19 @@ class _AccountPage extends StatelessWidget {
       children: [
         _Group(
           palette: p,
-          title: 'Tài khoản',
+          title: tr('Tài khoản', 'Account'),
           children: [
             _Setting(
               palette: p,
-              title: 'Tên đăng nhập',
-              note:
-                  '@$handle\nTên này cố định, muốn đổi thì gửi yêu cầu hỗ trợ.',
+              title: tr('Tên đăng nhập', 'Username'),
+              note: tr(
+                '@$handle\nTên này cố định, muốn đổi thì gửi yêu cầu hỗ trợ.',
+                '@$handle\nThis name is fixed. To change it, send a support request.',
+              ),
               actions: [
                 _button(
                   p,
-                  'Yêu cầu đổi',
+                  tr('Yêu cầu đổi', 'Request change'),
                   () =>
                       showSupportTicketDialog(context, c, category: 'account'),
                 ),
@@ -1400,34 +1476,40 @@ class _AccountPage extends StatelessWidget {
               palette: p,
               title: 'Email',
               note: session.email,
-              actions: [_button(p, 'Thay đổi', signIn)],
+              actions: [_button(p, tr('Thay đổi', 'Change'), signIn)],
             ),
           ],
         ),
         _Group(
           palette: p,
-          title: 'Bảo mật',
+          title: tr('Bảo mật', 'Security'),
           children: [
             _Setting(
               palette: p,
-              title: 'Mật khẩu',
-              note: 'Nên dùng mật khẩu riêng cho Spytify.',
+              title: tr('Mật khẩu', 'Password'),
+              note: tr(
+                'Nên dùng mật khẩu riêng cho Spytify.',
+                'Use a password only for Spytify.',
+              ),
               actions: [
                 _button(
                   p,
-                  'Đổi mật khẩu',
+                  tr('Đổi mật khẩu', 'Change password'),
                   () => showChangePasswordDialog(context, c),
                 ),
               ],
             ),
             _Setting(
               palette: p,
-              title: 'Thiết bị đang đăng nhập',
-              note: 'Đăng xuất hết nếu bạn thấy có gì lạ.',
+              title: tr('Thiết bị đang đăng nhập', 'Signed-in devices'),
+              note: tr(
+                'Đăng xuất hết nếu bạn thấy có gì lạ.',
+                'Sign out everywhere if something looks wrong.',
+              ),
               actions: [
                 _button(
                   p,
-                  'Đăng xuất mọi thiết bị',
+                  tr('Đăng xuất mọi thiết bị', 'Sign out all devices'),
                   () => confirmLogoutAllDevices(context, c),
                 ),
               ],
@@ -1437,16 +1519,22 @@ class _AccountPage extends StatelessWidget {
         _TwoFactorGroup(c),
         _Group(
           palette: p,
-          title: 'Xóa tài khoản',
+          title: tr('Xóa tài khoản', 'Delete account'),
           children: [
             _Setting(
               palette: p,
-              title: 'Xóa hồ sơ và dữ liệu trên đám mây',
-              note: 'Đội hỗ trợ sẽ xử lý yêu cầu này. Không hoàn tác được.',
+              title: tr(
+                'Xóa hồ sơ và dữ liệu trên đám mây',
+                'Delete your profile and cloud data',
+              ),
+              note: tr(
+                'Đội hỗ trợ sẽ xử lý yêu cầu này. Không hoàn tác được.',
+                "The support team handles this request. It can't be undone.",
+              ),
               actions: [
                 SpyPillButton(
                   palette: p,
-                  label: 'Xóa tài khoản',
+                  label: tr('Xóa tài khoản', 'Delete account'),
                   danger: true,
                   height: 44,
                   onTap: () => showDeleteAccountDialog(context, c),
@@ -1480,7 +1568,13 @@ class _TwoFactorGroupState extends State<_TwoFactorGroup> {
 
   Future<void> _disable() async {
     final error = await widget.controller.setTwoFactorCloud(enabled: false);
-    if (mounted) _notify(context, error ?? 'Đã tắt xác thực hai lớp.');
+    if (mounted) {
+      _notify(
+        context,
+        error ??
+            tr('Đã tắt xác thực hai lớp.', 'Two-step verification is off.'),
+      );
+    }
   }
 
   Future<void> _verify() async {
@@ -1493,7 +1587,12 @@ class _TwoFactorGroupState extends State<_TwoFactorGroup> {
       secret: c.totpSecret,
       code: code,
     );
-    if (mounted) _notify(context, error ?? 'Đã bật xác thực hai lớp.');
+    if (mounted) {
+      _notify(
+        context,
+        error ?? tr('Đã bật xác thực hai lớp.', 'Two-step verification is on.'),
+      );
+    }
   }
 
   @override
@@ -1504,18 +1603,24 @@ class _TwoFactorGroupState extends State<_TwoFactorGroup> {
     final secret = c.totpSecret;
     return _Group(
       palette: p,
-      title: 'Xác thực hai lớp',
+      title: tr('Xác thực hai lớp', 'Two-step verification'),
       children: [
         _Setting(
           palette: p,
-          title: enabled ? 'Đang bật' : 'Đang tắt',
-          note:
-              'Mỗi lần đăng nhập cần thêm mã 6 số từ Google Authenticator '
-              'hoặc app tương tự.',
+          title: enabled ? tr('Đang bật', 'On') : tr('Đang tắt', 'Off'),
+          note: tr(
+            'Mỗi lần đăng nhập cần thêm mã 6 số từ Google Authenticator '
+                'hoặc app tương tự.',
+            'Each sign-in also asks for a 6-digit code from Google Authenticator or a similar app.',
+          ),
           actions: [
             enabled
-                ? _button(p, 'Tắt', _disable)
-                : _button(p, 'Bật xác thực hai lớp', c.generateTotp),
+                ? _button(p, tr('Tắt', 'Off'), _disable)
+                : _button(
+                    p,
+                    tr('Bật xác thực hai lớp', 'Turn on two-step verification'),
+                    c.generateTotp,
+                  ),
           ],
         ),
         if (secret != null)
@@ -1526,7 +1631,10 @@ class _TwoFactorGroupState extends State<_TwoFactorGroup> {
               children: [
                 SpyFieldLabel(
                   palette: p,
-                  label: 'Nhập khóa này vào app xác thực',
+                  label: tr(
+                    'Nhập khóa này vào app xác thực',
+                    'Enter this key in your authenticator app',
+                  ),
                 ),
                 SelectableText(
                   secret,
@@ -1543,20 +1651,30 @@ class _TwoFactorGroupState extends State<_TwoFactorGroup> {
                       child: SpyField(
                         palette: p,
                         controller: _codeCtrl,
-                        hint: 'Mã 6 số',
+                        hint: tr('Mã 6 số', '6-digit code'),
                         maxLength: 6,
                         keyboardType: TextInputType.number,
                         onSubmitted: (_) => _verify(),
                       ),
                     ),
                     const SizedBox(width: 10),
-                    _button(p, 'Xác nhận', _verify, primary: true),
+                    _button(
+                      p,
+                      tr('Xác nhận', 'Confirm'),
+                      _verify,
+                      primary: true,
+                    ),
                   ],
                 ),
                 if (c.totpVerified != null) ...[
                   const SizedBox(height: 10),
                   Text(
-                    c.totpVerified! ? 'Mã đúng.' : 'Mã chưa đúng, thử lại nhé.',
+                    c.totpVerified!
+                        ? tr('Mã đúng.', 'Code is correct.')
+                        : tr(
+                            'Mã chưa đúng, thử lại nhé.',
+                            'Wrong code. Try again.',
+                          ),
                     style: TextStyle(
                       fontSize: 14,
                       color: c.totpVerified! ? p.textPrimary : p.danger,
@@ -1586,26 +1704,35 @@ class _SystemPage extends StatelessWidget {
       children: [
         _Group(
           palette: p,
-          title: 'Cập nhật',
+          title: tr('Cập nhật', 'Updates'),
           children: [
             _Setting(
               palette: p,
               title: 'Spytify $kSpytifyVersionLabel',
               note: switch (update?.hasUpdate) {
-                true => 'Đã có bản mới trên GitHub.',
-                false => 'Bạn đang dùng bản mới nhất.',
-                null => 'Kiểm tra bản mới nhất trên GitHub.',
+                true => tr(
+                  'Đã có bản mới trên GitHub.',
+                  'A new version is on GitHub.',
+                ),
+                false => tr(
+                  'Bạn đang dùng bản mới nhất.',
+                  'You have the latest version.',
+                ),
+                null => tr(
+                  'Kiểm tra bản mới nhất trên GitHub.',
+                  'Check GitHub for the latest version.',
+                ),
               },
               actions: [
                 _button(
                   p,
-                  'Kiểm tra bản mới',
+                  tr('Kiểm tra bản mới', 'Check for updates'),
                   () => c.checkForUpdate(),
                   busy: c.updateChecking,
                 ),
                 _button(
                   p,
-                  'Sửa và cài lại',
+                  tr('Sửa và cài lại', 'Repair and reinstall'),
                   c.updateChecking
                       ? null
                       : () => c.checkForUpdate(forceRepair: true),
@@ -1618,26 +1745,41 @@ class _SystemPage extends StatelessWidget {
         if (!Platform.isIOS)
           _Group(
             palette: p,
-            title: 'Trên máy tính',
+            title: tr('Trên máy tính', 'On this computer'),
             children: [
               _ToggleSetting(
                 palette: p,
-                title: 'Khởi động cùng Windows',
-                note: 'Tự mở Spytify khi bật máy.',
+                title: tr('Khởi động cùng Windows', 'Start with Windows'),
+                note: tr(
+                  'Tự mở Spytify khi bật máy.',
+                  'Open Spytify when the computer starts.',
+                ),
                 value: c.launchAtStartup,
                 onChanged: c.setLaunchAtStartup,
               ),
               _ToggleSetting(
                 palette: p,
-                title: 'Chạy ngầm ở khay hệ thống',
-                note: 'Bấm nút đóng thì app ẩn xuống khay và nhạc vẫn phát.',
+                title: tr(
+                  'Chạy ngầm ở khay hệ thống',
+                  'Keep running in the tray',
+                ),
+                note: tr(
+                  'Bấm nút đóng thì app ẩn xuống khay và nhạc vẫn phát.',
+                  'Closing the window hides the app in the tray and music keeps playing.',
+                ),
                 value: c.minimizeToTray,
                 onChanged: c.setMinimizeToTray,
               ),
               _ToggleSetting(
                 palette: p,
-                title: 'Hiện bài đang nghe trên Discord',
-                note: 'Bạn bè trên Discord thấy bài bạn đang phát.',
+                title: tr(
+                  'Hiện bài đang nghe trên Discord',
+                  'Show what you play on Discord',
+                ),
+                note: tr(
+                  'Bạn bè trên Discord thấy bài bạn đang phát.',
+                  'Discord friends see the song you are playing.',
+                ),
                 value: c.discordRpcEnabled,
                 onChanged: (value) => c.setDiscordRpc(value, c.discordClientId),
               ),
@@ -1668,7 +1810,7 @@ class _HistoryPageState extends State<_HistoryPage> {
       final artist = track.artist.trim();
       if (artist.isNotEmpty) counts[artist] = (counts[artist] ?? 0) + 1;
     }
-    if (counts.isEmpty) return 'Chưa có';
+    if (counts.isEmpty) return tr('Chưa có', 'None yet');
     return counts.entries.reduce((a, b) => b.value > a.value ? b : a).key;
   }
 
@@ -1685,9 +1827,9 @@ class _HistoryPageState extends State<_HistoryPage> {
           runSpacing: 16,
           children: [
             for (final (label, value) in [
-              ('Lượt nghe', '${c.history.length}'),
-              ('Bài yêu thích', '${c.favorites.length}'),
-              ('Nghe nhiều nhất', _topArtist()),
+              (tr('Lượt nghe', 'Plays'), '${c.history.length}'),
+              (tr('Bài yêu thích', 'Liked songs'), '${c.favorites.length}'),
+              (tr('Nghe nhiều nhất', 'Most played'), _topArtist()),
             ])
               Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -1712,18 +1854,24 @@ class _HistoryPageState extends State<_HistoryPage> {
           alignment: Alignment.centerLeft,
           child: SpyPillButton(
             palette: p,
-            label: 'Xem Spytify Recap',
+            label: tr('Xem Spytify Recap', 'View Spytify Recap'),
             icon: Icons.auto_awesome_rounded,
             primary: true,
             onTap: () => showRecapModal(context, c),
           ),
         ),
         const SizedBox(height: 26),
-        Text('Vừa nghe', style: spyDisplayStyle(p, size: 22)),
+        Text(
+          tr('Vừa nghe', 'Just played'),
+          style: spyDisplayStyle(p, size: 22),
+        ),
         const SizedBox(height: 8),
         if (recent.isEmpty)
           Text(
-            'Chưa có gì ở đây. Nghe một bài là bài đó sẽ hiện ra.',
+            tr(
+              'Chưa có gì ở đây. Nghe một bài là bài đó sẽ hiện ra.',
+              'Nothing here yet. Play a song and it will show up.',
+            ),
             style: TextStyle(fontSize: 15, color: p.textSecondary),
           )
         else
@@ -1742,8 +1890,11 @@ class _HistoryPageState extends State<_HistoryPage> {
             child: SpyPillButton(
               palette: p,
               label: _showAll
-                  ? 'Thu gọn'
-                  : 'Xem tất cả ${c.history.length} bài',
+                  ? tr('Thu gọn', 'Show less')
+                  : tr(
+                      'Xem tất cả ${c.history.length} bài',
+                      'See all ${c.history.length} songs',
+                    ),
               onTap: () => setState(() => _showAll = !_showAll),
             ),
           ),
@@ -1772,16 +1923,19 @@ class _HelpPage extends StatelessWidget {
       children: [
         _Group(
           palette: p,
-          title: 'Hướng dẫn',
+          title: tr('Hướng dẫn', 'Guide'),
           children: [
             _Setting(
               palette: p,
-              title: 'Làm quen với Spytify',
-              note: 'Đi qua từng phần: tìm nhạc, album và Spy Jam.',
+              title: tr('Làm quen với Spytify', 'Get to know Spytify'),
+              note: tr(
+                'Đi qua từng phần: tìm nhạc, album và Spy Jam.',
+                'A tour of search, albums and Spy Jam.',
+              ),
               actions: [
                 _button(
                   p,
-                  'Mở hướng dẫn',
+                  tr('Mở hướng dẫn', 'Open guide'),
                   () => showOnboardingModal(context, c),
                   primary: true,
                 ),
@@ -1789,20 +1943,29 @@ class _HelpPage extends StatelessWidget {
             ),
             _Setting(
               palette: p,
-              title: 'Phím tắt',
-              note: 'Điều khiển nhạc bằng bàn phím.',
+              title: tr('Phím tắt', 'Keyboard shortcuts'),
+              note: tr(
+                'Điều khiển nhạc bằng bàn phím.',
+                'Control music from the keyboard.',
+              ),
               actions: [
                 _button(
                   p,
-                  'Xem phím tắt',
+                  tr('Xem phím tắt', 'View shortcuts'),
                   () => showShortcutsDialog(context, p),
                 ),
               ],
             ),
             _ToggleSetting(
               palette: p,
-              title: 'Mở hướng dẫn sau khi cập nhật',
-              note: 'Tự hiện khi vừa cài hoặc vừa lên bản mới.',
+              title: tr(
+                'Mở hướng dẫn sau khi cập nhật',
+                'Open the guide after updates',
+              ),
+              note: tr(
+                'Tự hiện khi vừa cài hoặc vừa lên bản mới.',
+                'Shows after installing or updating.',
+              ),
               value: c.showOnboardingOnInstallOrUpdate,
               onChanged: c.setShowOnboardingOnInstallOrUpdate,
             ),
@@ -1810,33 +1973,40 @@ class _HelpPage extends StatelessWidget {
         ),
         _Group(
           palette: p,
-          title: 'Liên hệ',
+          title: tr('Liên hệ', 'Contact'),
           children: [
             _Setting(
               palette: p,
-              title: 'Email hỗ trợ',
+              title: tr('Email hỗ trợ', 'Support email'),
               note: _supportEmail,
               actions: [
                 _button(
                   p,
-                  'Sao chép',
-                  () => _copy(context, _supportEmail, 'Đã sao chép email.'),
+                  tr('Sao chép', 'Copy'),
+                  () => _copy(
+                    context,
+                    _supportEmail,
+                    tr('Đã sao chép email.', 'Email copied.'),
+                  ),
                 ),
                 _button(
                   p,
-                  'Gửi yêu cầu',
+                  tr('Gửi yêu cầu', 'Send request'),
                   () => showSupportTicketDialog(context, c),
                 ),
               ],
             ),
             _Setting(
               palette: p,
-              title: 'Trang web và mã nguồn',
-              note: 'www.spytify.stream, làm bởi AnhDangTuTien.',
+              title: tr('Trang web và mã nguồn', 'Website and source code'),
+              note: tr(
+                'www.spytify.stream, làm bởi AnhDangTuTien.',
+                'www.spytify.stream, made by AnhDangTuTien.',
+              ),
               actions: [
                 _button(
                   p,
-                  'Trang web',
+                  tr('Trang web', 'Website'),
                   () => Win32Bridge.openExternalUrl(_siteUrl),
                 ),
                 _button(
@@ -1848,20 +2018,22 @@ class _HelpPage extends StatelessWidget {
             ),
             _Setting(
               palette: p,
-              title: 'Thông tin máy',
-              note:
-                  'Spytify $kSpytifyVersionLabel trên '
-                  '${Platform.operatingSystem}. Gửi kèm khi báo lỗi.',
+              title: tr('Thông tin máy', 'System info'),
+              note: tr(
+                'Spytify $kSpytifyVersionLabel trên '
+                    '${Platform.operatingSystem}. Gửi kèm khi báo lỗi.',
+                'Spytify $kSpytifyVersionLabel on ${Platform.operatingSystem}. Include this when you report a bug.',
+              ),
               actions: [
                 _button(
                   p,
-                  'Sao chép',
+                  tr('Sao chép', 'Copy'),
                   () => _copy(
                     context,
                     'Spytify $kSpytifyVersionLabel · '
-                        '${Platform.operatingSystem} · '
-                        'Rust ${c.rustReady ? 'ready' : 'preview'}',
-                    'Đã sao chép thông tin máy.',
+                    '${Platform.operatingSystem} · '
+                    'Rust ${c.rustReady ? 'ready' : 'preview'}',
+                    tr('Đã sao chép thông tin máy.', 'System info copied.'),
                   ),
                 ),
               ],

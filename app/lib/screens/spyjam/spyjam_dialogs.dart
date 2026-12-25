@@ -17,7 +17,10 @@ Future<void> _showPinnedMessagesDialog(
           Icon(Icons.push_pin_rounded, size: 17, color: p.accent),
           const SizedBox(width: 8),
           Text(
-            'Tin nhắn đã ghim (${pinned.length})',
+            tr(
+              'Tin nhắn đã ghim (${pinned.length})',
+              'Pinned messages (${pinned.length})',
+            ),
             style: TextStyle(
               fontSize: 15,
               fontWeight: FontWeight.w800,
@@ -32,7 +35,10 @@ Future<void> _showPinnedMessagesDialog(
             ? Padding(
                 padding: const EdgeInsets.symmetric(vertical: 14),
                 child: Text(
-                  'Chưa có tin nhắn nào được ghim trong kênh này. Rê chuột vào tin nhắn và bấm biểu tượng ghim để lưu lại.',
+                  tr(
+                    'Chưa có tin nhắn nào được ghim trong kênh này. Rê chuột vào tin nhắn và bấm biểu tượng ghim để lưu lại.',
+                    'No pinned messages in this channel yet. Hover over a message and press the pin icon to keep it here.',
+                  ),
                   style: TextStyle(fontSize: 14, color: p.textSecondary),
                 ),
               )
@@ -78,7 +84,7 @@ Future<void> _showPinnedMessagesDialog(
                             ),
                           ),
                           IconButton(
-                            tooltip: 'Bỏ ghim',
+                            tooltip: tr('Bỏ ghim', 'Unpin'),
                             onPressed: () {
                               controller.togglePinSpyJamMessage(m.id);
                               Navigator.of(ctx).pop();
@@ -97,7 +103,7 @@ Future<void> _showPinnedMessagesDialog(
       actions: [
         TextButton(
           onPressed: () => Navigator.of(ctx).pop(),
-          child: const Text('Đóng'),
+          child: Text(tr('Đóng', 'Close')),
         ),
       ],
     ),
@@ -188,7 +194,7 @@ Future<void> _showEditRadioStationDialog(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text(
-                            'Chỉnh sửa trạm Radio',
+                            tr('Chỉnh sửa trạm Radio', 'Edit radio station'),
                             style: TextStyle(
                               fontSize: 15,
                               fontWeight: FontWeight.w800,
@@ -255,7 +261,7 @@ Future<void> _showEditRadioStationDialog(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             Text(
-                              'Ảnh đại diện DJ Bot',
+                              tr('Ảnh đại diện DJ Bot', 'DJ bot picture'),
                               style: TextStyle(
                                 fontSize: 14,
                                 fontWeight: FontWeight.w700,
@@ -264,7 +270,10 @@ Future<void> _showEditRadioStationDialog(
                             ),
                             const SizedBox(height: 2),
                             Text(
-                              'Tải ảnh PNG/JPG/WebP lên Cloud R2',
+                              tr(
+                                'Tải ảnh PNG/JPG/WebP lên Cloud R2',
+                                'Upload a PNG/JPG/WebP image to Cloud R2',
+                              ),
                               style: TextStyle(
                                 fontSize: 13,
                                 color: p.textMuted,
@@ -311,7 +320,9 @@ Future<void> _showEditRadioStationDialog(
                               )
                             : const Icon(Icons.photo_camera_outlined, size: 15),
                         label: Text(
-                          uploadingAvatar ? 'Đang tải...' : 'Đổi ảnh đại diện',
+                          uploadingAvatar
+                              ? tr('Đang tải...', 'Uploading...')
+                              : tr('Đổi ảnh đại diện', 'Change picture'),
                           style: const TextStyle(fontSize: 13),
                         ),
                       ),
@@ -324,7 +335,7 @@ Future<void> _showEditRadioStationDialog(
                   style: TextStyle(fontSize: 14, color: p.textPrimary),
                   decoration: fieldDeco(
                     p,
-                    label: 'Tên DJ Bot',
+                    label: tr('Tên DJ Bot', 'DJ bot name'),
                     icon: Icons.smart_toy_outlined,
                   ),
                 ),
@@ -345,7 +356,7 @@ Future<void> _showEditRadioStationDialog(
                   style: TextStyle(fontSize: 14, color: p.textPrimary),
                   decoration: fieldDeco(
                     p,
-                    label: 'Tên hiển thị luồng phát',
+                    label: tr('Tên hiển thị luồng phát', 'Stream display name'),
                     icon: Icons.title_rounded,
                   ),
                 ),
@@ -357,7 +368,10 @@ Future<void> _showEditRadioStationDialog(
                   style: TextStyle(fontSize: 14, color: p.textPrimary),
                   decoration: fieldDeco(
                     p,
-                    label: 'Luồng dự phòng 24/7 (mỗi dòng 1 URL)',
+                    label: tr(
+                      'Luồng dự phòng 24/7 (mỗi dòng 1 URL)',
+                      '24/7 backup streams (one URL per line)',
+                    ),
                     icon: Icons.queue_music_rounded,
                   ),
                 ),
@@ -367,7 +381,7 @@ Future<void> _showEditRadioStationDialog(
                   children: [
                     TextButton(
                       onPressed: saving ? null : () => Navigator.of(ctx).pop(),
-                      child: const Text('Hủy'),
+                      child: Text(tr('Hủy', 'Cancel')),
                     ),
                     const SizedBox(width: 8),
                     FilledButton(
@@ -397,8 +411,14 @@ Future<void> _showEditRadioStationDialog(
                                   SnackBar(
                                     content: Text(
                                       ok
-                                          ? 'Đã lưu cấu hình trạm Radio lên Cloud.'
-                                          : 'Đã cập nhật cục bộ (cần quyền chủ/mod để lưu lên Cloud).',
+                                          ? tr(
+                                              'Đã lưu cấu hình trạm Radio lên Cloud.',
+                                              'Radio station saved to the Cloud.',
+                                            )
+                                          : tr(
+                                              'Đã cập nhật cục bộ (cần quyền chủ/mod để lưu lên Cloud).',
+                                              'Updated on this device (only the owner or a Mod can save to the Cloud).',
+                                            ),
                                       style: const TextStyle(fontSize: 14),
                                     ),
                                     duration: const Duration(seconds: 2),
@@ -415,7 +435,11 @@ Future<void> _showEditRadioStationDialog(
                         ),
                         shape: const StadiumBorder(),
                       ),
-                      child: Text(saving ? 'Đang lưu...' : 'Lưu trạm'),
+                      child: Text(
+                        saving
+                            ? tr('Đang lưu...', 'Saving...')
+                            : tr('Lưu trạm', 'Save station'),
+                      ),
                     ),
                   ],
                 ),
@@ -440,9 +464,12 @@ Future<void> _showShareAlbumPicker(
 }) async {
   if (controller.albums.isEmpty) {
     ScaffoldMessenger.maybeOf(context)?.showSnackBar(
-      const SnackBar(
+      SnackBar(
         content: Text(
-          'Bạn chưa có album nào để chia sẻ. Hãy tạo album trong mục Album của bạn.',
+          tr(
+            'Bạn chưa có album nào để chia sẻ. Hãy tạo album trong mục Album của bạn.',
+            'You have no albums to share yet. Create one in Your albums.',
+          ),
           style: TextStyle(fontSize: 14),
         ),
         duration: Duration(seconds: 2),
@@ -454,7 +481,7 @@ Future<void> _showShareAlbumPicker(
     context: context,
     builder: (ctx) => AlertDialog(
       title: Text(
-        'Chọn Album để chia sẻ',
+        tr('Chọn Album để chia sẻ', 'Choose an album to share'),
         style: TextStyle(
           fontSize: 15,
           fontWeight: FontWeight.w700,
@@ -485,7 +512,7 @@ Future<void> _showShareAlbumPicker(
                   ),
                 ),
                 subtitle: Text(
-                  '${alb.trackCount} bài hát',
+                  tr('${alb.trackCount} bài hát', '${alb.trackCount} songs'),
                   style: TextStyle(fontSize: 13, color: p.textMuted),
                 ),
                 onTap: () {
@@ -500,7 +527,10 @@ Future<void> _showShareAlbumPicker(
       actions: [
         TextButton(
           onPressed: () => Navigator.of(ctx).pop(),
-          child: Text('Đóng', style: TextStyle(color: p.textSecondary)),
+          child: Text(
+            tr('Đóng', 'Close'),
+            style: TextStyle(color: p.textSecondary),
+          ),
         ),
       ],
     ),

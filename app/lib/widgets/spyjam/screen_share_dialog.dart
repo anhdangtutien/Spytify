@@ -1,3 +1,4 @@
+import 'package:spytify_ferrum/l10n/tr.dart';
 import 'package:spytify_ferrum/src/rust/api.dart' as rust;
 import 'package:spytify_ferrum/src/rust/screen_capture.dart';
 import 'package:spytify_ferrum/state/ferrum_controller.dart';
@@ -43,7 +44,7 @@ class ScreenShareQuality extends StatelessWidget {
         Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            SpyFieldLabel(palette: p, label: 'Độ nét'),
+            SpyFieldLabel(palette: p, label: tr('Độ nét', 'Quality')),
             Row(
               mainAxisSize: MainAxisSize.min,
               children: [
@@ -61,7 +62,10 @@ class ScreenShareQuality extends StatelessWidget {
         Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            SpyFieldLabel(palette: p, label: 'Số hình mỗi giây'),
+            SpyFieldLabel(
+              palette: p,
+              label: tr('Số hình mỗi giây', 'Frames per second'),
+            ),
             Row(
               mainAxisSize: MainAxisSize.min,
               children: [
@@ -104,10 +108,10 @@ class _ScreenShareDialogState extends State<_ScreenShareDialog> {
   }
 
   Future<void> _load() async {
-    var found = const [
+    var found = [
       ScreenShareSourceDto(
         id: 'screen:0',
-        title: 'Màn hình chính',
+        title: tr('Màn hình chính', 'Main display'),
         kind: 'screen',
       ),
     ];
@@ -147,7 +151,7 @@ class _ScreenShareDialogState extends State<_ScreenShareDialog> {
     final chosen = shown.where((s) => s.id == _id).firstOrNull;
     return SpyDialog(
       palette: p,
-      title: 'Chia sẻ màn hình',
+      title: tr('Chia sẻ màn hình', 'Share screen'),
       width: 560,
       body: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -156,14 +160,14 @@ class _ScreenShareDialogState extends State<_ScreenShareDialog> {
             left: SpyOptionCard(
               palette: p,
               icon: Icons.desktop_windows_outlined,
-              title: 'Cả màn hình',
+              title: tr('Cả màn hình', 'Whole screen'),
               selected: !_windows,
               onTap: () => setState(() => _windows = false),
             ),
             right: SpyOptionCard(
               palette: p,
               icon: Icons.web_asset_rounded,
-              title: 'Một cửa sổ',
+              title: tr('Một cửa sổ', 'One window'),
               selected: _windows,
               onTap: () => setState(() => _windows = true),
             ),
@@ -174,8 +178,14 @@ class _ScreenShareDialogState extends State<_ScreenShareDialog> {
               padding: const EdgeInsets.symmetric(vertical: 16),
               child: Text(
                 _sources == null
-                    ? 'Đang tìm màn hình và cửa sổ...'
-                    : 'Không thấy cửa sổ nào đang mở.',
+                    ? tr(
+                        'Đang tìm màn hình và cửa sổ...',
+                        'Looking for screens and windows...',
+                      )
+                    : tr(
+                        'Không thấy cửa sổ nào đang mở.',
+                        'No open windows found.',
+                      ),
                 style: TextStyle(fontSize: 15, color: p.textSecondary),
               ),
             ),
@@ -201,7 +211,7 @@ class _ScreenShareDialogState extends State<_ScreenShareDialog> {
       actions: [
         SpyPillButton(
           palette: p,
-          label: 'Bắt đầu chia sẻ',
+          label: tr('Bắt đầu chia sẻ', 'Start sharing'),
           primary: true,
           onTap: chosen == null ? null : () => _start(chosen),
         ),

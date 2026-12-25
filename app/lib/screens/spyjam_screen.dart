@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:math' as math;
 
+import 'package:spytify_ferrum/l10n/tr.dart';
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/services.dart';
 import 'package:spytify_ferrum/platform/win32_bridge.dart';
@@ -224,13 +225,16 @@ class _SpyJamScreenState extends State<SpyJamScreen> {
               SpyGrainLogo(controller: c, width: 220),
               const SizedBox(height: 12),
               Text(
-                'Đăng nhập để sử dụng Spy Jam',
+                tr('Đăng nhập để sử dụng Spy Jam', 'Sign in to use Spy Jam'),
                 textAlign: TextAlign.center,
                 style: spyDisplayStyle(p, size: 32),
               ),
               const SizedBox(height: 8),
               Text(
-                'Nghe nhạc cùng bạn bè, trò chuyện và vào phòng thoại bằng tài khoản Spytify của bạn.',
+                tr(
+                  'Nghe nhạc cùng bạn bè, trò chuyện và vào phòng thoại bằng tài khoản Spytify của bạn.',
+                  'Listen with friends, chat and join voice rooms with your Spytify account.',
+                ),
                 textAlign: TextAlign.center,
                 style: TextStyle(
                   fontSize: 16,
@@ -241,7 +245,7 @@ class _SpyJamScreenState extends State<SpyJamScreen> {
               const SizedBox(height: 20),
               SpyPillButton(
                 palette: p,
-                label: 'Đăng nhập / Đăng ký',
+                label: tr('Đăng nhập / Đăng ký', 'Sign in / Sign up'),
                 icon: Icons.login_rounded,
                 primary: true,
                 onTap: () async {

@@ -79,7 +79,7 @@ const List<SpyJamRadioPreset> kSpyJamRadioPresets = [
   SpyJamRadioPreset(
     id: 'custom',
     name: 'Custom Station',
-    subtitle: 'Tự nhập link YouTube / luồng 24/7',
+    subtitle: '',
     streamId: '',
   ),
 ];
@@ -325,7 +325,10 @@ class FerrumController extends ChangeNotifier {
     _presenceService.onVoiceInviteReceived = _handleIncomingVoiceInvite;
     _presenceService.onVoiceInviteCancelled = _handleIncomingVoiceCancel;
     if (!rustReady && initError != null && initError.isNotEmpty) {
-      statusNotice = 'Chế độ xem trước (chưa nạp được lõi Rust): $initError';
+      statusNotice = tr(
+        'Chế độ xem trước (chưa nạp được lõi Rust): $initError',
+        'Preview mode (Rust core not loaded): $initError',
+      );
     }
   }
 
@@ -532,7 +535,10 @@ class FerrumController extends ChangeNotifier {
     if (!ok) {
       spyFriendUsernames.remove(handle);
       spyPendingRequestUsernames.add(handle);
-      statusNotice = 'Chưa chấp nhận được lời mời. Kiểm tra mạng rồi thử lại.';
+      statusNotice = tr(
+        'Chưa chấp nhận được lời mời. Kiểm tra mạng rồi thử lại.',
+        "Couldn't accept the request. Check your connection and try again.",
+      );
       notifyListeners();
     }
     return ok;
@@ -651,7 +657,10 @@ class FerrumController extends ChangeNotifier {
   final Map<String, double> peerVoiceVolumes = {};
   final Set<String> mutedPeerIds = {};
   String screenShareSourceId = 'screen:0';
-  String screenShareSourceTitle = 'Toàn màn hình (Màn hình chính)';
+  String screenShareSourceTitle = tr(
+    'Toàn màn hình (Màn hình chính)',
+    'Full screen (main display)',
+  );
   String screenShareResolution = '1080p';
   int screenShareFps = 30;
   bool get isRadioBotActive =>
@@ -665,7 +674,7 @@ class FerrumController extends ChangeNotifier {
 
   // Chặng 7-9: Splash, Language, Smart DJ, Lyrics & 2FA TOTP
   bool isBootstrapping = false;
-  String _locale = 'vi';
+  String _locale = 'en';
   String get locale => _locale;
   set locale(String value) {
     _locale = value;
@@ -822,7 +831,10 @@ class FerrumController extends ChangeNotifier {
       await _restoreLocalMusicState();
       await loadSmartDj(selectedMood);
     } catch (e) {
-      statusNotice = 'Lỗi khởi tạo lõi Rust: $e';
+      statusNotice = tr(
+        'Lỗi khởi tạo lõi Rust: $e',
+        'Rust core failed to start: $e',
+      );
     } finally {
       isBootstrapping = false;
     }
@@ -1184,11 +1196,17 @@ class FerrumController extends ChangeNotifier {
         scope: scope,
         filePath: filePath,
       );
-      statusNotice = 'Đã tải ảnh lên Cloudflare R2.';
+      statusNotice = tr(
+        'Đã tải ảnh lên Cloudflare R2.',
+        'Image uploaded to Cloudflare R2.',
+      );
       notifyListeners();
       return res.url;
     } catch (e) {
-      statusNotice = 'Chưa tải được lên R2 (dùng file cục bộ): $e';
+      statusNotice = tr(
+        'Chưa tải được lên R2 (dùng file cục bộ): $e',
+        "Couldn't upload to R2 (using the local file): $e",
+      );
       notifyListeners();
       return null;
     }
@@ -1201,11 +1219,17 @@ class FerrumController extends ChangeNotifier {
     if (!rustReady) return null;
     try {
       final res = await rust.r2UploadFile(scope: scope, filePath: filePath);
-      statusNotice = 'Đã tải tệp lên Cloudflare R2.';
+      statusNotice = tr(
+        'Đã tải tệp lên Cloudflare R2.',
+        'File uploaded to Cloudflare R2.',
+      );
       notifyListeners();
       return res.url;
     } catch (e) {
-      statusNotice = 'Chưa tải được tệp lên R2: $e';
+      statusNotice = tr(
+        'Chưa tải được tệp lên R2: $e',
+        "Couldn't upload the file to R2: $e",
+      );
       notifyListeners();
       return null;
     }
@@ -1375,7 +1399,10 @@ class FerrumController extends ChangeNotifier {
       searchResults = localTracks.where(matches).toList();
       searchLoading = false;
       if (searchResults.isEmpty) {
-        statusNotice = 'Không tìm thấy kết quả phù hợp trong nhạc trên máy.';
+        statusNotice = tr(
+          'Không tìm thấy kết quả phù hợp trong nhạc trên máy.',
+          'No matches in your local music.',
+        );
       }
       notifyListeners();
       return;
@@ -1392,7 +1419,10 @@ class FerrumController extends ChangeNotifier {
           .toList();
       searchLoading = false;
       if (searchResults.isEmpty) {
-        statusNotice = 'Không tìm thấy kết quả phù hợp trong Spytify Artist.';
+        statusNotice = tr(
+          'Không tìm thấy kết quả phù hợp trong Spytify Artist.',
+          'No matches in Spytify Artist.',
+        );
       }
       notifyListeners();
       return;
@@ -1428,7 +1458,10 @@ class FerrumController extends ChangeNotifier {
       };
       searchLoading = false;
       if (searchResults.isEmpty) {
-        statusNotice = 'Không tìm thấy kết quả phù hợp.';
+        statusNotice = tr(
+          'Không tìm thấy kết quả phù hợp.',
+          'No matches found.',
+        );
       }
       notifyListeners();
       return;
@@ -1441,10 +1474,13 @@ class FerrumController extends ChangeNotifier {
       );
       searchResults = raw.map(searchResultToTrackItem).toList();
       if (searchResults.isEmpty) {
-        statusNotice = 'Không tìm thấy kết quả phù hợp.';
+        statusNotice = tr(
+          'Không tìm thấy kết quả phù hợp.',
+          'No matches found.',
+        );
       }
     } catch (e) {
-      statusNotice = 'Lỗi tìm kiếm: $e';
+      statusNotice = tr('Lỗi tìm kiếm: $e', 'Search failed: $e');
     } finally {
       searchLoading = false;
       notifyListeners();
@@ -1759,7 +1795,10 @@ class FerrumController extends ChangeNotifier {
     if (karaokeOpen) {
       unawaited(loadLyricsForCurrentTrack());
     }
-    statusNotice = 'Đang tải luồng "${resolvedTrack.title}"...';
+    statusNotice = tr(
+      'Đang tải luồng "${resolvedTrack.title}"...',
+      'Loading "${resolvedTrack.title}"...',
+    );
     notifyListeners();
     try {
       final next = await rust.audioSetQueueAndPlay(
@@ -1822,7 +1861,10 @@ class FerrumController extends ChangeNotifier {
           )) {
         return;
       }
-      statusNotice = 'Không thể phát "${track.title}": $e';
+      statusNotice = tr(
+        'Không thể phát "${track.title}": $e',
+        'Couldn\'t play "${track.title}": $e',
+      );
       snapshot = _copySnapshot(
         isPlaying: false,
         isLoading: false,
@@ -1894,7 +1936,10 @@ class FerrumController extends ChangeNotifier {
   }) async {
     final cleanPath = path.trim().replaceAll('"', '');
     if (cleanPath.isEmpty) {
-      statusNotice = 'Nhập đường dẫn file nhạc (.mp3, .flac, .wav, .ogg)';
+      statusNotice = tr(
+        'Nhập đường dẫn file nhạc (.mp3, .flac, .wav, .ogg)',
+        'Enter a music file path (.mp3, .flac, .wav, .ogg)',
+      );
       notifyListeners();
       return;
     }
@@ -1986,7 +2031,7 @@ class FerrumController extends ChangeNotifier {
       await rust.libraryToggleFavorite(track: track);
       await loadLibrary();
     } catch (e) {
-      statusNotice = 'Lỗi lưu Yêu thích: $e';
+      statusNotice = tr('Lỗi lưu Yêu thích: $e', "Couldn't save the like: $e");
       notifyListeners();
     }
   }
@@ -2079,7 +2124,10 @@ class FerrumController extends ChangeNotifier {
   Future<void> scanLocalFolder(String dirPath) async {
     final clean = dirPath.trim().replaceAll('"', '');
     if (clean.isEmpty) {
-      statusNotice = 'Nhập đường dẫn thư mục chứa nhạc trên máy.';
+      statusNotice = tr(
+        'Nhập đường dẫn thư mục chứa nhạc trên máy.',
+        'Enter the folder that holds your music.',
+      );
       notifyListeners();
       return;
     }
@@ -2104,9 +2152,12 @@ class FerrumController extends ChangeNotifier {
     try {
       localTracks = await rust.libraryScanFolder(dirPath: clean);
       unawaited(_saveLocalMusicState());
-      statusNotice = 'Đã quét thấy ${localTracks.length} bài nhạc local.';
+      statusNotice = tr(
+        'Đã quét thấy ${localTracks.length} bài nhạc local.',
+        'Found ${localTracks.length} local songs.',
+      );
     } catch (e) {
-      statusNotice = 'Lỗi quét thư mục: $e';
+      statusNotice = tr('Lỗi quét thư mục: $e', "Couldn't scan the folder: $e");
     }
     notifyListeners();
   }
@@ -2477,7 +2528,10 @@ class FerrumController extends ChangeNotifier {
 
   Future<void> enqueueTrack(TrackItem track) async {
     if (queue.any((t) => t.id == track.id)) {
-      statusNotice = 'Bài hát đã có trong danh sách.';
+      statusNotice = tr(
+        'Bài hát đã có trong danh sách.',
+        'This song is already in the queue.',
+      );
       notifyListeners();
       return;
     }
@@ -2488,14 +2542,20 @@ class FerrumController extends ChangeNotifier {
         queue = await rust.audioGetQueue();
         appended = queue.any((t) => t.id == track.id);
       } catch (e) {
-        statusNotice = 'Lỗi thêm vào hàng đợi: $e';
+        statusNotice = tr(
+          'Lỗi thêm vào hàng đợi: $e',
+          "Couldn't add to the queue: $e",
+        );
       }
     }
     if (!appended) {
       queue = [...queue, track];
       snapshot = _copySnapshot(queueLen: queue.length);
     }
-    statusNotice = 'Đã thêm "${track.title}" vào cuối danh sách.';
+    statusNotice = tr(
+      'Đã thêm "${track.title}" vào cuối danh sách.',
+      'Added "${track.title}" to the end of the queue.',
+    );
     notifyListeners();
   }
 
@@ -2513,7 +2573,10 @@ class FerrumController extends ChangeNotifier {
         queue = await rust.audioGetQueue();
         moved = true;
       } catch (e) {
-        statusNotice = 'Lỗi sắp xếp hàng đợi: $e';
+        statusNotice = tr(
+          'Lỗi sắp xếp hàng đợi: $e',
+          "Couldn't reorder the queue: $e",
+        );
       }
     }
     if (!moved) {
@@ -2677,7 +2740,10 @@ class FerrumController extends ChangeNotifier {
   String albumDescription(String albumId) {
     final desc = _albumMetaOverrides[albumId]?['description']?.trim();
     if (desc != null && desc.isNotEmpty) return desc;
-    return 'Bộ sưu tập bài hát bạn đã tạo trên Spytify.';
+    return tr(
+      'Bộ sưu tập bài hát bạn đã tạo trên Spytify.',
+      'Songs you collected on Spytify.',
+    );
   }
 
   AlbumSummary _applyAlbumMetaOverride(AlbumSummary a) {
@@ -2749,7 +2815,7 @@ class FerrumController extends ChangeNotifier {
         createdAt: a.createdAt,
       );
     }).toList();
-    statusNotice = 'Đã cập nhật thông tin album.';
+    statusNotice = tr('Đã cập nhật thông tin album.', 'Album details updated.');
     notifyListeners();
   }
 
@@ -2778,7 +2844,7 @@ class FerrumController extends ChangeNotifier {
       selectedAlbumId = created.id;
       await loadAlbums();
     } catch (e) {
-      statusNotice = 'Lỗi tạo Album: $e';
+      statusNotice = tr('Lỗi tạo Album: $e', "Couldn't create the album: $e");
       notifyListeners();
     }
   }
@@ -2802,7 +2868,7 @@ class FerrumController extends ChangeNotifier {
       }
       await loadAlbums();
     } catch (e) {
-      statusNotice = 'Lỗi xóa Album: $e';
+      statusNotice = tr('Lỗi xóa Album: $e', "Couldn't delete the album: $e");
       notifyListeners();
     }
   }
@@ -2831,9 +2897,12 @@ class FerrumController extends ChangeNotifier {
         coverArt: coverPath,
       );
       albums = albums.map((a) => a.id == updated.id ? updated : a).toList();
-      statusNotice = 'Đã cập nhật ảnh bìa album.';
+      statusNotice = tr('Đã cập nhật ảnh bìa album.', 'Album cover updated.');
     } catch (e) {
-      statusNotice = 'Không cập nhật được ảnh bìa album: $e';
+      statusNotice = tr(
+        'Không cập nhật được ảnh bìa album: $e',
+        "Couldn't update the album cover: $e",
+      );
     }
     notifyListeners();
   }
@@ -2850,7 +2919,10 @@ class FerrumController extends ChangeNotifier {
     try {
       selectedAlbumTracks = await rust.libraryAlbumGetTracks(albumId: albumId);
     } catch (e) {
-      statusNotice = 'Không mở được Album: $e';
+      statusNotice = tr(
+        'Không mở được Album: $e',
+        "Couldn't open the album: $e",
+      );
     }
     notifyListeners();
   }
@@ -2877,16 +2949,25 @@ class FerrumController extends ChangeNotifier {
       if (selectedAlbumId == albumId) {
         selectedAlbumTracks = List<TrackItem>.from(list);
       }
-      statusNotice = 'Đã thêm "${track.title}" vào Album.';
+      statusNotice = tr(
+        'Đã thêm "${track.title}" vào Album.',
+        'Added "${track.title}" to the album.',
+      );
       notifyListeners();
       return;
     }
     try {
       await rust.libraryAlbumAddTrack(albumId: albumId, track: track);
-      statusNotice = 'Đã thêm "${track.title}" vào Album.';
+      statusNotice = tr(
+        'Đã thêm "${track.title}" vào Album.',
+        'Added "${track.title}" to the album.',
+      );
       await loadAlbums();
     } catch (e) {
-      statusNotice = 'Lỗi thêm vào Album: $e';
+      statusNotice = tr(
+        'Lỗi thêm vào Album: $e',
+        "Couldn't add to the album: $e",
+      );
       notifyListeners();
     }
   }
@@ -2910,8 +2991,10 @@ class FerrumController extends ChangeNotifier {
   Future<void> importPlaylistUrl(String url) async {
     final clean = url.trim();
     if (clean.isEmpty) {
-      statusNotice =
-          'Dán link playlist YouTube, Spotify, SoundCloud hoặc Audius.';
+      statusNotice = tr(
+        'Dán link playlist YouTube, Spotify, SoundCloud hoặc Audius.',
+        'Paste a YouTube, Spotify, SoundCloud or Audius playlist link.',
+      );
       notifyListeners();
       return;
     }
@@ -2931,11 +3014,17 @@ class FerrumController extends ChangeNotifier {
           ),
         );
       }
-      statusNotice = 'Đã nhập playlist vào Album mới.';
+      statusNotice = tr(
+        'Đã nhập playlist vào Album mới.',
+        'Playlist imported into a new album.',
+      );
       notifyListeners();
       return;
     }
-    statusNotice = 'Đang nhập playlist từ "$clean"...';
+    statusNotice = tr(
+      'Đang nhập playlist từ "$clean"...',
+      'Importing playlist from "$clean"...',
+    );
     notifyListeners();
     try {
       final res = await rust.importExternalPlaylist(url: clean);
@@ -2945,9 +3034,15 @@ class FerrumController extends ChangeNotifier {
       }
       selectedAlbumId = alb.id;
       await loadAlbums();
-      statusNotice = 'Đã nhập ${res.tracks.length} bài từ ${res.provider}.';
+      statusNotice = tr(
+        'Đã nhập ${res.tracks.length} bài từ ${res.provider}.',
+        'Imported ${res.tracks.length} songs from ${res.provider}.',
+      );
     } catch (e) {
-      statusNotice = 'Lỗi nhập playlist: $e';
+      statusNotice = tr(
+        'Lỗi nhập playlist: $e',
+        "Couldn't import the playlist: $e",
+      );
       notifyListeners();
     }
   }
@@ -3072,7 +3167,10 @@ class FerrumController extends ChangeNotifier {
   Future<void> downloadTrackOffline(TrackItem track) async {
     if (!rustReady) {
       downloadedTrackIds.add(track.id);
-      statusNotice = 'Đã mô phỏng tải offline "${track.title}".';
+      statusNotice = tr(
+        'Đã mô phỏng tải offline "${track.title}".',
+        'Simulated offline download of "${track.title}".',
+      );
       notifyListeners();
       return;
     }
@@ -3094,7 +3192,10 @@ class FerrumController extends ChangeNotifier {
           source: TrackSource.youTube,
         );
       } else {
-        statusNotice = 'Đang tìm bản audio (.m4a) cho "${track.title}"...';
+        statusNotice = tr(
+          'Đang tìm bản audio (.m4a) cho "${track.title}"...',
+          'Finding audio (.m4a) for "${track.title}"...',
+        );
         notifyListeners();
         try {
           final found = await rust.searchTracks(
@@ -3102,19 +3203,28 @@ class FerrumController extends ChangeNotifier {
             sourceFilter: 'youtube',
           );
           if (found.isEmpty) {
-            statusNotice = 'Không tìm thấy nguồn tải lại cho "${track.title}".';
+            statusNotice = tr(
+              'Không tìm thấy nguồn tải lại cho "${track.title}".',
+              'No source found to download "${track.title}" again.',
+            );
             notifyListeners();
             return;
           }
           target = searchResultToTrackItem(found.first);
         } catch (e) {
-          statusNotice = 'Không tìm thấy nguồn tải lại: $e';
+          statusNotice = tr(
+            'Không tìm thấy nguồn tải lại: $e',
+            'No source found to download again: $e',
+          );
           notifyListeners();
           return;
         }
       }
     }
-    statusNotice = 'Đang tải offline "${target.title}" (.m4a)...';
+    statusNotice = tr(
+      'Đang tải offline "${target.title}" (.m4a)...',
+      'Downloading "${target.title}" (.m4a)...',
+    );
     notifyListeners();
     try {
       final saved = await rust.downloadTrackOffline(
@@ -3134,9 +3244,15 @@ class FerrumController extends ChangeNotifier {
         savedPath: saved.pathOrUrl,
       );
       await _saveOfflineDownloads();
-      statusNotice = 'Đã lưu offline: ${saved.pathOrUrl}';
+      statusNotice = tr(
+        'Đã lưu offline: ${saved.pathOrUrl}',
+        'Saved offline: ${saved.pathOrUrl}',
+      );
     } catch (e) {
-      statusNotice = 'Tải offline thất bại: $e';
+      statusNotice = tr(
+        'Tải offline thất bại: $e',
+        'Offline download failed: $e',
+      );
     }
     notifyListeners();
   }
@@ -3153,8 +3269,10 @@ class FerrumController extends ChangeNotifier {
           savedSourceUrlForTrack(track) ?? '',
         );
     if (vid == null && rustReady) {
-      statusNotice =
-          'Đang tìm video YouTube cho "${track.title}" (${maxHeight}p)...';
+      statusNotice = tr(
+        'Đang tìm video YouTube cho "${track.title}" (${maxHeight}p)...',
+        'Finding a YouTube video for "${track.title}" (${maxHeight}p)...',
+      );
       notifyListeners();
       try {
         final found = await rust.searchTracks(
@@ -3171,20 +3289,28 @@ class FerrumController extends ChangeNotifier {
       } catch (_) {}
     }
     if (vid == null) {
-      statusNotice = 'Không tìm thấy video YouTube để tải MP4.';
+      statusNotice = tr(
+        'Không tìm thấy video YouTube để tải MP4.',
+        'No YouTube video found to download as MP4.',
+      );
       notifyListeners();
       return null;
     }
     if (!rustReady) {
       downloadedTrackIds.add(track.id);
       downloadedVideoTrackIds.add(track.id);
-      statusNotice =
-          'Đã mô phỏng tải video MP4 ${maxHeight}p "${track.title}".';
+      statusNotice = tr(
+        'Đã mô phỏng tải video MP4 ${maxHeight}p "${track.title}".',
+        'Simulated ${maxHeight}p MP4 download of "${track.title}".',
+      );
       notifyListeners();
       return 'mock_${vid}_${maxHeight}p.mp4';
     }
 
-    statusNotice = 'Đang lấy luồng MP4 ${maxHeight}p "${track.title}"...';
+    statusNotice = tr(
+      'Đang lấy luồng MP4 ${maxHeight}p "${track.title}"...',
+      'Getting the ${maxHeight}p MP4 stream for "${track.title}"...',
+    );
     notifyListeners();
     try {
       final downloads = AppPaths.userFilesDir ?? 'Downloads';
@@ -3205,11 +3331,14 @@ class FerrumController extends ChangeNotifier {
       );
       await _saveOfflineDownloads();
 
-      statusNotice = 'Đã tải MP4 ${maxHeight}p: $outPath';
+      statusNotice = tr(
+        'Đã tải MP4 ${maxHeight}p: $outPath',
+        'Downloaded ${maxHeight}p MP4: $outPath',
+      );
       notifyListeners();
       return outPath;
     } catch (e) {
-      statusNotice = 'Tải MP4 thất bại: $e';
+      statusNotice = tr('Tải MP4 thất bại: $e', 'MP4 download failed: $e');
       notifyListeners();
       return null;
     }
@@ -3280,8 +3409,14 @@ class FerrumController extends ChangeNotifier {
       );
       updateChecking = false;
       statusNotice = forceRepair
-          ? 'Đã kiểm tra gói cài đặt mới nhất.'
-          : 'Đang dùng bản mới nhất ($kSpytifyVersionLabel).';
+          ? tr(
+              'Đã kiểm tra gói cài đặt mới nhất.',
+              'Checked the latest installer.',
+            )
+          : tr(
+              'Đang dùng bản mới nhất ($kSpytifyVersionLabel).',
+              'You have the latest version ($kSpytifyVersionLabel).',
+            );
       notifyListeners();
       return;
     }
@@ -3290,12 +3425,24 @@ class FerrumController extends ChangeNotifier {
           ? await rust.updaterRepairApp()
           : await rust.updaterCheckForUpdate();
       statusNotice = forceRepair
-          ? 'Đã tìm thấy bộ cài mới nhất trên GitHub.'
+          ? tr(
+              'Đã tìm thấy bộ cài mới nhất trên GitHub.',
+              'Found the latest installer on GitHub.',
+            )
           : (updateInfo!.hasUpdate
-                ? 'Đã có bản mới trên GitHub.'
-                : 'Đang dùng bản mới nhất ($kSpytifyVersionLabel).');
+                ? tr(
+                    'Đã có bản mới trên GitHub.',
+                    'A new version is on GitHub.',
+                  )
+                : tr(
+                    'Đang dùng bản mới nhất ($kSpytifyVersionLabel).',
+                    'You have the latest version ($kSpytifyVersionLabel).',
+                  ));
     } catch (e) {
-      statusNotice = 'Lỗi kiểm tra cập nhật: $e';
+      statusNotice = tr(
+        'Lỗi kiểm tra cập nhật: $e',
+        "Couldn't check for updates: $e",
+      );
     } finally {
       updateChecking = false;
       notifyListeners();
@@ -3363,8 +3510,10 @@ class FerrumController extends ChangeNotifier {
     notifyListeners();
     if (!rustReady) {
       authLoading = false;
-      statusNotice =
-          'Lõi xác thực chưa sẵn sàng. Vui lòng khởi động lại ứng dụng.';
+      statusNotice = tr(
+        'Lõi xác thực chưa sẵn sàng. Vui lòng khởi động lại ứng dụng.',
+        'Sign-in is not ready yet. Restart the app.',
+      );
       notifyListeners();
       return false;
     }
@@ -3388,7 +3537,10 @@ class FerrumController extends ChangeNotifier {
           savedPassword: rememberPassword ? password : null,
         ),
       );
-      statusNotice = 'Đăng nhập thành công (${authSession.displayName}).';
+      statusNotice = tr(
+        'Đăng nhập thành công (${authSession.displayName}).',
+        'Signed in (${authSession.displayName}).',
+      );
       authLoading = false;
       _artistMixCache.clear();
       history = [];
@@ -3426,8 +3578,8 @@ class FerrumController extends ChangeNotifier {
         displayName: displayName,
       );
       statusNotice = authSession.authenticated
-          ? 'Đăng ký thành công!'
-          : 'Đã gửi xác nhận tới $email.';
+          ? tr('Đăng ký thành công!', 'Account created!')
+          : tr('Đã gửi xác nhận tới $email.', 'Confirmation sent to $email.');
       authLoading = false;
       notifyListeners();
       if (authSession.authenticated) {
@@ -3493,7 +3645,7 @@ class FerrumController extends ChangeNotifier {
     _presenceService.stop();
     _spyJamPollTimer?.cancel();
     _spyJamPollTimer = null;
-    statusNotice = 'Đã đăng xuất.';
+    statusNotice = tr('Đã đăng xuất.', 'Signed out.');
     _persistSettings();
     notifyListeners();
     if (rustReady) {
@@ -3509,13 +3661,18 @@ class FerrumController extends ChangeNotifier {
     if (googleAuthPending) return false;
     googleAuthPending = true;
     authLoading = true;
-    statusNotice = 'Đang mở trình duyệt để đăng nhập Google OAuth...';
+    statusNotice = tr(
+      'Đang mở trình duyệt để đăng nhập Google OAuth...',
+      'Opening your browser to sign in with Google...',
+    );
     notifyListeners();
     if (!rustReady) {
       googleAuthPending = false;
       authLoading = false;
-      statusNotice =
-          'Lõi xác thực chưa sẵn sàng. Vui lòng khởi động lại ứng dụng.';
+      statusNotice = tr(
+        'Lõi xác thực chưa sẵn sàng. Vui lòng khởi động lại ứng dụng.',
+        'Sign-in is not ready yet. Restart the app.',
+      );
       notifyListeners();
       return false;
     }
@@ -3539,8 +3696,10 @@ class FerrumController extends ChangeNotifier {
           ),
         );
       }
-      statusNotice =
-          'Đăng nhập Google thành công (${authSession.displayName}).';
+      statusNotice = tr(
+        'Đăng nhập Google thành công (${authSession.displayName}).',
+        'Signed in with Google (${authSession.displayName}).',
+      );
       _artistMixCache.clear();
       history = [];
       _startRealtimePresence();
@@ -3554,7 +3713,10 @@ class FerrumController extends ChangeNotifier {
     } catch (e) {
       googleAuthPending = false;
       authLoading = false;
-      statusNotice = 'Đăng nhập Google thất bại: $e';
+      statusNotice = tr(
+        'Đăng nhập Google thất bại: $e',
+        'Google sign-in failed: $e',
+      );
       notifyListeners();
       return false;
     }
@@ -3564,11 +3726,14 @@ class FerrumController extends ChangeNotifier {
     if (!rustReady) return true;
     try {
       await rust.authSendOtp(email: email.trim(), createUser: createUser);
-      statusNotice = 'Đã gửi mã OTP qua email tới ${email.trim()}.';
+      statusNotice = tr(
+        'Đã gửi mã OTP qua email tới ${email.trim()}.',
+        'Code sent to ${email.trim()}.',
+      );
       notifyListeners();
       return true;
     } catch (e) {
-      statusNotice = 'Lỗi gửi OTP: $e';
+      statusNotice = tr('Lỗi gửi OTP: $e', "Couldn't send the code: $e");
       notifyListeners();
       return false;
     }
@@ -3576,7 +3741,10 @@ class FerrumController extends ChangeNotifier {
 
   Future<bool> syncLibraryCloud() async {
     if (!rustReady) {
-      statusNotice = 'Đã đồng bộ ${favorites.length} bài yêu thích (Preview).';
+      statusNotice = tr(
+        'Đã đồng bộ ${favorites.length} bài yêu thích (Preview).',
+        'Synced ${favorites.length} liked songs (Preview).',
+      );
       notifyListeners();
       return true;
     }
@@ -3585,18 +3753,23 @@ class FerrumController extends ChangeNotifier {
       await loadLibrary();
       await loadAlbums();
       unawaited(prefetchTopArtistMixes());
-      statusNotice =
-          'Đồng bộ Cloud xong: đẩy ${res.pushedFavorites} yêu thích / ${res.pushedAlbums} album, nhận ${res.pulledFavorites} yêu thích / ${res.pulledAlbums} album.';
+      statusNotice = tr(
+        'Đồng bộ Cloud xong: đẩy ${res.pushedFavorites} yêu thích / ${res.pushedAlbums} album, nhận ${res.pulledFavorites} yêu thích / ${res.pulledAlbums} album.',
+        'Cloud sync done: sent ${res.pushedFavorites} likes / ${res.pushedAlbums} albums, received ${res.pulledFavorites} likes / ${res.pulledAlbums} albums.',
+      );
       notifyListeners();
       return true;
     } catch (e) {
       try {
         final count = await rust.authSyncFavorites();
-        statusNotice = 'Đã đồng bộ $count bài yêu thích lên Spytify Cloud.';
+        statusNotice = tr(
+          'Đã đồng bộ $count bài yêu thích lên Spytify Cloud.',
+          'Synced $count liked songs to Spytify Cloud.',
+        );
         notifyListeners();
         return true;
       } catch (_) {
-        statusNotice = 'Lỗi đồng bộ Cloud: $e';
+        statusNotice = tr('Lỗi đồng bộ Cloud: $e', 'Cloud sync failed: $e');
         notifyListeners();
         return false;
       }
@@ -3610,7 +3783,10 @@ class FerrumController extends ChangeNotifier {
     required String description,
   }) async {
     if (!rustReady) {
-      statusNotice = 'Đã ghi nhận ticket hỗ trợ (Preview).';
+      statusNotice = tr(
+        'Đã ghi nhận ticket hỗ trợ (Preview).',
+        'Support ticket recorded (Preview).',
+      );
       notifyListeners();
       return 'TKT-PREVIEW';
     }
@@ -3621,11 +3797,17 @@ class FerrumController extends ChangeNotifier {
         title: title,
         description: description,
       );
-      statusNotice = 'Đã gửi Ticket hỗ trợ ($ticketId).';
+      statusNotice = tr(
+        'Đã gửi Ticket hỗ trợ ($ticketId).',
+        'Support ticket sent ($ticketId).',
+      );
       notifyListeners();
       return ticketId;
     } catch (e) {
-      statusNotice = 'Gửi Ticket thất bại: $e';
+      statusNotice = tr(
+        'Gửi Ticket thất bại: $e',
+        "Couldn't send the ticket: $e",
+      );
       notifyListeners();
       return null;
     }
@@ -3634,8 +3816,11 @@ class FerrumController extends ChangeNotifier {
   void togglePauseAccount() {
     accountPaused = !accountPaused;
     statusNotice = accountPaused
-        ? 'Đã tạm dừng trạng thái tài khoản cục bộ.'
-        : 'Đã kích hoạt lại tài khoản.';
+        ? tr(
+            'Đã tạm dừng trạng thái tài khoản cục bộ.',
+            'Account paused on this device.',
+          )
+        : tr('Đã kích hoạt lại tài khoản.', 'Account active again.');
     notifyListeners();
   }
 
@@ -3646,15 +3831,19 @@ class FerrumController extends ChangeNotifier {
     String description = '',
     String? iconPath,
     bool isPublic = false,
-    List<({String name, String kind})> channels = const [
-      (name: 'trò-chuyện-chung', kind: 'text'),
-      (name: 'Phòng nghe chung', kind: 'voice'),
-    ],
+    List<({String name, String kind})>? channels,
   }) async {
+    channels ??= [
+      (name: tr('trò-chuyện-chung', 'general-chat'), kind: 'text'),
+      (name: tr('Phòng nghe chung', 'Shared listening room'), kind: 'voice'),
+    ];
     final cleanName = name.trim();
     if (cleanName.isEmpty) return false;
     if (rustReady && !authSession.authenticated) {
-      statusNotice = 'Đăng nhập để tạo máy chủ.';
+      statusNotice = tr(
+        'Đăng nhập để tạo máy chủ.',
+        'Sign in to create a server.',
+      );
       notifyListeners();
       return false;
     }
@@ -3671,7 +3860,10 @@ class FerrumController extends ChangeNotifier {
         filePath: iconPath,
       );
       if (iconUrl == null) {
-        statusNotice = 'Chưa tải được ảnh lên. Thử lại hoặc bỏ ảnh.';
+        statusNotice = tr(
+          'Chưa tải được ảnh lên. Thử lại hoặc bỏ ảnh.',
+          "Couldn't upload the picture. Try again or remove it.",
+        );
         notifyListeners();
         return false;
       }
@@ -3705,7 +3897,10 @@ class FerrumController extends ChangeNotifier {
         });
       });
       if (!ok) {
-        statusNotice = 'Chưa tạo được máy chủ. Kiểm tra mạng rồi thử lại.';
+        statusNotice = tr(
+          'Chưa tạo được máy chủ. Kiểm tra mạng rồi thử lại.',
+          "Couldn't create the server. Check your connection and try again.",
+        );
         notifyListeners();
         return false;
       }
@@ -3727,7 +3922,10 @@ class FerrumController extends ChangeNotifier {
       ),
     ];
     await selectServer(id);
-    statusNotice = 'Đã tạo máy chủ $cleanName.';
+    statusNotice = tr(
+      'Đã tạo máy chủ $cleanName.',
+      'Server $cleanName created.',
+    );
     notifyListeners();
     return true;
   }
@@ -3781,7 +3979,10 @@ class FerrumController extends ChangeNotifier {
         filePath: iconPath,
       );
       if (iconUrl == null) {
-        statusNotice = 'Chưa tải được ảnh lên. Thử lại hoặc bỏ ảnh.';
+        statusNotice = tr(
+          'Chưa tải được ảnh lên. Thử lại hoặc bỏ ảnh.',
+          "Couldn't upload the picture. Try again or remove it.",
+        );
         notifyListeners();
         return false;
       }
@@ -3814,8 +4015,11 @@ class FerrumController extends ChangeNotifier {
       ];
     }
     statusNotice = ok
-        ? 'Đã lưu cài đặt máy chủ.'
-        : 'Chưa lưu được. Chỉ chủ máy chủ và Mod mới đổi được cài đặt.';
+        ? tr('Đã lưu cài đặt máy chủ.', 'Server settings saved.')
+        : tr(
+            'Chưa lưu được. Chỉ chủ máy chủ và Mod mới đổi được cài đặt.',
+            "Couldn't save. Only the server owner and Mods can change settings.",
+          );
     notifyListeners();
     return ok;
   }
@@ -3828,7 +4032,10 @@ class FerrumController extends ChangeNotifier {
         'serverId': serverId,
       });
       if (res == null || res['_httpError'] == true || res['ok'] != true) {
-        statusNotice = 'Chưa xóa được máy chủ. Kiểm tra mạng rồi thử lại.';
+        statusNotice = tr(
+          'Chưa xóa được máy chủ. Kiểm tra mạng rồi thử lại.',
+          "Couldn't delete the server. Check your connection and try again.",
+        );
         notifyListeners();
         return false;
       }
@@ -3978,11 +4185,14 @@ class FerrumController extends ChangeNotifier {
     return true;
   }
 
-  SpyJamServerDto _fallbackOfficialServer() => const SpyJamServerDto(
+  SpyJamServerDto _fallbackOfficialServer() => SpyJamServerDto(
     id: 'srv_spytify_official',
     name: 'Cộng đồng Spytify',
     iconText: 'SP',
-    description: 'Máy chủ cộng đồng chính thức của Spytify',
+    description: tr(
+      'Máy chủ cộng đồng chính thức của Spytify',
+      'The official Spytify community server',
+    ),
     accentColor: '#FF2A55',
   );
 
@@ -4054,15 +4264,17 @@ class FerrumController extends ChangeNotifier {
           id: 'local_welcome',
           channelId: channelId,
           senderName: 'Spytify Administration',
-          body:
-              'Chào mừng bạn đến với Cộng đồng Spytify!\n\n'
-              'Cảm ơn bạn thật nhiều vì đã tải xuống, tin tưởng và sử dụng Spytify để nghe nhạc mỗi ngày ❤️\n'
-              'Mỗi lượt cài đặt, góp ý sửa lỗi hay chia sẻ một bài hát từ bạn đều là động lực rất lớn giúp mình tiếp tục cải thiện ứng dụng tốt hơn từng bản cập nhật.\n\n'
-              'Tại đây bạn có thể:\n'
-              '• Ghé #chung để giao lưu, báo lỗi hoặc đề xuất tính năng mới\n'
-              '• Ghé #chia-sẻ-nhạc để giới thiệu bài hát/album tâm đắc\n'
-              '• Vào Phòng Nghe Nhạc nếu muốn nghe nhạc chung theo thời gian thực\n\n'
-              '— Thank you so much for using Spytify! Enjoy your music. —',
+          body: tr(
+            'Chào mừng bạn đến với Cộng đồng Spytify!\n\n'
+                'Cảm ơn bạn thật nhiều vì đã tải xuống, tin tưởng và sử dụng Spytify để nghe nhạc mỗi ngày ❤️\n'
+                'Mỗi lượt cài đặt, góp ý sửa lỗi hay chia sẻ một bài hát từ bạn đều là động lực rất lớn giúp mình tiếp tục cải thiện ứng dụng tốt hơn từng bản cập nhật.\n\n'
+                'Tại đây bạn có thể:\n'
+                '• Ghé #chung để giao lưu, báo lỗi hoặc đề xuất tính năng mới\n'
+                '• Ghé #chia-sẻ-nhạc để giới thiệu bài hát/album tâm đắc\n'
+                '• Vào Phòng Nghe Nhạc nếu muốn nghe nhạc chung theo thời gian thực\n\n'
+                '— Thank you so much for using Spytify! Enjoy your music. —',
+            'Welcome to the Spytify Community!\n\nThank you so much for downloading, trusting and using Spytify to listen to music every day ❤️\nEvery install, bug report and shared song helps me make the app better with each update.\n\nHere you can:\n• Visit #chung to chat, report bugs or suggest features\n• Visit #chia-sẻ-nhạc to share songs and albums you love\n• Join the listening room to hear music together in real time\n\n— Thank you so much for using Spytify! Enjoy your music. —',
+          ),
           reactions: const ['❤️ 2'],
           sharedAlbumCount: 0,
           createdAt: '12:46 PM',
@@ -4075,7 +4287,10 @@ class FerrumController extends ChangeNotifier {
           id: 'lofi_m1',
           channelId: channelId,
           senderName: 'Spytify User',
-          body: 'Chào cả nhà, hôm nay mọi người đang nghe gì vậy?',
+          body: tr(
+            'Chào cả nhà, hôm nay mọi người đang nghe gì vậy?',
+            'Hi everyone, what are you listening to today?',
+          ),
           reactions: const ['❤️ 2'],
           sharedAlbumCount: 0,
           createdAt: '10:00 AM',
@@ -4084,7 +4299,10 @@ class FerrumController extends ChangeNotifier {
           id: 'lofi_m2',
           channelId: channelId,
           senderName: 'Mai Linh',
-          body: 'Mình đang cày lại album mới, chill lắm luôn ☕',
+          body: tr(
+            'Mình đang cày lại album mới, chill lắm luôn ☕',
+            'I have the new album on repeat, so chill ☕',
+          ),
           reactions: const [],
           sharedAlbumCount: 0,
           createdAt: '10:03 AM',
@@ -4093,9 +4311,14 @@ class FerrumController extends ChangeNotifier {
           id: 'lofi_m3',
           channelId: channelId,
           senderName: 'Tuấn',
-          body: 'Cho mình xin vài playlist lofi để code buổi tối với!',
-          replyPreview:
-              'Mai Linh: Mình đang cày lại album mới, chill lắm luôn ☕',
+          body: tr(
+            'Cho mình xin vài playlist lofi để code buổi tối với!',
+            'Any lofi playlists for coding tonight?',
+          ),
+          replyPreview: tr(
+            'Mai Linh: Mình đang cày lại album mới, chill lắm luôn ☕',
+            'Mai Linh: I have the new album on repeat, so chill ☕',
+          ),
           reactions: const ['🔥 2'],
           sharedAlbumCount: 0,
           createdAt: '10:06 AM',
@@ -4108,7 +4331,10 @@ class FerrumController extends ChangeNotifier {
           id: 'official_general_1',
           channelId: channelId,
           senderName: 'Mai Linh',
-          body: 'Chào mọi người! Hôm nay mọi người đang nghe album gì vậy?',
+          body: tr(
+            'Chào mọi người! Hôm nay mọi người đang nghe album gì vậy?',
+            'Hi everyone! Which album are you listening to today?',
+          ),
           reactions: const [],
           sharedAlbumCount: 0,
           createdAt: '12:50 PM',
@@ -4121,7 +4347,10 @@ class FerrumController extends ChangeNotifier {
           id: 'local_share_1',
           channelId: channelId,
           senderName: 'Spytify Administration',
-          body: 'Chia sẻ album tâm đắc của bạn cho cộng đồng nhé 🎧',
+          body: tr(
+            'Chia sẻ album tâm đắc của bạn cho cộng đồng nhé 🎧',
+            'Share an album you love with the community 🎧',
+          ),
           reactions: const ['❤️ 2'],
           sharedAlbumTitle: 'Mộng Mơ',
           sharedAlbumCount: 4,
@@ -4236,7 +4465,7 @@ class FerrumController extends ChangeNotifier {
       }
     } catch (e) {
       _spyJamLoadFailed = true;
-      statusNotice = 'Lỗi tải SpyJam: $e';
+      statusNotice = tr('Lỗi tải SpyJam: $e', "Couldn't load Spy Jam: $e");
       spyServers = [_fallbackOfficialServer()];
       activeServerId = spyServers.first.id;
       spyChannels = _fallbackChannels(activeServerId!);
@@ -4850,8 +5079,12 @@ class FerrumController extends ChangeNotifier {
     });
     final ok = res != null && res['_httpError'] != true && res['ok'] == true;
     statusNotice = nextPinned
-        ? (ok ? 'Đã ghim tin nhắn.' : 'Đã ghim cục bộ.')
-        : (ok ? 'Đã bỏ ghim tin nhắn.' : 'Đã bỏ ghim cục bộ.');
+        ? (ok
+              ? tr('Đã ghim tin nhắn.', 'Message pinned.')
+              : tr('Đã ghim cục bộ.', 'Pinned on this device.'))
+        : (ok
+              ? tr('Đã bỏ ghim tin nhắn.', 'Message unpinned.')
+              : tr('Đã bỏ ghim cục bộ.', 'Unpinned on this device.'));
     notifyListeners();
     return ok;
   }
@@ -4930,10 +5163,16 @@ class FerrumController extends ChangeNotifier {
   }) async {
     final cleanName = stageName.trim();
     if (cleanName.length < 2) {
-      return 'Tên nghệ sĩ phải có ít nhất 2 ký tự.';
+      return tr(
+        'Tên nghệ sĩ phải có ít nhất 2 ký tự.',
+        'The artist name needs at least 2 characters.',
+      );
     }
     if (!rustReady || !authSession.authenticated) {
-      return 'Vui lòng đăng nhập Spytify trước khi đăng ký Artist.';
+      return tr(
+        'Vui lòng đăng nhập Spytify trước khi đăng ký Artist.',
+        'Sign in to Spytify before applying as an Artist.',
+      );
     }
     String? avatarUrl;
     final rawAvatar = avatarPathOrUrl?.trim() ?? '';
@@ -4953,15 +5192,24 @@ class FerrumController extends ChangeNotifier {
       if (avatarUrl != null && avatarUrl.isNotEmpty) 'avatarUrl': avatarUrl,
     });
     if (res == null) {
-      return 'Không thể kết nối Spytify Catalog API.';
+      return tr(
+        'Không thể kết nối Spytify Catalog API.',
+        "Couldn't reach the Spytify Catalog API.",
+      );
     }
     if (res['_httpError'] == true || res['ok'] != true) {
       final err = res['error']?.toString().trim();
       return (err != null && err.isNotEmpty)
           ? err
-          : 'Gửi hồ sơ Artist thất bại.';
+          : tr(
+              'Gửi hồ sơ Artist thất bại.',
+              "Couldn't send the Artist profile.",
+            );
     }
-    statusNotice = 'Đã gửi hồ sơ Artist "$cleanName" chờ xét duyệt.';
+    statusNotice = tr(
+      'Đã gửi hồ sơ Artist "$cleanName" chờ xét duyệt.',
+      'Artist profile "$cleanName" sent for review.',
+    );
     notifyListeners();
     return null;
   }
@@ -4986,7 +5234,10 @@ class FerrumController extends ChangeNotifier {
     String? code,
   }) async {
     if (!rustReady || !authSession.authenticated) {
-      return 'Vui lòng đăng nhập trước khi thay đổi 2FA.';
+      return tr(
+        'Vui lòng đăng nhập trước khi thay đổi 2FA.',
+        'Sign in before changing two-step verification.',
+      );
     }
     final res = await _postSignedApi('/api/account', {
       'action': 'set_two_factor',
@@ -4995,13 +5246,28 @@ class FerrumController extends ChangeNotifier {
       if (code != null && code.trim().isNotEmpty) 'code': code.trim(),
       'scope': 'both',
     });
-    if (res == null) return 'Không thể kết nối máy chủ bảo mật.';
+    if (res == null) {
+      return tr(
+        'Không thể kết nối máy chủ bảo mật.',
+        "Couldn't reach the security server.",
+      );
+    }
     if (res['_httpError'] == true || res['ok'] != true) {
       final err = res['error']?.toString().trim();
-      return (err != null && err.isNotEmpty) ? err : 'Cập nhật 2FA thất bại.';
+      return (err != null && err.isNotEmpty)
+          ? err
+          : tr(
+              'Cập nhật 2FA thất bại.',
+              "Couldn't update two-step verification.",
+            );
     }
     twoFactorEnabled = enabled;
-    statusNotice = enabled ? 'Đã bật xác thực 2FA trên Cloud.' : 'Đã tắt 2FA.';
+    statusNotice = enabled
+        ? tr(
+            'Đã bật xác thực 2FA trên Cloud.',
+            'Two-step verification is on in the Cloud.',
+          )
+        : tr('Đã tắt 2FA.', 'Two-step verification is off.');
     notifyListeners();
     return null;
   }
@@ -5013,7 +5279,9 @@ class FerrumController extends ChangeNotifier {
     if (switchingRoom) {
       inVoiceCall = true;
       voiceRoomName = ch.name;
-      livekitStatus = rustReady ? 'Đang lấy token LiveKit...' : 'Preview';
+      livekitStatus = rustReady
+          ? tr('Đang lấy token LiveKit...', 'Getting a LiveKit token...')
+          : 'Preview';
       if (rustReady) {
         unawaited(VoiceSoundService.stopRingtone());
         unawaited(VoiceSoundService.playJoin());
@@ -5166,7 +5434,10 @@ class FerrumController extends ChangeNotifier {
   /// Bắt đầu hoặc dừng gửi màn hình. Trả về `false` khi chưa vào được phòng.
   bool setScreenSharing(bool on) {
     if (on && rustReady && !voiceRoom.value.connected) {
-      statusNotice = 'Chưa kết nối được phòng nên chưa chia sẻ được màn hình.';
+      statusNotice = tr(
+        'Chưa kết nối được phòng nên chưa chia sẻ được màn hình.',
+        "Not connected to the room yet, so the screen can't be shared.",
+      );
       notifyListeners();
       return false;
     }
@@ -5185,18 +5456,32 @@ class FerrumController extends ChangeNotifier {
     switch (kind) {
       case 'mic':
         micMuted = true;
-        statusNotice = 'Không mở được micro. Kiểm tra micro và quyền Windows.';
+        statusNotice = tr(
+          'Không mở được micro. Kiểm tra micro và quyền Windows.',
+          "Couldn't open the microphone. Check it and the Windows permission.",
+        );
       case 'camera':
         cameraEnabled = false;
-        statusNotice =
-            'Không mở được camera. Kiểm tra camera có đang bận không.';
+        statusNotice = tr(
+          'Không mở được camera. Kiểm tra camera có đang bận không.',
+          "Couldn't open the camera. Check whether another app is using it.",
+        );
       case 'speaker':
-        statusNotice = 'Không chuyển được sang loa đã chọn.';
+        statusNotice = tr(
+          'Không chuyển được sang loa đã chọn.',
+          "Couldn't switch to the chosen speaker.",
+        );
       case 'screen':
         screenSharing = false;
-        statusNotice = 'Đã dừng chia sẻ màn hình: $message';
+        statusNotice = tr(
+          'Đã dừng chia sẻ màn hình: $message',
+          'Screen sharing stopped: $message',
+        );
       default:
-        statusNotice = 'Không vào được phòng thoại. Rời phòng rồi vào lại nhé.';
+        statusNotice = tr(
+          'Không vào được phòng thoại. Rời phòng rồi vào lại nhé.',
+          "Couldn't join the voice room. Leave and join again.",
+        );
     }
     notifyListeners();
   }
@@ -5245,7 +5530,10 @@ class FerrumController extends ChangeNotifier {
   }
 
   void kickMemberFromVoice(String userId, String displayName) {
-    statusNotice = 'Đã ngắt kết nối thoại của $displayName.';
+    statusNotice = tr(
+      'Đã ngắt kết nối thoại của $displayName.',
+      'Disconnected $displayName from voice.',
+    );
     notifyListeners();
   }
 
@@ -5278,7 +5566,10 @@ class FerrumController extends ChangeNotifier {
         }),
       );
     }
-    statusNotice = 'Đã đá $displayName khỏi máy chủ.';
+    statusNotice = tr(
+      'Đã đá $displayName khỏi máy chủ.',
+      'Kicked $displayName from the server.',
+    );
     notifyListeners();
   }
 
@@ -5692,8 +5983,10 @@ class FerrumController extends ChangeNotifier {
         ];
       });
       if (!ok) {
-        statusNotice =
-            'Chưa thêm được "$clean". Chỉ chủ máy chủ và Mod mới thêm được kênh.';
+        statusNotice = tr(
+          'Chưa thêm được "$clean". Chỉ chủ máy chủ và Mod mới thêm được kênh.',
+          'Couldn\'t add "$clean". Only the server owner and Mods can add channels.',
+        );
         notifyListeners();
         return false;
       }
@@ -5723,8 +6016,8 @@ class FerrumController extends ChangeNotifier {
       }
     }
     statusNotice = kind == 'voice'
-        ? 'Đã tạo phòng "$clean".'
-        : 'Đã tạo kênh #$clean.';
+        ? tr('Đã tạo phòng "$clean".', 'Room "$clean" created.')
+        : tr('Đã tạo kênh #$clean.', 'Channel #$clean created.');
     notifyListeners();
     return true;
   }
@@ -5895,7 +6188,7 @@ class FerrumController extends ChangeNotifier {
       _presenceService.sendVoiceCallInvite(
         targetUserId: member.id.trim(),
         serverId: 'dm_private',
-        serverName: 'Cuộc gọi riêng tư',
+        serverName: tr('Cuộc gọi riêng tư', 'Private call'),
         channelId: dmRoomIdFor(member.id.trim()),
         channelName: roomName,
         isVoice: true,
@@ -5912,7 +6205,10 @@ class FerrumController extends ChangeNotifier {
       if (inVoiceCall && voiceRoomName == 'DM · $pendingFriend') {
         _recordDmCallHistory(
           pendingFriend,
-          '📞 Cuộc gọi nhỡ · Không trả lời (1:30)',
+          tr(
+            '📞 Cuộc gọi nhỡ · Không trả lời (1:30)',
+            '📞 Missed call · No answer (1:30)',
+          ),
         );
         _activeDmCallFriend = null;
         _activeDmCallStartedAt = null;
@@ -5940,7 +6236,9 @@ class FerrumController extends ChangeNotifier {
 
   Future<String?> joinByInviteLink(String rawLink) async {
     final trimmed = rawLink.trim();
-    if (trimmed.isEmpty) return 'Link mời trống.';
+    if (trimmed.isEmpty) {
+      return tr('Link mời trống.', 'The invite link is empty.');
+    }
     String serverId = '';
     String channelId = '';
     bool isVoice = false;
@@ -5987,7 +6285,7 @@ class FerrumController extends ChangeNotifier {
     }
 
     if (serverId.isEmpty && channelId.isEmpty) {
-      return 'Link mời không hợp lệ.';
+      return tr('Link mời không hợp lệ.', 'The invite link is not valid.');
     }
 
     if (serverId.isNotEmpty && rustReady && authSession.authenticated) {
@@ -6007,8 +6305,14 @@ class FerrumController extends ChangeNotifier {
             res['ok'] != true &&
             '${res['error']}'.contains('requires approval')) {
           return await requestJoinCommunity(serverId)
-              ? 'Cộng đồng này cần duyệt. Đã gửi lời xin vào, chờ chủ máy chủ đồng ý.'
-              : 'Cộng đồng này cần duyệt nhưng chưa gửi được lời xin vào.';
+              ? tr(
+                  'Cộng đồng này cần duyệt. Đã gửi lời xin vào, chờ chủ máy chủ đồng ý.',
+                  'This community needs approval. Your request was sent, wait for the owner to accept.',
+                )
+              : tr(
+                  'Cộng đồng này cần duyệt nhưng chưa gửi được lời xin vào.',
+                  "This community needs approval, but the request couldn't be sent.",
+                );
         }
       }
       await loadSpyJam();
@@ -6024,7 +6328,9 @@ class FerrumController extends ChangeNotifier {
         final pretty = serverId.startsWith('srv_')
             ? serverId.substring(4).replaceAll('_', ' ').trim()
             : serverId;
-        final serverName = pretty.isEmpty ? 'Trạm Spy Jam' : pretty;
+        final serverName = pretty.isEmpty
+            ? tr('Trạm Spy Jam', 'Spy Jam station')
+            : pretty;
         final id = 'srv_join_${DateTime.now().millisecondsSinceEpoch}';
         spyServers = [
           ...spyServers,
@@ -6047,7 +6353,10 @@ class FerrumController extends ChangeNotifier {
         ];
         activeChannelId = spyChannels.first.id;
         spyMessages = [];
-        statusNotice = 'Đã tham gia máy chủ "$serverName".';
+        statusNotice = tr(
+          'Đã tham gia máy chủ "$serverName".',
+          'Joined server "$serverName".',
+        );
         setSection(NavSection.spyjam);
         notifyListeners();
         return null;
@@ -6060,7 +6369,12 @@ class FerrumController extends ChangeNotifier {
       final target =
           spyChannels.where((ch) => ch.id == channelId).firstOrNull ??
           spyChannels.where((ch) => ch.kind == 'voice').firstOrNull;
-      if (target == null) return 'Máy chủ này không có phòng thoại đó.';
+      if (target == null) {
+        return tr(
+          'Máy chủ này không có phòng thoại đó.',
+          "This server doesn't have that voice room.",
+        );
+      }
       final targetName = target.name;
       if (!inVoiceCall || voiceRoomName != targetName) {
         joinVoiceRoom(targetName);
@@ -6344,7 +6658,12 @@ class FerrumController extends ChangeNotifier {
     required String newPassword,
     String? userId,
   }) async {
-    if (!rustReady) return 'Cần lõi Rust để đặt lại mật khẩu.';
+    if (!rustReady) {
+      return tr(
+        'Cần lõi Rust để đặt lại mật khẩu.',
+        'The Rust core is needed to reset the password.',
+      );
+    }
     try {
       await rust.authResetPasswordWithOtp(
         email: email.trim(),
@@ -6352,7 +6671,10 @@ class FerrumController extends ChangeNotifier {
         newPassword: newPassword,
         userId: userId,
       );
-      statusNotice = 'Đã đặt lại mật khẩu thành công. Vui lòng đăng nhập lại.';
+      statusNotice = tr(
+        'Đã đặt lại mật khẩu thành công. Vui lòng đăng nhập lại.',
+        'Password reset. Sign in again.',
+      );
       notifyListeners();
       return null;
     } catch (e) {
@@ -6365,14 +6687,22 @@ class FerrumController extends ChangeNotifier {
     required String totpCode,
     required String newPassword,
   }) async {
-    if (!rustReady) return 'Cần lõi Rust để đặt lại mật khẩu.';
+    if (!rustReady) {
+      return tr(
+        'Cần lõi Rust để đặt lại mật khẩu.',
+        'The Rust core is needed to reset the password.',
+      );
+    }
     try {
       await rust.authResetPasswordWith2Fa(
         userId: userId.trim(),
         totpCode: totpCode.trim(),
         newPassword: newPassword,
       );
-      statusNotice = 'Đã đặt lại mật khẩu thành công. Vui lòng đăng nhập lại.';
+      statusNotice = tr(
+        'Đã đặt lại mật khẩu thành công. Vui lòng đăng nhập lại.',
+        'Password reset. Sign in again.',
+      );
       notifyListeners();
       return null;
     } catch (e) {
@@ -6385,22 +6715,33 @@ class FerrumController extends ChangeNotifier {
     required String newPassword,
   }) async {
     if (newPassword.length < 6) {
-      return 'Mật khẩu mới phải có ít nhất 6 ký tự.';
+      return tr(
+        'Mật khẩu mới phải có ít nhất 6 ký tự.',
+        'The new password needs at least 6 characters.',
+      );
     }
-    if (!rustReady) return 'Cần lõi Rust để đổi mật khẩu.';
+    if (!rustReady) {
+      return tr(
+        'Cần lõi Rust để đổi mật khẩu.',
+        'The Rust core is needed to change the password.',
+      );
+    }
     try {
       await rust.authChangePassword(
         currentPassword: currentPassword,
         newPassword: newPassword,
       );
-      statusNotice = 'Đã đổi mật khẩu thành công.';
+      statusNotice = tr('Đã đổi mật khẩu thành công.', 'Password changed.');
       notifyListeners();
       return null;
     } catch (e) {
       final msg = e.toString().replaceFirst('Exception: ', '').trim();
       return msg.isNotEmpty
           ? msg
-          : 'Đổi mật khẩu thất bại. Vui lòng kiểm tra lại.';
+          : tr(
+              'Đổi mật khẩu thất bại. Vui lòng kiểm tra lại.',
+              "Couldn't change the password. Check it and try again.",
+            );
     }
   }
 
@@ -6416,8 +6757,8 @@ class FerrumController extends ChangeNotifier {
     }
     await signOut();
     statusNotice = ok
-        ? 'Đã đăng xuất khỏi tất cả thiết bị.'
-        : 'Đã đăng xuất khỏi thiết bị này.';
+        ? tr('Đã đăng xuất khỏi tất cả thiết bị.', 'Signed out of all devices.')
+        : tr('Đã đăng xuất khỏi thiết bị này.', 'Signed out of this device.');
     notifyListeners();
     return ok;
   }
@@ -6586,17 +6927,19 @@ class FerrumController extends ChangeNotifier {
           channelId: chId,
           senderName: authSession.authenticated
               ? authSession.displayName
-              : 'Bạn',
+              : tr('Bạn', 'You'),
           body: clean.isNotEmpty
               ? clean
-              : (hasFile ? '📎 ${fileName ?? 'Tệp'} — ${fileUrl.trim()}' : ''),
+              : (hasFile
+                    ? '📎 ${fileName ?? tr('Tệp', 'File')} — ${fileUrl.trim()}'
+                    : ''),
           replyToId: replyToId,
           replyPreview: replyPreview,
           reactions: const [],
           sharedAlbumTitle: sharedAlbumTitle,
           sharedAlbumCount: sharedAlbumCount,
           imageUrl: hasImage ? imageUrl.trim() : null,
-          createdAt: 'Vừa xong',
+          createdAt: tr('Vừa xong', 'Just now'),
         ),
       ];
       notifyListeners();
@@ -6611,17 +6954,21 @@ class FerrumController extends ChangeNotifier {
     final optimisticMsg = SpyJamMessageDto(
       id: optimisticId,
       channelId: chId,
-      senderName: authSession.authenticated ? authSession.displayName : 'Bạn',
+      senderName: authSession.authenticated
+          ? authSession.displayName
+          : tr('Bạn', 'You'),
       body: clean.isNotEmpty
           ? clean
-          : (hasFile ? '📎 ${fileName ?? 'Tệp'} — ${fileUrl.trim()}' : ''),
+          : (hasFile
+                ? '📎 ${fileName ?? tr('Tệp', 'File')} — ${fileUrl.trim()}'
+                : ''),
       replyToId: replyToId,
       replyPreview: replyPreview,
       reactions: const [],
       sharedAlbumTitle: sharedAlbumTitle,
       sharedAlbumCount: sharedAlbumCount,
       imageUrl: hasImage ? imageUrl.trim() : null,
-      createdAt: 'Vừa xong',
+      createdAt: tr('Vừa xong', 'Just now'),
     );
     spyMessages = [...spyMessages, optimisticMsg];
     _spyChannelMessagesCache[key] = spyMessages;
@@ -6646,7 +6993,10 @@ class FerrumController extends ChangeNotifier {
           .toList();
       _spyChannelMessagesCache[key] = spyMessages;
     } catch (e) {
-      statusNotice = 'Lỗi gửi tin nhắn: $e';
+      statusNotice = tr(
+        'Lỗi gửi tin nhắn: $e',
+        "Couldn't send the message: $e",
+      );
     }
     notifyListeners();
   }
@@ -6661,7 +7011,7 @@ class FerrumController extends ChangeNotifier {
       body: text,
       reactions: const [],
       sharedAlbumCount: 0,
-      createdAt: 'Vừa xong',
+      createdAt: tr('Vừa xong', 'Just now'),
     );
     spyMessages = [...spyMessages, msg];
     _spyChannelMessagesCache[cacheKey] = spyMessages;
@@ -6678,7 +7028,10 @@ class FerrumController extends ChangeNotifier {
         ? activeRadioBotName!
         : customBotName;
     if (!inVoiceCall) {
-      statusNotice = 'Hãy tham gia một phòng thoại trước khi dùng lệnh /pa.';
+      statusNotice = tr(
+        'Hãy tham gia một phòng thoại trước khi dùng lệnh /pa.',
+        'Join a voice room before using /pa.',
+      );
       notifyListeners();
       return;
     }
@@ -6692,7 +7045,10 @@ class FerrumController extends ChangeNotifier {
       _appendLocalBotMessage(
         chId,
         botName,
-        'Không thể tải danh sách bài trong album "${album.name}": $e',
+        tr(
+          'Không thể tải danh sách bài trong album "${album.name}": $e',
+          'Couldn\'t load the songs in album "${album.name}": $e',
+        ),
       );
       return;
     }
@@ -6701,7 +7057,10 @@ class FerrumController extends ChangeNotifier {
       _appendLocalBotMessage(
         chId,
         botName,
-        'Album "${album.name}" chưa có bài hát nào.',
+        tr(
+          'Album "${album.name}" chưa có bài hát nào.',
+          'Album "${album.name}" has no songs yet.',
+        ),
       );
       return;
     }
@@ -6726,7 +7085,10 @@ class FerrumController extends ChangeNotifier {
           _appendLocalBotMessage(
             chId,
             botName,
-            'Không tìm thấy nguồn phát YouTube cho "${first.title}".',
+            tr(
+              'Không tìm thấy nguồn phát YouTube cho "${first.title}".',
+              'No YouTube source found for "${first.title}".',
+            ),
           );
           return;
         }
@@ -6739,7 +7101,10 @@ class FerrumController extends ChangeNotifier {
         _appendLocalBotMessage(
           chId,
           botName,
-          'Lỗi tìm nguồn phát cho "${first.title}": $e',
+          tr(
+            'Lỗi tìm nguồn phát cho "${first.title}": $e',
+            'Couldn\'t find a source for "${first.title}": $e',
+          ),
         );
         return;
       }
@@ -6764,7 +7129,10 @@ class FerrumController extends ChangeNotifier {
     _appendLocalBotMessage(
       chId,
       botName,
-      '💿 Đang phát album "${album.name}" (${tracks.length} bài) · Bắt đầu với: ${first.title}',
+      tr(
+        '💿 Đang phát album "${album.name}" (${tracks.length} bài) · Bắt đầu với: ${first.title}',
+        '💿 Playing album "${album.name}" (${tracks.length} songs) · Starting with: ${first.title}',
+      ),
     );
   }
 
@@ -6781,10 +7149,17 @@ class FerrumController extends ChangeNotifier {
         _appendLocalBotMessage(
           chId,
           botName,
-          '👋 Đã phát hết nhạc — $botName đã rời phòng thoại.',
+          tr(
+            '👋 Đã phát hết nhạc — $botName đã rời phòng thoại.',
+            '👋 The music is over. $botName left the voice room.',
+          ),
         );
       } else {
-        _appendLocalBotMessage(chId, botName, 'Đã hết danh sách phát của bot.');
+        _appendLocalBotMessage(
+          chId,
+          botName,
+          tr('Đã hết danh sách phát của bot.', "The bot's queue is finished."),
+        );
       }
       return;
     }
@@ -6809,7 +7184,10 @@ class FerrumController extends ChangeNotifier {
           _appendLocalBotMessage(
             chId,
             botName,
-            'Không tìm thấy nguồn phát YouTube cho "${next.title}".',
+            tr(
+              'Không tìm thấy nguồn phát YouTube cho "${next.title}".',
+              'No YouTube source found for "${next.title}".',
+            ),
           );
           return;
         }
@@ -6819,7 +7197,11 @@ class FerrumController extends ChangeNotifier {
             ? 'https://www.youtube.com/watch?v=$foundVid'
             : top.urlOrId;
       } catch (e) {
-        _appendLocalBotMessage(chId, botName, 'Lỗi chuyển bài: $e');
+        _appendLocalBotMessage(
+          chId,
+          botName,
+          tr('Lỗi chuyển bài: $e', "Couldn't change songs: $e"),
+        );
         return;
       }
     } else {
@@ -6832,7 +7214,11 @@ class FerrumController extends ChangeNotifier {
     activeRadioStreamUrl = url;
     activeRadioStartedAt = DateTime.now();
     radioBotMuted = false;
-    _appendLocalBotMessage(chId, botName, '⏭️ Chuyển bài tiếp theo: $title');
+    _appendLocalBotMessage(
+      chId,
+      botName,
+      tr('⏭️ Chuyển bài tiếp theo: $title', '⏭️ Next song: $title'),
+    );
   }
 
   Future<bool> _handleSpyJamBotCommand(String clean, String chId) async {
@@ -6852,7 +7238,10 @@ class FerrumController extends ChangeNotifier {
 
     if (cmd == '/pa' || cmd == '/playalbum') {
       if (!inVoiceCall) {
-        statusNotice = 'Hãy tham gia một phòng thoại trước khi dùng lệnh /pa.';
+        statusNotice = tr(
+          'Hãy tham gia một phòng thoại trước khi dùng lệnh /pa.',
+          'Join a voice room before using /pa.',
+        );
         notifyListeners();
         return true;
       }
@@ -6861,16 +7250,27 @@ class FerrumController extends ChangeNotifier {
           _appendLocalBotMessage(
             chId,
             botName,
-            'Bạn chưa có album nào trong thư viện.',
+            tr(
+              'Bạn chưa có album nào trong thư viện.',
+              'You have no albums in your library yet.',
+            ),
           );
         } else {
           final lines = albums
-              .map((a) => '• ${a.name} (${a.trackCount} bài)')
+              .map(
+                (a) => tr(
+                  '• ${a.name} (${a.trackCount} bài)',
+                  '• ${a.name} (${a.trackCount} songs)',
+                ),
+              )
               .join('\n');
           _appendLocalBotMessage(
             chId,
             botName,
-            '💿 Danh sách album của bạn (gõ /pa <tên album> để phát):\n$lines',
+            tr(
+              '💿 Danh sách album của bạn (gõ /pa <tên album> để phát):\n$lines',
+              '💿 Your albums (type /pa <album name> to play):\n$lines',
+            ),
           );
         }
         return true;
@@ -6887,7 +7287,10 @@ class FerrumController extends ChangeNotifier {
         _appendLocalBotMessage(
           chId,
           botName,
-          'Không tìm thấy album phù hợp với "$arg".',
+          tr(
+            'Không tìm thấy album phù hợp với "$arg".',
+            'No album matches "$arg".',
+          ),
         );
         return true;
       }
@@ -6897,7 +7300,10 @@ class FerrumController extends ChangeNotifier {
 
     if (cmd == '/p' || cmd == '/play') {
       if (!inVoiceCall) {
-        statusNotice = 'Hãy tham gia một phòng thoại trước khi dùng lệnh /p.';
+        statusNotice = tr(
+          'Hãy tham gia một phòng thoại trước khi dùng lệnh /p.',
+          'Join a voice room before using /p.',
+        );
         notifyListeners();
         return true;
       }
@@ -6905,7 +7311,10 @@ class FerrumController extends ChangeNotifier {
         _appendLocalBotMessage(
           chId,
           botName,
-          'Cú pháp: /p <tên bài hát hoặc link YouTube>',
+          tr(
+            'Cú pháp: /p <tên bài hát hoặc link YouTube>',
+            'Usage: /p <song name or YouTube link>',
+          ),
         );
         return true;
       }
@@ -6925,7 +7334,10 @@ class FerrumController extends ChangeNotifier {
             _appendLocalBotMessage(
               chId,
               botName,
-              'Không tìm thấy bài hát phù hợp cho "$arg".',
+              tr(
+                'Không tìm thấy bài hát phù hợp cho "$arg".',
+                'No song matches "$arg".',
+              ),
             );
             return true;
           }
@@ -6938,7 +7350,11 @@ class FerrumController extends ChangeNotifier {
               ? '${first.title} · ${first.artist}'
               : first.title;
         } catch (e) {
-          _appendLocalBotMessage(chId, botName, 'Lỗi tìm bài "$arg": $e');
+          _appendLocalBotMessage(
+            chId,
+            botName,
+            tr('Lỗi tìm bài "$arg": $e', 'Couldn\'t search for "$arg": $e'),
+          );
           return true;
         }
       } else {
@@ -6957,7 +7373,10 @@ class FerrumController extends ChangeNotifier {
       _appendLocalBotMessage(
         chId,
         botName,
-        '🎵 Đang phát trong phòng thoại: $title',
+        tr(
+          '🎵 Đang phát trong phòng thoại: $title',
+          '🎵 Playing in the voice room: $title',
+        ),
       );
       return true;
     }
@@ -6968,7 +7387,10 @@ class FerrumController extends ChangeNotifier {
       _appendLocalBotMessage(
         chId,
         botName,
-        '⏹️ Đã dừng phát nhạc trong phòng thoại.',
+        tr(
+          '⏹️ Đã dừng phát nhạc trong phòng thoại.',
+          '⏹️ Stopped the music in the voice room.',
+        ),
       );
       return true;
     }
@@ -6976,14 +7398,22 @@ class FerrumController extends ChangeNotifier {
     if (cmd == '/pause') {
       if (!inVoiceCall) return false;
       setRadioBotMuted(true);
-      _appendLocalBotMessage(chId, botName, '⏸️ Đã tạm dừng nhạc bot.');
+      _appendLocalBotMessage(
+        chId,
+        botName,
+        tr('⏸️ Đã tạm dừng nhạc bot.', '⏸️ Bot paused.'),
+      );
       return true;
     }
 
     if (cmd == '/resume') {
       if (!inVoiceCall) return false;
       setRadioBotMuted(false);
-      _appendLocalBotMessage(chId, botName, '▶️ Đã tiếp tục phát nhạc bot.');
+      _appendLocalBotMessage(
+        chId,
+        botName,
+        tr('▶️ Đã tiếp tục phát nhạc bot.', '▶️ Bot resumed.'),
+      );
       return true;
     }
 
@@ -6995,7 +7425,11 @@ class FerrumController extends ChangeNotifier {
 
     if (cmd == '/queue') {
       if (radioBotQueue.isEmpty || radioBotQueueIndex >= radioBotQueue.length) {
-        _appendLocalBotMessage(chId, botName, 'Hàng đợi bot đang trống.');
+        _appendLocalBotMessage(
+          chId,
+          botName,
+          tr('Hàng đợi bot đang trống.', "The bot's queue is empty."),
+        );
         return true;
       }
       final upcoming = radioBotQueue.skip(radioBotQueueIndex).take(10).toList();
@@ -7006,7 +7440,10 @@ class FerrumController extends ChangeNotifier {
       _appendLocalBotMessage(
         chId,
         botName,
-        '📃 Hàng đợi bot (${radioBotQueue.length - radioBotQueueIndex} bài):\n$lines',
+        tr(
+          '📃 Hàng đợi bot (${radioBotQueue.length - radioBotQueueIndex} bài):\n$lines',
+          '📃 Bot queue (${radioBotQueue.length - radioBotQueueIndex} songs):\n$lines',
+        ),
       );
       return true;
     }
@@ -7017,8 +7454,11 @@ class FerrumController extends ChangeNotifier {
         chId,
         botName,
         (now != null && now.isNotEmpty)
-            ? '🎧 Đang phát: $now'
-            : 'Bot hiện chưa phát bài nào.',
+            ? tr('🎧 Đang phát: $now', '🎧 Now playing: $now')
+            : tr(
+                'Bot hiện chưa phát bài nào.',
+                "The bot isn't playing anything.",
+              ),
       );
       return true;
     }
@@ -7028,7 +7468,10 @@ class FerrumController extends ChangeNotifier {
         _appendLocalBotMessage(
           chId,
           botName,
-          'Bot chưa phát nguồn nhạc nào để chia sẻ màn hình.',
+          tr(
+            'Bot chưa phát nguồn nhạc nào để chia sẻ màn hình.',
+            'The bot has nothing playing to share.',
+          ),
         );
         return true;
       }
@@ -7037,8 +7480,11 @@ class FerrumController extends ChangeNotifier {
         chId,
         botName,
         radioBotScreenSharing
-            ? '🖥️ Đang chia sẻ màn hình luồng phát trực tiếp...'
-            : '🖥️ Đã tắt chia sẻ màn hình.',
+            ? tr(
+                '🖥️ Đang chia sẻ màn hình luồng phát trực tiếp...',
+                '🖥️ Sharing the live stream...',
+              )
+            : tr('🖥️ Đã tắt chia sẻ màn hình.', '🖥️ Screen share stopped.'),
       );
       return true;
     }
@@ -7088,7 +7534,10 @@ class FerrumController extends ChangeNotifier {
           })
           .catchError((Object e) {
             if (!inVoiceCall || attempt != _voiceAttempt) return;
-            livekitStatus = 'Chưa vào được phòng thoại: $e';
+            livekitStatus = tr(
+              'Chưa vào được phòng thoại: $e',
+              "Couldn't join the voice room: $e",
+            );
             statusNotice = livekitStatus;
             notifyListeners();
           }),
@@ -7103,10 +7552,12 @@ class FerrumController extends ChangeNotifier {
 
   /// [dmUserId] là người ở đầu bên kia khi đây là cuộc gọi riêng.
   void toggleVoiceCall({
-    String roomName = 'Phòng thoại Jam',
+    String? roomName,
     String? channelId,
     String? dmUserId,
   }) {
+    roomName ??= tr('Phòng thoại Jam', 'Jam voice room');
+
     if (inVoiceCall) {
       _outgoingRingTimer?.cancel();
       _outgoingRingTimer = null;
@@ -7129,7 +7580,10 @@ class FerrumController extends ChangeNotifier {
             : '';
         _recordDmCallHistory(
           _activeDmCallFriend!,
-          '📞 Cuộc gọi thoại đã kết thúc$durLabel',
+          tr(
+            '📞 Cuộc gọi thoại đã kết thúc$durLabel',
+            '📞 Voice call ended$durLabel',
+          ),
         );
         _activeDmCallFriend = null;
         _activeDmCallStartedAt = null;
@@ -7174,7 +7628,9 @@ class FerrumController extends ChangeNotifier {
               activeRadioVoiceRoomName != roomName)) {
         _clearRadioBotState();
       }
-      livekitStatus = rustReady ? 'Đang lấy token LiveKit...' : 'Preview';
+      livekitStatus = rustReady
+          ? tr('Đang lấy token LiveKit...', 'Getting a LiveKit token...')
+          : 'Preview';
       if (rustReady) {
         unawaited(VoiceSoundService.stopRingtone());
         unawaited(VoiceSoundService.playJoin());
@@ -7190,7 +7646,10 @@ class FerrumController extends ChangeNotifier {
           );
         } else {
           livekitStatus = '';
-          statusNotice = 'Không tìm thấy phòng thoại "$roomName".';
+          statusNotice = tr(
+            'Không tìm thấy phòng thoại "$roomName".',
+            'Couldn\'t find voice room "$roomName".',
+          );
         }
       }
     }
@@ -7807,7 +8266,7 @@ class FerrumController extends ChangeNotifier {
       }
       currentLyrics = null;
       _lyricsTrackId = '';
-      lyricsFailed = !e.toString().contains('Không tìm thấy');
+      lyricsFailed = !RegExp('Không tìm thấy|No lyrics').hasMatch(e.toString());
     } finally {
       if (seq == _lyricsRequestSeq) {
         lyricsLoading = false;
@@ -7973,9 +8432,15 @@ class FerrumController extends ChangeNotifier {
       remoteRunning = info.running;
       remoteUrl = info.lanUrl;
       remotePairingCode = info.pairingCode;
-      statusNotice = 'Đã bật LAN Remote: ${info.lanUrl}';
+      statusNotice = tr(
+        'Đã bật LAN Remote: ${info.lanUrl}',
+        'LAN Remote is on: ${info.lanUrl}',
+      );
     } catch (e) {
-      statusNotice = 'Lỗi bật LAN Remote: $e';
+      statusNotice = tr(
+        'Lỗi bật LAN Remote: $e',
+        "Couldn't turn on LAN Remote: $e",
+      );
     }
     notifyListeners();
   }
@@ -8117,8 +8582,14 @@ class FerrumController extends ChangeNotifier {
     showOnboardingOnInstallOrUpdate = enabled;
     _saveOnboardingPrefsSync();
     statusNotice = enabled
-        ? 'Đã bật tự động hiện hướng dẫn khi mới tải hoặc cập nhật ứng dụng.'
-        : 'Đã tắt tự động hiện hướng dẫn khi mới tải hoặc cập nhật ứng dụng.';
+        ? tr(
+            'Đã bật tự động hiện hướng dẫn khi mới tải hoặc cập nhật ứng dụng.',
+            'The guide will open after installs and updates.',
+          )
+        : tr(
+            'Đã tắt tự động hiện hướng dẫn khi mới tải hoặc cập nhật ứng dụng.',
+            "The guide won't open after installs and updates.",
+          );
     notifyListeners();
   }
 
@@ -8137,8 +8608,14 @@ class FerrumController extends ChangeNotifier {
     }
     _persistSettings();
     statusNotice = enabled
-        ? 'Đã bật chạy nền khi đóng cửa sổ.'
-        : 'Đã tắt chế độ chạy nền.';
+        ? tr(
+            'Đã bật chạy nền khi đóng cửa sổ.',
+            'Spytify keeps running when you close the window.',
+          )
+        : tr(
+            'Đã tắt chế độ chạy nền.',
+            'Spytify no longer runs in the background.',
+          );
     notifyListeners();
   }
 
@@ -8180,14 +8657,23 @@ class FerrumController extends ChangeNotifier {
       } catch (_) {}
     }
     statusNotice = enabled
-        ? 'Đã bật tự khởi động cùng Windows.'
-        : 'Đã tắt tự khởi động cùng Windows.';
+        ? tr(
+            'Đã bật tự khởi động cùng Windows.',
+            'Spytify starts with Windows.',
+          )
+        : tr(
+            'Đã tắt tự khởi động cùng Windows.',
+            'Spytify no longer starts with Windows.',
+          );
     notifyListeners();
   }
 
   Future<void> testDpapiStore() async {
     if (!rustReady) {
-      dpapiStatus = 'Rust DLL chưa kết nối (test mode)';
+      dpapiStatus = tr(
+        'Rust DLL chưa kết nối (test mode)',
+        'Rust DLL not connected (test mode)',
+      );
       notifyListeners();
       return;
     }
@@ -8203,7 +8689,7 @@ class FerrumController extends ChangeNotifier {
                 : 'DPAPI Encrypt/Decrypt OK (%APPDATA%\\snutify\\secure-store.json)')
           : 'DPAPI mismatch';
     } catch (e) {
-      dpapiStatus = 'Lỗi DPAPI: $e';
+      dpapiStatus = tr('Lỗi DPAPI: $e', 'DPAPI error: $e');
     }
     notifyListeners();
   }
@@ -8434,8 +8920,14 @@ class FerrumController extends ChangeNotifier {
     }
 
     statusNotice = savedPath != null
-        ? 'Đã xuất sao lưu ${exportedAlbums.length} album ($totalTracks bài) tới $savedPath'
-        : 'Đã sao chép JSON sao lưu ${exportedAlbums.length} album ($totalTracks bài).';
+        ? tr(
+            'Đã xuất sao lưu ${exportedAlbums.length} album ($totalTracks bài) tới $savedPath',
+            'Exported a backup of ${exportedAlbums.length} albums ($totalTracks songs) to $savedPath',
+          )
+        : tr(
+            'Đã sao chép JSON sao lưu ${exportedAlbums.length} album ($totalTracks bài).',
+            'Copied the backup JSON of ${exportedAlbums.length} albums ($totalTracks songs).',
+          );
     notifyListeners();
     return (
       json: prettyJson,
@@ -8448,7 +8940,12 @@ class FerrumController extends ChangeNotifier {
   Future<String> importBackupJson(String rawJson) async {
     final decoded = jsonDecode(rawJson);
     if (decoded is! Map<String, dynamic>) {
-      throw const FormatException('Tệp JSON sao lưu không đúng định dạng.');
+      throw FormatException(
+        tr(
+          'Tệp JSON sao lưu không đúng định dạng.',
+          'The backup JSON file has the wrong format.',
+        ),
+      );
     }
 
     var restoredAlbums = 0;
@@ -8510,8 +9007,10 @@ class FerrumController extends ChangeNotifier {
 
     await loadLibrary();
     await loadAlbums();
-    final msg =
-        'Đã khôi phục $restoredAlbums album ($restoredTracks bài hát kèm URL) và $restoredFavs bài yêu thích.';
+    final msg = tr(
+      'Đã khôi phục $restoredAlbums album ($restoredTracks bài hát kèm URL) và $restoredFavs bài yêu thích.',
+      'Restored $restoredAlbums albums ($restoredTracks songs with links) and $restoredFavs liked songs.',
+    );
     statusNotice = msg;
     notifyListeners();
     return msg;

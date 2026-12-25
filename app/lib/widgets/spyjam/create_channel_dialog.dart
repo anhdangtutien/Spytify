@@ -1,3 +1,4 @@
+import 'package:spytify_ferrum/l10n/tr.dart';
 import 'package:spytify_ferrum/state/ferrum_controller.dart';
 import 'package:spytify_ferrum/theme/spytify_theme.dart';
 import 'package:spytify_ferrum/widgets/spy_controls.dart';
@@ -85,7 +86,7 @@ class _CreateChannelDialogState extends State<_CreateChannelDialog> {
     final p = widget.controller.palette;
     return SpyDialog(
       palette: p,
-      title: 'Thêm vào máy chủ',
+      title: tr('Thêm vào máy chủ', 'Add to server'),
       width: 520,
       dismissible: !_saving,
       body: Column(
@@ -95,16 +96,22 @@ class _CreateChannelDialogState extends State<_CreateChannelDialog> {
             left: SpyOptionCard(
               palette: p,
               icon: Icons.chat_bubble_outline_rounded,
-              title: 'Kênh chat',
-              subtitle: 'Nhắn tin, gửi ảnh và chia sẻ bài hát.',
+              title: tr('Kênh chat', 'Chat channel'),
+              subtitle: tr(
+                'Nhắn tin, gửi ảnh và chia sẻ bài hát.',
+                'Send messages, images and songs.',
+              ),
               selected: !_voice,
               onTap: () => setState(() => _voice = false),
             ),
             right: SpyOptionCard(
               palette: p,
               icon: Icons.headphones_rounded,
-              title: 'Phòng nghe',
-              subtitle: 'Nói chuyện và nghe nhạc cùng nhau.',
+              title: tr('Phòng nghe', 'Listening rooms'),
+              subtitle: tr(
+                'Nói chuyện và nghe nhạc cùng nhau.',
+                'Talk and listen to music together.',
+              ),
               selected: _voice,
               onTap: () => setState(() => _voice = true),
             ),
@@ -113,8 +120,12 @@ class _CreateChannelDialogState extends State<_CreateChannelDialog> {
           SpyField(
             palette: p,
             controller: _name,
-            label: _voice ? 'Tên phòng' : 'Tên kênh',
-            hint: _voice ? 'vd: Phòng đêm khuya' : 'vd: nhạc-chill',
+            label: _voice
+                ? tr('Tên phòng', 'Room name')
+                : tr('Tên kênh', 'Channel name'),
+            hint: _voice
+                ? tr('vd: Phòng đêm khuya', 'e.g. Late night room')
+                : tr('vd: nhạc-chill', 'e.g. chill-music'),
             autofocus: true,
             maxLength: 80,
             enabled: !_saving,
@@ -125,8 +136,11 @@ class _CreateChannelDialogState extends State<_CreateChannelDialog> {
             const SizedBox(height: 12),
             SpySwitchRow(
               palette: p,
-              title: 'Phát radio cả ngày',
-              subtitle: 'Vào phòng là có nhạc, không cần ai mở bài.',
+              title: tr('Phát radio cả ngày', 'Play radio all day'),
+              subtitle: tr(
+                'Vào phòng là có nhạc, không cần ai mở bài.',
+                'Music plays as soon as someone joins.',
+              ),
               value: _radio,
               onChanged: _saving
                   ? null
@@ -140,7 +154,9 @@ class _CreateChannelDialogState extends State<_CreateChannelDialog> {
       actions: [
         SpyPillButton(
           palette: p,
-          label: _voice ? 'Tạo phòng' : 'Tạo kênh',
+          label: _voice
+              ? tr('Tạo phòng', 'Create room')
+              : tr('Tạo kênh', 'Create channel'),
           primary: true,
           busy: _saving,
           onTap: _ready ? _submit : null,
@@ -158,8 +174,15 @@ class _CreateChannelDialogState extends State<_CreateChannelDialog> {
           padding: const EdgeInsets.only(bottom: 8),
           child: SpyOptionCard(
             palette: p,
-            title: preset.id == 'custom' ? 'Trạm của bạn' : preset.name,
-            subtitle: preset.subtitle,
+            title: preset.id == 'custom'
+                ? tr('Trạm của bạn', 'Your station')
+                : preset.name,
+            subtitle: preset.id == 'custom'
+                ? tr(
+                    'Tự nhập link YouTube / luồng 24/7',
+                    'Enter a YouTube link or 24/7 stream',
+                  )
+                : preset.subtitle,
             selected: _station == preset.id,
             onTap: () => setState(() => _station = preset.id),
           ),
@@ -169,17 +192,24 @@ class _CreateChannelDialogState extends State<_CreateChannelDialog> {
         SpyField(
           palette: p,
           controller: _url,
-          label: 'Link YouTube hoặc luồng phát',
+          label: tr('Link YouTube hoặc luồng phát', 'YouTube link or stream'),
           hint: 'https://',
           onChanged: (_) => setState(() {}),
         ),
         const SizedBox(height: 16),
-        SpyField(palette: p, controller: _title, label: 'Tên trạm'),
+        SpyField(
+          palette: p,
+          controller: _title,
+          label: tr('Tên trạm', 'Station name'),
+        ),
         const SizedBox(height: 16),
         SpyField(
           palette: p,
           controller: _backups,
-          label: 'Link dự phòng, mỗi dòng một link',
+          label: tr(
+            'Link dự phòng, mỗi dòng một link',
+            'Backup links, one per line',
+          ),
           maxLines: 3,
         ),
       ],

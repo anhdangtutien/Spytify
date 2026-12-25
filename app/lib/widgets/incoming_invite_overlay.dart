@@ -1,3 +1,4 @@
+import 'package:spytify_ferrum/l10n/tr.dart';
 import 'package:spytify_ferrum/state/ferrum_controller.dart';
 import 'package:spytify_ferrum/theme/spytify_theme.dart';
 import 'package:spytify_ferrum/widgets/spy_material.dart';
@@ -73,10 +74,19 @@ class _IncomingInviteOverlayState extends State<IncomingInviteOverlay>
     final opaqueBg = p.isLight ? Colors.white : const Color(0xFF12151E);
 
     final subtitle = invite.isDmCall
-        ? 'Đang gọi thoại riêng tư cho bạn...'
+        ? tr(
+            'Đang gọi thoại riêng tư cho bạn...',
+            'Private voice call for you...',
+          )
         : (invite.isVoice
-              ? 'Mời vào phòng thoại · ${invite.channelName}'
-              : 'Mời vào kênh · #${invite.channelName}');
+              ? tr(
+                  'Mời vào phòng thoại · ${invite.channelName}',
+                  'Voice room invite · ${invite.channelName}',
+                )
+              : tr(
+                  'Mời vào kênh · #${invite.channelName}',
+                  'Channel invite · #${invite.channelName}',
+                ));
 
     return Positioned(
       right: 18,
@@ -144,7 +154,9 @@ class _IncomingInviteOverlayState extends State<IncomingInviteOverlay>
                             ),
                             const SizedBox(width: 6),
                             Text(
-                              invite.isDmCall ? 'CUỘC GỌI ĐẾN' : 'LỜI MỜI MỚI',
+                              invite.isDmCall
+                                  ? tr('CUỘC GỌI ĐẾN', 'INCOMING CALL')
+                                  : tr('LỜI MỜI MỚI', 'NEW INVITE'),
                               style: const TextStyle(
                                 fontSize: 9.5,
                                 fontWeight: FontWeight.w800,
@@ -196,8 +208,8 @@ class _IncomingInviteOverlayState extends State<IncomingInviteOverlay>
                         ),
                       ),
                       icon: const Icon(Icons.call_end_rounded, size: 15),
-                      label: const Text(
-                        'Từ chối',
+                      label: Text(
+                        tr('Từ chối', 'Decline'),
                         style: TextStyle(
                           fontSize: 12,
                           fontWeight: FontWeight.w700,
@@ -218,8 +230,8 @@ class _IncomingInviteOverlayState extends State<IncomingInviteOverlay>
                         ),
                       ),
                       icon: const Icon(Icons.call_rounded, size: 15),
-                      label: const Text(
-                        'Chấp nhận',
+                      label: Text(
+                        tr('Chấp nhận', 'Accept'),
                         style: TextStyle(
                           fontSize: 12,
                           fontWeight: FontWeight.w700,

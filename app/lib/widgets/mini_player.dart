@@ -1,3 +1,4 @@
+import 'package:spytify_ferrum/l10n/tr.dart';
 import 'package:spytify_ferrum/platform/win32_bridge.dart';
 import 'package:spytify_ferrum/state/ferrum_controller.dart';
 import 'package:spytify_ferrum/theme/ref_art.dart';
@@ -59,7 +60,7 @@ class SpyMiniPlayer extends StatelessWidget {
                           Expanded(child: _buildTitle(c, p, playing)),
                           _button(
                             p,
-                            label: 'Mở cửa sổ lớn',
+                            label: tr('Mở cửa sổ lớn', 'Open full window'),
                             icon: Icons.open_in_full_rounded,
                             size: 18,
                             onTap: c.toggleFloatingMiniPlayer,
@@ -67,8 +68,8 @@ class SpyMiniPlayer extends StatelessWidget {
                           _button(
                             p,
                             label: c.minimizeToTray
-                                ? 'Thu xuống khay'
-                                : 'Đóng ứng dụng',
+                                ? tr('Thu xuống khay', 'Hide to tray')
+                                : tr('Đóng ứng dụng', 'Close app'),
                             icon: Icons.close_rounded,
                             size: 20,
                             onTap: () => c.minimizeToTray
@@ -109,7 +110,7 @@ class SpyMiniPlayer extends StatelessWidget {
     crossAxisAlignment: CrossAxisAlignment.start,
     children: [
       Text(
-        playing ? c.snapshot.title : 'Chưa phát bài nào',
+        playing ? c.snapshot.title : tr('Chưa phát bài nào', 'Nothing playing'),
         maxLines: 1,
         overflow: TextOverflow.ellipsis,
         style: TextStyle(
@@ -141,14 +142,14 @@ class SpyMiniPlayer extends StatelessWidget {
       children: [
         _button(
           p,
-          label: 'Bài trước',
+          label: tr('Bài trước', 'Previous song'),
           icon: Icons.skip_previous_rounded,
           onTap: playing ? c.prevTrack : null,
         ),
         const SizedBox(width: 4),
         Semantics(
           button: true,
-          label: isPlaying ? 'Tạm dừng' : 'Phát',
+          label: isPlaying ? tr('Tạm dừng', 'Pause') : tr('Phát', 'Play'),
           child: Material(
             color: playing ? p.textPrimary : p.surfaceElevated,
             shape: const CircleBorder(),
@@ -169,14 +170,14 @@ class SpyMiniPlayer extends StatelessWidget {
         const SizedBox(width: 4),
         _button(
           p,
-          label: 'Bài tiếp',
+          label: tr('Bài tiếp', 'Next song'),
           icon: Icons.skip_next_rounded,
           onTap: playing ? c.nextTrack : null,
         ),
         const Spacer(),
         _button(
           p,
-          label: muted ? 'Bật tiếng' : 'Tắt tiếng',
+          label: muted ? tr('Bật tiếng', 'Unmute') : tr('Tắt tiếng', 'Mute'),
           icon: muted ? Icons.volume_off_rounded : Icons.volume_up_rounded,
           size: 20,
           onTap: c.toggleMute,
@@ -194,8 +195,10 @@ class SpyMiniPlayer extends StatelessWidget {
             ),
             child: Slider(
               value: c.snapshot.volume.clamp(0.0, 1.0),
-              semanticFormatterCallback: (v) =>
-                  'Âm lượng ${(v * 100).round()}%',
+              semanticFormatterCallback: (v) => tr(
+                'Âm lượng ${(v * 100).round()}%',
+                'Volume ${(v * 100).round()}%',
+              ),
               onChanged: c.setVolume,
             ),
           ),

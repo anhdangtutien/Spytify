@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:spytify_ferrum/l10n/tr.dart';
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:spytify_ferrum/services/voice_room_server.dart';
 import 'package:spytify_ferrum/src/rust/api.dart' as rust;
@@ -89,7 +90,12 @@ class _LiveKitRoomHostState extends State<LiveKitRoomHost> {
       await view.setBackgroundColor(Colors.black);
       await view.setPopupWindowPolicy(WebviewPopupWindowPolicy.deny);
     } catch (_) {
-      c.voiceRoomFailed('Máy chưa có WebView2 nên chưa vào được phòng thoại.');
+      c.voiceRoomFailed(
+        tr(
+          'Máy chưa có WebView2 nên chưa vào được phòng thoại.',
+          "WebView2 is not installed, so voice rooms can't open.",
+        ),
+      );
       return;
     }
     if (!mounted) {

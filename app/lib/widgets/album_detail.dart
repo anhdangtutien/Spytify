@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 import 'dart:ui' as ui;
 
+import 'package:spytify_ferrum/l10n/tr.dart';
 import 'package:spytify_ferrum/src/rust/models.dart';
 import 'package:spytify_ferrum/state/ferrum_controller.dart';
 import 'package:spytify_ferrum/theme/ref_art.dart';
@@ -23,7 +24,7 @@ class SpyAlbumDetail extends StatefulWidget {
     this.coverLabel,
     this.coverUrl,
     this.coverPath,
-    this.overline = 'Album Nghệ sĩ Spytify',
+    this.overline,
     this.onAddToAlbum,
     this.onEditAlbum,
     this.onAddTrack,
@@ -40,7 +41,7 @@ class SpyAlbumDetail extends StatefulWidget {
   final String? coverPath;
   final List<TrackItem> tracks;
   final VoidCallback onBack;
-  final String overline;
+  final String? overline;
   final ValueChanged<TrackItem>? onAddToAlbum;
   final VoidCallback? onEditAlbum;
   final VoidCallback? onAddTrack;
@@ -245,7 +246,10 @@ class _SpyAlbumDetailState extends State<SpyAlbumDetail>
                               ),
                               const SizedBox(width: 6),
                               Text(
-                                'Quay lại tất cả Album',
+                                tr(
+                                  'Quay lại tất cả Album',
+                                  'Back to all albums',
+                                ),
                                 style: TextStyle(
                                   fontSize: 13,
                                   fontWeight: FontWeight.w600,
@@ -418,7 +422,11 @@ class _SpyAlbumDetailState extends State<SpyAlbumDetail>
                               mainAxisAlignment: MainAxisAlignment.end,
                               children: [
                                 Text(
-                                  widget.overline,
+                                  widget.overline ??
+                                      tr(
+                                        'Album Nghệ sĩ Spytify',
+                                        'Spytify Artist album',
+                                      ),
                                   style: TextStyle(
                                     fontSize: 13,
                                     fontWeight: FontWeight.w600,
@@ -490,7 +498,10 @@ class _SpyAlbumDetailState extends State<SpyAlbumDetail>
                                     ),
                                     _metaDot(p),
                                     Text(
-                                      '${tracks.length} bài hát',
+                                      tr(
+                                        '${tracks.length} bài hát',
+                                        '${tracks.length} songs',
+                                      ),
                                       style: TextStyle(
                                         fontSize: 13,
                                         color: p.textSecondary,
@@ -498,7 +509,7 @@ class _SpyAlbumDetailState extends State<SpyAlbumDetail>
                                     ),
                                     _metaDot(p),
                                     Text(
-                                      '$minutes phút',
+                                      tr('$minutes phút', '$minutes min'),
                                       style: TextStyle(
                                         fontSize: 13,
                                         color: p.textSecondary,
@@ -562,7 +573,7 @@ class _SpyAlbumDetailState extends State<SpyAlbumDetail>
                 ),
                 const SizedBox(width: 8),
                 IconButton(
-                  tooltip: 'Phát ngẫu nhiên',
+                  tooltip: tr('Phát ngẫu nhiên', 'Shuffle play'),
                   onPressed: tracks.isEmpty ? null : _shufflePlay,
                   icon: SpyIcon(
                     'shuffle',
@@ -573,7 +584,7 @@ class _SpyAlbumDetailState extends State<SpyAlbumDetail>
                 if (widget.onDownloadAlbum != null) ...[
                   _RoundAction(
                     palette: p,
-                    tooltip: 'Tải xuống album',
+                    tooltip: tr('Tải xuống album', 'Download album'),
                     icon: Icons.arrow_circle_down_outlined,
                     onTap: widget.onDownloadAlbum!,
                   ),
@@ -582,7 +593,7 @@ class _SpyAlbumDetailState extends State<SpyAlbumDetail>
                 if (widget.onAddTrack != null)
                   _RoundAction(
                     palette: p,
-                    tooltip: 'Thêm bài hát vào album',
+                    tooltip: tr('Thêm bài hát vào album', 'Add songs to album'),
                     icon: Icons.create_new_folder_outlined,
                     onTap: widget.onAddTrack!,
                   ),
@@ -590,7 +601,7 @@ class _SpyAlbumDetailState extends State<SpyAlbumDetail>
                   const SizedBox(width: 8),
                   _RoundAction(
                     palette: p,
-                    tooltip: 'Sửa album',
+                    tooltip: tr('Sửa album', 'Edit album'),
                     icon: Icons.edit_outlined,
                     onTap: widget.onEditAlbum!,
                   ),
@@ -599,7 +610,7 @@ class _SpyAlbumDetailState extends State<SpyAlbumDetail>
                   const SizedBox(width: 8),
                   _RoundAction(
                     palette: p,
-                    tooltip: 'Xóa album',
+                    tooltip: tr('Xóa album', 'Delete album'),
                     icon: Icons.delete_outline_rounded,
                     onTap: widget.onDeleteAlbum!,
                   ),
@@ -613,7 +624,7 @@ class _SpyAlbumDetailState extends State<SpyAlbumDetail>
                     onChanged: (v) => setState(() => _query = v),
                     style: TextStyle(fontSize: 13, color: p.textPrimary),
                     decoration: InputDecoration(
-                      hintText: 'Tìm trong album...',
+                      hintText: tr('Tìm trong album...', 'Search in album...'),
                       hintStyle: TextStyle(fontSize: 13, color: p.textMuted),
                       prefixIcon: Padding(
                         padding: const EdgeInsets.all(9),
@@ -648,8 +659,14 @@ class _SpyAlbumDetailState extends State<SpyAlbumDetail>
                     child: Center(
                       child: Text(
                         tracks.isEmpty
-                            ? 'Album chưa có bài hát nào.'
-                            : 'Không tìm thấy bài hát phù hợp.',
+                            ? tr(
+                                'Album chưa có bài hát nào.',
+                                'This album has no songs yet.',
+                              )
+                            : tr(
+                                'Không tìm thấy bài hát phù hợp.',
+                                'No matching songs.',
+                              ),
                         style: TextStyle(fontSize: 13, color: p.textSecondary),
                       ),
                     ),
@@ -675,7 +692,7 @@ class _SpyAlbumDetailState extends State<SpyAlbumDetail>
                             const SizedBox(width: 10),
                             Expanded(
                               child: Text(
-                                'TIÊU ĐỀ',
+                                tr('TIÊU ĐỀ', 'TITLE'),
                                 style: TextStyle(
                                   fontSize: 12,
                                   fontWeight: FontWeight.w600,
@@ -687,7 +704,7 @@ class _SpyAlbumDetailState extends State<SpyAlbumDetail>
                             SizedBox(
                               width: 100,
                               child: Text(
-                                'NGUỒN',
+                                tr('NGUỒN', 'SOURCE'),
                                 style: TextStyle(
                                   fontSize: 12,
                                   fontWeight: FontWeight.w600,
@@ -813,7 +830,7 @@ class _AlbumTrackRowState extends State<_AlbumTrackRow> {
     TrackSource.youTube => 'YouTube',
     TrackSource.soundCloud => 'SoundCloud',
     TrackSource.audius => 'Audius',
-    TrackSource.local => 'Máy',
+    TrackSource.local => tr('Máy', 'Local'),
     TrackSource.catalog => 'Spytify',
   };
 
@@ -990,7 +1007,10 @@ class _AlbumTrackRowState extends State<_AlbumTrackRow> {
                             ? Align(
                                 alignment: Alignment.centerLeft,
                                 child: Tooltip(
-                                  message: 'Tải xuống Offline',
+                                  message: tr(
+                                    'Tải xuống Offline',
+                                    'Download for offline',
+                                  ),
                                   child: InkWell(
                                     onTap: () => showDownloadOptionsModal(
                                       context,
@@ -1036,7 +1056,9 @@ class _AlbumTrackRowState extends State<_AlbumTrackRow> {
                           width: 28,
                           height: 28,
                           child: IconButton(
-                            tooltip: isFav ? 'Bỏ yêu thích' : 'Yêu thích',
+                            tooltip: isFav
+                                ? tr('Bỏ yêu thích', 'Unlike')
+                                : tr('Yêu thích', 'Like'),
                             padding: EdgeInsets.zero,
                             onPressed: () => c.toggleFavorite(track),
                             icon: SpyIcon(
@@ -1051,7 +1073,7 @@ class _AlbumTrackRowState extends State<_AlbumTrackRow> {
                             width: 28,
                             height: 28,
                             child: IconButton(
-                              tooltip: 'Thêm vào Album',
+                              tooltip: tr('Thêm vào Album', 'Add to album'),
                               padding: EdgeInsets.zero,
                               onPressed: () => widget.onAddToAlbum!(track),
                               icon: Icon(

@@ -1,3 +1,5 @@
+import 'package:spytify_ferrum/platform/win32_bridge.dart';
+import 'package:spytify_ferrum/l10n/tr.dart';
 import 'package:spytify_ferrum/src/rust/cloud_auth.dart';
 import 'package:spytify_ferrum/state/ferrum_controller.dart';
 import 'package:spytify_ferrum/theme/spytify_theme.dart';
@@ -74,7 +76,10 @@ class _AuthDialogState extends State<_AuthDialog> {
     final target = _emailCtrl.text.trim();
     if (target.isEmpty) {
       setState(() {
-        _forgotError = 'Vui lòng nhập email hoặc username cần khôi phục.';
+        _forgotError = tr(
+          'Vui lòng nhập email hoặc username cần khôi phục.',
+          'Enter the email or username to recover.',
+        );
         _resetSent = false;
       });
       return;
@@ -89,7 +94,10 @@ class _AuthDialogState extends State<_AuthDialog> {
     if (lookup != null && !lookup.found) {
       setState(() {
         _forgotBusy = false;
-        _forgotError = 'Không tìm thấy tài khoản phù hợp.';
+        _forgotError = tr(
+          'Không tìm thấy tài khoản phù hợp.',
+          'No matching account.',
+        );
         _resetSent = false;
         _lookedUpAccount = null;
       });
@@ -112,8 +120,14 @@ class _AuthDialogState extends State<_AuthDialog> {
         _forgotBusy = false;
         _resetSent = false;
         _forgotError = masked.isNotEmpty
-            ? 'Vui lòng nhập đầy đủ email ($masked) để nhận mã OTP khôi phục.'
-            : 'Vui lòng nhập địa chỉ email để nhận mã OTP.';
+            ? tr(
+                'Vui lòng nhập đầy đủ email ($masked) để nhận mã OTP khôi phục.',
+                'Enter the full email ($masked) to get a recovery code.',
+              )
+            : tr(
+                'Vui lòng nhập địa chỉ email để nhận mã OTP.',
+                'Enter your email address to get a code.',
+              );
       });
       return;
     }
@@ -125,7 +139,11 @@ class _AuthDialogState extends State<_AuthDialog> {
       _use2faReset = false;
       _forgotError = ok
           ? null
-          : (widget.controller.statusNotice ?? 'Không gửi được email OTP.');
+          : (widget.controller.statusNotice ??
+                tr(
+                  'Không gửi được email OTP.',
+                  "Couldn't send the code by email.",
+                ));
       _resetSent = ok;
     });
   }
@@ -136,15 +154,30 @@ class _AuthDialogState extends State<_AuthDialog> {
     final newPass = _newPassCtrl.text;
     final confirmPass = _confirmPassCtrl.text;
     if (code.length < 6) {
-      setState(() => _forgotError = 'Vui lòng nhập mã 6 chữ số.');
+      setState(
+        () => _forgotError = tr(
+          'Vui lòng nhập mã 6 chữ số.',
+          'Enter the 6-digit code.',
+        ),
+      );
       return;
     }
     if (newPass.length < 6) {
-      setState(() => _forgotError = 'Mật khẩu mới phải có ít nhất 6 ký tự.');
+      setState(
+        () => _forgotError = tr(
+          'Mật khẩu mới phải có ít nhất 6 ký tự.',
+          'The new password needs at least 6 characters.',
+        ),
+      );
       return;
     }
     if (newPass != confirmPass) {
-      setState(() => _forgotError = 'Mật khẩu xác nhận không khớp.');
+      setState(
+        () => _forgotError = tr(
+          'Mật khẩu xác nhận không khớp.',
+          "The passwords don't match.",
+        ),
+      );
       return;
     }
     setState(() {
@@ -271,7 +304,7 @@ class _AuthDialogState extends State<_AuthDialog> {
                             const SizedBox(width: 8),
                             Flexible(
                               child: Text(
-                                'Đăng nhập Spytify',
+                                tr('Đăng nhập Spytify', 'Sign in to Spytify'),
                                 style: spyDisplayStyle(p, size: 24),
                               ),
                             ),
@@ -323,7 +356,10 @@ class _AuthDialogState extends State<_AuthDialog> {
                                 children: [
                                   Flexible(
                                     child: Text(
-                                      'Tài khoản trên máy',
+                                      tr(
+                                        'Tài khoản trên máy',
+                                        'Accounts on this device',
+                                      ),
                                       maxLines: 1,
                                       overflow: TextOverflow.ellipsis,
                                       style: TextStyle(
@@ -380,7 +416,7 @@ class _AuthDialogState extends State<_AuthDialog> {
                               ),
                               alignment: Alignment.center,
                               child: Text(
-                                'Tài khoản khác',
+                                tr('Tài khoản khác', 'Other account'),
                                 style: TextStyle(
                                   fontSize: 14,
                                   fontWeight: _accountMode == 1
@@ -432,8 +468,14 @@ class _AuthDialogState extends State<_AuthDialog> {
                           Flexible(
                             child: Text(
                               c.googleAuthPending
-                                  ? 'Đang chờ Google OAuth...'
-                                  : 'Đăng nhập với tài khoản Google',
+                                  ? tr(
+                                      'Đang chờ Google OAuth...',
+                                      'Waiting for Google...',
+                                    )
+                                  : tr(
+                                      'Đăng nhập với tài khoản Google',
+                                      'Sign in with Google',
+                                    ),
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                               style: const TextStyle(
@@ -453,7 +495,7 @@ class _AuthDialogState extends State<_AuthDialog> {
                       Padding(
                         padding: const EdgeInsets.symmetric(horizontal: 10),
                         child: Text(
-                          'hoặc',
+                          tr('hoặc', 'or'),
                           style: TextStyle(fontSize: 13, color: p.textMuted),
                         ),
                       ),
@@ -471,7 +513,10 @@ class _AuthDialogState extends State<_AuthDialog> {
                       ),
                       child: c.savedAccounts.isEmpty
                           ? Text(
-                              'Chưa có tài khoản nào được lưu trên máy. Đăng nhập bằng Google hoặc tick "Lưu mật khẩu trên thiết bị này" để đăng nhập nhanh lần sau.',
+                              tr(
+                                'Chưa có tài khoản nào được lưu trên máy. Đăng nhập bằng Google hoặc tick "Lưu mật khẩu trên thiết bị này" để đăng nhập nhanh lần sau.',
+                                'No accounts saved on this device yet. Sign in with Google, or tick "Save password on this device" to sign in faster next time.',
+                              ),
                               textAlign: TextAlign.center,
                               style: TextStyle(
                                 fontSize: 14,
@@ -597,8 +642,14 @@ class _AuthDialogState extends State<_AuthDialog> {
                                                 acc.provider == 'google'
                                                     ? 'Google'
                                                     : (acc.savedPassword != null
-                                                          ? 'Đã lưu'
-                                                          : 'Nhập MK'),
+                                                          ? tr(
+                                                              'Đã lưu',
+                                                              'Saved',
+                                                            )
+                                                          : tr(
+                                                              'Nhập MK',
+                                                              'Password',
+                                                            )),
                                                 style: TextStyle(
                                                   fontSize: 13,
                                                   fontWeight: FontWeight.w600,
@@ -664,7 +715,10 @@ class _AuthDialogState extends State<_AuthDialog> {
                                 const SizedBox(width: 6),
                                 Expanded(
                                   child: Text(
-                                    'Nhập mật khẩu · ${_selectedSavedAccount!.displayName}',
+                                    tr(
+                                      'Nhập mật khẩu · ${_selectedSavedAccount!.displayName}',
+                                      'Enter password · ${_selectedSavedAccount!.displayName}',
+                                    ),
                                     maxLines: 1,
                                     overflow: TextOverflow.ellipsis,
                                     style: TextStyle(
@@ -681,7 +735,7 @@ class _AuthDialogState extends State<_AuthDialog> {
                                     c.statusNotice = null;
                                   }),
                                   child: Text(
-                                    'Đóng',
+                                    tr('Đóng', 'Close'),
                                     style: TextStyle(
                                       fontSize: 13,
                                       color: p.textMuted,
@@ -701,7 +755,10 @@ class _AuthDialogState extends State<_AuthDialog> {
                                 color: p.textPrimary,
                               ),
                               decoration: InputDecoration(
-                                hintText: 'Nhập mật khẩu...',
+                                hintText: tr(
+                                  'Nhập mật khẩu...',
+                                  'Enter password...',
+                                ),
                                 hintStyle: TextStyle(
                                   fontSize: 14,
                                   color: p.textMuted,
@@ -759,7 +816,10 @@ class _AuthDialogState extends State<_AuthDialog> {
                                   const SizedBox(width: 8),
                                   Expanded(
                                     child: Text(
-                                      'Lưu mật khẩu trên thiết bị này',
+                                      tr(
+                                        'Lưu mật khẩu trên thiết bị này',
+                                        'Save password on this device',
+                                      ),
                                       maxLines: 1,
                                       overflow: TextOverflow.ellipsis,
                                       style: TextStyle(
@@ -784,7 +844,10 @@ class _AuthDialogState extends State<_AuthDialog> {
                                 ),
                                 decoration: InputDecoration(
                                   counterText: '',
-                                  hintText: 'Mã 2FA từ Authenticator (6 số)',
+                                  hintText: tr(
+                                    'Mã 2FA từ Authenticator (6 số)',
+                                    'Two-step code from Authenticator (6 digits)',
+                                  ),
                                   hintStyle: TextStyle(
                                     fontSize: 14,
                                     color: p.textMuted,
@@ -814,7 +877,10 @@ class _AuthDialogState extends State<_AuthDialog> {
                               const SizedBox(height: 8),
                               Text(
                                 c.statusNotice!.contains('REQUIRES_2FA')
-                                    ? 'Tài khoản đang bật 2FA. Nhập mã 6 số để tiếp tục.'
+                                    ? tr(
+                                        'Tài khoản đang bật 2FA. Nhập mã 6 số để tiếp tục.',
+                                        'This account uses two-step verification. Enter the 6-digit code to continue.',
+                                      )
                                     : c.statusNotice!,
                                 style: TextStyle(fontSize: 14, color: p.accent),
                               ),
@@ -832,7 +898,9 @@ class _AuthDialogState extends State<_AuthDialog> {
                                   shape: const StadiumBorder(),
                                 ),
                                 child: Text(
-                                  c.authLoading ? 'Đang xử lý...' : 'Đăng nhập',
+                                  c.authLoading
+                                      ? tr('Đang xử lý...', 'Working...')
+                                      : tr('Đăng nhập', 'Sign in'),
                                   style: const TextStyle(
                                     fontSize: 14,
                                     fontWeight: FontWeight.w700,
@@ -868,7 +936,10 @@ class _AuthDialogState extends State<_AuthDialog> {
                                     const SizedBox(width: 6),
                                     Expanded(
                                       child: Text(
-                                        'Khôi phục mật khẩu',
+                                        tr(
+                                          'Khôi phục mật khẩu',
+                                          'Recover password',
+                                        ),
                                         style: TextStyle(
                                           fontSize: 14,
                                           fontWeight: FontWeight.w700,
@@ -883,7 +954,10 @@ class _AuthDialogState extends State<_AuthDialog> {
                                         _forgotError = null;
                                       }),
                                       child: Text(
-                                        'Quay lại đăng nhập',
+                                        tr(
+                                          'Quay lại đăng nhập',
+                                          'Back to sign in',
+                                        ),
                                         style: TextStyle(
                                           fontSize: 13,
                                           fontWeight: FontWeight.w600,
@@ -895,7 +969,10 @@ class _AuthDialogState extends State<_AuthDialog> {
                                 ),
                                 const SizedBox(height: 8),
                                 Text(
-                                  'Nhập email hoặc username để nhận liên kết đặt lại mật khẩu qua hệ thống Spytify.',
+                                  tr(
+                                    'Nhập email hoặc username để nhận liên kết đặt lại mật khẩu qua hệ thống Spytify.',
+                                    'Enter your email or username to get a password reset code from Spytify.',
+                                  ),
                                   style: TextStyle(
                                     fontSize: 13,
                                     color: p.textMuted,
@@ -910,7 +987,10 @@ class _AuthDialogState extends State<_AuthDialog> {
                                     color: p.textPrimary,
                                   ),
                                   decoration: InputDecoration(
-                                    hintText: 'Email hoặc username...',
+                                    hintText: tr(
+                                      'Email hoặc username...',
+                                      'Email or username...',
+                                    ),
                                     hintStyle: TextStyle(
                                       fontSize: 14,
                                       color: p.textMuted,
@@ -969,8 +1049,14 @@ class _AuthDialogState extends State<_AuthDialog> {
                                         Expanded(
                                           child: Text(
                                             _use2faReset
-                                                ? 'Tài khoản đã bật 2FA. Nhập mã 6 số từ ứng dụng Authenticator và mật khẩu mới.'
-                                                : 'Đã gửi mã OTP tới "${_emailCtrl.text.trim()}". Nhập mã 6 số và mật khẩu mới bên dưới.',
+                                                ? tr(
+                                                    'Tài khoản đã bật 2FA. Nhập mã 6 số từ ứng dụng Authenticator và mật khẩu mới.',
+                                                    'This account uses two-step verification. Enter the 6-digit code from your authenticator app and a new password.',
+                                                  )
+                                                : tr(
+                                                    'Đã gửi mã OTP tới "${_emailCtrl.text.trim()}". Nhập mã 6 số và mật khẩu mới bên dưới.',
+                                                    'Code sent to "${_emailCtrl.text.trim()}". Enter the 6-digit code and a new password below.',
+                                                  ),
                                             style: TextStyle(
                                               fontSize: 13,
                                               color: p.success,
@@ -990,8 +1076,14 @@ class _AuthDialogState extends State<_AuthDialog> {
                                     ),
                                     decoration: InputDecoration(
                                       hintText: _use2faReset
-                                          ? 'Mã 2FA (6 chữ số)'
-                                          : 'Mã OTP từ email (6 chữ số)',
+                                          ? tr(
+                                              'Mã 2FA (6 chữ số)',
+                                              'Two-step code (6 digits)',
+                                            )
+                                          : tr(
+                                              'Mã OTP từ email (6 chữ số)',
+                                              'Code from the email (6 digits)',
+                                            ),
                                       hintStyle: TextStyle(
                                         fontSize: 14,
                                         color: p.textMuted,
@@ -1025,8 +1117,10 @@ class _AuthDialogState extends State<_AuthDialog> {
                                       color: p.textPrimary,
                                     ),
                                     decoration: InputDecoration(
-                                      hintText:
-                                          'Mật khẩu mới (tối thiểu 6 ký tự)',
+                                      hintText: tr(
+                                        'Mật khẩu mới (tối thiểu 6 ký tự)',
+                                        'New password (at least 6 characters)',
+                                      ),
                                       hintStyle: TextStyle(
                                         fontSize: 14,
                                         color: p.textMuted,
@@ -1061,7 +1155,10 @@ class _AuthDialogState extends State<_AuthDialog> {
                                       color: p.textPrimary,
                                     ),
                                     decoration: InputDecoration(
-                                      hintText: 'Xác nhận mật khẩu mới',
+                                      hintText: tr(
+                                        'Xác nhận mật khẩu mới',
+                                        'Confirm new password',
+                                      ),
                                       hintStyle: TextStyle(
                                         fontSize: 14,
                                         color: p.textMuted,
@@ -1109,10 +1206,16 @@ class _AuthDialogState extends State<_AuthDialog> {
                                     ),
                                     label: Text(
                                       _forgotBusy
-                                          ? 'Đang xử lý...'
+                                          ? tr('Đang xử lý...', 'Working...')
                                           : (_resetSent
-                                                ? 'Đặt lại mật khẩu'
-                                                : 'Gửi mã OTP khôi phục'),
+                                                ? tr(
+                                                    'Đặt lại mật khẩu',
+                                                    'Reset password',
+                                                  )
+                                                : tr(
+                                                    'Gửi mã OTP khôi phục',
+                                                    'Send recovery code',
+                                                  )),
                                       style: const TextStyle(
                                         fontSize: 14,
                                         fontWeight: FontWeight.w700,
@@ -1129,7 +1232,7 @@ class _AuthDialogState extends State<_AuthDialog> {
                                           ? null
                                           : _sendResetLink,
                                       child: Text(
-                                        'Gửi lại mã OTP',
+                                        tr('Gửi lại mã OTP', 'Send code again'),
                                         style: TextStyle(
                                           fontSize: 13,
                                           color: p.textSecondary,
@@ -1157,7 +1260,10 @@ class _AuthDialogState extends State<_AuthDialog> {
                                       ),
                                     ),
                                     child: Text(
-                                      'Đã đặt lại mật khẩu thành công! Vui lòng đăng nhập bằng mật khẩu mới.',
+                                      tr(
+                                        'Đã đặt lại mật khẩu thành công! Vui lòng đăng nhập bằng mật khẩu mới.',
+                                        'Password reset! Sign in with your new password.',
+                                      ),
                                       style: TextStyle(
                                         fontSize: 13,
                                         color: p.success,
@@ -1175,7 +1281,12 @@ class _AuthDialogState extends State<_AuthDialog> {
                                     ),
                                     const SizedBox(width: 6),
                                     Text(
-                                      _isSignUp ? 'Tạo tài khoản' : 'Đăng nhập',
+                                      _isSignUp
+                                          ? tr(
+                                              'Tạo tài khoản',
+                                              'Create account',
+                                            )
+                                          : tr('Đăng nhập', 'Sign in'),
                                       style: TextStyle(
                                         fontSize: 14,
                                         fontWeight: FontWeight.w700,
@@ -1190,7 +1301,10 @@ class _AuthDialogState extends State<_AuthDialog> {
                                         _forgotError = null;
                                       }),
                                       child: Text(
-                                        'Quên mật khẩu?',
+                                        tr(
+                                          'Quên mật khẩu?',
+                                          'Forgot password?',
+                                        ),
                                         style: TextStyle(
                                           fontSize: 13,
                                           color: p.textMuted,
@@ -1208,7 +1322,10 @@ class _AuthDialogState extends State<_AuthDialog> {
                                       color: p.textPrimary,
                                     ),
                                     decoration: InputDecoration(
-                                      hintText: 'Tên hiển thị...',
+                                      hintText: tr(
+                                        'Tên hiển thị...',
+                                        'Display name...',
+                                      ),
                                       hintStyle: TextStyle(
                                         fontSize: 14,
                                         color: p.textMuted,
@@ -1242,8 +1359,10 @@ class _AuthDialogState extends State<_AuthDialog> {
                                           ),
                                           decoration: InputDecoration(
                                             counterText: '',
-                                            hintText:
-                                                'Mã OTP xác thực email (6 số)',
+                                            hintText: tr(
+                                              'Mã OTP xác thực email (6 số)',
+                                              'Email verification code (6 digits)',
+                                            ),
                                             hintStyle: TextStyle(
                                               fontSize: 14,
                                               color: p.textMuted,
@@ -1282,7 +1401,10 @@ class _AuthDialogState extends State<_AuthDialog> {
                                                 final em = _emailCtrl.text
                                                     .trim();
                                                 if (!em.contains('@')) {
-                                                  c.statusNotice = 'Vui lòng nhập email hợp lệ để nhận mã OTP.';
+                                                  c.statusNotice = tr(
+                                                    'Vui lòng nhập email hợp lệ để nhận mã OTP.',
+                                                    'Enter a valid email to get a code.',
+                                                  );
                                                   setState(() {});
                                                   return;
                                                 }
@@ -1314,10 +1436,16 @@ class _AuthDialogState extends State<_AuthDialog> {
                                         ),
                                         child: Text(
                                           _signUpOtpBusy
-                                              ? 'Đang gửi...'
+                                              ? tr('Đang gửi...', 'Sending...')
                                               : (_signUpOtpSent
-                                                    ? 'Gửi lại OTP'
-                                                    : 'Gửi OTP'),
+                                                    ? tr(
+                                                        'Gửi lại OTP',
+                                                        'Resend code',
+                                                      )
+                                                    : tr(
+                                                        'Gửi OTP',
+                                                        'Send code',
+                                                      )),
                                           style: const TextStyle(
                                             fontSize: 13,
                                             fontWeight: FontWeight.w700,
@@ -1337,7 +1465,10 @@ class _AuthDialogState extends State<_AuthDialog> {
                                   decoration: InputDecoration(
                                     hintText: _isSignUp
                                         ? 'Email (vd: ten@gmail.com)...'
-                                        : 'Username hoặc email...',
+                                        : tr(
+                                            'Username hoặc email...',
+                                            'Username or email...',
+                                          ),
                                     hintStyle: TextStyle(
                                       fontSize: 14,
                                       color: p.textMuted,
@@ -1372,7 +1503,10 @@ class _AuthDialogState extends State<_AuthDialog> {
                                     color: p.textPrimary,
                                   ),
                                   decoration: InputDecoration(
-                                    hintText: 'Tối thiểu 6 ký tự',
+                                    hintText: tr(
+                                      'Tối thiểu 6 ký tự',
+                                      'At least 6 characters',
+                                    ),
                                     hintStyle: TextStyle(
                                       fontSize: 14,
                                       color: p.textMuted,
@@ -1431,7 +1565,10 @@ class _AuthDialogState extends State<_AuthDialog> {
                                       const SizedBox(width: 8),
                                       Expanded(
                                         child: Text(
-                                          'Lưu mật khẩu trên thiết bị này',
+                                          tr(
+                                            'Lưu mật khẩu trên thiết bị này',
+                                            'Save password on this device',
+                                          ),
                                           maxLines: 1,
                                           overflow: TextOverflow.ellipsis,
                                           style: TextStyle(
@@ -1456,8 +1593,10 @@ class _AuthDialogState extends State<_AuthDialog> {
                                     ),
                                     decoration: InputDecoration(
                                       counterText: '',
-                                      hintText:
-                                          'Mã 2FA từ Authenticator (6 số)',
+                                      hintText: tr(
+                                        'Mã 2FA từ Authenticator (6 số)',
+                                        'Two-step code from Authenticator (6 digits)',
+                                      ),
                                       hintStyle: TextStyle(
                                         fontSize: 14,
                                         color: p.textMuted,
@@ -1487,7 +1626,10 @@ class _AuthDialogState extends State<_AuthDialog> {
                                   const SizedBox(height: 8),
                                   Text(
                                     c.statusNotice!.contains('REQUIRES_2FA')
-                                        ? 'Tài khoản đang bật 2FA. Nhập mã 6 số từ ứng dụng Authenticator để tiếp tục.'
+                                        ? tr(
+                                            'Tài khoản đang bật 2FA. Nhập mã 6 số từ ứng dụng Authenticator để tiếp tục.',
+                                            'This account uses two-step verification. Enter the 6-digit code from your authenticator app to continue.',
+                                          )
                                         : c.statusNotice!,
                                     style: TextStyle(
                                       fontSize: 14,
@@ -1507,10 +1649,13 @@ class _AuthDialogState extends State<_AuthDialog> {
                                     ),
                                     child: Text(
                                       c.authLoading
-                                          ? 'Đang xử lý...'
+                                          ? tr('Đang xử lý...', 'Working...')
                                           : (_isSignUp
-                                                ? 'Tạo tài khoản'
-                                                : 'Đăng nhập'),
+                                                ? tr(
+                                                    'Tạo tài khoản',
+                                                    'Create account',
+                                                  )
+                                                : tr('Đăng nhập', 'Sign in')),
                                       style: const TextStyle(
                                         fontSize: 14,
                                         fontWeight: FontWeight.w700,
@@ -1540,13 +1685,22 @@ class _AuthDialogState extends State<_AuthDialog> {
                                         children: [
                                           TextSpan(
                                             text: _isSignUp
-                                                ? 'Đã có tài khoản? '
-                                                : 'Chưa có tài khoản? ',
+                                                ? tr(
+                                                    'Đã có tài khoản? ',
+                                                    'Already have an account? ',
+                                                  )
+                                                : tr(
+                                                    'Chưa có tài khoản? ',
+                                                    'No account yet? ',
+                                                  ),
                                           ),
                                           TextSpan(
                                             text: _isSignUp
-                                                ? 'Đăng nhập'
-                                                : 'Tạo tài khoản',
+                                                ? tr('Đăng nhập', 'Sign in')
+                                                : tr(
+                                                    'Tạo tài khoản',
+                                                    'Create account',
+                                                  ),
                                             style: TextStyle(
                                               fontWeight: FontWeight.w700,
                                               decoration:
@@ -1573,19 +1727,30 @@ class _AuthDialogState extends State<_AuthDialog> {
                         shape: const StadiumBorder(),
                       ),
                       icon: const Icon(Icons.home_outlined, size: 15),
-                      label: const Text(
-                        'Quay lại trang chủ',
+                      label: Text(
+                        tr('Quay lại trang chủ', 'Back to home'),
                         style: TextStyle(fontSize: 14),
                       ),
                     ),
                   ),
                   const SizedBox(height: 8),
-                  Text(
-                    'Điều khoản & Chính sách',
-                    style: TextStyle(
-                      fontSize: 13,
-                      decoration: TextDecoration.underline,
-                      color: p.textMuted,
+                  InkWell(
+                    onTap: () => Win32Bridge.openExternalUrl(
+                      'https://www.spytify.stream/terms.html',
+                    ),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 12,
+                        vertical: 10,
+                      ),
+                      child: Text(
+                        tr('Điều khoản & Chính sách', 'Terms and Privacy'),
+                        style: TextStyle(
+                          fontSize: 13,
+                          decoration: TextDecoration.underline,
+                          color: p.textMuted,
+                        ),
+                      ),
                     ),
                   ),
                 ],

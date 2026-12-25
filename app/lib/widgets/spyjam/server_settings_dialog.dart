@@ -1,5 +1,6 @@
 import 'dart:io';
 
+import 'package:spytify_ferrum/l10n/tr.dart';
 import 'package:spytify_ferrum/platform/win32_bridge.dart';
 import 'package:spytify_ferrum/src/rust/spyjam.dart';
 import 'package:spytify_ferrum/state/ferrum_controller.dart';
@@ -29,8 +30,8 @@ Future<void> showSpyJamServerSettingsDialog(
   );
 }
 
-const _memberLimits = [
-  (0, 'Không giới hạn'),
+List<(int, String)> get _memberLimits => [
+  (0, tr('Không giới hạn', 'No limit')),
   (10, '10'),
   (25, '25'),
   (50, '50'),
@@ -91,38 +92,50 @@ class _ServerSettingsDialogState extends State<_ServerSettingsDialog> {
     });
   }
 
-  Future<void> _save() => _run(() async {
-    final before = _c.mySelectedTagIdsForServer(_id).toSet();
-    if (before.length != _tags.length || !before.containsAll(_tags)) {
-      if (!await _c.saveMemberTagsToCloud(_id, _tags.toList()) &&
-          _c.rustReady) {
-        return false;
+  Future<void> _save() => _run(
+    () async {
+      final before = _c.mySelectedTagIdsForServer(_id).toSet();
+      if (before.length != _tags.length || !before.containsAll(_tags)) {
+        if (!await _c.saveMemberTagsToCloud(_id, _tags.toList()) &&
+            _c.rustReady) {
+          return false;
+        }
       }
-    }
-    if (!_c.canManageServer(_id)) return true;
-    return _c.updateSpyJamServerSettings(
-      serverId: _id,
-      name: _name.text,
-      description: _description.text,
-      memberLimit: _limit,
-      allowInvites: _allowInvites,
-      isPublic: _public,
-      iconPath: _iconPath,
-    );
-  }, 'Chưa lưu được. Kiểm tra mạng rồi thử lại.');
+      if (!_c.canManageServer(_id)) return true;
+      return _c.updateSpyJamServerSettings(
+        serverId: _id,
+        name: _name.text,
+        description: _description.text,
+        memberLimit: _limit,
+        allowInvites: _allowInvites,
+        isPublic: _public,
+        iconPath: _iconPath,
+      );
+    },
+    tr(
+      'Chưa lưu được. Kiểm tra mạng rồi thử lại.',
+      "Couldn't save. Check your connection and try again.",
+    ),
+  );
 
   Future<void> _delete() async {
     final sure = await showSpyConfirm(
       context,
       palette: _c.palette,
-      title: 'Xóa ${widget.server.name}?',
-      message: 'Mọi kênh và tin nhắn sẽ mất hẳn, không khôi phục được.',
-      confirmLabel: 'Xóa máy chủ',
+      title: tr('Xóa ${widget.server.name}?', 'Delete ${widget.server.name}?'),
+      message: tr(
+        'Mọi kênh và tin nhắn sẽ mất hẳn, không khôi phục được.',
+        'All channels and messages will be gone for good.',
+      ),
+      confirmLabel: tr('Xóa máy chủ', 'Delete server'),
     );
     if (!sure) return;
     await _run(
       () => _c.deleteSpyJamServer(_id),
-      'Chưa xóa được máy chủ. Kiểm tra mạng rồi thử lại.',
+      tr(
+        'Chưa xóa được máy chủ. Kiểm tra mạng rồi thử lại.',
+        "Couldn't delete the server. Check your connection and try again.",
+      ),
     );
   }
 
@@ -133,7 +146,10 @@ class _ServerSettingsDialogState extends State<_ServerSettingsDialog> {
     if (!mounted) return;
     setState(() {
       if (tag == null) {
-        _error = 'Chưa thêm được tag. Kiểm tra mạng rồi thử lại.';
+        _error = tr(
+          'Chưa thêm được tag. Kiểm tra mạng rồi thử lại.',
+          "Couldn't add the tag. Check your connection and try again.",
+        );
       } else {
         _tags.add(tag.id);
         _newTag.clear();
@@ -149,27 +165,33 @@ class _ServerSettingsDialogState extends State<_ServerSettingsDialog> {
       final manager = _c.canManageServer(_id);
       return SpyDialog(
         palette: p,
-        title: 'Cài đặt máy chủ',
+        title: tr('Cài đặt máy chủ', 'Server settings'),
         width: 640,
         dismissible: !_busy,
         body: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             if (manager) ..._buildOverview(p),
-            _heading(p, 'Mời bạn bè'),
+            _heading(p, tr('Mời bạn bè', 'Invite friends')),
             SpyInvitePanel(
               palette: p,
               link: _c.buildRealInviteLink(serverId: _id, isVoice: false),
               people: _c.invitableFriends(_id),
-              emptyText: 'Không còn người bạn nào để mời. Sao chép link ở trên để gửi cho người khác.',
+              emptyText: tr(
+                'Không còn người bạn nào để mời. Sao chép link ở trên để gửi cho người khác.',
+                'No more friends to invite. Copy the link above to send it to others.',
+              ),
               onInvite: (m) => _c.sendServerInviteToFriend(m, widget.server),
             ),
             ..._buildTags(p, manager),
             ..._buildMembers(p, manager),
             if (_c.isServerOwner(_id)) ...[
-              _heading(p, 'Xóa máy chủ'),
+              _heading(p, tr('Xóa máy chủ', 'Delete server')),
               Text(
-                'Mọi kênh và tin nhắn sẽ mất hẳn.',
+                tr(
+                  'Mọi kênh và tin nhắn sẽ mất hẳn.',
+                  'All channels and messages will be gone for good.',
+                ),
                 style: TextStyle(fontSize: 15, color: p.textSecondary),
               ),
               const SizedBox(height: 12),
@@ -177,7 +199,7 @@ class _ServerSettingsDialogState extends State<_ServerSettingsDialog> {
                 alignment: Alignment.centerLeft,
                 child: SpyPillButton(
                   palette: p,
-                  label: 'Xóa máy chủ',
+                  label: tr('Xóa máy chủ', 'Delete server'),
                   danger: true,
                   onTap: _busy ? null : _delete,
                 ),
@@ -193,7 +215,7 @@ class _ServerSettingsDialogState extends State<_ServerSettingsDialog> {
             ),
           SpyPillButton(
             palette: p,
-            label: 'Lưu thay đổi',
+            label: tr('Lưu thay đổi', 'Save changes'),
             primary: true,
             busy: _busy,
             onTap: _name.text.trim().isEmpty ? null : _save,
@@ -221,7 +243,7 @@ class _ServerSettingsDialogState extends State<_ServerSettingsDialog> {
         const SizedBox(width: 16),
         SpyPillButton(
           palette: p,
-          label: 'Đổi ảnh',
+          label: tr('Đổi ảnh', 'Change picture'),
           height: 44,
           onTap: _busy
               ? null
@@ -238,7 +260,7 @@ class _ServerSettingsDialogState extends State<_ServerSettingsDialog> {
     SpyField(
       palette: p,
       controller: _name,
-      label: 'Tên máy chủ',
+      label: tr('Tên máy chủ', 'Server name'),
       maxLength: 60,
       onChanged: (_) => setState(() {}),
     ),
@@ -246,11 +268,14 @@ class _ServerSettingsDialogState extends State<_ServerSettingsDialog> {
     SpyField(
       palette: p,
       controller: _description,
-      label: 'Mô tả ngắn',
+      label: tr('Mô tả ngắn', 'Short description'),
       maxLength: 160,
     ),
     const SizedBox(height: 16),
-    SpyFieldLabel(palette: p, label: 'Số thành viên tối đa'),
+    SpyFieldLabel(
+      palette: p,
+      label: tr('Số thành viên tối đa', 'Member limit'),
+    ),
     Wrap(
       spacing: 4,
       runSpacing: 4,
@@ -267,21 +292,24 @@ class _ServerSettingsDialogState extends State<_ServerSettingsDialog> {
     const SizedBox(height: 12),
     SpySwitchRow(
       palette: p,
-      title: 'Hiện trong Cộng đồng',
-      subtitle: 'Ai cũng thấy và xin vào được. Bạn hoặc Mod duyệt từng người, kể cả người có link.',
+      title: tr('Hiện trong Cộng đồng', 'Show in Community'),
+      subtitle: tr(
+        'Ai cũng thấy và xin vào được. Bạn hoặc Mod duyệt từng người, kể cả người có link.',
+        'Anyone can see it and ask to join. You or a Mod approve each person, even with a link.',
+      ),
       value: _public,
       onChanged: (value) => setState(() => _public = value),
     ),
     SpySwitchRow(
       palette: p,
-      title: 'Thành viên được mời người khác',
+      title: tr('Thành viên được mời người khác', 'Members can invite others'),
       value: _allowInvites,
       onChanged: (value) => setState(() => _allowInvites = value),
     ),
   ];
 
   List<Widget> _buildTags(SpyPalette p, bool manager) => [
-    _heading(p, 'Sở thích của bạn'),
+    _heading(p, tr('Sở thích của bạn', 'Your interests')),
     Wrap(
       spacing: 4,
       runSpacing: 4,
@@ -302,11 +330,14 @@ class _ServerSettingsDialogState extends State<_ServerSettingsDialog> {
       SpyField(
         palette: p,
         controller: _newTag,
-        hint: 'Thêm sở thích mới cho máy chủ',
+        hint: tr(
+          'Thêm sở thích mới cho máy chủ',
+          'Add a new interest to the server',
+        ),
         maxLength: 40,
         onSubmitted: (_) => _addTag(),
         suffix: IconButton(
-          tooltip: 'Thêm sở thích',
+          tooltip: tr('Thêm sở thích', 'Add interest'),
           onPressed: _addTag,
           icon: const Icon(Icons.add_rounded),
         ),
@@ -319,10 +350,10 @@ class _ServerSettingsDialogState extends State<_ServerSettingsDialog> {
         ? _c.spyMembers
         : const <SpyJamMember>[];
     return [
-      _heading(p, 'Thành viên'),
+      _heading(p, tr('Thành viên', 'Member')),
       if (members.isEmpty)
         Text(
-          'Chưa có ai ngoài bạn.',
+          tr('Chưa có ai ngoài bạn.', 'No one here but you.'),
           style: TextStyle(fontSize: 15, color: p.textSecondary),
         ),
       for (final m in members)
@@ -364,7 +395,7 @@ class _ServerSettingsDialogState extends State<_ServerSettingsDialog> {
           alignment: Alignment.centerLeft,
           child: SpyPillButton(
             palette: p,
-            label: 'Chỉnh bot nhạc',
+            label: tr('Chỉnh bot nhạc', 'Edit music bot'),
             onTap: () => showBotCustomizerDialog(context, _c, p),
           ),
         ),

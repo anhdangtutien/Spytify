@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:spytify_ferrum/l10n/tr.dart';
 import 'package:flutter/services.dart';
 import 'package:spytify_ferrum/platform/win32_bridge.dart';
 import 'package:spytify_ferrum/state/ferrum_controller.dart';
@@ -46,6 +47,12 @@ class _BotCustomizerDialogState extends State<_BotCustomizerDialog> {
 
   static const _prefixes = ['/', '!', '.'];
   static const _modes = ['DJ Tự động', 'Trợ lý tìm nhạc', 'Chào mừng'];
+
+  static String _modeLabel(String mode) => switch (mode) {
+    'DJ Tự động' => tr(mode, 'Auto DJ'),
+    'Trợ lý tìm nhạc' => tr(mode, 'Music finder'),
+    _ => tr(mode, 'Welcome'),
+  };
   static const _emojis = ['🤖', '🎧', '💿', '⚡', '🦊', '🚀'];
   static const _colors = [
     Color(0xFF4DFF94),
@@ -96,7 +103,7 @@ class _BotCustomizerDialogState extends State<_BotCustomizerDialog> {
                   const SizedBox(width: 10),
                   Expanded(
                     child: Text(
-                      'Tạo / Tùy biến Bot',
+                      tr('Tạo / Tùy biến Bot', 'Create / customize bot'),
                       style: TextStyle(
                         fontSize: 15,
                         fontWeight: FontWeight.w800,
@@ -120,7 +127,7 @@ class _BotCustomizerDialogState extends State<_BotCustomizerDialog> {
               ),
               const SizedBox(height: 14),
               Text(
-                'Tên Bot',
+                tr('Tên Bot', 'Bot name'),
                 style: TextStyle(
                   fontSize: 13,
                   fontWeight: FontWeight.w700,
@@ -131,14 +138,14 @@ class _BotCustomizerDialogState extends State<_BotCustomizerDialog> {
               TextField(
                 controller: _nameCtrl,
                 style: TextStyle(fontSize: 14, color: p.textPrimary),
-                decoration: const InputDecoration(
-                  hintText: 'Nhập tên Bot...',
+                decoration: InputDecoration(
+                  hintText: tr('Nhập tên Bot...', 'Enter bot name...'),
                   isDense: true,
                 ),
               ),
               const SizedBox(height: 12),
               Text(
-                'Tiền tố lệnh',
+                tr('Tiền tố lệnh', 'Command prefix'),
                 style: TextStyle(
                   fontSize: 13,
                   fontWeight: FontWeight.w700,
@@ -160,7 +167,7 @@ class _BotCustomizerDialogState extends State<_BotCustomizerDialog> {
               ),
               const SizedBox(height: 12),
               Text(
-                'Chế độ hoạt động',
+                tr('Chế độ hoạt động', 'Mode'),
                 style: TextStyle(
                   fontSize: 13,
                   fontWeight: FontWeight.w700,
@@ -174,7 +181,10 @@ class _BotCustomizerDialogState extends State<_BotCustomizerDialog> {
                 children: _modes.map((m) {
                   final sel = _mode == m;
                   return ChoiceChip(
-                    label: Text(m, style: const TextStyle(fontSize: 13)),
+                    label: Text(
+                      _modeLabel(m),
+                      style: const TextStyle(fontSize: 13),
+                    ),
                     selected: sel,
                     onSelected: (_) => setState(() => _mode = m),
                   );
@@ -182,7 +192,7 @@ class _BotCustomizerDialogState extends State<_BotCustomizerDialog> {
               ),
               const SizedBox(height: 12),
               Text(
-                'Ảnh đại diện Bot',
+                tr('Ảnh đại diện Bot', 'Bot picture'),
                 style: TextStyle(
                   fontSize: 13,
                   fontWeight: FontWeight.w700,
@@ -258,7 +268,9 @@ class _BotCustomizerDialogState extends State<_BotCustomizerDialog> {
                           )
                         : const Icon(Icons.photo_camera_outlined, size: 15),
                     label: Text(
-                      _uploadingAvatar ? 'Đang tải...' : 'Đăng ảnh đại diện',
+                      _uploadingAvatar
+                          ? tr('Đang tải...', 'Uploading...')
+                          : tr('Đăng ảnh đại diện', 'Upload picture'),
                       style: const TextStyle(fontSize: 13),
                     ),
                   ),
@@ -266,7 +278,7 @@ class _BotCustomizerDialogState extends State<_BotCustomizerDialog> {
               ),
               const SizedBox(height: 12),
               Text(
-                'Biểu tượng & Màu nhấn',
+                tr('Biểu tượng & Màu nhấn', 'Icon and accent color'),
                 style: TextStyle(
                   fontSize: 13,
                   fontWeight: FontWeight.w700,
@@ -331,7 +343,7 @@ class _BotCustomizerDialogState extends State<_BotCustomizerDialog> {
                       foregroundColor: p.textSecondary,
                       side: BorderSide(color: p.border),
                     ),
-                    child: const Text('Hủy'),
+                    child: Text(tr('Hủy', 'Cancel')),
                   ),
                   const SizedBox(width: 10),
                   FilledButton.icon(
@@ -353,7 +365,10 @@ class _BotCustomizerDialogState extends State<_BotCustomizerDialog> {
                             messenger?.showSnackBar(
                               SnackBar(
                                 content: Text(
-                                  'Đã lưu Bot "$botName" ($_prefix · $_mode).',
+                                  tr(
+                                    'Đã lưu Bot "$botName" ($_prefix · ${_modeLabel(_mode)}).',
+                                    'Bot "$botName" saved ($_prefix · ${_modeLabel(_mode)}).',
+                                  ),
                                   style: const TextStyle(fontSize: 14),
                                 ),
                                 duration: const Duration(seconds: 2),
@@ -365,7 +380,7 @@ class _BotCustomizerDialogState extends State<_BotCustomizerDialog> {
                       foregroundColor: p.onAccent,
                     ),
                     icon: const Icon(Icons.check_rounded, size: 15),
-                    label: const Text('Lưu cấu hình Bot'),
+                    label: Text(tr('Lưu cấu hình Bot', 'Save bot')),
                   ),
                 ],
               ),
@@ -423,7 +438,9 @@ class _SpyJamInviteDialog extends StatelessWidget {
           });
     return SpyDialog(
       palette: palette,
-      title: isVoice ? 'Mời vào phòng nghe' : 'Mời vào kênh',
+      title: isVoice
+          ? tr('Mời vào phòng nghe', 'Invite to listening room')
+          : tr('Mời vào kênh', 'Invite to channel'),
       subtitle: channelName,
       width: 500,
       body: SpyInvitePanel(
@@ -434,7 +451,10 @@ class _SpyJamInviteDialog extends StatelessWidget {
           isVoice: isVoice,
         ),
         people: members,
-        emptyText: 'Máy chủ này chưa có thành viên nào khác. Sao chép link ở trên để gửi cho bạn bè.',
+        emptyText: tr(
+          'Máy chủ này chưa có thành viên nào khác. Sao chép link ở trên để gửi cho bạn bè.',
+          'This server has no other members yet. Copy the link above to send to friends.',
+        ),
         onInvite: (m) => c.sendVoiceInviteToMember(
           m,
           isVoice: isVoice,
@@ -451,7 +471,7 @@ Future<void> showMemberProfileDialog(
   SpyPalette palette, {
   required String name,
   required String handle,
-  String role = 'Thành viên',
+  String? role,
   VoidCallback? onMessage,
 }) {
   return showDialog<void>(
@@ -462,7 +482,7 @@ Future<void> showMemberProfileDialog(
       palette: palette,
       name: name,
       handle: handle,
-      role: role,
+      role: role ?? tr('Thành viên', 'Member'),
       onMessage: onMessage,
     ),
   );
@@ -620,7 +640,10 @@ class _MemberProfileDialog extends StatelessWidget {
     final memberBio = matchedMember?.bio?.trim();
     final bioText = (memberBio != null && memberBio.isNotEmpty)
         ? memberBio
-        : 'Thành viên Spytify từ hệ thống cộng đồng.';
+        : tr(
+            'Thành viên Spytify từ hệ thống cộng đồng.',
+            'Spytify community member.',
+          );
 
     return Dialog(
       backgroundColor: opaqueSurface,
@@ -721,8 +744,8 @@ class _MemberProfileDialog extends StatelessWidget {
                             ),
                             minimumSize: Size.zero,
                           ),
-                          child: const Text(
-                            'Nhắn tin',
+                          child: Text(
+                            tr('Nhắn tin', 'Message'),
                             style: TextStyle(
                               fontSize: 13,
                               fontWeight: FontWeight.w700,
@@ -750,8 +773,8 @@ class _MemberProfileDialog extends StatelessWidget {
                             ),
                             minimumSize: Size.zero,
                           ),
-                          child: const Text(
-                            'Gọi',
+                          child: Text(
+                            tr('Gọi', 'Call'),
                             style: TextStyle(fontSize: 13),
                           ),
                         ),
@@ -772,7 +795,7 @@ class _MemberProfileDialog extends StatelessWidget {
                     ),
                     const SizedBox(height: 12),
                     Text(
-                      'Tiểu sử',
+                      tr('Tiểu sử', 'Bio'),
                       style: TextStyle(
                         fontSize: 13,
                         fontWeight: FontWeight.w700,
@@ -801,7 +824,10 @@ class _MemberProfileDialog extends StatelessWidget {
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             Text(
-                              'Sở thích · ${tags.length}',
+                              tr(
+                                'Sở thích · ${tags.length}',
+                                'Interests · ${tags.length}',
+                              ),
                               style: TextStyle(
                                 fontSize: 13,
                                 fontWeight: FontWeight.w700,
@@ -811,7 +837,10 @@ class _MemberProfileDialog extends StatelessWidget {
                             const SizedBox(height: 4),
                             if (tags.isEmpty)
                               Text(
-                                'Chưa có thẻ sở thích.',
+                                tr(
+                                  'Chưa có thẻ sở thích.',
+                                  'No interests yet.',
+                                ),
                                 style: TextStyle(
                                   fontSize: 13,
                                   color: p.textMuted,
@@ -1014,7 +1043,7 @@ class _SpyJamProfileEditorDialogState
       context,
       path,
       palette: widget.palette,
-      title: 'Cắt ảnh đại diện',
+      title: tr('Cắt ảnh đại diện', 'Crop profile picture'),
       aspectRatio: 1.0,
     );
     if (cropped != null && mounted) {
@@ -1030,7 +1059,7 @@ class _SpyJamProfileEditorDialogState
       context,
       path,
       palette: widget.palette,
-      title: 'Cắt ảnh nền hồ sơ',
+      title: tr('Cắt ảnh nền hồ sơ', 'Crop profile cover'),
       aspectRatio: 3.0,
     );
     if (cropped != null && mounted) {
@@ -1058,9 +1087,9 @@ class _SpyJamProfileEditorDialogState
     if (!mounted) return;
     Navigator.of(context, rootNavigator: true).pop();
     ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(
+      SnackBar(
         content: Text(
-          'Đã cập nhật hồ sơ Spy Jam.',
+          tr('Đã cập nhật hồ sơ Spy Jam.', 'Spy Jam profile updated.'),
           style: TextStyle(fontSize: 14),
         ),
         duration: Duration(seconds: 2),
@@ -1089,7 +1118,7 @@ class _SpyJamProfileEditorDialogState
         ? _nameCtrl.text.trim()
         : (c.authSession.displayName.trim().isNotEmpty
               ? c.authSession.displayName.trim()
-              : 'Khách');
+              : tr('Khách', 'Guest'));
     final previewThought = _thoughtCtrl.text.trim().isNotEmpty
         ? _thoughtCtrl.text.trim()
         : handle;
@@ -1138,18 +1167,21 @@ class _SpyJamProfileEditorDialogState
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(
-                          'Sửa hồ sơ Spy Jam',
+                          tr('Sửa hồ sơ Spy Jam', 'Edit Spy Jam profile'),
                           style: spyDisplayStyle(p, size: 24),
                         ),
                         Text(
-                          'Tùy chỉnh ảnh đại diện, ảnh nền, màu biểu ngữ và thông tin cá nhân',
+                          tr(
+                            'Tùy chỉnh ảnh đại diện, ảnh nền, màu biểu ngữ và thông tin cá nhân',
+                            'Change your picture, cover, banner color and details',
+                          ),
                           style: TextStyle(fontSize: 13, color: p.textMuted),
                         ),
                       ],
                     ),
                   ),
                   IconButton(
-                    tooltip: 'Đóng',
+                    tooltip: tr('Đóng', 'Close'),
                     onPressed: () =>
                         Navigator.of(context, rootNavigator: true).pop(),
                     iconSize: 18,
@@ -1175,7 +1207,7 @@ class _SpyJamProfileEditorDialogState
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text(
-                            'Tên hiển thị',
+                            tr('Tên hiển thị', 'Display name'),
                             style: TextStyle(
                               fontSize: 13,
                               fontWeight: FontWeight.w600,
@@ -1190,11 +1222,19 @@ class _SpyJamProfileEditorDialogState
                               fontSize: 14,
                               color: p.textPrimary,
                             ),
-                            decoration: fieldDeco('Nhập tên hiển thị...'),
+                            decoration: fieldDeco(
+                              tr(
+                                'Nhập tên hiển thị...',
+                                'Enter display name...',
+                              ),
+                            ),
                           ),
                           const SizedBox(height: 14),
                           Text(
-                            'Màu biểu ngữ (khi không dùng ảnh nền)',
+                            tr(
+                              'Màu biểu ngữ (khi không dùng ảnh nền)',
+                              'Banner color (when there is no cover)',
+                            ),
                             style: TextStyle(
                               fontSize: 13,
                               fontWeight: FontWeight.w600,
@@ -1254,7 +1294,7 @@ class _SpyJamProfileEditorDialogState
                           ),
                           const SizedBox(height: 14),
                           Text(
-                            'Suy nghĩ / Trạng thái ngắn',
+                            tr('Suy nghĩ / Trạng thái ngắn', 'Short status'),
                             style: TextStyle(
                               fontSize: 13,
                               fontWeight: FontWeight.w600,
@@ -1269,11 +1309,16 @@ class _SpyJamProfileEditorDialogState
                               fontSize: 14,
                               color: p.textPrimary,
                             ),
-                            decoration: fieldDeco('Ví dụ: Just vibing...'),
+                            decoration: fieldDeco(
+                              tr(
+                                'Ví dụ: Just vibing...',
+                                'For example: Just vibing...',
+                              ),
+                            ),
                           ),
                           const SizedBox(height: 14),
                           Text(
-                            'Tiểu sử (Bio)',
+                            tr('Tiểu sử (Bio)', 'Bio'),
                             style: TextStyle(
                               fontSize: 13,
                               fontWeight: FontWeight.w600,
@@ -1290,7 +1335,12 @@ class _SpyJamProfileEditorDialogState
                               fontSize: 14,
                               color: p.textPrimary,
                             ),
-                            decoration: fieldDeco('Giới thiệu ngắn về bạn...'),
+                            decoration: fieldDeco(
+                              tr(
+                                'Giới thiệu ngắn về bạn...',
+                                'A short introduction...',
+                              ),
+                            ),
                           ),
                         ],
                       ),
@@ -1303,7 +1353,7 @@ class _SpyJamProfileEditorDialogState
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text(
-                            'XEM TRƯỚC HỒ SƠ',
+                            tr('XEM TRƯỚC HỒ SƠ', 'PROFILE PREVIEW'),
                             style: TextStyle(
                               fontSize: 13,
                               fontWeight: FontWeight.w700,
@@ -1468,7 +1518,7 @@ class _SpyJamProfileEditorDialogState
                                       Divider(height: 1, color: p.border),
                                       const SizedBox(height: 10),
                                       Text(
-                                        'Tiểu sử',
+                                        tr('Tiểu sử', 'Bio'),
                                         style: TextStyle(
                                           fontSize: 13,
                                           fontWeight: FontWeight.w600,
@@ -1478,7 +1528,10 @@ class _SpyJamProfileEditorDialogState
                                       const SizedBox(height: 3),
                                       Text(
                                         previewBio.isEmpty
-                                            ? 'Chưa có tiểu sử.'
+                                            ? tr(
+                                                'Chưa có tiểu sử.',
+                                                'No bio yet.',
+                                              )
                                             : previewBio,
                                         maxLines: 2,
                                         overflow: TextOverflow.ellipsis,
@@ -1512,8 +1565,8 @@ class _SpyJamProfileEditorDialogState
                                   Icons.upload_rounded,
                                   size: 14,
                                 ),
-                                label: const Text(
-                                  'Đổi ảnh đại diện',
+                                label: Text(
+                                  tr('Đổi ảnh đại diện', 'Change picture'),
                                   style: TextStyle(fontSize: 13),
                                 ),
                               ),
@@ -1528,8 +1581,8 @@ class _SpyJamProfileEditorDialogState
                                   ),
                                 ),
                                 icon: const Icon(Icons.crop_rounded, size: 14),
-                                label: const Text(
-                                  'Đổi ảnh nền',
+                                label: Text(
+                                  tr('Đổi ảnh nền', 'Change cover'),
                                   style: TextStyle(fontSize: 13),
                                 ),
                               ),
@@ -1554,7 +1607,7 @@ class _SpyJamProfileEditorDialogState
                         : () =>
                               Navigator.of(context, rootNavigator: true).pop(),
                     child: Text(
-                      'Hủy',
+                      tr('Hủy', 'Cancel'),
                       style: TextStyle(fontSize: 14, color: p.textSecondary),
                     ),
                   ),
@@ -1570,7 +1623,9 @@ class _SpyJamProfileEditorDialogState
                       ),
                     ),
                     child: Text(
-                      _saving ? 'Đang lưu...' : 'Lưu thay đổi',
+                      _saving
+                          ? tr('Đang lưu...', 'Saving...')
+                          : tr('Lưu thay đổi', 'Save changes'),
                       style: const TextStyle(
                         fontSize: 14,
                         fontWeight: FontWeight.w700,

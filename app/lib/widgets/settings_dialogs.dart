@@ -1,5 +1,6 @@
 import 'dart:io';
 
+import 'package:spytify_ferrum/l10n/tr.dart';
 import 'package:flutter/services.dart';
 import 'package:spytify_ferrum/state/ferrum_controller.dart';
 import 'package:spytify_ferrum/theme/spytify_theme.dart';
@@ -40,11 +41,13 @@ Future<void> confirmLogoutAllDevices(
   final confirmed = await showSpyConfirm(
     context,
     palette: controller.palette,
-    title: 'Đăng xuất mọi thiết bị?',
-    message:
-        'Mọi máy đang đăng nhập, kể cả máy này, sẽ phải đăng nhập lại bằng '
-        'mật khẩu.',
-    confirmLabel: 'Đăng xuất tất cả',
+    title: tr('Đăng xuất mọi thiết bị?', 'Sign out all devices?'),
+    message: tr(
+      'Mọi máy đang đăng nhập, kể cả máy này, sẽ phải đăng nhập lại bằng '
+          'mật khẩu.',
+      'Every signed-in device, including this one, will need the password again.',
+    ),
+    confirmLabel: tr('Đăng xuất tất cả', 'Sign out all'),
   );
   if (confirmed) await controller.logoutAllDevices();
 }
@@ -59,20 +62,22 @@ Future<void> showDeleteAccountDialog(
     final p = controller.palette;
     return SpyDialog(
       palette: p,
-      title: 'Xóa tài khoản?',
-      subtitle:
-          'Để xóa hồ sơ và dữ liệu trên đám mây, hãy gửi yêu cầu cho đội hỗ '
-          'trợ. Dữ liệu đã xóa sẽ không khôi phục được.',
+      title: tr('Xóa tài khoản?', 'Delete account?'),
+      subtitle: tr(
+        'Để xóa hồ sơ và dữ liệu trên đám mây, hãy gửi yêu cầu cho đội hỗ '
+            'trợ. Dữ liệu đã xóa sẽ không khôi phục được.',
+        "To delete your profile and cloud data, send a request to the support team. Deleted data can't be recovered.",
+      ),
       actions: [
         SpyPillButton(
           palette: p,
-          label: 'Hủy',
+          label: tr('Hủy', 'Cancel'),
           height: 44,
           onTap: () => Navigator.of(ctx).pop(),
         ),
         SpyPillButton(
           palette: p,
-          label: 'Gửi yêu cầu xóa',
+          label: tr('Gửi yêu cầu xóa', 'Send deletion request'),
           danger: true,
           height: 44,
           onTap: () {
@@ -90,15 +95,15 @@ Future<void> showShortcutsDialog(BuildContext context, SpyPalette palette) =>
       context: context,
       builder: (_) => SpyDialog(
         palette: palette,
-        title: 'Phím tắt',
+        title: tr('Phím tắt', 'Keyboard shortcuts'),
         body: Column(
           children: [
-            for (final (action, keys) in const [
-              ('Phát hoặc tạm dừng', 'Space'),
-              ('Bài trước, bài tiếp', 'Ctrl ← →'),
-              ('Tăng, giảm âm lượng', 'Ctrl ↑ ↓'),
-              ('Tắt hoặc bật tiếng', 'M'),
-              ('Mở tìm kiếm', 'Ctrl K'),
+            for (final (action, keys) in [
+              (tr('Phát hoặc tạm dừng', 'Play or pause'), 'Space'),
+              (tr('Bài trước, bài tiếp', 'Previous, next song'), 'Ctrl ← →'),
+              (tr('Tăng, giảm âm lượng', 'Volume up, down'), 'Ctrl ↑ ↓'),
+              (tr('Tắt hoặc bật tiếng', 'Mute or unmute'), 'M'),
+              (tr('Mở tìm kiếm', 'Open search'), 'Ctrl K'),
             ])
               Padding(
                 padding: const EdgeInsets.symmetric(vertical: 8),
@@ -173,12 +178,12 @@ class _SupportTicketDialog extends StatefulWidget {
 }
 
 class _SupportTicketDialogState extends State<_SupportTicketDialog> {
-  static const _categories = [
-    ('bug', 'Lỗi ứng dụng'),
-    ('account', 'Tài khoản'),
-    ('security', 'Bảo mật'),
-    ('feature', 'Góp ý'),
-    ('other', 'Khác'),
+  static List<(String, String)> get _categories => [
+    ('bug', tr('Lỗi ứng dụng', 'App problem')),
+    ('account', tr('Tài khoản', 'Account')),
+    ('security', tr('Bảo mật', 'Security')),
+    ('feature', tr('Góp ý', 'Feedback')),
+    ('other', tr('Khác', 'Other')),
   ];
 
   late final TextEditingController _emailCtrl = TextEditingController(
@@ -217,7 +222,9 @@ class _SupportTicketDialogState extends State<_SupportTicketDialog> {
     }
     setState(() {
       _sending = false;
-      _error = c.statusNotice ?? 'Không gửi được yêu cầu.';
+      _error =
+          c.statusNotice ??
+          tr('Không gửi được yêu cầu.', "Couldn't send the request.");
     });
   }
 
@@ -226,13 +233,19 @@ class _SupportTicketDialogState extends State<_SupportTicketDialog> {
     final p = widget.controller.palette;
     return SpyDialog(
       palette: p,
-      title: 'Gửi yêu cầu hỗ trợ',
+      title: tr('Gửi yêu cầu hỗ trợ', 'Send a support request'),
       dismissible: !_sending,
       width: 500,
       body: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          SpyFieldLabel(palette: p, label: 'Bạn cần giúp về việc gì?'),
+          SpyFieldLabel(
+            palette: p,
+            label: tr(
+              'Bạn cần giúp về việc gì?',
+              'What do you need help with?',
+            ),
+          ),
           Wrap(
             children: [
               for (final (id, label) in _categories)
@@ -248,7 +261,7 @@ class _SupportTicketDialogState extends State<_SupportTicketDialog> {
           SpyField(
             palette: p,
             controller: _emailCtrl,
-            label: 'Email liên hệ',
+            label: tr('Email liên hệ', 'Contact email'),
             hint: 'you@example.com',
             keyboardType: TextInputType.emailAddress,
           ),
@@ -256,15 +269,18 @@ class _SupportTicketDialogState extends State<_SupportTicketDialog> {
           SpyField(
             palette: p,
             controller: _titleCtrl,
-            label: 'Tiêu đề',
-            hint: 'Ít nhất 4 ký tự',
+            label: tr('Tiêu đề', 'Subject'),
+            hint: tr('Ít nhất 4 ký tự', 'At least 4 characters'),
           ),
           const SizedBox(height: 18),
           SpyField(
             palette: p,
             controller: _bodyCtrl,
-            label: 'Nội dung',
-            hint: 'Mô tả chi tiết, ít nhất 10 ký tự',
+            label: tr('Nội dung', 'Message'),
+            hint: tr(
+              'Mô tả chi tiết, ít nhất 10 ký tự',
+              'Describe it in at least 10 characters',
+            ),
             maxLines: 4,
           ),
           _ErrorText(palette: p, message: _error),
@@ -273,13 +289,15 @@ class _SupportTicketDialogState extends State<_SupportTicketDialog> {
       actions: [
         SpyPillButton(
           palette: p,
-          label: 'Hủy',
+          label: tr('Hủy', 'Cancel'),
           height: 44,
           onTap: _sending ? null : () => Navigator.of(context).pop(),
         ),
         SpyPillButton(
           palette: p,
-          label: _sending ? 'Đang gửi' : 'Gửi yêu cầu',
+          label: _sending
+              ? tr('Đang gửi', 'Sending')
+              : tr('Gửi yêu cầu', 'Send request'),
           primary: true,
           busy: _sending,
           height: 44,
@@ -330,8 +348,11 @@ class _RestoreBackupDialogState extends State<_RestoreBackupDialog> {
       final path = _pathCtrl.text.trim();
       if (raw.isEmpty && path.isNotEmpty) raw = await File(path).readAsString();
       if (raw.isEmpty) {
-        throw const FormatException(
-          'Hãy nhập đường dẫn file hoặc dán nội dung sao lưu.',
+        throw FormatException(
+          tr(
+            'Hãy nhập đường dẫn file hoặc dán nội dung sao lưu.',
+            'Enter a file path or paste the backup.',
+          ),
         );
       }
       final message = await widget.controller.importBackupJson(raw);
@@ -344,7 +365,9 @@ class _RestoreBackupDialogState extends State<_RestoreBackupDialog> {
       if (!mounted) return;
       setState(() {
         _restoring = false;
-        _error = e is FormatException ? e.message : 'Không khôi phục được: $e';
+        _error = e is FormatException
+            ? e.message
+            : tr('Không khôi phục được: $e', "Couldn't restore: $e");
       });
     }
   }
@@ -354,8 +377,11 @@ class _RestoreBackupDialogState extends State<_RestoreBackupDialog> {
     final p = widget.controller.palette;
     return SpyDialog(
       palette: p,
-      title: 'Khôi phục từ file',
-      subtitle: 'Nhập lại album và bài hát từ file sao lưu .json.',
+      title: tr('Khôi phục từ file', 'Restore from a file'),
+      subtitle: tr(
+        'Nhập lại album và bài hát từ file sao lưu .json.',
+        'Bring back albums and songs from a .json backup file.',
+      ),
       dismissible: !_restoring,
       width: 500,
       body: Column(
@@ -364,17 +390,17 @@ class _RestoreBackupDialogState extends State<_RestoreBackupDialog> {
           SpyField(
             palette: p,
             controller: _pathCtrl,
-            label: 'Đường dẫn file',
+            label: tr('Đường dẫn file', 'File path'),
             hint: r'C:\Users\...\spytify-backup.json',
           ),
           const SizedBox(height: 18),
           SpyField(
             palette: p,
             controller: _jsonCtrl,
-            label: 'Hoặc dán nội dung sao lưu',
+            label: tr('Hoặc dán nội dung sao lưu', 'Or paste the backup'),
             maxLines: 5,
             suffix: IconButton(
-              tooltip: 'Dán',
+              tooltip: tr('Dán', 'Paste'),
               onPressed: _paste,
               color: p.textSecondary,
               iconSize: 20,
@@ -387,13 +413,15 @@ class _RestoreBackupDialogState extends State<_RestoreBackupDialog> {
       actions: [
         SpyPillButton(
           palette: p,
-          label: 'Hủy',
+          label: tr('Hủy', 'Cancel'),
           height: 44,
           onTap: _restoring ? null : () => Navigator.of(context).pop(),
         ),
         SpyPillButton(
           palette: p,
-          label: _restoring ? 'Đang khôi phục' : 'Khôi phục',
+          label: _restoring
+              ? tr('Đang khôi phục', 'Restoring')
+              : tr('Khôi phục', 'Restore'),
           primary: true,
           busy: _restoring,
           height: 44,
@@ -441,9 +469,9 @@ class _ChangePasswordDialogState extends State<_ChangePasswordDialog> {
       password.contains(RegExp(r'\d')),
       password.contains(RegExp('[^A-Za-z0-9]')),
     ].where((passed) => passed).length;
-    if (score <= 2) return ('Yếu', p.danger, 0.33);
-    if (score == 3) return ('Trung bình', p.warning, 0.66);
-    return ('Mạnh', p.success, 1);
+    if (score <= 2) return (tr('Yếu', 'Weak'), p.danger, 0.33);
+    if (score == 3) return (tr('Trung bình', 'Medium'), p.warning, 0.66);
+    return (tr('Mạnh', 'Strong'), p.success, 1);
   }
 
   Future<void> _sendOtp() async {
@@ -457,13 +485,22 @@ class _ChangePasswordDialogState extends State<_ChangePasswordDialog> {
     setState(() {
       _otpBusy = false;
       _otpSent = sent;
-      if (!sent) _error = c.statusNotice ?? 'Không gửi được mã xác nhận.';
+      if (!sent) {
+        _error =
+            c.statusNotice ??
+            tr('Không gửi được mã xác nhận.', "Couldn't send the code.");
+      }
     });
   }
 
   Future<void> _save() async {
     if (_newCtrl.text != _confirmCtrl.text) {
-      setState(() => _error = 'Hai ô mật khẩu mới chưa giống nhau.');
+      setState(
+        () => _error = tr(
+          'Hai ô mật khẩu mới chưa giống nhau.',
+          "The two new passwords don't match.",
+        ),
+      );
       return;
     }
     setState(() {
@@ -491,21 +528,24 @@ class _ChangePasswordDialogState extends State<_ChangePasswordDialog> {
     final (strengthLabel, strengthColor, strengthValue) = _strength(p);
     return SpyDialog(
       palette: p,
-      title: 'Đổi mật khẩu',
+      title: tr('Đổi mật khẩu', 'Change password'),
       dismissible: !_saving,
       width: 420,
       body: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           if (widget.controller.authSession.email.trim().isNotEmpty) ...[
-            SpyFieldLabel(palette: p, label: 'Mã xác nhận qua email'),
+            SpyFieldLabel(
+              palette: p,
+              label: tr('Mã xác nhận qua email', 'Email confirmation code'),
+            ),
             Row(
               children: [
                 Expanded(
                   child: SpyField(
                     palette: p,
                     controller: _otpCtrl,
-                    hint: '6 số',
+                    hint: tr('6 số', '6 digits'),
                     maxLength: 6,
                     keyboardType: TextInputType.number,
                   ),
@@ -513,7 +553,9 @@ class _ChangePasswordDialogState extends State<_ChangePasswordDialog> {
                 const SizedBox(width: 10),
                 SpyPillButton(
                   palette: p,
-                  label: _otpSent ? 'Gửi lại' : 'Gửi mã',
+                  label: _otpSent
+                      ? tr('Gửi lại', 'Resend')
+                      : tr('Gửi mã', 'Send code'),
                   busy: _otpBusy,
                   height: 44,
                   onTap: _sendOtp,
@@ -525,15 +567,18 @@ class _ChangePasswordDialogState extends State<_ChangePasswordDialog> {
           SpyField(
             palette: p,
             controller: _currentCtrl,
-            label: 'Mật khẩu hiện tại',
-            hint: 'Bỏ trống nếu đăng nhập bằng Google',
+            label: tr('Mật khẩu hiện tại', 'Current password'),
+            hint: tr(
+              'Bỏ trống nếu đăng nhập bằng Google',
+              'Leave empty if you sign in with Google',
+            ),
             obscure: true,
           ),
           const SizedBox(height: 18),
           SpyField(
             palette: p,
             controller: _newCtrl,
-            label: 'Mật khẩu mới',
+            label: tr('Mật khẩu mới', 'New password'),
             obscure: true,
             onChanged: (_) => setState(() {}),
           ),
@@ -562,7 +607,7 @@ class _ChangePasswordDialogState extends State<_ChangePasswordDialog> {
           SpyField(
             palette: p,
             controller: _confirmCtrl,
-            label: 'Nhập lại mật khẩu mới',
+            label: tr('Nhập lại mật khẩu mới', 'Repeat new password'),
             obscure: true,
           ),
           _ErrorText(palette: p, message: _error),
@@ -571,13 +616,15 @@ class _ChangePasswordDialogState extends State<_ChangePasswordDialog> {
       actions: [
         SpyPillButton(
           palette: p,
-          label: 'Hủy',
+          label: tr('Hủy', 'Cancel'),
           height: 44,
           onTap: _saving ? null : () => Navigator.of(context).pop(),
         ),
         SpyPillButton(
           palette: p,
-          label: _saving ? 'Đang lưu' : 'Lưu mật khẩu',
+          label: _saving
+              ? tr('Đang lưu', 'Saving')
+              : tr('Lưu mật khẩu', 'Save password'),
           primary: true,
           busy: _saving,
           height: 44,
