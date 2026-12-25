@@ -160,10 +160,16 @@ section{padding-block:clamp(64px,8vw,112px)}
 .phone .c{display:flex;justify-content:center;align-items:center;gap:16px}
 .phone .c .fill{width:68px;height:68px}
 .phone .vol{width:100%;margin:0}
-ol.steps{margin:0;padding:0;list-style:none;counter-reset:s;display:grid;gap:14px;font-size:19px}
+ol.steps{margin:0;padding:0;list-style:none;counter-reset:s;display:grid;gap:20px;font-size:19px}
 ol.steps li{counter-increment:s;display:grid;grid-template-columns:44px 1fr;align-items:baseline}
 ol.steps li::before{content:counter(s);font:800 34px/1 var(--head);color:var(--acc)}
 
+.guide{display:grid;grid-template-columns:minmax(0,7fr) minmax(0,5fr);gap:clamp(30px,5vw,80px);align-items:start}
+.steps b{font-weight:700}
+.note{border-radius:36px;padding:32px 30px;display:grid;gap:18px;justify-items:start}
+.note ul{margin:0;padding:0;list-style:none;display:grid;gap:14px}
+.note .btn{width:100%}
+.note .btn:not([href]){background:var(--well);color:var(--dim)}
 .vs{margin:0;border-top:1px solid var(--line)}
 .vs div{display:grid;grid-template-columns:minmax(0,4fr) minmax(0,6fr);gap:6px 40px;padding:24px 0;border-bottom:1px solid var(--line);align-items:baseline}
 .vs dt{color:var(--dim);font-size:19px}
@@ -191,7 +197,7 @@ footer span{margin-right:auto}
 @media(max-width:820px){
  .hero{grid-template-columns:1fr;gap:6px;padding-top:8px;min-height:0}
  #logo{order:-1}
- .two{grid-template-columns:1fr}
+ .two,.guide{grid-template-columns:1fr}.note{order:-1}
  .tri{grid-template-columns:1fr}
  .play .time,.play .vol{display:none}.play .t{flex:1 0 200px;width:auto}
  .party{grid-template-columns:1fr 1fr}.party figure:first-child{grid-column:1/-1}
@@ -229,7 +235,7 @@ footer span{margin-right:auto}
   </nav>
   <div class="lang" role="group" aria-label="Ngôn ngữ / Language"><button data-lang="vi">VI</button><button data-lang="en">EN</button></div>
   <button class="round" id="lookBtn" aria-expanded="false" aria-controls="look" aria-label="Giao diện" data-enl="Appearance"><svg data-i="look" width="24"></svg></button>
-  <a class="btn inv" style="min-height:48px;padding-inline:20px;font-size:15px" href="app/">Spy Jam Web</a>
+  <a class="btn inv" style="min-height:48px;padding-inline:20px;font-size:15px" href="#tai" data-en="Download">Tải Spytify</a>
  </div>
  <div class="look glass" id="look" hidden>
   <nav aria-label="Menu"></nav>
@@ -252,9 +258,9 @@ footer span{margin-right:auto}
     <a class="btn" data-os="win" href="https://github.com/anhdangtutien/Spytify/releases"><span class="pre" data-en="Download for">Tải cho</span> Windows <small id="size"></small></a>
     <a class="btn" data-os="mac" href="https://github.com/anhdangtutien/Spytify/releases"><span class="pre" data-en="Download for">Tải cho</span> macOS</a>
     <a class="btn" data-os="linux" href="https://github.com/anhdangtutien/Spytify/releases"><span class="pre" data-en="Download for">Tải cho</span> Linux</a>
-    <a class="btn" data-os="web" href="app/"><span data-en="Open Spy Jam Web">Mở Spy Jam Web</span></a>
+    <a class="btn" data-os="phone" href="#cai-dien-thoai"><span class="pre" data-en="Install on">Cài trên</span> iPhone, Android</a>
    </div>
-   <div class="facts"><strong><span data-en="Version">Bản</span> <span id="ver">0.0.1 beta</span></strong>, <span data-en="free, for Windows 10, macOS 10.15 and later">miễn phí, cho Windows 10, macOS 10.15 trở lên</span><span data-for="linux" data-en=", Ubuntu 22.04 or Mint 21 and later">, Ubuntu 22.04, Mint 21 trở lên</span>.
+   <div class="facts"><strong><span data-en="Version">Bản</span> <span id="ver">0.0.1 beta</span></strong>, <span data-en="free, for Windows 10, macOS 10.15">miễn phí, cho Windows 10, macOS 10.15</span><span data-for="linux">, Ubuntu 22.04, Mint 21</span> <span data-en="and later.">trở lên.</span>
     <details class="lin" data-for="linux"><summary data-en="How to install on Linux">Cách cài trên Linux</summary><span data-en="Portable: extract the .tar.gz and run <code>Spytify.sh</code>, nothing to install. AppImage needs <code>sudo apt install libfuse2</code>, or run it with <code>--appimage-extract-and-run</code>. The .deb needs <code>sudo apt install libwebkit2gtk-4.1-0</code>.">Bản portable: giải nén file .tar.gz rồi chạy <code>Spytify.sh</code>, không cần cài. Bản AppImage cần <code>sudo apt install libfuse2</code>, hoặc chạy kèm <code>--appimage-extract-and-run</code>. Bản .deb cần <code>sudo apt install libwebkit2gtk-4.1-0</code>.</span></details>
    </div>
   </div>
@@ -340,11 +346,18 @@ footer span{margin-right:auto}
  </div>
  <div class="stack">
   <h2 data-en="Your phone is the remote">Điện thoại là điều khiển từ xa</h2>
-  <p data-en="Skip songs, browse the queue and set your computer’s volume from the sofa. Voice rooms work there too. Nothing to get from an app store: Spy Jam Web opens in the browser and pins to your home screen.">Ngồi ở ghế vẫn chuyển bài, xem hàng chờ và chỉnh âm lượng máy tính được, vào phòng thoại cũng được. Không cần kho ứng dụng: Spy Jam Web mở bằng trình duyệt và ghim ra màn hình chính.</p>
-  <div class="seg glass" id="pwa"><button data-p="0" aria-pressed="true">iPhone</button><button data-p="1" aria-pressed="false">iPad</button><button data-p="2" aria-pressed="false">Android</button></div>
+  <p data-en="Play music on your phone with the screen off, or use the phone to run your computer: skip songs, browse the queue and set the volume while both are on the same Wi-Fi.">Nghe nhạc ngay trên điện thoại, tắt màn hình vẫn phát. Hoặc dùng nó điều khiển máy tính: chuyển bài, xem hàng chờ, chỉnh âm lượng khi hai máy chung Wi-Fi.</p>
+  <a class="btn inv" href="#cai-dien-thoai" data-en="How to install it">Xem cách cài</a>
+ </div>
+</div></section>
+
+<section id="cai-dien-thoai"><div class="wrap">
+ <div class="top" style="margin-bottom:clamp(30px,4vw,54px)"><h2 data-en="Install it on your phone">Cài trên điện thoại</h2>
+ <div class="seg glass" id="ph"><button data-p="0">iPhone, iPad</button><button data-p="1">Android</button></div></div>
+ <div class="guide">
   <ol class="steps" id="steps"></ol>
-  <p class="dim" id="pnote"></p>
-  <a class="btn fill" href="app/" data-en="Open Spy Jam Web">Mở Spy Jam Web</a>
+  <aside class="note glass"><h3 data-en="Before you start">Cần biết trước</h3><ul id="pnote"></ul>
+   <a class="btn fill" id="file"></a></aside>
  </div>
 </div></section>
 
@@ -384,7 +397,7 @@ footer span{margin-right:auto}
  <div class="acts"><button class="btn" id="copy" data-en="Copy email">Sao chép email</button><a class="btn" href="https://github.com/anhdangtutien/Spytify/issues" data-en="Report a bug on GitHub">Báo lỗi trên GitHub</a><a class="btn fill" href="#tai" data-en="Download Spytify">Tải Spytify</a></div>
 </div></section>
 </main>
-<footer><div class="wrap"><span data-en="Spytify, made by anhdangtutien">Spytify, làm bởi anhdangtutien</span><a href="app/">Spy Jam Web</a><a href="terms.html" data-en="Privacy and terms">Điều khoản và bảo mật</a><a href="https://github.com/anhdangtutien/Spytify">GitHub</a></div></footer>
+<footer><div class="wrap"><span data-en="Spytify, made by anhdangtutien">Spytify, làm bởi anhdangtutien</span><a href="terms.html" data-en="Privacy and terms">Điều khoản và bảo mật</a><a href="https://github.com/anhdangtutien/Spytify">GitHub</a></div></footer>
 
 <script>
 {
@@ -552,25 +565,44 @@ document.addEventListener('pointerdown',e=>{if(!e.target.closest('header'))show(
 
 /* Ảnh app, hướng dẫn điện thoại */
 $$('#tabs button').forEach(b=>b.addEventListener('click',()=>{$$('#tabs button').forEach(o=>o.setAttribute('aria-pressed',o===b));$$('[data-pane]').forEach(p=>p.hidden=p.dataset.pane!==b.dataset.tab)}));
-const URLA='<a href="app/">www.spytify.stream/app/</a>',PW=[
- {s:[[`Mở ${URLA} bằng <b>Safari</b>.`,`Open ${URLA} in <b>Safari</b>.`],['Bấm <b>Chia sẻ</b> ở thanh dưới cùng.','Tap <b>Share</b> in the bottom toolbar.'],['Chọn <b>Thêm vào MH chính</b>, rồi bấm <b>Thêm</b>.','Choose <b>Add to Home Screen</b>, then <b>Add</b>.']],n:['Mở link từ Zalo hoặc Messenger thì chọn “Mở bằng Safari” trước.','If you came from Messenger or Zalo, choose “Open in Safari” first.']},
- {s:[[`Mở ${URLA} bằng <b>Safari</b>.`,`Open ${URLA} in <b>Safari</b>.`],['Chạm <b>Chia sẻ</b> ở góc trên bên phải.','Tap <b>Share</b> at the top right.'],['Chọn <b>Thêm vào MH chính</b>, rồi bấm <b>Thêm</b>.','Choose <b>Add to Home Screen</b>, then <b>Add</b>.']],n:['Dùng được cả màn hình dọc và Split View.','Works in portrait and in Split View.']},
- {s:[[`Mở ${URLA} bằng <b>Chrome</b> hoặc <b>Edge</b>.`,`Open ${URLA} in <b>Chrome</b> or <b>Edge</b>.`],['Chạm menu <b>⋮</b> ở góc trên bên phải.','Tap the <b>⋮</b> menu at the top right.'],['Chọn <b>Cài đặt ứng dụng</b> hoặc <b>Thêm vào màn hình chính</b>.','Choose <b>Install app</b> or <b>Add to Home screen</b>.']],n:['Đôi khi Chrome hiện sẵn nút “Cài đặt” ở cạnh dưới.','Chrome may also show an “Install” button at the bottom.']}];
-const ua=navigator.userAgent,ipad=/iPad/.test(ua)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1),andr=/Android/.test(ua),ios=/iPhone|iPod/.test(ua)||ipad;let pw=ipad?1:andr?2:0;
-function pwa(){const e=+(lang==='en');$('#steps').innerHTML=PW[pw].s.map(s=>`<li><span>${s[e]}</span></li>`).join('');$('#pnote').textContent=PW[pw].n[e];$$('#pwa button').forEach((b,i)=>b.setAttribute('aria-pressed',i===pw))}
-$$('#pwa button').forEach((b,i)=>b.addEventListener('click',()=>{pw=i;pwa()}));
-const os=ios||andr?'web':/Mac/.test(ua)?'mac':/Linux/.test(ua)?'linux':'win';$(`[data-os=${os}]`).classList.add('fill');
+const PH=[
+ {ext:'IPA',s:[
+  ['Tải file <b>.ipa</b> của Spytify về máy tính.','Download the Spytify <b>.ipa</b> file to your computer.'],
+  ['Cài <a href="https://sideloadly.io/">Sideloadly</a>. Trên Windows, cài thêm iTunes và iCloud tải từ trang của Apple, đừng dùng bản trong Microsoft Store.','Install <a href="https://sideloadly.io/">Sideloadly</a>. On Windows, also install iTunes and iCloud from Apple’s website, not the Microsoft Store versions.'],
+  ['Cắm iPhone vào máy tính bằng cáp, bấm <b>Tin cậy</b> trên iPhone.','Connect your iPhone with a cable and tap <b>Trust</b> on the iPhone.'],
+  ['Kéo file .ipa vào Sideloadly, nhập Apple ID rồi bấm <b>Start</b>.','Drag the .ipa into Sideloadly, enter your Apple ID and press <b>Start</b>.'],
+  ['Trên iPhone, mở <b>Cài đặt, Cài đặt chung, VPN & Quản lý thiết bị</b>. Chọn Apple ID của bạn rồi bấm <b>Tin cậy</b>.','On the iPhone, open <b>Settings, General, VPN & Device Management</b>. Choose your Apple ID and tap <b>Trust</b>.'],
+  ['Mở <b>Cài đặt, Quyền riêng tư & Bảo mật, Chế độ nhà phát triển</b> và bật lên. iPhone khởi động lại là dùng được.','Open <b>Settings, Privacy & Security, Developer Mode</b> and turn it on. Once the iPhone restarts, you’re set.']],
+  n:[['Với Apple ID miễn phí, app chạy được 7 ngày. Hết hạn thì cắm cáp và làm lại bước 4.','With a free Apple ID the app runs for 7 days. After that, connect the cable and repeat step 4.'],
+  ['Apple ID miễn phí chỉ giữ được 3 app cài kiểu này trên một máy.','A free Apple ID allows 3 apps installed this way per device.'],
+  ['Sideloadly là phần mềm của bên khác và cần Apple ID để ký app. Bạn nên dùng một Apple ID phụ.','Sideloadly is made by someone else and needs an Apple ID to sign the app. A spare Apple ID is a good idea.']]},
+ {ext:'APK',s:[
+  ['Mở trang này trên điện thoại và tải file <b>.apk</b>.','Open this page on your phone and download the <b>.apk</b> file.'],
+  ['Mở file vừa tải. Android sẽ hỏi quyền, bấm <b>Cài đặt</b> rồi bật <b>Cho phép từ nguồn này</b>.','Open the file. When Android asks for permission, tap <b>Settings</b> and turn on <b>Allow from this source</b>.'],
+  ['Quay lại và bấm <b>Cài đặt</b> để cài app. Nếu Play Protect muốn quét, cứ để nó quét.','Go back and tap <b>Install</b>. If Play Protect offers to scan the app, let it.'],
+  ['Cài xong, tắt lại <b>Cho phép từ nguồn này</b> để máy an toàn hơn.','When it’s done, turn <b>Allow from this source</b> off again to keep your phone safer.']],
+  n:[['Không cần máy tính, không cần cáp.','No computer and no cable needed.'],
+  ['Muốn cập nhật thì tải file .apk mới và cài đè lên.','To update, download the new .apk and install it over the old one.'],
+  ['Tên nút có thể khác một chút tuỳ hãng điện thoại.','Button names vary a little between phone brands.']]}];
+const FILE=['',''];
+const ua=navigator.userAgent,ipad=/iPad/.test(ua)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1),andr=/Android/.test(ua),ios=/iPhone|iPod/.test(ua)||ipad;let pw=andr?1:0;
+function guide(){const e=+(lang==='en'),P=PH[pw],f=$('#file');$('#steps').innerHTML=P.s.map(s=>`<li><span>${s[e]}</span></li>`).join('');$('#pnote').innerHTML=P.n.map(s=>`<li>${s[e]}</li>`).join('');
+ if(FILE[pw]){f.href=FILE[pw];f.textContent=L('Tải file ','Download the ')+P.ext}else{f.removeAttribute('href');f.textContent=L(`File ${P.ext} sắp có`,`${P.ext} file coming soon`)}
+ $$('#ph button').forEach((b,i)=>b.setAttribute('aria-pressed',i===pw))}
+$$('#ph button').forEach((b,i)=>b.addEventListener('click',()=>{pw=i;guide()}));
+const os=ios||andr?'phone':/Mac/.test(ua)?'mac':/Linux/.test(ua)?'linux':'win';$(`[data-os=${os}]`).classList.add('fill');
 
 let ct;$('#copy').addEventListener('click',async e=>{const b=e.currentTarget;let ok=true;try{await navigator.clipboard.writeText('spytifycorp@gmail.com')}catch{ok=false}b.textContent=ok?L('Đã sao chép','Copied'):L('Chưa sao chép được','Could not copy');clearTimeout(ct);ct=setTimeout(()=>b.textContent=L('Sao chép email','Copy email'),2000)});
 
 function setLang(l,save){lang=l==='en'?'en':'vi';root.lang=lang;$$('[data-en]').forEach(e=>e.innerHTML=lang==='en'?e.dataset.en:e._vi);$$('[data-enl]').forEach(e=>e.setAttribute('aria-label',lang==='en'?e.dataset.enl:e._vl));
- $$('[data-lang]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.lang===lang));$$('#party b').forEach((e,i)=>e.textContent=WHO[i][+(lang==='en')]);if(save)store.set('spytify_landing_lang',lang);wpUi();pwa();ui()}
+ $$('[data-lang]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.lang===lang));$$('#party b').forEach((e,i)=>e.textContent=WHO[i][+(lang==='en')]);if(save)store.set('spytify_landing_lang',lang);wpUi();guide();ui()}
 $$('[data-lang]').forEach(b=>b.addEventListener('click',()=>setLang(b.dataset.lang,true)));
 
 /* Chỉ lấy file từ bản phát hành mới nhất, để không lẫn sang bản cũ. Hệ máy nào bản đó không có file thì ẩn nút.
    Số phiên bản hiện cho khách ghi sẵn ở #ver, không lấy từ GitHub vì số nội bộ có thể khác. */
 (async()=>{try{const r=await fetch('https://api.github.com/repos/anhdangtutien/Spytify/releases?per_page=10');if(!r.ok)return;const A=(await r.json()).find(x=>!x.draft)?.assets||[];if(!A.length)return;
- const find=x=>A.find(a=>x.test(a.name)),put=(k,a)=>{const b=$(`[data-os=${k}]`);if(a&&/^https:\/\/github\.com\//.test(a.browser_download_url)){b.href=a.browser_download_url;return}b.hidden=true;$$(`[data-for=${k}]`).forEach(e=>e.hidden=true);if(b.classList.contains('fill')){b.classList.remove('fill');$('[data-os=web]').classList.add('fill')}};
+ const find=x=>A.find(a=>x.test(a.name)),put=(k,a)=>{const b=$(`[data-os=${k}]`);if(a&&/^https:\/\/github\.com\//.test(a.browser_download_url)){b.href=a.browser_download_url;return}b.hidden=true;$$(`[data-for=${k}]`).forEach(e=>e.hidden=true);if(b.classList.contains('fill')){b.classList.remove('fill');$('[data-os=phone]').classList.add('fill')}};
+ ['ipa','apk'].forEach((x,i)=>{const a=A.find(a=>a.name.endsWith('.'+x));if(a&&/^https:\/\/github\.com\//.test(a.browser_download_url))FILE[i]=a.browser_download_url});guide();
  const w=find(/\.exe$/);put('win',w);if(w)$('#size').textContent=(w.size/1048576).toFixed(1)+' MB';put('mac',find(/\.dmg$/));put('linux',find(/linux-x64-portable\.tar\.gz$/)||find(/\.AppImage$/)||find(/\.deb$/))}catch{}})();
 
 root.dataset.mode=store.get('spytify_mode')||(root.dataset.theme==='light'?'light':'dark');
