@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:math' as math;
 
+import 'package:spytify_ferrum/l10n/tr.dart';
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/services.dart';
 import 'package:spytify_ferrum/platform/win32_bridge.dart';
@@ -20,7 +21,6 @@ import 'package:spytify_ferrum/theme/spytify_theme.dart';
 import 'package:spytify_ferrum/widgets/livekit_room_host.dart';
 import 'package:spytify_ferrum/widgets/animated_popover.dart';
 import 'package:spytify_ferrum/widgets/auth_modal.dart';
-import 'package:spytify_ferrum/widgets/hover_impact.dart';
 import 'package:spytify_ferrum/widgets/shell_metrics.dart';
 import 'package:spytify_ferrum/widgets/spy_controls.dart';
 import 'package:spytify_ferrum/widgets/spy_glass.dart';
@@ -28,7 +28,18 @@ import 'package:spytify_ferrum/widgets/spy_grain.dart';
 import 'package:spytify_ferrum/widgets/spy_grain_reveal.dart';
 import 'package:spytify_ferrum/widgets/spy_icon.dart';
 import 'package:spytify_ferrum/widgets/spy_material.dart';
+import 'package:spytify_ferrum/widgets/spyjam/create_channel_dialog.dart';
+import 'package:spytify_ferrum/widgets/spyjam/create_server_dialog.dart';
+import 'package:spytify_ferrum/widgets/spyjam/server_icon.dart';
+import 'package:spytify_ferrum/widgets/spyjam/server_settings_dialog.dart';
+import 'package:spytify_ferrum/widgets/spyjam/screen_share_dialog.dart';
+import 'package:spytify_ferrum/widgets/spyjam/voice_video_dialog.dart';
+import 'package:spytify_ferrum/widgets/spyjam/option_card.dart';
+import 'package:spytify_ferrum/widgets/spyjam/profile_card.dart';
+import 'package:spytify_ferrum/widgets/spy_dialog.dart';
 import 'package:spytify_ferrum/widgets/spyjam_dialogs.dart';
+import 'package:spytify_ferrum/widgets/spyjam/member_profile_dialog.dart';
+import 'package:spytify_ferrum/widgets/spyjam/profile_editor_dialog.dart';
 import 'package:spytify_ferrum/widgets/track_table.dart';
 import 'package:webview_windows/webview_windows.dart';
 
@@ -219,13 +230,16 @@ class _SpyJamScreenState extends State<SpyJamScreen> {
               SpyGrainLogo(controller: c, width: 220),
               const SizedBox(height: 12),
               Text(
-                'Đăng nhập để sử dụng Spy Jam',
+                tr('Đăng nhập để sử dụng Spy Jam', 'Sign in to use Spy Jam'),
                 textAlign: TextAlign.center,
                 style: spyDisplayStyle(p, size: 32),
               ),
               const SizedBox(height: 8),
               Text(
-                'Nghe nhạc cùng bạn bè, trò chuyện và vào phòng thoại bằng tài khoản Spytify của bạn.',
+                tr(
+                  'Nghe nhạc cùng bạn bè, trò chuyện và vào phòng thoại bằng tài khoản Spytify của bạn.',
+                  'Listen with friends, chat and join voice rooms with your Spytify account.',
+                ),
                 textAlign: TextAlign.center,
                 style: TextStyle(
                   fontSize: 16,
@@ -236,7 +250,7 @@ class _SpyJamScreenState extends State<SpyJamScreen> {
               const SizedBox(height: 20),
               SpyPillButton(
                 palette: p,
-                label: 'Đăng nhập / Đăng ký',
+                label: tr('Đăng nhập / Đăng ký', 'Sign in / Sign up'),
                 icon: Icons.login_rounded,
                 primary: true,
                 onTap: () async {
@@ -254,6 +268,16 @@ class _SpyJamScreenState extends State<SpyJamScreen> {
         ),
       ),
     );
+  }
+
+  Future<void> _openServer(String id) async {
+    final c = widget.controller;
+    // Vừa được duyệt vào thì máy chủ chưa có trong danh sách đã tải.
+    if (!c.spyServers.any((server) => server.id == id)) await c.loadSpyJam();
+    if (!mounted || !c.spyServers.any((server) => server.id == id)) return;
+    setState(() => _showFriends = false);
+    c.setListeningRoomOpen(false);
+    c.selectServer(id);
   }
 
   @override
@@ -288,11 +312,7 @@ class _SpyJamScreenState extends State<SpyJamScreen> {
       palette: p,
       showFriends: showFriends,
       onShowFriends: () => setState(() => _showFriends = true),
-      onSelectServer: (id) {
-        setState(() => _showFriends = false);
-        c.setListeningRoomOpen(false);
-        c.selectServer(id);
-      },
+      onSelectServer: _openServer,
     );
 
     return ListenableBuilder(
@@ -348,7 +368,6 @@ class _SpyJamScreenState extends State<SpyJamScreen> {
                       onOpenSettings: () => showSpyJamServerSettingsDialog(
                         context,
                         c,
-                        p,
                         serverId: server.id,
                       ),
                     ),
@@ -359,6 +378,7 @@ class _SpyJamScreenState extends State<SpyJamScreen> {
                   controller: c,
                   palette: p,
                   messages: _directMessages,
+                  onOpenServer: _openServer,
                 ),
               )
             else ...[
@@ -417,6 +437,7 @@ class _SpyJamScreenState extends State<SpyJamScreen> {
               controller: c,
               palette: p,
               messages: _directMessages,
+              onOpenServer: _openServer,
               compact: true,
             ),
           )

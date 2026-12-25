@@ -45,8 +45,6 @@ class _FakePlayer extends ChangeNotifier implements RemotePlayer {
   @override
   RemoteTrack describe(Object track) => track as RemoteTrack;
   @override
-  Future<void> refresh() async {}
-  @override
   Future<void> setPlaying(bool playing) async =>
       _set(playback.copyWith(playing: playing), playing ? 'play' : 'pause');
   @override

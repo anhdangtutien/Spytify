@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="vi">
+<html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
@@ -15,9 +15,10 @@
  location.replace(to+q+h)
 }catch(e){}})();
 </script>
-<title>Spytify: nghe nhạc, gọi thoại, xem chung</title>
-<link rel="icon" href="assets/favicon.ico">
-<meta name="description" content="Phát nhạc trên máy, YouTube, SoundCloud và Audius không quảng cáo. Vào Spy Jam để gọi thoại, chia sẻ màn hình và xem YouTube cùng bạn bè.">
+<title>Spytify: play music, talk, watch together</title>
+<link rel="icon" href="assets/favicon.ico?v=2">
+<link rel="apple-touch-icon" href="assets/apple-touch-icon.png?v=2">
+<meta name="description" content="A free music player for your files, YouTube, SoundCloud and Audius, with no ads. Open Spy Jam to talk, share your screen and watch YouTube with friends.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Phudu:wght@600;700;800&family=Be+Vietnam+Pro:wght@400;500;600;700&display=swap">
@@ -169,6 +170,7 @@ ol.steps li::before{content:counter(s);font:800 34px/1 var(--head);color:var(--a
 .note{border-radius:36px;padding:32px 30px;display:grid;gap:18px;justify-items:start}
 .note ul{margin:0;padding:0;list-style:none;display:grid;gap:14px}
 .note .btn{width:100%}
+.note code{overflow-wrap:anywhere}
 .note .btn:not([href]){background:var(--well);color:var(--dim)}
 .vs{margin:0;border-top:1px solid var(--line)}
 .vs div{display:grid;grid-template-columns:minmax(0,4fr) minmax(0,6fr);gap:6px 40px;padding:24px 0;border-bottom:1px solid var(--line);align-items:baseline}
@@ -226,25 +228,25 @@ footer span{margin-right:auto}
  <div class="bar glass">
   <a class="brand" href="#dau-trang"><canvas id="mark" width="44" height="47" style="width:40px;height:43px" aria-hidden="true"></canvas>Spytify</a>
   <nav id="nav" aria-label="Menu">
-   <a href="#tinh-nang" data-en="Features">Tính năng</a>
+   <a href="#tinh-nang" data-vi="Tính năng">Features</a>
    <a href="#spy-jam">Spy Jam</a>
-   <a href="#dien-thoai" data-en="On your phone">Trên điện thoại</a>
-   <a href="#hoi-dap" data-en="FAQ">Hỏi đáp</a>
-   <a href="#bao-mat" data-en="Privacy">Bảo mật</a>
-   <a href="#lien-he" data-en="Contact">Liên hệ</a>
+   <a href="#dien-thoai" data-vi="Trên điện thoại">On your phone</a>
+   <a href="#hoi-dap" data-vi="Hỏi đáp">FAQ</a>
+   <a href="#bao-mat" data-vi="Bảo mật">Privacy</a>
+   <a href="#lien-he" data-vi="Liên hệ">Contact</a>
   </nav>
-  <div class="lang" role="group" aria-label="Ngôn ngữ / Language"><button data-lang="vi">VI</button><button data-lang="en">EN</button></div>
-  <button class="round" id="lookBtn" aria-expanded="false" aria-controls="look" aria-label="Giao diện" data-enl="Appearance"><svg data-i="look" width="24"></svg></button>
-  <a class="btn inv" style="min-height:48px;padding-inline:20px;font-size:15px" href="#tai" data-en="Download">Tải Spytify</a>
+  <div class="lang" role="group" aria-label="Language / Ngôn ngữ"><button data-lang="en">EN</button><button data-lang="vi">VI</button></div>
+  <button class="round" id="lookBtn" aria-expanded="false" aria-controls="look" aria-label="Appearance" data-vil="Giao diện"><svg data-i="look" width="24"></svg></button>
+  <a class="btn inv" style="min-height:48px;padding-inline:20px;font-size:15px" href="#tai" data-vi="Tải Spytify">Download</a>
  </div>
  <div class="look glass" id="look" hidden>
   <nav aria-label="Menu"></nav>
-  <b data-en="Appearance">Giao diện</b>
-  <div class="seg"><button data-mode-btn="dark" data-en="Black">Đen</button><button data-mode-btn="light" data-en="White">Trắng</button></div>
-  <div class="sw" id="sw" role="group" aria-label="Màu nhấn" data-enl="Accent colour"></div>
-  <label class="row"><span data-en="Pick a colour">Tự chọn màu</span><input type="color" id="pick" value="#ff4163"></label>
-  <label class="row"><span data-en="Moving pixels">Hạt chuyển động</span><input type="checkbox" id="motion" checked></label>
-  <div class="row lang"><span data-en="Language">Ngôn ngữ</span><span><button data-lang="vi">VI</button><button data-lang="en">EN</button></span></div>
+  <b data-vi="Giao diện">Appearance</b>
+  <div class="seg"><button data-mode-btn="dark" data-vi="Đen">Black</button><button data-mode-btn="light" data-vi="Trắng">White</button></div>
+  <div class="sw" id="sw" role="group" aria-label="Accent colour" data-vil="Màu nhấn"></div>
+  <label class="row"><span data-vi="Tự chọn màu">Pick a colour</span><input type="color" id="pick" value="#ff4163"></label>
+  <label class="row"><span data-vi="Hạt chuyển động">Moving pixels</span><input type="checkbox" id="motion" checked></label>
+  <div class="row lang"><span data-vi="Ngôn ngữ">Language</span><span><button data-lang="en">EN</button><button data-lang="vi">VI</button></span></div>
  </div>
 </header>
 
@@ -252,56 +254,56 @@ footer span{margin-right:auto}
 <div class="wrap" id="dau-trang">
  <div class="hero">
   <div class="txt">
-   <h1 data-en="Play music,<br>talk, watch<br>together">Nghe nhạc,<br>gọi thoại,<br>xem chung</h1>
-   <p data-en="Files on your computer, YouTube, SoundCloud and Audius in one app with no ads. Open Spy Jam when you want friends listening too.">Nhạc trên máy, YouTube, SoundCloud và Audius nằm chung một app, không quảng cáo. Muốn có bạn nghe cùng thì mở Spy Jam.</p>
+   <h1 data-vi="Nghe nhạc,<br>gọi thoại,<br>xem chung">Play music,<br>talk, watch<br>together</h1>
+   <p data-vi="Nhạc trên máy, YouTube, SoundCloud và Audius nằm chung một app, không quảng cáo. Muốn có bạn nghe cùng thì mở Spy Jam.">Files on your computer, YouTube, SoundCloud and Audius in one app with no ads. Open Spy Jam when you want friends listening too.</p>
    <div class="get" id="tai">
-    <a class="btn" data-os="win" href="https://github.com/anhdangtutien/Spytify/releases"><span class="pre" data-en="Download for">Tải cho</span> Windows <small id="size"></small></a>
-    <a class="btn" data-os="mac" href="https://github.com/anhdangtutien/Spytify/releases"><span class="pre" data-en="Download for">Tải cho</span> macOS</a>
-    <a class="btn" data-os="linux" href="https://github.com/anhdangtutien/Spytify/releases"><span class="pre" data-en="Download for">Tải cho</span> Linux</a>
-    <a class="btn" data-os="phone" href="#cai-dien-thoai"><span class="pre" data-en="Install on">Cài trên</span> iPhone, Android</a>
+    <a class="btn" data-os="win" href="https://github.com/anhdangtutien/Spytify/releases"><span class="pre" data-vi="Tải cho">Download for</span> Windows <small id="size"></small></a>
+    <a class="btn" data-os="mac" href="https://github.com/anhdangtutien/Spytify/releases"><span class="pre" data-vi="Tải cho">Download for</span> macOS</a>
+    <a class="btn" data-os="linux" href="https://github.com/anhdangtutien/Spytify/releases"><span class="pre" data-vi="Tải cho">Download for</span> Linux</a>
+    <a class="btn" data-os="phone" href="#cai-dien-thoai"><span class="pre" data-vi="Cài trên">Install on</span> iPhone, Android</a>
    </div>
-   <div class="facts"><strong id="verb" hidden><span data-en="Version">Bản</span> <span id="ver"></span>.</strong> <span data-en="Free, for Windows 10, macOS 10.15">Miễn phí, cho Windows 10, macOS 10.15</span><span data-for="linux">, Ubuntu 22.04, Mint 21</span> <span data-en="and later.">trở lên.</span> <span id="soon" hidden data-en="Version 0.0.1 beta, with the new look below, is coming soon.">Bản 0.0.1 beta với giao diện mới bên dưới sắp phát hành.</span>
-    <details class="lin" data-for="linux"><summary data-en="How to install on Linux">Cách cài trên Linux</summary><span data-en="Portable: extract the .tar.gz and run <code>Spytify.sh</code>, nothing to install. AppImage needs <code>sudo apt install libfuse2</code>, or run it with <code>--appimage-extract-and-run</code>. The .deb needs <code>sudo apt install libwebkit2gtk-4.1-0</code>.">Bản portable: giải nén file .tar.gz rồi chạy <code>Spytify.sh</code>, không cần cài. Bản AppImage cần <code>sudo apt install libfuse2</code>, hoặc chạy kèm <code>--appimage-extract-and-run</code>. Bản .deb cần <code>sudo apt install libwebkit2gtk-4.1-0</code>.</span></details>
+   <div class="facts"><strong id="verb" hidden><span data-vi="Bản">Version</span> <span id="ver"></span>.</strong> <span data-vi="Miễn phí, cho Windows 10, macOS 10.15">Free, for Windows 10, macOS 10.15</span><span data-for="linux">, Ubuntu 22.04, Mint 21</span> <span data-vi="trở lên.">and later.</span> <span id="soon" hidden data-vi="Bản 0.0.1 beta với giao diện mới bên dưới sắp phát hành.">Version 0.0.1 beta, with the new look below, is coming soon.</span>
+    <details class="lin" data-for="linux"><summary data-vi="Cách cài trên Linux">How to install on Linux</summary><span data-vi="Bản portable: giải nén file .tar.gz rồi chạy <code>Spytify.sh</code>, không cần cài. Bản AppImage cần <code>sudo apt install libfuse2</code>, hoặc chạy kèm <code>--appimage-extract-and-run</code>. Bản .deb cần <code>sudo apt install libwebkit2gtk-4.1-0</code>.">Portable: extract the .tar.gz and run <code>Spytify.sh</code>, nothing to install. AppImage needs <code>sudo apt install libfuse2</code>, or run it with <code>--appimage-extract-and-run</code>. The .deb needs <code>sudo apt install libwebkit2gtk-4.1-0</code>.</span></details>
    </div>
   </div>
-  <canvas id="logo" role="img" aria-label="Logo Spytify"></canvas>
+  <canvas id="logo" role="img" aria-label="Spytify logo"></canvas>
  </div>
  <div class="dock" id="dock">
   <div class="play glass">
-   <button class="round prev" data-act="prev" aria-label="Bài trước" data-enl="Previous"><svg data-i="prev" width="24"></svg></button>
-   <button class="round fill" data-act="play" aria-label="Phát" data-enl="Play"><svg data-i="play" width="24"></svg></button>
-   <button class="round" data-act="next" aria-label="Bài tiếp" data-enl="Next"><svg data-i="next" width="24"></svg></button>
+   <button class="round prev" data-act="prev" aria-label="Previous" data-vil="Bài trước"><svg data-i="prev" width="24"></svg></button>
+   <button class="round fill" data-act="play" aria-label="Play" data-vil="Phát"><svg data-i="play" width="24"></svg></button>
+   <button class="round" data-act="next" aria-label="Next" data-vil="Bài tiếp"><svg data-i="next" width="24"></svg></button>
    <div class="t"><b data-title></b><span id="hint"></span></div>
    <span class="time" id="cur">0:00</span>
-   <input type="range" id="seek" min="0" max="1000" value="0" aria-label="Tua" data-enl="Seek">
+   <input type="range" id="seek" min="0" max="1000" value="0" aria-label="Seek" data-vil="Tua">
    <span class="time" id="dur">0:00</span>
-   <label class="vol"><svg data-i="vol" width="24"></svg><input type="range" data-vol id="vol1" min="0" max="100" value="70" aria-label="Âm lượng" data-enl="Volume"></label>
+   <label class="vol"><svg data-i="vol" width="24"></svg><input type="range" data-vol id="vol1" min="0" max="100" value="70" aria-label="Volume" data-vil="Âm lượng"></label>
   </div>
  </div>
 </div>
 
 <section id="tinh-nang"><div class="wrap two">
  <div class="stack">
-  <h2 data-en="Four sources, one queue">Bốn nguồn, một hàng chờ</h2>
-  <p data-en="Line up a FLAC from your drive after a YouTube song, then something from SoundCloud or Audius. No switching tabs, no ad breaks between tracks.">Xếp file FLAC trong máy sau một bài YouTube, rồi tới SoundCloud hay Audius. Không phải đổi tab, không có quảng cáo chen giữa hai bài.</p>
-  <p data-en="It reads .mp3, .flac, .m4a and .mp4. You can save audio or MP4 video to your computer and tick which songs of an album to download.">App đọc được .mp3, .flac, .m4a và .mp4. Bạn có thể tải nhạc hoặc video MP4 về máy, và tick chọn từng bài khi tải cả album.</p>
-  <p class="dim" data-en="Pick a track to hear it. These four are demo beats made in your browser.">Bấm một bài để nghe. Bốn bài này là nhạc thử, tạo ngay trong trình duyệt của bạn.</p>
+  <h2 data-vi="Bốn nguồn, một hàng chờ">Four sources, one queue</h2>
+  <p data-vi="Xếp file FLAC trong máy sau một bài YouTube, rồi tới SoundCloud hay Audius. Không phải đổi tab, không có quảng cáo chen giữa hai bài.">Line up a FLAC from your drive after a YouTube song, then something from SoundCloud or Audius. No switching tabs, no ad breaks between tracks.</p>
+  <p data-vi="App đọc được .mp3, .flac, .m4a và .mp4. Bạn có thể tải nhạc hoặc video MP4 về máy, và tick chọn từng bài khi tải cả album.">It reads .mp3, .flac, .m4a and .mp4. You can save audio or MP4 video to your computer and tick which songs of an album to download.</p>
+  <p class="dim" data-vi="Bấm một bài để nghe. Bốn bài này là nhạc thử, tạo ngay trong trình duyệt của bạn.">Pick a track to hear it. These four are demo beats made in your browser.</p>
  </div>
  <ul class="queue glass" id="queue"></ul>
 </div></section>
 
 <section><div class="wrap">
- <div class="head"><h2 data-en="Tune the sound your way">Chỉnh âm theo tai bạn</h2>
- <p data-en="Spytify has a ten-band equalizer. Press play and drag the bands to hear the beat change.">Spytify có equalizer 10 dải. Bấm phát rồi kéo thử, bạn sẽ nghe bài nhạc đổi theo.</p></div>
+ <div class="head"><h2 data-vi="Chỉnh âm theo tai bạn">Tune the sound your way</h2>
+ <p data-vi="Spytify có equalizer 10 dải. Bấm phát rồi kéo thử, bạn sẽ nghe bài nhạc đổi theo.">Spytify has a ten-band equalizer. Press play and drag the bands to hear the beat change.</p></div>
  <div class="eq glass">
   <canvas id="spec" aria-hidden="true"></canvas>
   <div class="bands" id="bands"></div>
   <div class="eqb"><div class="seg" id="presets"></div><button class="btn fill" data-act="play"><svg data-i="play" width="24"></svg><span data-lab></span></button></div>
  </div>
  <div class="tri">
-  <div><h3>Smart DJ</h3><p data-en="Home builds a Daily Mix, a Weekly Mix and mixes from the artists you play most.">Trang chủ dựng sẵn Daily Mix, Weekly Mix và mix theo nghệ sĩ bạn hay nghe.</p></div>
-  <div><h3 data-en="12-second crossfade">Crossfade 12 giây</h3><p data-en="One song melts into the next, even when you repeat a single track.">Bài này tan dần vào bài sau, kể cả khi bạn lặp lại một bài.</p></div>
-  <div><h3 data-en="Floating video">Video khung nổi</h3><p data-en="Keep an MV or MP4 in a small window while you do something else.">Giữ MV hoặc file MP4 trong cửa sổ nhỏ khi bạn làm việc khác.</p></div>
+  <div><h3>Smart DJ</h3><p data-vi="Trang chủ dựng sẵn Daily Mix, Weekly Mix và mix theo nghệ sĩ bạn hay nghe.">Home builds a Daily Mix, a Weekly Mix and mixes from the artists you play most.</p></div>
+  <div><h3 data-vi="Crossfade 12 giây">12-second crossfade</h3><p data-vi="Bài này tan dần vào bài sau, kể cả khi bạn lặp lại một bài.">One song melts into the next, even when you repeat a single track.</p></div>
+  <div><h3 data-vi="Video khung nổi">Floating video</h3><p data-vi="Giữ MV hoặc file MP4 trong cửa sổ nhỏ khi bạn làm việc khác.">Keep an MV or MP4 in a small window while you do something else.</p></div>
  </div>
 </div></section>
 
@@ -310,95 +312,96 @@ footer span{margin-right:auto}
  <ul class="lyr" id="lyr"></ul>
  <div class="kar">
   <button class="btn fill" id="vox" aria-pressed="false"><svg data-i="mic" width="24"></svg><span></span></button>
-  <p data-en="Karaoke follows the lyrics and lowers the singer so you can take over. Try it: in the demo, the lead melody plays the singer.">Karaoke chạy lời theo bài và hạ giọng ca sĩ để bạn hát thay. Thử đi: trong bài nhạc thử, tiếng giai điệu đóng vai ca sĩ.</p>
+  <p data-vi="Karaoke chạy lời theo bài và hạ giọng ca sĩ để bạn hát thay. Thử đi: trong bài nhạc thử, tiếng giai điệu đóng vai ca sĩ.">Karaoke follows the lyrics and lowers the singer so you can take over. Try it: in the demo, the lead melody plays the singer.</p>
  </div>
 </div></section>
 
 <section id="spy-jam"><div class="wrap">
- <div class="head"><h2 data-en="In Spy Jam, everyone sees the same second">Trong Spy Jam, cả nhóm xem cùng một giây</h2>
- <p data-en="Open a YouTube video in a voice room or a one-to-one call. When one person seeks or pauses, it happens for everyone. Drag the bar to see.">Mở video YouTube trong phòng thoại hoặc cuộc gọi 1-1. Một người tua hay dừng thì máy ai cũng theo. Kéo thanh bên dưới để xem.</p></div>
+ <div class="head"><h2 data-vi="Trong Spy Jam, cả nhóm xem cùng một giây">In Spy Jam, everyone sees the same second</h2>
+ <p data-vi="Mở video YouTube trong phòng thoại hoặc cuộc gọi 1-1. Một người tua hay dừng thì máy ai cũng theo. Kéo thanh bên dưới để xem.">Open a YouTube video in a voice room or a one-to-one call. When one person seeks or pauses, it happens for everyone. Drag the bar to see.</p></div>
  <div class="party" id="party"></div>
- <div class="scrub glass"><button class="round fill" id="wpBtn" aria-label="Dừng video" data-enl="Pause video"><svg data-i="pause" width="24"></svg></button><input type="range" id="wp" min="0" max="1000" value="380" aria-label="Tua video của cả phòng" data-enl="Seek for the whole room"></div>
+ <div class="scrub glass"><button class="round fill" id="wpBtn" aria-label="Pause video" data-vil="Dừng video"><svg data-i="pause" width="24"></svg></button><input type="range" id="wp" min="0" max="1000" value="380" aria-label="Seek for the whole room" data-vil="Tua video của cả phòng"></div>
  <div class="tri">
-  <div><h3 data-en="Screen sharing at 1080p, 60 fps">Chia sẻ màn hình 1080p 60fps</h3><p data-en="Free, with your computer’s sound included.">Miễn phí, kèm luôn âm thanh của máy.</p></div>
-  <div><h3 data-en="A bot that takes requests">Bot mở nhạc theo lệnh</h3><p data-en="Type <code>/play</code> and a song name, and the whole room hears it.">Gõ <code>/play</code> kèm tên bài, cả phòng cùng nghe.</p></div>
-  <div><h3 data-en="Chat that keeps up">Nhắn tin đủ dùng</h3><p data-en="Pin messages, check edit history, and paste screenshots with Ctrl+V, in servers and private chats.">Ghim tin, xem lịch sử sửa tin, dán ảnh chụp bằng Ctrl+V, trong máy chủ lẫn tin nhắn riêng.</p></div>
+  <div><h3 data-vi="Chia sẻ màn hình 1080p 60fps">Screen sharing at 1080p, 60 fps</h3><p data-vi="Miễn phí, kèm luôn âm thanh của máy.">Free, with your computer’s sound included.</p></div>
+  <div><h3 data-vi="Bot mở nhạc theo lệnh">A bot that takes requests</h3><p data-vi="Gõ <code>/play</code> kèm tên bài, cả phòng cùng nghe.">Type <code>/play</code> and a song name, and the whole room hears it.</p></div>
+  <div><h3 data-vi="Nhắn tin đủ dùng">Chat that keeps up</h3><p data-vi="Ghim tin, xem lịch sử sửa tin, dán ảnh chụp bằng Ctrl+V, trong máy chủ lẫn tin nhắn riêng.">Pin messages, check edit history, and paste screenshots with Ctrl+V, in servers and private chats.</p></div>
  </div>
 </div></section>
 
 <section><div class="wrap">
- <div class="top"><h2 data-en="Inside Spytify">Bên trong Spytify</h2>
- <div class="seg glass" id="tabs"><button data-tab="home" aria-pressed="true" data-en="Player">Trình phát</button><button data-tab="jam" aria-pressed="false">Spy Jam</button><button data-tab="kar" aria-pressed="false">Karaoke</button></div></div>
+ <div class="top"><h2 data-vi="Bên trong Spytify">Inside Spytify</h2>
+ <div class="seg glass" id="tabs"><button data-tab="home" aria-pressed="true" data-vi="Trình phát">Player</button><button data-tab="jam" aria-pressed="false">Spy Jam</button><button data-tab="kar" aria-pressed="false">Karaoke</button></div></div>
  <div class="shot glass">
-  <div data-pane="home"><img class="d" width="1440" height="900" src="assets/landing-home-d.webp" alt="Trang chủ của Spytify, nền đen"><img class="l" width="1440" height="900" src="assets/landing-home-l.webp" alt="Trang chủ của Spytify, nền sáng"></div>
-  <div data-pane="jam" hidden><img class="d" width="1440" height="900" src="assets/landing-jam-d.webp" alt="Máy chủ Cộng đồng Spytify trong Spy Jam, nền đen"><img class="l" width="1440" height="900" src="assets/landing-jam-l.webp" alt="Máy chủ Cộng đồng Spytify trong Spy Jam, nền sáng"></div>
-  <div data-pane="kar" hidden><img class="d" width="1440" height="900" src="assets/landing-kar-d.webp" alt="Màn hình karaoke của Spytify, nền đen"><img class="l" width="1440" height="900" src="assets/landing-kar-l.webp" alt="Màn hình karaoke của Spytify, nền sáng"></div>
-  <p data-en="The 0.0.1 beta interface, shown with sample data.">Giao diện bản 0.0.1 beta, ảnh dùng dữ liệu mẫu.</p>
+  <div data-pane="home"><img class="d" width="1440" height="900" src="assets/landing-home-d.webp" alt="Spytify home screen, black theme"><img class="l" width="1440" height="900" src="assets/landing-home-l.webp" alt="Spytify home screen, light theme"></div>
+  <div data-pane="jam" hidden><img class="d" width="1440" height="900" src="assets/landing-jam-d.webp" alt="Spytify community server in Spy Jam, black theme"><img class="l" width="1440" height="900" src="assets/landing-jam-l.webp" alt="Spytify community server in Spy Jam, light theme"></div>
+  <div data-pane="kar" hidden><img class="d" width="1440" height="900" src="assets/landing-kar-d.webp" alt="Spytify karaoke screen, black theme"><img class="l" width="1440" height="900" src="assets/landing-kar-l.webp" alt="Spytify karaoke screen, light theme"></div>
+  <p data-vi="Giao diện bản 0.0.1 beta, ảnh dùng dữ liệu mẫu.">The 0.0.1 beta interface, shown with sample data.</p>
  </div>
 </div></section>
 
 <section id="dien-thoai"><div class="wrap two">
  <div class="phone glass">
   <canvas id="cover" aria-hidden="true"></canvas>
-  <div><b data-title></b><br><span class="dim" data-en="Playing on your computer">Đang phát trên máy tính</span></div>
-  <div class="c"><button class="round" data-act="prev" aria-label="Bài trước" data-enl="Previous"><svg data-i="prev" width="24"></svg></button><button class="round fill" data-act="play" aria-label="Phát" data-enl="Play"><svg data-i="play" width="24"></svg></button><button class="round" data-act="next" aria-label="Bài tiếp" data-enl="Next"><svg data-i="next" width="24"></svg></button></div>
-  <label class="vol"><svg data-i="vol" width="24"></svg><input type="range" data-vol id="vol2" min="0" max="100" value="70" aria-label="Âm lượng" data-enl="Volume"></label>
+  <div><b data-title></b><br><span class="dim" data-vi="Đang phát trên máy tính">Playing on your computer</span></div>
+  <div class="c"><button class="round" data-act="prev" aria-label="Previous" data-vil="Bài trước"><svg data-i="prev" width="24"></svg></button><button class="round fill" data-act="play" aria-label="Play" data-vil="Phát"><svg data-i="play" width="24"></svg></button><button class="round" data-act="next" aria-label="Next" data-vil="Bài tiếp"><svg data-i="next" width="24"></svg></button></div>
+  <label class="vol"><svg data-i="vol" width="24"></svg><input type="range" data-vol id="vol2" min="0" max="100" value="70" aria-label="Volume" data-vil="Âm lượng"></label>
  </div>
  <div class="stack">
-  <h2 data-en="Your phone is the remote">Điện thoại là điều khiển từ xa</h2>
-  <p data-en="Play music on your phone with the screen off, or use the phone to run your computer: skip songs, browse the queue and set the volume while both are on the same Wi-Fi.">Nghe nhạc ngay trên điện thoại, tắt màn hình vẫn phát. Hoặc dùng nó điều khiển máy tính: chuyển bài, xem hàng chờ, chỉnh âm lượng khi hai máy chung Wi-Fi.</p>
-  <a class="btn inv" href="#cai-dien-thoai" data-en="How to install it">Xem cách cài</a>
+  <h2 data-vi="Điện thoại là điều khiển từ xa">Your phone is the remote</h2>
+  <p data-vi="Nghe nhạc ngay trên điện thoại, tắt màn hình vẫn phát. Hoặc dùng nó điều khiển máy tính: chuyển bài, xem hàng chờ, chỉnh âm lượng khi hai máy chung Wi-Fi.">Play music on your phone with the screen off, or use the phone to run your computer: skip songs, browse the queue and set the volume while both are on the same Wi-Fi.</p>
+  <a class="btn inv" href="#cai-dien-thoai" data-vi="Xem cách cài">How to install it</a>
  </div>
 </div></section>
 
 <section id="cai-dien-thoai"><div class="wrap">
- <div class="top" style="margin-bottom:clamp(30px,4vw,54px)"><h2 data-en="Install it on your phone">Cài trên điện thoại</h2>
+ <div class="top" style="margin-bottom:clamp(30px,4vw,54px)"><h2 data-vi="Cài trên điện thoại">Install it on your phone</h2>
  <div class="seg glass" id="ph"><button data-p="0">iPhone, iPad</button><button data-p="1">Android</button></div></div>
  <div class="guide">
   <ol class="steps" id="steps"></ol>
-  <aside class="note glass"><h3 data-en="Before you start">Cần biết trước</h3><ul id="pnote"></ul>
+  <aside class="note glass"><h3 data-vi="Cần biết trước">Before you start</h3><ul id="pnote"></ul>
    <a class="btn fill" id="file"></a>
-   <p id="web" data-en="Until the file is ready, use <a href=&quot;app/&quot;>Spy Jam Web</a> in your phone’s browser.">Trong lúc chờ, bạn dùng <a href="app/">Spy Jam Web</a> trên trình duyệt điện thoại.</p></aside>
+   <p id="src" hidden data-vi="Nút không mở được SideStore? Trong SideStore, vào Sources, bấm + và dán <code>https://www.spytify.stream/sidestore.json</code>">Button not opening SideStore? In SideStore, go to Sources, tap + and paste <code>https://www.spytify.stream/sidestore.json</code></p>
+   <p id="web" data-vi="Trong lúc chờ, bạn dùng <a href=&quot;app/&quot;>Spy Jam Web</a> trên trình duyệt điện thoại.">Until the file is ready, use <a href="app/">Spy Jam Web</a> in your phone’s browser.</p></aside>
  </div>
 </div></section>
 
 <section><div class="wrap">
- <div class="head"><h2 data-en="What you can stop doing">Những việc bạn khỏi phải làm nữa</h2></div>
+ <div class="head"><h2 data-vi="Những việc bạn khỏi phải làm nữa">What you can stop doing</h2></div>
  <dl class="vs">
-  <div><dt data-en="A music app, a call app and a YouTube tab, all open">Mở cùng lúc app nhạc, app gọi thoại và tab YouTube</dt><dd data-en="One window does it all">Một cửa sổ là đủ</dd></div>
-  <div><dt data-en="Paying to share a sharp screen">Trả phí để chia sẻ màn hình cho nét</dt><dd data-en="1080p at 60 fps, free">1080p 60fps, miễn phí</dd></div>
-  <div><dt data-en="Sitting through ads between songs">Chờ quảng cáo giữa hai bài</dt><dd data-en="No ads at all">Không có quảng cáo</dd></div>
-  <div><dt data-en="Walking back to the desk to skip a song">Quay lại bàn chỉ để chuyển bài</dt><dd data-en="Skip it from your phone">Bấm trên điện thoại</dd></div>
+  <div><dt data-vi="Mở cùng lúc app nhạc, app gọi thoại và tab YouTube">A music app, a call app and a YouTube tab, all open</dt><dd data-vi="Một cửa sổ là đủ">One window does it all</dd></div>
+  <div><dt data-vi="Trả phí để chia sẻ màn hình cho nét">Paying to share a sharp screen</dt><dd data-vi="1080p 60fps, miễn phí">1080p at 60 fps, free</dd></div>
+  <div><dt data-vi="Chờ quảng cáo giữa hai bài">Sitting through ads between songs</dt><dd data-vi="Không có quảng cáo">No ads at all</dd></div>
+  <div><dt data-vi="Quay lại bàn chỉ để chuyển bài">Walking back to the desk to skip a song</dt><dd data-vi="Bấm trên điện thoại">Skip it from your phone</dd></div>
  </dl>
 </div></section>
 
 <section id="hoi-dap"><div class="wrap two" style="align-items:start">
- <h2 data-en="Common questions">Hỏi đáp</h2>
+ <h2 data-vi="Hỏi đáp">Common questions</h2>
  <div class="faq">
-  <details open><summary><span data-en="Windows says “Windows protected your PC”. Is that normal?">Windows báo “Windows protected your PC”, có sao không?</span><svg data-i="plus" width="24"></svg></summary><p data-en="Spytify is made by one person and has no paid Microsoft signing certificate yet, so Windows warns you. Choose <b>More info</b>, then <b>Run anyway</b>.">Spytify do một cá nhân làm và chưa mua chứng chỉ ký số của Microsoft nên Windows cảnh báo. Bấm <b>More info</b>, rồi chọn <b>Run anyway</b> để cài.</p></details>
-  <details><summary><span data-en="Do screen sharing and watch parties cost anything?">Chia sẻ màn hình và xem chung có mất phí không?</span><svg data-i="plus" width="24"></svg></summary><p data-en="No. Playing music, voice calls, 1080p 60 fps sharing and watching YouTube together are all free.">Không. Nghe nhạc, gọi thoại, chia sẻ màn hình 1080p 60fps và xem YouTube chung đều miễn phí.</p></details>
-  <details><summary><span data-en="Do I need an account?">Có cần tạo tài khoản không?</span><svg data-i="plus" width="24"></svg></summary><p data-en="Only to join Spy Jam, or to sync your profile and albums to another computer.">Chỉ cần khi bạn muốn vào Spy Jam, hoặc đồng bộ hồ sơ và album sang máy khác.</p></details>
+  <details open><summary><span data-vi="Windows báo “Windows protected your PC”, có sao không?">Windows says “Windows protected your PC”. Is that normal?</span><svg data-i="plus" width="24"></svg></summary><p data-vi="Spytify do một cá nhân làm và chưa mua chứng chỉ ký số của Microsoft nên Windows cảnh báo. Bấm <b>More info</b>, rồi chọn <b>Run anyway</b> để cài.">Spytify is made by one person and has no paid Microsoft signing certificate yet, so Windows warns you. Choose <b>More info</b>, then <b>Run anyway</b>.</p></details>
+  <details><summary><span data-vi="Chia sẻ màn hình và xem chung có mất phí không?">Do screen sharing and watch parties cost anything?</span><svg data-i="plus" width="24"></svg></summary><p data-vi="Không. Nghe nhạc, gọi thoại, chia sẻ màn hình 1080p 60fps và xem YouTube chung đều miễn phí.">No. Playing music, voice calls, 1080p 60 fps sharing and watching YouTube together are all free.</p></details>
+  <details><summary><span data-vi="Có cần tạo tài khoản không?">Do I need an account?</span><svg data-i="plus" width="24"></svg></summary><p data-vi="Chỉ cần khi bạn muốn vào Spy Jam, hoặc đồng bộ hồ sơ và album sang máy khác.">Only to join Spy Jam, or to sync your profile and albums to another computer.</p></details>
  </div>
 </div></section>
 
 <section id="bao-mat"><div class="wrap">
- <div class="head"><h2 data-en="Your library stays with you">Kho nhạc là của riêng bạn</h2></div>
+ <div class="head"><h2 data-vi="Kho nhạc là của riêng bạn">Your library stays with you</h2></div>
  <div class="tri" style="margin-top:0">
-  <div><h3 data-en="Kept on your computer">Nằm trên máy bạn</h3><p data-en="Your library and albums are stored in a file on your computer. Personal data is not sold, and there are no ad trackers.">Kho nhạc và album lưu trong một file trên máy. Spytify không bán dữ liệu cá nhân, không theo dõi để quảng cáo.</p></div>
-  <div><h3 data-en="Locked sign-in">Đăng nhập được khoá kỹ</h3><p data-en="On Windows, your session and saved passwords are encrypted with DPAPI. Two-step sign-in is available, and app updates are checked against SHA-256 before they install.">Trên Windows, phiên đăng nhập và mật khẩu đã lưu được mã hoá bằng DPAPI. Có xác thực 2 bước, và bản cập nhật phải khớp mã SHA-256 mới được cài.</p></div>
-  <div><h3 data-en="Leave when you like">Muốn rời lúc nào cũng được</h3><p data-en="Leave any server, change your password, or ask for your account and cloud data to be deleted.">Rời máy chủ, đổi mật khẩu, hoặc yêu cầu xoá tài khoản cùng dữ liệu trên đám mây.</p></div>
+  <div><h3 data-vi="Nằm trên máy bạn">Kept on your computer</h3><p data-vi="Kho nhạc và album lưu trong một file trên máy. Khi đăng nhập, bài yêu thích, album và 30 bài nghe gần nhất được đồng bộ lên tài khoản. Spytify không bán dữ liệu cá nhân, không theo dõi để quảng cáo.">Your library and albums are stored in a file on your computer. If you sign in, favourites, albums and your last 30 plays sync to your account. Personal data is not sold, and there are no ad trackers.</p></div>
+  <div><h3 data-vi="Đăng nhập được khoá kỹ">Locked sign-in</h3><p data-vi="Trên Windows, phiên đăng nhập và mật khẩu đã lưu được mã hoá bằng DPAPI. Có xác thực 2 bước, và bản cập nhật phải khớp mã SHA-256 mới được cài.">On Windows, your session and saved passwords are encrypted with DPAPI. Two-step sign-in is available, and app updates are checked against SHA-256 before they install.</p></div>
+  <div><h3 data-vi="Muốn rời lúc nào cũng được">Leave when you like</h3><p data-vi="Rời máy chủ, đổi mật khẩu, hoặc yêu cầu xoá tài khoản cùng dữ liệu trên đám mây.">Leave any server, change your password, or ask for your account and cloud data to be deleted.</p></div>
  </div>
- <p style="margin-top:36px"><a href="terms.html" data-en="Read the full terms and privacy policy">Đọc đầy đủ điều khoản và chính sách bảo mật</a></p>
+ <p style="margin-top:36px"><a href="terms.html" data-vi="Đọc đầy đủ điều khoản và chính sách bảo mật">Read the full terms and privacy policy</a></p>
 </div></section>
 
 <section class="end" id="lien-he"><div class="wrap stack">
- <h2 data-en="Found a bug or have an idea?">Gặp lỗi hay có ý tưởng?</h2>
- <p data-en="Write to me, anhdangtutien. I build Spytify myself.">Nhắn cho mình, anhdangtutien. Mình tự làm Spytify.</p>
+ <h2 data-vi="Gặp lỗi hay có ý tưởng?">Found a bug or have an idea?</h2>
+ <p data-vi="Nhắn cho mình, anhdangtutien. Mình tự làm Spytify.">Write to me, anhdangtutien. I build Spytify myself.</p>
  <a class="mail" href="mailto:spytifycorp@gmail.com">spytifycorp@gmail.com</a>
- <div class="acts"><button class="btn" id="copy" data-en="Copy email">Sao chép email</button><a class="btn" href="https://github.com/anhdangtutien/Spytify/issues" data-en="Report a bug on GitHub">Báo lỗi trên GitHub</a><a class="btn fill" href="#tai" data-en="Download Spytify">Tải Spytify</a></div>
+ <div class="acts"><button class="btn" id="copy" data-vi="Sao chép email">Copy email</button><a class="btn" href="https://github.com/anhdangtutien/Spytify/issues" data-vi="Báo lỗi trên GitHub">Report a bug on GitHub</a><a class="btn fill" href="#tai" data-vi="Tải Spytify">Download Spytify</a></div>
 </div></section>
 </main>
-<footer><div class="wrap"><span data-en="Spytify, made by anhdangtutien">Spytify, làm bởi anhdangtutien</span><a href="terms.html" data-en="Privacy and terms">Điều khoản và bảo mật</a><a href="https://github.com/anhdangtutien/Spytify">GitHub</a></div></footer>
+<footer><div class="wrap"><span data-vi="Spytify, làm bởi anhdangtutien">Spytify, made by anhdangtutien</span><a href="terms.html" data-vi="Điều khoản và bảo mật">Privacy and terms</a><a href="https://github.com/anhdangtutien/Spytify">GitHub</a></div></footer>
 
 <script>
 {
@@ -414,9 +417,9 @@ function icon(el,n){let d='';for(let y=0;y<12;y++){const r=parseInt(ICON[n].subs
 $$('svg[data-i]').forEach(e=>icon(e,e.dataset.i));
 
 /* Ngôn ngữ */
-let lang='vi';const L=(v,e)=>lang==='en'?e:v;
+let lang='en';const L=(v,e)=>lang==='en'?e:v;
 $('#look nav').innerHTML=$('#nav').innerHTML;
-$$('[data-en]').forEach(e=>e._vi=e.innerHTML);$$('[data-enl]').forEach(e=>e._vl=e.getAttribute('aria-label'));
+$$('[data-vi]').forEach(e=>e._en=e.innerHTML);$$('[data-vil]').forEach(e=>e._el=e.getAttribute('aria-label'));const TITLE=document.title;
 
 /* Bốn bài nhạc thử */
 const TR=[
@@ -552,7 +555,7 @@ let last=0;function loop(now){requestAnimationFrame(loop);if(document.hidden||no
 
 /* Nền, màu nhấn */
 const SW=['#ff4163','#38b6ff','#34d399','#fbbf24','#a78bfa','ink'];let accent='#ff4163';
-$('#sw').innerHTML=SW.map(c=>`<button data-c="${c}" style="--c:${c==='ink'?'var(--ink)':c}" aria-label="${c==='ink'?'Đen trắng':c}"></button>`).join('');
+$('#sw').innerHTML=SW.map(c=>`<button data-c="${c}" style="--c:${c==='ink'?'var(--ink)':c}" aria-label="${c==='ink'?'Black and white':c}"></button>`).join('');
 function look(){light=root.dataset.mode==='light';ink=light?'#000000':'#ffffff';acc=accent==='ink'?ink:accent;const n=parseInt(acc.slice(1),16),lum=(n>>16)*.299+(n>>8&255)*.587+(n&255)*.114;
  root.style.setProperty('--acc',acc);root.style.setProperty('--on',lum>105?'#000':'#fff');if(accent!=='ink')$('#pick').value=accent;
  $$('[data-mode-btn]').forEach(b=>b.setAttribute('aria-pressed',(b.dataset.modeBtn==='light')===light));$$('#sw button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.c===accent));mark();paint()}
@@ -568,15 +571,16 @@ document.addEventListener('pointerdown',e=>{if(!e.target.closest('header'))show(
 $$('#tabs button').forEach(b=>b.addEventListener('click',()=>{$$('#tabs button').forEach(o=>o.setAttribute('aria-pressed',o===b));$$('[data-pane]').forEach(p=>p.hidden=p.dataset.pane!==b.dataset.tab)}));
 const PH=[
  {ext:'IPA',s:[
-  ['Tải file <b>.ipa</b> của Spytify về máy tính.','Download the Spytify <b>.ipa</b> file to your computer.'],
-  ['Cài <a href="https://sideloadly.io/">Sideloadly</a>. Trên Windows, cài thêm iTunes và iCloud tải từ trang của Apple, đừng dùng bản trong Microsoft Store.','Install <a href="https://sideloadly.io/">Sideloadly</a>. On Windows, also install iTunes and iCloud from Apple’s website, not the Microsoft Store versions.'],
-  ['Cắm iPhone vào máy tính bằng cáp, bấm <b>Tin cậy</b> trên iPhone.','Connect your iPhone with a cable and tap <b>Trust</b> on the iPhone.'],
-  ['Kéo file .ipa vào Sideloadly, nhập Apple ID rồi bấm <b>Start</b>.','Drag the .ipa into Sideloadly, enter your Apple ID and press <b>Start</b>.'],
-  ['Trên iPhone, mở <b>Cài đặt, Cài đặt chung, VPN & Quản lý thiết bị</b>. Chọn Apple ID của bạn rồi bấm <b>Tin cậy</b>.','On the iPhone, open <b>Settings, General, VPN & Device Management</b>. Choose your Apple ID and tap <b>Trust</b>.'],
-  ['Mở <b>Cài đặt, Quyền riêng tư & Bảo mật, Chế độ nhà phát triển</b> và bật lên. iPhone khởi động lại là dùng được.','Open <b>Settings, Privacy & Security, Developer Mode</b> and turn it on. Once the iPhone restarts, you’re set.']],
-  n:[['Với Apple ID miễn phí, app chạy được 7 ngày. Hết hạn thì cắm cáp và làm lại bước 4.','With a free Apple ID the app runs for 7 days. After that, connect the cable and repeat step 4.'],
-  ['Apple ID miễn phí chỉ giữ được 3 app cài kiểu này trên một máy.','A free Apple ID allows 3 apps installed this way per device.'],
-  ['Sideloadly là phần mềm của bên khác và cần Apple ID để ký app. Bạn nên dùng một Apple ID phụ.','Sideloadly is made by someone else and needs an Apple ID to sign the app. A spare Apple ID is a good idea.']]},
+  ['Trên iPhone đã đặt mật mã và nối Wi-Fi, cài <a href="https://github.com/jkcoxson/LocalDevVPN">LocalDevVPN</a> từ App Store. Mở app, bấm <b>Connect</b> và cho phép thêm VPN.','On an iPhone with a passcode and Wi-Fi, get <a href="https://github.com/jkcoxson/LocalDevVPN">LocalDevVPN</a> from the App Store. Open it, tap <b>Connect</b> and allow the VPN.'],
+  ['Trên máy tính, cài <a href="https://github.com/nab138/iloader/releases">iloader</a>. Máy Windows cài thêm iTunes tải từ trang của Apple.','On a computer, install <a href="https://github.com/nab138/iloader/releases">iloader</a>. On Windows, also install iTunes from Apple’s website.'],
+  ['Cắm iPhone bằng cáp và bấm <b>Tin cậy</b>. Trong iloader, đăng nhập Apple ID, chọn iPhone rồi bấm <b>Install SideStore (Stable)</b>.','Connect the iPhone with a cable and tap <b>Trust</b>. In iloader, sign in with your Apple ID, pick the iPhone and choose <b>Install SideStore (Stable)</b>.'],
+  ['Trên iPhone, mở <b>Cài đặt, Cài đặt chung, VPN & Quản lý thiết bị</b>, chọn Apple ID của bạn và bấm <b>Tin cậy</b>. Sau đó bật <b>Quyền riêng tư & Bảo mật, Chế độ nhà phát triển</b>. iPhone sẽ khởi động lại.','On the iPhone, open <b>Settings, General, VPN & Device Management</b>, choose your Apple ID and tap <b>Trust</b>. Then turn on <b>Privacy & Security, Developer Mode</b>. The iPhone restarts.'],
+  ['Mở LocalDevVPN, bấm <b>Connect</b>. Mở SideStore, đăng nhập cùng Apple ID đó, vào <b>My Apps</b> và bấm vào số <b>7 DAYS</b>. Từ đây không cần cáp nữa.','Open LocalDevVPN and tap <b>Connect</b>. Open SideStore, sign in with the same Apple ID, go to <b>My Apps</b> and tap <b>7 DAYS</b>. You can put the cable away now.'],
+  ['Mở trang này trên iPhone, bấm <b>Thêm vào SideStore</b>, rồi cài Spytify trong SideStore.','Open this page on the iPhone, tap <b>Add to SideStore</b>, then install Spytify from SideStore.']],
+  n:[['App cài kiểu này hết hạn sau 7 ngày. SideStore tự gia hạn trước đó, nhưng iPhone có thể bỏ lỡ. Mỗi tuần nên mở SideStore một lần khi có Wi-Fi và LocalDevVPN đang bật.','Apps installed this way expire after 7 days. SideStore renews them before that, but the iPhone can miss it. Open SideStore once a week with Wi-Fi and LocalDevVPN on.'],
+  ['Có bản Spytify mới, SideStore sẽ hiện nút cập nhật trong My Apps.','When a new Spytify is out, SideStore shows an update button in My Apps.'],
+  ['Cần iOS 15 trở lên. Apple ID miễn phí giữ được 3 app kiểu này, tính cả SideStore.','You need iOS 15 or later. A free Apple ID allows 3 apps like this, SideStore included.'],
+  ['SideStore, iloader và LocalDevVPN là phần mềm của bên khác. Bạn nên dùng một Apple ID phụ.','SideStore, iloader and LocalDevVPN are made by other people. A spare Apple ID is a good idea.']]},
  {ext:'APK',s:[
   ['Mở trang này trên điện thoại và tải file <b>.apk</b>.','Open this page on your phone and download the <b>.apk</b> file.'],
   ['Mở file vừa tải. Android sẽ hỏi quyền, bấm <b>Cài đặt</b> rồi bật <b>Cho phép từ nguồn này</b>.','Open the file. When Android asks for permission, tap <b>Settings</b> and turn on <b>Allow from this source</b>.'],
@@ -588,15 +592,15 @@ const PH=[
 const FILE=['',''];
 const ua=navigator.userAgent,ipad=/iPad/.test(ua)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1),andr=/Android/.test(ua),ios=/iPhone|iPod/.test(ua)||ipad;let pw=andr?1:0;
 function guide(){const e=+(lang==='en'),P=PH[pw],f=$('#file');$('#steps').innerHTML=P.s.map(s=>`<li><span>${s[e]}</span></li>`).join('');$('#pnote').innerHTML=P.n.map(s=>`<li>${s[e]}</li>`).join('');
- if(FILE[pw]){f.href=FILE[pw];f.textContent=L('Tải file ','Download the ')+P.ext}else{f.removeAttribute('href');f.textContent=L(`File ${P.ext} sắp có`,`${P.ext} file coming soon`)}
- $('#web').hidden=!!FILE[pw];$$('#ph button').forEach((b,i)=>b.setAttribute('aria-pressed',i===pw))}
+ if(FILE[pw]){const st=!pw&&ios;f.href=st?'sidestore://source?url=https://www.spytify.stream/sidestore.json':FILE[pw];f.textContent=st?L('Thêm vào SideStore','Add to SideStore'):L('Tải file ','Download the ')+P.ext}else{f.removeAttribute('href');f.textContent=L(`File ${P.ext} sắp có`,`${P.ext} file coming soon`)}
+ $('#web').hidden=!!FILE[pw];$('#src').hidden=!!pw||!FILE[0];$$('#ph button').forEach((b,i)=>b.setAttribute('aria-pressed',i===pw))}
 $$('#ph button').forEach((b,i)=>b.addEventListener('click',()=>{pw=i;guide()}));
 const os=ios||andr?'phone':/Mac/.test(ua)?'mac':/Linux/.test(ua)?'linux':'win';$(`[data-os=${os}]`).classList.add('fill');
 
 let ct;$('#copy').addEventListener('click',async e=>{const b=e.currentTarget;let ok=true;try{await navigator.clipboard.writeText('spytifycorp@gmail.com')}catch{ok=false}b.textContent=ok?L('Đã sao chép','Copied'):L('Chưa sao chép được','Could not copy');clearTimeout(ct);ct=setTimeout(()=>b.textContent=L('Sao chép email','Copy email'),2000)});
 
-function setLang(l,save){lang=l==='en'?'en':'vi';root.lang=lang;$$('[data-en]').forEach(e=>e.innerHTML=lang==='en'?e.dataset.en:e._vi);$$('[data-enl]').forEach(e=>e.setAttribute('aria-label',lang==='en'?e.dataset.enl:e._vl));
- $$('[data-lang]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.lang===lang));$$('#party b').forEach((e,i)=>e.textContent=WHO[i][+(lang==='en')]);if(save)store.set('spytify_landing_lang',lang);wpUi();guide();ui()}
+function setLang(l,save){lang=l==='vi'?'vi':'en';root.lang=lang;document.title=L('Spytify: nghe nhạc, gọi thoại, xem chung',TITLE);$$('[data-vi]').forEach(e=>e.innerHTML=lang==='vi'?e.dataset.vi:e._en);$$('[data-vil]').forEach(e=>e.setAttribute('aria-label',lang==='vi'?e.dataset.vil:e._el));
+ $$('[data-lang]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.lang===lang));$$('#party b').forEach((e,i)=>e.textContent=WHO[i][+(lang==='en')]);if(save)store.set('spytify_lang',lang);wpUi();guide();ui()}
 $$('[data-lang]').forEach(b=>b.addEventListener('click',()=>setLang(b.dataset.lang,true)));
 
 /* Gỡ service worker của bản web cũ từng đăng ký ở trang chủ */
@@ -607,12 +611,15 @@ navigator.serviceWorker?.getRegistrations().then(a=>a.forEach(x=>{if(x.scope===l
 (async()=>{try{const r=await fetch('https://api.github.com/repos/anhdangtutien/Spytify/releases?per_page=10');if(!r.ok)return;const R=(await r.json()).find(x=>!x.draft),A=R?.assets||[];if(!A.length)return;
  const old=/^v?(1\.[\d.]+)/.exec(R.tag_name||'');$('#ver').textContent=old?old[1]:'0.0.1 beta';$('#verb').hidden=false;$('#soon').hidden=!old;
  const find=x=>A.find(a=>x.test(a.name)),put=(k,a)=>{const b=$(`[data-os=${k}]`);if(a&&/^https:\/\/github\.com\//.test(a.browser_download_url)){b.href=a.browser_download_url;return}b.hidden=true;$$(`[data-for=${k}]`).forEach(e=>e.hidden=true);if(b.classList.contains('fill')){b.classList.remove('fill');$('[data-os=phone]').classList.add('fill')}};
- ['ipa','apk'].forEach((x,i)=>{const a=A.find(a=>a.name.endsWith('.'+x));if(a&&/^https:\/\/github\.com\//.test(a.browser_download_url))FILE[i]=a.browser_download_url});guide();
+ const k=A.find(a=>a.name.endsWith('.apk'));if(k&&/^https:\/\/github\.com\//.test(k.browser_download_url)){FILE[1]=k.browser_download_url;guide()}
  const w=find(/\.exe$/);put('win',w);if(w)$('#size').textContent=(w.size/1048576).toFixed(1)+' MB';put('mac',find(/\.dmg$/));put('linux',find(/linux-x64-portable\.tar\.gz$/)||find(/\.AppImage$/)||find(/\.deb$/))}catch{}})();
 
 root.dataset.mode=store.get('spytify_mode')||(root.dataset.theme==='light'?'light':'dark');
 const sa=store.get('spytify_accent');if(sa&&/^(ink|#[0-9a-f]{6})$/i.test(sa))accent=sa;
-setLang((/[?&]lang=(vi|en)\b/.exec(location.search)||[])[1]||store.get('spytify_landing_lang')||(/^vi/i.test(navigator.language||'vi')?'vi':'en'));look();size();requestAnimationFrame(loop);
+/* Mặc định là tiếng Anh. Không đọc khoá spytify_landing_lang vì trang cũ tự ghi vào đó, không phải khách chọn. */
+setLang((/[?&]lang=(vi|en)\b/.exec(location.search)||[])[1]||store.get('spytify_lang'));look();size();requestAnimationFrame(loop);
+/* File IPA lấy từ nguồn SideStore, do .github/workflows/sidestore-source.yml cập nhật */
+fetch('/sidestore.json').then(r=>r.json()).then(j=>{const u=j.apps?.[0]?.versions?.[0]?.downloadURL;if(/^https:\/\/github\.com\//.test(u||'')){FILE[0]=u;guide()}}).catch(()=>{});
 /* App 1.5.9 gắn link /#download trên Discord */
 if(location.hash==='#download')$('#tai').scrollIntoView();
 }

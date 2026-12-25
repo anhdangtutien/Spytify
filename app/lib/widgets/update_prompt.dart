@@ -1,5 +1,6 @@
 import 'dart:io';
 
+import 'package:spytify_ferrum/l10n/tr.dart';
 import 'package:spytify_ferrum/platform/win32_bridge.dart';
 import 'package:spytify_ferrum/state/ferrum_controller.dart';
 import 'package:spytify_ferrum/widgets/spy_controls.dart';
@@ -31,10 +32,18 @@ class UpdatePrompt extends StatelessWidget {
         ),
         SpyDialog(
           palette: p,
-          title: required ? 'Cần cập nhật Spytify' : 'Có bản Spytify mới',
+          title: required
+              ? tr('Cần cập nhật Spytify', 'Spytify needs an update')
+              : tr('Có bản Spytify mới', 'New Spytify version available'),
           subtitle: required
-              ? 'Bản bạn đang dùng đã ngừng hỗ trợ. Cập nhật để nghe tiếp.'
-              : 'Nhạc, bài yêu thích và cài đặt được giữ nguyên.',
+              ? tr(
+                  'Bản bạn đang dùng đã ngừng hỗ trợ. Cập nhật để nghe tiếp.',
+                  'Your version is no longer supported. Update to keep listening.',
+                )
+              : tr(
+                  'Nhạc, bài yêu thích và cài đặt được giữ nguyên.',
+                  'Your music, likes and settings stay as they are.',
+                ),
           onClose: required || c.updateInstalling ? null : c.dismissUpdate,
           dismissible: !required && !c.updateInstalling,
           body: notes.isEmpty && error == null
@@ -75,20 +84,22 @@ class UpdatePrompt extends StatelessWidget {
             if (!required)
               SpyPillButton(
                 palette: p,
-                label: 'Để sau',
+                label: tr('Để sau', 'Later'),
                 onTap: c.updateInstalling ? null : c.dismissUpdate,
               ),
             if (!canInstall || error != null)
               SpyPillButton(
                 palette: p,
-                label: 'Mở trang tải',
+                label: tr('Mở trang tải', 'Open download page'),
                 primary: !canInstall,
                 onTap: () => Win32Bridge.openExternalUrl(update.releaseUrl),
               ),
             if (canInstall)
               SpyPillButton(
                 palette: p,
-                label: c.updateInstalling ? 'Đang tải' : 'Cập nhật ngay',
+                label: c.updateInstalling
+                    ? tr('Đang tải', 'Downloading')
+                    : tr('Cập nhật ngay', 'Update now'),
                 primary: true,
                 busy: c.updateInstalling,
                 onTap: c.installUpdate,

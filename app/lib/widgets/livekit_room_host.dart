@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:spytify_ferrum/l10n/tr.dart';
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:spytify_ferrum/services/voice_room_server.dart';
 import 'package:spytify_ferrum/src/rust/api.dart' as rust;
@@ -16,7 +17,7 @@ final ValueNotifier<WebviewController?> _roomView = ValueNotifier(null);
 final ValueNotifier<int> _stageCount = ValueNotifier(0);
 
 /// Micro và camera chỉ cấp cho trang thoại chạy trong chính app này.
-WebviewPermissionDecision _allowRoomDevices(
+WebviewPermissionDecision allowVoiceDevices(
   String url,
   WebviewPermissionKind kind,
   bool _,
@@ -89,7 +90,12 @@ class _LiveKitRoomHostState extends State<LiveKitRoomHost> {
       await view.setBackgroundColor(Colors.black);
       await view.setPopupWindowPolicy(WebviewPopupWindowPolicy.deny);
     } catch (_) {
-      c.voiceRoomFailed('Máy chưa có WebView2 nên chưa vào được phòng thoại.');
+      c.voiceRoomFailed(
+        tr(
+          'Máy chưa có WebView2 nên chưa vào được phòng thoại.',
+          "WebView2 is not installed, so voice rooms can't open.",
+        ),
+      );
       return;
     }
     if (!mounted) {
@@ -129,6 +135,7 @@ class _LiveKitRoomHostState extends State<LiveKitRoomHost> {
     // Trang chỉ nhận lệnh sau khi đã vào phòng.
     if (!c.voiceRoom.value.connected) return;
     _server.fps = c.screenShareFps;
+    _send('setSettings', jsonEncode(c.voiceSettings.toJson()));
     _send('setMic', '${!c.micMuted}');
     _send('setDeafened', '${c.voiceDeafened}');
     _send('setCamera', '${c.cameraEnabled}');
@@ -152,7 +159,9 @@ class _LiveKitRoomHostState extends State<LiveKitRoomHost> {
 
   Future<void> _load(WebviewController view, String url, String token) async {
     c.voiceRoom.value = const VoiceRoomState();
+    final settings = c.voiceSettings.toJson();
     _sent
+      ..['setSettings'] = jsonEncode(settings)
       ..['setMic'] = '${!c.micMuted}'
       ..['setDeafened'] = '${c.voiceDeafened}'
       ..['setCamera'] = 'false'
@@ -163,6 +172,7 @@ class _LiveKitRoomHostState extends State<LiveKitRoomHost> {
       token: token,
       mic: !c.micMuted,
       deafened: c.voiceDeafened,
+      settings: settings,
     );
     if (!mounted || _token != token) return;
     await view.loadUrl(page);
@@ -190,7 +200,7 @@ class _LiveKitRoomHostState extends State<LiveKitRoomHost> {
               ? const SizedBox.shrink()
               : Opacity(
                   opacity: 0,
-                  child: Webview(view, permissionRequested: _allowRoomDevices),
+                  child: Webview(view, permissionRequested: allowVoiceDevices),
                 ),
         ),
       ),
@@ -229,7 +239,7 @@ class _VoiceRoomStageState extends State<VoiceRoomStage> {
           valueListenable: _roomView,
           builder: (_, view, _) => view == null
               ? const SizedBox.expand()
-              : Webview(view, permissionRequested: _allowRoomDevices),
+              : Webview(view, permissionRequested: allowVoiceDevices),
         ),
       ),
     );

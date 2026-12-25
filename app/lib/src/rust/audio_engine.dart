@@ -33,6 +33,9 @@ class PlaybackSnapshot {
   final Float32List spectrumLevels;
   final String? lastError;
 
+  /// Nguồn đang phát thay khi nguồn gốc của bài không phát được.
+  final String? substituteSource;
+
   const PlaybackSnapshot({
     required this.isPlaying,
     required this.isLoading,
@@ -58,6 +61,7 @@ class PlaybackSnapshot {
     required this.queueIndex,
     required this.spectrumLevels,
     this.lastError,
+    this.substituteSource,
   });
 
   @override
@@ -85,7 +89,8 @@ class PlaybackSnapshot {
       queueLen.hashCode ^
       queueIndex.hashCode ^
       spectrumLevels.hashCode ^
-      lastError.hashCode;
+      lastError.hashCode ^
+      substituteSource.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -115,5 +120,6 @@ class PlaybackSnapshot {
           queueLen == other.queueLen &&
           queueIndex == other.queueIndex &&
           spectrumLevels == other.spectrumLevels &&
-          lastError == other.lastError;
+          lastError == other.lastError &&
+          substituteSource == other.substituteSource;
 }

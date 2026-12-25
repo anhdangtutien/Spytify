@@ -2,13 +2,14 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/services.dart';
-import 'package:material_ui/material_ui.dart';
+import 'package:spytify_ferrum/l10n/tr.dart';
 import 'package:spytify_ferrum/services/remote/remote_client.dart';
 import 'package:spytify_ferrum/services/remote/remote_wire.dart';
 import 'package:spytify_ferrum/state/ferrum_controller.dart';
 import 'package:spytify_ferrum/theme/spytify_theme.dart';
 import 'package:spytify_ferrum/widgets/spy_controls.dart';
 import 'package:spytify_ferrum/widgets/spy_dialog.dart';
+import 'package:spytify_ferrum/widgets/spy_material.dart';
 
 /// Màn hình trên điện thoại để điều khiển nhạc đang phát trên máy tính.
 Future<void> showRemoteScreen(
@@ -49,9 +50,6 @@ class _RemoteScreenState extends State<RemoteScreen> {
     final owner = session.authenticated ? session.displayName.trim() : '';
     return owner.isEmpty ? kind : '$kind · $owner';
   }
-
-  String _tr(String vi, String en) =>
-      widget.controller.locale == 'en' ? en : vi;
 
   @override
   void initState() {
@@ -97,18 +95,14 @@ class _RemoteScreenState extends State<RemoteScreen> {
       client: _client,
       host: host,
       palette: widget.controller.palette,
-      tr: _tr,
     ),
   );
 
   Future<void> _askAddress() async {
     final host = await showDialog<RemoteHostInfo>(
       context: context,
-      builder: (_) => _AddressDialog(
-        client: _client,
-        palette: widget.controller.palette,
-        tr: _tr,
-      ),
+      builder: (_) =>
+          _AddressDialog(client: _client, palette: widget.controller.palette),
     );
     if (host != null && mounted) _choose(host);
   }
@@ -137,7 +131,7 @@ class _RemoteScreenState extends State<RemoteScreen> {
                 _buildHeader(p, host),
                 Expanded(
                   child: showPlayer
-                      ? _RemotePlayerView(client: _client, palette: p, tr: _tr)
+                      ? _RemotePlayerView(client: _client, palette: p)
                       : host != null
                       ? _buildWaiting(p, host)
                       : _buildHosts(p),
@@ -152,13 +146,13 @@ class _RemoteScreenState extends State<RemoteScreen> {
 
   Widget _buildHeader(SpyPalette p, RemoteHostInfo? host) {
     final status = switch (_client.link) {
-      RemoteLink.connected => _tr('Đang kết nối', 'Connected'),
-      RemoteLink.lost => _tr(
+      RemoteLink.connected => tr('Đang kết nối', 'Connected'),
+      RemoteLink.lost => tr(
         'Mất kết nối, đang nối lại…',
         'Connection lost, reconnecting…',
       ),
-      RemoteLink.connecting => _tr('Đang kết nối tới máy…', 'Connecting…'),
-      RemoteLink.unpaired => _tr('Cần ghép đôi lại', 'Pair again'),
+      RemoteLink.connecting => tr('Đang kết nối tới máy…', 'Connecting…'),
+      RemoteLink.unpaired => tr('Cần ghép đôi lại', 'Pair again'),
       RemoteLink.idle => null,
     };
     return Padding(
@@ -166,7 +160,7 @@ class _RemoteScreenState extends State<RemoteScreen> {
       child: Row(
         children: [
           IconButton(
-            tooltip: _tr('Đóng', 'Close'),
+            tooltip: tr('Đóng', 'Close'),
             onPressed: () => Navigator.of(context).pop(),
             color: p.textPrimary,
             icon: const Icon(Icons.arrow_back_rounded),
@@ -199,7 +193,7 @@ class _RemoteScreenState extends State<RemoteScreen> {
           ),
           if (host != null)
             IconButton(
-              tooltip: _tr('Chọn máy tính khác', 'Choose another computer'),
+              tooltip: tr('Chọn máy tính khác', 'Choose another computer'),
               onPressed: _leaveHost,
               color: p.textPrimary,
               icon: const Icon(Icons.devices_rounded),
@@ -223,13 +217,13 @@ class _RemoteScreenState extends State<RemoteScreen> {
             const SizedBox(height: 20),
             Text(
               unpaired
-                  ? _tr(
+                  ? tr(
                       'Máy tính này đã gỡ điện thoại của bạn. Lấy mã mới trên '
                           'máy tính để ghép đôi lại.',
                       'This computer removed your phone. Get a new code on '
                           'the computer to pair again.',
                     )
-                  : _tr(
+                  : tr(
                       'Hãy mở Spytify trên máy tính, bật Remote và dùng chung '
                           'mạng Wi-Fi với điện thoại.',
                       'Open Spytify on the computer, turn on Remote and use '
@@ -246,7 +240,7 @@ class _RemoteScreenState extends State<RemoteScreen> {
               const SizedBox(height: 20),
               SpyPillButton(
                 palette: p,
-                label: _tr('Nhập mã', 'Enter code'),
+                label: tr('Nhập mã', 'Enter code'),
                 primary: true,
                 onTap: () => _askCode(host),
               ),
@@ -274,7 +268,7 @@ class _RemoteScreenState extends State<RemoteScreen> {
       ),
       children: [
         Text(
-          _tr(
+          tr(
             'Chọn máy tính đang mở Spytify và đã bật Remote.',
             'Choose a computer that has Spytify open with Remote on.',
           ),
@@ -303,15 +297,15 @@ class _RemoteScreenState extends State<RemoteScreen> {
                 ),
                 subtitle: Text(
                   !_client.isPaired(h.id)
-                      ? _tr('Chưa ghép đôi', 'Not paired')
+                      ? tr('Chưa ghép đôi', 'Not paired')
                       : found.any((f) => f.id == h.id)
-                      ? _tr('Đã ghép đôi', 'Paired')
-                      : _tr('Đã ghép đôi, chưa thấy', 'Paired, not found yet'),
+                      ? tr('Đã ghép đôi', 'Paired')
+                      : tr('Đã ghép đôi, chưa thấy', 'Paired, not found yet'),
                   style: TextStyle(fontSize: 14, color: p.textSecondary),
                 ),
                 trailing: _client.isPaired(h.id)
                     ? IconButton(
-                        tooltip: _tr('Quên máy này', 'Forget this computer'),
+                        tooltip: tr('Quên máy này', 'Forget this computer'),
                         onPressed: () => _client.forget(h.id),
                         color: p.textMuted,
                         icon: const Icon(Icons.close_rounded),
@@ -331,7 +325,7 @@ class _RemoteScreenState extends State<RemoteScreen> {
             Padding(
               padding: const EdgeInsets.symmetric(vertical: 12),
               child: Text(
-                _tr(
+                tr(
                   'Chưa thấy máy nào. Nếu điện thoại hỏi quyền truy cập mạng '
                       'nội bộ, hãy cho phép rồi tìm lại.',
                   'No computer found yet. If your phone asks for local '
@@ -351,13 +345,13 @@ class _RemoteScreenState extends State<RemoteScreen> {
             children: [
               SpyPillButton(
                 palette: p,
-                label: _tr('Tìm lại', 'Search again'),
+                label: tr('Tìm lại', 'Search again'),
                 primary: true,
                 onTap: _search,
               ),
               SpyPillButton(
                 palette: p,
-                label: _tr('Nhập địa chỉ', 'Enter address'),
+                label: tr('Nhập địa chỉ', 'Enter address'),
                 onTap: _askAddress,
               ),
             ],
@@ -368,20 +362,16 @@ class _RemoteScreenState extends State<RemoteScreen> {
   }
 }
 
-typedef _Tr = String Function(String vi, String en);
-
 class _PairDialog extends StatefulWidget {
   const _PairDialog({
     required this.client,
     required this.host,
     required this.palette,
-    required this.tr,
   });
 
   final RemoteClient client;
   final RemoteHostInfo host;
   final SpyPalette palette;
-  final _Tr tr;
 
   @override
   State<_PairDialog> createState() => _PairDialogState();
@@ -400,7 +390,6 @@ class _PairDialogState extends State<_PairDialog> {
 
   Future<void> _submit() async {
     if (_busy) return;
-    final tr = widget.tr;
     if (normalizeRemoteCode(_code.text).length != kRemoteCodeLength) {
       setState(
         () => _error = tr('Mã gồm 8 chữ và số.', 'The code has 8 characters.'),
@@ -450,7 +439,6 @@ class _PairDialogState extends State<_PairDialog> {
   @override
   Widget build(BuildContext context) {
     final p = widget.palette;
-    final tr = widget.tr;
     return SpyDialog(
       palette: p,
       title: tr('Ghép đôi', 'Pair'),
@@ -502,15 +490,10 @@ class _PairDialogState extends State<_PairDialog> {
 }
 
 class _AddressDialog extends StatefulWidget {
-  const _AddressDialog({
-    required this.client,
-    required this.palette,
-    required this.tr,
-  });
+  const _AddressDialog({required this.client, required this.palette});
 
   final RemoteClient client;
   final SpyPalette palette;
-  final _Tr tr;
 
   @override
   State<_AddressDialog> createState() => _AddressDialogState();
@@ -532,7 +515,7 @@ class _AddressDialogState extends State<_AddressDialog> {
     final target = RemoteClient.parseAddress(_address.text);
     if (target == null) {
       setState(
-        () => _error = widget.tr(
+        () => _error = tr(
           'Địa chỉ có dạng 192.168.1.5.',
           'The address looks like 192.168.1.5.',
         ),
@@ -551,7 +534,7 @@ class _AddressDialogState extends State<_AddressDialog> {
     }
     setState(() {
       _busy = false;
-      _error = widget.tr(
+      _error = tr(
         'Không thấy Spytify ở địa chỉ này. Kiểm tra máy tính đã bật Remote và '
             'tường lửa Windows đã cho phép Spytify.',
         'No Spytify at this address. Check that Remote is on and that Windows '
@@ -565,8 +548,8 @@ class _AddressDialogState extends State<_AddressDialog> {
     final p = widget.palette;
     return SpyDialog(
       palette: p,
-      title: widget.tr('Nhập địa chỉ', 'Enter address'),
-      subtitle: widget.tr(
+      title: tr('Nhập địa chỉ', 'Enter address'),
+      subtitle: tr(
         'Địa chỉ nằm dưới mã ghép đôi trên máy tính.',
         'The address is below the pairing code on the computer.',
       ),
@@ -592,7 +575,7 @@ class _AddressDialogState extends State<_AddressDialog> {
       actions: [
         SpyPillButton(
           palette: p,
-          label: widget.tr('Tiếp', 'Next'),
+          label: tr('Tiếp', 'Next'),
           primary: true,
           busy: _busy,
           height: 44,
@@ -604,15 +587,10 @@ class _AddressDialogState extends State<_AddressDialog> {
 }
 
 class _RemotePlayerView extends StatelessWidget {
-  const _RemotePlayerView({
-    required this.client,
-    required this.palette,
-    required this.tr,
-  });
+  const _RemotePlayerView({required this.client, required this.palette});
 
   final RemoteClient client;
   final SpyPalette palette;
-  final _Tr tr;
 
   @override
   Widget build(BuildContext context) {
@@ -670,7 +648,7 @@ class _RemotePlayerView extends StatelessWidget {
                     style: TextStyle(fontSize: 14, color: p.textSecondary),
                   )
                 else
-                  _SeekBar(client: c, palette: p, enabled: active, tr: tr),
+                  _SeekBar(client: c, palette: p, enabled: active),
                 Row(
                   mainAxisAlignment: MainAxisAlignment.spaceEvenly,
                   children: [
@@ -776,7 +754,6 @@ class _RemotePlayerView extends StatelessWidget {
               palette: p,
               index: i,
               online: online,
-              tr: tr,
             ),
           ),
         ),
@@ -802,14 +779,12 @@ class _QueueRow extends StatelessWidget {
     required this.palette,
     required this.index,
     required this.online,
-    required this.tr,
   });
 
   final RemoteClient client;
   final SpyPalette palette;
   final int index;
   final bool online;
-  final _Tr tr;
 
   @override
   Widget build(BuildContext context) {
@@ -888,13 +863,11 @@ class _SeekBar extends StatefulWidget {
     required this.client,
     required this.palette,
     required this.enabled,
-    required this.tr,
   });
 
   final RemoteClient client;
   final SpyPalette palette;
   final bool enabled;
-  final _Tr tr;
 
   @override
   State<_SeekBar> createState() => _SeekBarState();
@@ -958,7 +931,7 @@ class _SeekBarState extends State<_SeekBar> {
         Slider(
           value: total > 0 ? now.clamp(0, total) : 0,
           max: total > 0 ? total : 1,
-          label: widget.tr('Vị trí', 'Position'),
+          label: tr('Vị trí', 'Position'),
           activeColor: p.accent,
           inactiveColor: p.surfaceElevated,
           onChanged: widget.enabled && total > 0

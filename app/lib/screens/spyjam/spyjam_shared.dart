@@ -1,5 +1,32 @@
 part of '../spyjam_screen.dart';
 
+/// Vai trò trong server, viết đủ chữ. Máy chủ lưu là `chủ`, `mod`, `admin`.
+String _roleName(String? role) => switch (role?.trim().toUpperCase()) {
+  'CHỦ' => tr('Chủ server', 'Server owner'),
+  'MOD' => 'Mod',
+  'ADMIN' => 'Admin',
+  _ => tr('Thành viên', 'Member'),
+};
+
+/// Giờ hiện cạnh tin nhắn: chỉ giờ trong hôm nay, có thêm ngày khi cũ hơn.
+String _chatTime(DateTime? time) {
+  if (time == null) return '';
+  final t = time.toLocal();
+  String two(int n) => n.toString().padLeft(2, '0');
+  final clock = '${two(t.hour)}:${two(t.minute)}';
+  final now = DateTime.now();
+  if (t.year == now.year && t.month == now.month && t.day == now.day) {
+    return clock;
+  }
+  return '$clock, ${two(t.day)}/${two(t.month)}/${t.year}';
+}
+
+/// Máy chủ trả giờ dạng ISO; nhãn có sẵn như "Vừa xong" thì giữ nguyên.
+String _chatTimeLabel(String raw) {
+  final time = DateTime.tryParse(raw);
+  return time == null ? raw : _chatTime(time);
+}
+
 final Map<String, Uint8List> _spyJamAvatarDataUriCache = {};
 
 final RegExp _chatImageUrlRegex = RegExp(
@@ -45,9 +72,12 @@ Future<bool> _tryPasteClipboardImage(
   }
   if (context.mounted) {
     ScaffoldMessenger.maybeOf(context)?.showSnackBar(
-      const SnackBar(
+      SnackBar(
         content: Text(
-          'Không thể tải ảnh dán từ clipboard lên Cloud R2.',
+          tr(
+            'Không thể tải ảnh dán từ clipboard lên Cloud R2.',
+            "Couldn't upload the pasted image to Cloud R2.",
+          ),
           style: TextStyle(fontSize: 12),
         ),
         duration: Duration(seconds: 2),
@@ -266,7 +296,7 @@ void _showDiscordEntityContextMenu(
     (screenSize.height - estHeight - 8.0).clamp(8.0, double.infinity),
   );
   final canMod = !isSelf && controller.canModerateActiveServer();
-  final bg = palette.isLight ? palette.dialogSurface : const Color(0xFF111214);
+  final bg = palette.dialogSurface;
   final dividerColor = palette.isLight
       ? palette.border
       : Colors.white.withValues(alpha: 0.08);
@@ -274,7 +304,7 @@ void _showDiscordEntityContextMenu(
   showGeneralDialog<void>(
     context: context,
     barrierDismissible: true,
-    barrierLabel: 'Đóng menu',
+    barrierLabel: tr('Đóng menu', 'Close menu'),
     barrierColor: Colors.transparent,
     transitionDuration: kGrainRevealIn,
     transitionBuilder: (_, _, _, child) => child,
@@ -339,7 +369,8 @@ void _showDiscordEntityContextMenu(
 
                 return SpyGrainReveal(
                   animation: animation,
-                  palette: palette,
+                  grain: palette.textPrimary,
+                  front: palette.accent,
                   origin: Alignment.topLeft,
                   child: Material(
                     color: Colors.transparent,
@@ -363,7 +394,7 @@ void _showDiscordEntityContextMenu(
                         children: [
                           if (onOpenProfile != null)
                             menuItem(
-                              'Hồ sơ',
+                              tr('Hồ sơ', 'Profile'),
                               icon: Icons.person_outline_rounded,
                               onTap: () {
                                 Navigator.of(dialogCtx).pop();
@@ -372,7 +403,7 @@ void _showDiscordEntityContextMenu(
                             ),
                           if (!isBot && !isSelf && onMessage != null)
                             menuItem(
-                              'Nhắn tin',
+                              tr('Nhắn tin', 'Message'),
                               icon: Icons.chat_bubble_outline_rounded,
                               onTap: () {
                                 Navigator.of(dialogCtx).pop();
@@ -384,7 +415,7 @@ void _showDiscordEntityContextMenu(
                               !inVoice &&
                               controller.inVoiceCall)
                             menuItem(
-                              'Mời vào phòng thoại',
+                              tr('Mời vào phòng thoại', 'Invite to voice room'),
                               icon: Icons.person_add_alt_1_rounded,
                               onTap: () {
                                 Navigator.of(dialogCtx).pop();
@@ -411,7 +442,10 @@ void _showDiscordEntityContextMenu(
                                 )?.showSnackBar(
                                   SnackBar(
                                     content: Text(
-                                      'Đã gửi lời mời vào phòng thoại tới $displayName.',
+                                      tr(
+                                        'Đã gửi lời mời vào phòng thoại tới $displayName.',
+                                        'Voice room invite sent to $displayName.',
+                                      ),
                                       style: const TextStyle(fontSize: 12),
                                     ),
                                     duration: const Duration(seconds: 2),
@@ -432,8 +466,11 @@ void _showDiscordEntityContextMenu(
                                   Expanded(
                                     child: Text(
                                       isBot
-                                          ? 'Âm Lượng Bot'
-                                          : 'Âm Lượng Người Dùng',
+                                          ? tr('Âm Lượng Bot', 'Bot volume')
+                                          : tr(
+                                              'Âm Lượng Người Dùng',
+                                              'User volume',
+                                            ),
                                       style: TextStyle(
                                         fontSize: 11.5,
                                         fontWeight: FontWeight.w700,
@@ -481,7 +518,7 @@ void _showDiscordEntityContextMenu(
                               ),
                             ),
                             menuItem(
-                              'Tắt âm',
+                              tr('Tắt âm', 'Mute'),
                               onTap: () {
                                 if (isBot) {
                                   controller.toggleRadioBotMute();
@@ -511,8 +548,14 @@ void _showDiscordEntityContextMenu(
                           if (isBot && controller.isRadioBotActive)
                             menuItem(
                               controller.radioBotScreenSharing
-                                  ? 'Tắt chia sẻ màn hình Bot'
-                                  : 'Yêu cầu Bot chia sẻ màn hình',
+                                  ? tr(
+                                      'Tắt chia sẻ màn hình Bot',
+                                      'Stop bot screen share',
+                                    )
+                                  : tr(
+                                      'Yêu cầu Bot chia sẻ màn hình',
+                                      'Ask the bot to share its screen',
+                                    ),
                               icon: controller.radioBotScreenSharing
                                   ? Icons.stop_screen_share_outlined
                                   : Icons.screen_share_outlined,
@@ -531,7 +574,7 @@ void _showDiscordEntityContextMenu(
                                 !isStationBot &&
                                 controller.isRadioBotActive)
                               menuItem(
-                                'Ngắt kết nối Bot',
+                                tr('Ngắt kết nối Bot', 'Disconnect bot'),
                                 icon: Icons.power_settings_new_rounded,
                                 color: const Color(0xFFF87171),
                                 onTap: () {
@@ -542,7 +585,10 @@ void _showDiscordEntityContextMenu(
                             else if (!isBot) ...[
                               if (inVoice)
                                 menuItem(
-                                  'Đá khỏi phòng thoại',
+                                  tr(
+                                    'Đá khỏi phòng thoại',
+                                    'Remove from voice room',
+                                  ),
                                   icon: Icons.voice_over_off_rounded,
                                   color: const Color(0xFFF87171),
                                   onTap: () {
@@ -554,7 +600,7 @@ void _showDiscordEntityContextMenu(
                                   },
                                 ),
                               menuItem(
-                                'Đá khỏi máy chủ',
+                                tr('Đá khỏi máy chủ', 'Kick from server'),
                                 icon: Icons.person_remove_rounded,
                                 color: const Color(0xFFF87171),
                                 onTap: () {
@@ -569,7 +615,7 @@ void _showDiscordEntityContextMenu(
                           ],
                           Divider(height: 10, color: dividerColor),
                           menuItem(
-                            'Sao chép ID Người Dùng',
+                            tr('Sao chép ID Người Dùng', 'Copy user ID'),
                             icon: Icons.badge_outlined,
                             onTap: () {
                               Clipboard.setData(ClipboardData(text: id));
@@ -577,7 +623,7 @@ void _showDiscordEntityContextMenu(
                               ScaffoldMessenger.maybeOf(context)?.showSnackBar(
                                 SnackBar(
                                   content: Text(
-                                    'Đã sao chép ID: $id',
+                                    tr('Đã sao chép ID: $id', 'ID copied: $id'),
                                     style: const TextStyle(fontSize: 12),
                                   ),
                                   duration: const Duration(seconds: 2),
@@ -810,7 +856,14 @@ Future<void> _listenAlong(
   c.searchFilter = previousFilter;
   if (results.isEmpty) {
     messenger.showSnackBar(
-      SnackBar(content: Text('Không tìm thấy bài "$listening".')),
+      SnackBar(
+        content: Text(
+          tr(
+            'Không tìm thấy bài "$listening".',
+            'Couldn\'t find "$listening".',
+          ),
+        ),
+      ),
     );
     return;
   }

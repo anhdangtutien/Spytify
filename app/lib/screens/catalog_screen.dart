@@ -1,3 +1,4 @@
+import 'package:spytify_ferrum/l10n/tr.dart';
 import 'package:spytify_ferrum/platform/win32_bridge.dart';
 import 'package:spytify_ferrum/widgets/album_dialogs.dart';
 import 'package:spytify_ferrum/src/rust/catalog.dart';
@@ -140,20 +141,17 @@ class _CatalogScreenState extends State<CatalogScreen> {
     final emailCtrl = TextEditingController(
       text: c.authSession.authenticated ? c.authSession.email : '',
     );
-    final titleCtrl = TextEditingController(text: 'Hỗ trợ Spytify Artist');
+    final titleCtrl = TextEditingController(
+      text: tr('Hỗ trợ Spytify Artist', 'Spytify Artist support'),
+    );
     final descCtrl = TextEditingController();
     var sending = false;
     await showDialog<void>(
       context: context,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setDlg) => AlertDialog(
-          backgroundColor: p.dialogSurface,
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(16),
-            side: BorderSide(color: p.borderStrong),
-          ),
           title: Text(
-            'Gửi ticket hỗ trợ Artist',
+            tr('Gửi ticket hỗ trợ Artist', 'Send an Artist support ticket'),
             style: TextStyle(
               fontSize: 15,
               fontWeight: FontWeight.w800,
@@ -169,7 +167,7 @@ class _CatalogScreenState extends State<CatalogScreen> {
                   controller: emailCtrl,
                   style: TextStyle(fontSize: 13, color: p.textPrimary),
                   decoration: InputDecoration(
-                    labelText: 'Email liên hệ',
+                    labelText: tr('Email liên hệ', 'Contact email'),
                     isDense: true,
                     filled: true,
                     fillColor: p.surface,
@@ -183,7 +181,7 @@ class _CatalogScreenState extends State<CatalogScreen> {
                   controller: titleCtrl,
                   style: TextStyle(fontSize: 13, color: p.textPrimary),
                   decoration: InputDecoration(
-                    labelText: 'Tiêu đề',
+                    labelText: tr('Tiêu đề', 'Subject'),
                     isDense: true,
                     filled: true,
                     fillColor: p.surface,
@@ -199,8 +197,14 @@ class _CatalogScreenState extends State<CatalogScreen> {
                   maxLines: 5,
                   style: TextStyle(fontSize: 13, color: p.textPrimary),
                   decoration: InputDecoration(
-                    labelText: 'Nội dung cần hỗ trợ',
-                    hintText: 'Mô tả vấn đề hoặc yêu cầu xét duyệt Artist...',
+                    labelText: tr(
+                      'Nội dung cần hỗ trợ',
+                      'What do you need help with?',
+                    ),
+                    hintText: tr(
+                      'Mô tả vấn đề hoặc yêu cầu xét duyệt Artist...',
+                      'Describe the problem or your Artist review request...',
+                    ),
                     filled: true,
                     fillColor: p.surface,
                     border: OutlineInputBorder(
@@ -214,7 +218,10 @@ class _CatalogScreenState extends State<CatalogScreen> {
           actions: [
             TextButton(
               onPressed: sending ? null : () => Navigator.of(ctx).pop(),
-              child: Text('Hủy', style: TextStyle(color: p.textSecondary)),
+              child: Text(
+                tr('Hủy', 'Cancel'),
+                style: TextStyle(color: p.textSecondary),
+              ),
             ),
             FilledButton(
               onPressed: sending
@@ -223,7 +230,12 @@ class _CatalogScreenState extends State<CatalogScreen> {
                       final email = emailCtrl.text.trim();
                       final desc = descCtrl.text.trim();
                       if (email.isEmpty || desc.isEmpty) {
-                        _notice('Vui lòng nhập đầy đủ Email và Nội dung.');
+                        _notice(
+                          tr(
+                            'Vui lòng nhập đầy đủ Email và Nội dung.',
+                            'Enter both your email and a message.',
+                          ),
+                        );
                         return;
                       }
                       setDlg(() => sending = true);
@@ -231,7 +243,10 @@ class _CatalogScreenState extends State<CatalogScreen> {
                         email: email,
                         category: 'artist',
                         title: titleCtrl.text.trim().isEmpty
-                            ? 'Hỗ trợ Spytify Artist'
+                            ? tr(
+                                'Hỗ trợ Spytify Artist',
+                                'Spytify Artist support',
+                              )
                             : titleCtrl.text.trim(),
                         description: desc,
                       );
@@ -239,8 +254,14 @@ class _CatalogScreenState extends State<CatalogScreen> {
                       if (mounted) {
                         _notice(
                           id != null
-                              ? 'Đã gửi ticket hỗ trợ thành công ($id).'
-                              : 'Gửi ticket thất bại. Vui lòng thử lại.',
+                              ? tr(
+                                  'Đã gửi ticket hỗ trợ thành công ($id).',
+                                  'Support ticket sent ($id).',
+                                )
+                              : tr(
+                                  'Gửi ticket thất bại. Vui lòng thử lại.',
+                                  "Couldn't send the ticket. Try again.",
+                                ),
                         );
                       }
                     },
@@ -248,7 +269,11 @@ class _CatalogScreenState extends State<CatalogScreen> {
                 backgroundColor: p.accent,
                 foregroundColor: p.onAccent,
               ),
-              child: Text(sending ? 'Đang gửi...' : 'Gửi ticket'),
+              child: Text(
+                sending
+                    ? tr('Đang gửi...', 'Sending...')
+                    : tr('Gửi ticket', 'Send ticket'),
+              ),
             ),
           ],
         ),
@@ -337,7 +362,7 @@ class _CatalogScreenState extends State<CatalogScreen> {
               const SizedBox(width: 10),
               Expanded(
                 child: Text(
-                  'Hồ sơ Artist',
+                  tr('Hồ sơ Artist', 'Artist profile'),
                   style: TextStyle(
                     fontSize: 13.5,
                     fontWeight: FontWeight.w700,
@@ -346,7 +371,7 @@ class _CatalogScreenState extends State<CatalogScreen> {
                 ),
               ),
               IconButton(
-                tooltip: 'Đóng hồ sơ Artist',
+                tooltip: tr('Đóng hồ sơ Artist', 'Close artist profile'),
                 padding: EdgeInsets.zero,
                 constraints: const BoxConstraints(minWidth: 28, minHeight: 28),
                 iconSize: 15,
@@ -365,7 +390,7 @@ class _CatalogScreenState extends State<CatalogScreen> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    _fieldLabel(p, 'Tên nghệ sĩ *'),
+                    _fieldLabel(p, tr('Tên nghệ sĩ *', 'Artist name *')),
                     SizedBox(
                       height: 38,
                       child: TextField(
@@ -400,7 +425,7 @@ class _CatalogScreenState extends State<CatalogScreen> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    _fieldLabel(p, 'Ảnh đại diện'),
+                    _fieldLabel(p, tr('Ảnh đại diện', 'Profile picture')),
                     Row(
                       children: [
                         Container(
@@ -477,8 +502,8 @@ class _CatalogScreenState extends State<CatalogScreen> {
                         size: 13,
                         color: p.textSecondary,
                       ),
-                      label: const Text(
-                        'Chọn ảnh từ máy',
+                      label: Text(
+                        tr('Chọn ảnh từ máy', 'Choose from this device'),
                         style: TextStyle(fontSize: 12),
                       ),
                     ),
@@ -488,7 +513,7 @@ class _CatalogScreenState extends State<CatalogScreen> {
             ],
           ),
           const SizedBox(height: 12),
-          _fieldLabel(p, 'Giới thiệu'),
+          _fieldLabel(p, tr('Giới thiệu', 'About')),
           TextField(
             controller: _artistBioCtrl,
             maxLines: 3,
@@ -529,7 +554,10 @@ class _CatalogScreenState extends State<CatalogScreen> {
                     vertical: 9,
                   ),
                 ),
-                child: const Text('Hủy', style: TextStyle(fontSize: 13)),
+                child: Text(
+                  tr('Hủy', 'Cancel'),
+                  style: TextStyle(fontSize: 13),
+                ),
               ),
               const SizedBox(width: 8),
               FilledButton.icon(
@@ -546,7 +574,10 @@ class _CatalogScreenState extends State<CatalogScreen> {
                           return;
                         }
                         _notice(
-                          'Đã gửi hồ sơ Artist "${_artistNameCtrl.text.trim()}" lên Spytify Cloud chờ duyệt!',
+                          tr(
+                            'Đã gửi hồ sơ Artist "${_artistNameCtrl.text.trim()}" lên Spytify Cloud chờ duyệt!',
+                            'Artist profile "${_artistNameCtrl.text.trim()}" sent to Spytify Cloud for review!',
+                          ),
                         );
                         setState(() {
                           _showArtistForm = false;
@@ -568,8 +599,8 @@ class _CatalogScreenState extends State<CatalogScreen> {
                   ),
                 ),
                 icon: Icon(Icons.send_rounded, size: 13, color: p.onAccent),
-                label: const Text(
-                  'Gửi hồ sơ',
+                label: Text(
+                  tr('Gửi hồ sơ', 'Send profile'),
                   style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700),
                 ),
               ),
@@ -593,7 +624,10 @@ class _CatalogScreenState extends State<CatalogScreen> {
     if (overview == null) {
       return Center(
         child: Text(
-          'Chưa tải được kho nhạc Spytify Artist.',
+          tr(
+            'Chưa tải được kho nhạc Spytify Artist.',
+            "Couldn't load the Spytify Artist catalog.",
+          ),
           style: TextStyle(fontSize: 13, color: p.textSecondary),
         ),
       );
@@ -698,7 +732,10 @@ class _CatalogScreenState extends State<CatalogScreen> {
                             border: Border.all(color: p.border),
                           ),
                           child: Text(
-                            '${overview.artistsCount} nghệ sĩ · ${albums.length} album · ${allTracks.length} bài',
+                            tr(
+                              '${overview.artistsCount} nghệ sĩ · ${albums.length} album · ${allTracks.length} bài',
+                              '${overview.artistsCount} artists · ${albums.length} albums · ${allTracks.length} songs',
+                            ),
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: TextStyle(
@@ -712,7 +749,10 @@ class _CatalogScreenState extends State<CatalogScreen> {
                     ),
                     const SizedBox(height: 4),
                     Text(
-                      'Kho nhạc độc quyền từ các nghệ sĩ của Spytify',
+                      tr(
+                        'Kho nhạc độc quyền từ các nghệ sĩ của Spytify',
+                        'Exclusive music from Spytify artists',
+                      ),
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(fontSize: 13, color: p.textMuted),
@@ -729,7 +769,10 @@ class _CatalogScreenState extends State<CatalogScreen> {
                   onChanged: (v) => setState(() => _query = v),
                   style: TextStyle(fontSize: 13, color: p.textPrimary),
                   decoration: InputDecoration(
-                    hintText: 'Tìm bài, album, ca sĩ...',
+                    hintText: tr(
+                      'Tìm bài, album, ca sĩ...',
+                      'Search songs, albums, artists...',
+                    ),
                     hintStyle: TextStyle(fontSize: 13, color: p.textMuted),
                     prefixIcon: Padding(
                       padding: const EdgeInsets.all(10),
@@ -773,8 +816,8 @@ class _CatalogScreenState extends State<CatalogScreen> {
                     ),
                   ),
                   icon: SpyIcon('user', size: 14, color: p.textPrimary),
-                  label: const Text(
-                    'Đăng ký Artist',
+                  label: Text(
+                    tr('Đăng ký Artist', 'Become an Artist'),
                     style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
                   ),
                 ),
@@ -812,7 +855,7 @@ class _CatalogScreenState extends State<CatalogScreen> {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        'Đăng ký Artist',
+                        tr('Đăng ký Artist', 'Become an Artist'),
                         style: TextStyle(
                           fontSize: 13,
                           fontWeight: FontWeight.w700,
@@ -821,7 +864,10 @@ class _CatalogScreenState extends State<CatalogScreen> {
                       ),
                       const SizedBox(height: 2),
                       Text(
-                        'Gửi hồ sơ để admin xét duyệt quyền đăng nhạc.',
+                        tr(
+                          'Gửi hồ sơ để admin xét duyệt quyền đăng nhạc.',
+                          'Send your profile so an admin can approve you to publish music.',
+                        ),
                         style: TextStyle(fontSize: 12, color: p.textMuted),
                       ),
                     ],
@@ -845,8 +891,8 @@ class _CatalogScreenState extends State<CatalogScreen> {
                       ),
                     ),
                     icon: const Icon(Icons.add_rounded, size: 15),
-                    label: const Text(
-                      'Đăng ký ngay',
+                    label: Text(
+                      tr('Đăng ký ngay', 'Apply now'),
                       style: TextStyle(
                         fontSize: 13,
                         fontWeight: FontWeight.w700,
@@ -877,8 +923,8 @@ class _CatalogScreenState extends State<CatalogScreen> {
                       size: 13,
                       color: p.textSecondary,
                     ),
-                    label: const Text(
-                      'Gửi ticket',
+                    label: Text(
+                      tr('Gửi ticket', 'Send ticket'),
                       style: TextStyle(
                         fontSize: 13,
                         fontWeight: FontWeight.w600,
@@ -896,7 +942,7 @@ class _CatalogScreenState extends State<CatalogScreen> {
               SpyIcon('spytify_mark', size: 15, color: p.accent),
               const SizedBox(width: 8),
               Text(
-                'Nghệ sĩ Spytify',
+                tr('Nghệ sĩ Spytify', 'Spytify artists'),
                 style: TextStyle(
                   fontSize: 18,
                   fontWeight: FontWeight.w900,
@@ -935,7 +981,7 @@ class _CatalogScreenState extends State<CatalogScreen> {
                           ),
                           const SizedBox(width: 4),
                           Text(
-                            'Bỏ lọc',
+                            tr('Bỏ lọc', 'Clear filter'),
                             style: TextStyle(
                               fontSize: 12,
                               fontWeight: FontWeight.w600,
@@ -960,8 +1006,14 @@ class _CatalogScreenState extends State<CatalogScreen> {
               ),
               child: Text(
                 allTracks.isEmpty
-                    ? 'Chưa có nghệ sĩ nào đăng ký trên Spytify Artist. Hãy bấm "Đăng ký ngay" ở trên để gửi hồ sơ từ đầu.'
-                    : 'Không tìm thấy nghệ sĩ phù hợp.',
+                    ? tr(
+                        'Chưa có nghệ sĩ nào đăng ký trên Spytify Artist. Hãy bấm "Đăng ký ngay" ở trên để gửi hồ sơ từ đầu.',
+                        'No artists on Spytify Artist yet. Press "Apply now" above to send your profile.',
+                      )
+                    : tr(
+                        'Không tìm thấy nghệ sĩ phù hợp.',
+                        'No matching artists.',
+                      ),
                 style: TextStyle(fontSize: 13, color: p.textSecondary),
               ),
             )
@@ -1086,7 +1138,10 @@ class _CatalogScreenState extends State<CatalogScreen> {
                                 ),
                                 const SizedBox(height: 2),
                                 Text(
-                                  '${list.length} album · $trackCount bài',
+                                  tr(
+                                    '${list.length} album · $trackCount bài',
+                                    '${list.length} albums · $trackCount songs',
+                                  ),
                                   style: TextStyle(
                                     fontSize: 13,
                                     color: p.textMuted,
@@ -1110,7 +1165,10 @@ class _CatalogScreenState extends State<CatalogScreen> {
               Text(
                 _artistFilter == null
                     ? 'Spytify Album (${visibleAlbums.length})'
-                    : 'Album của $_artistFilter (${visibleAlbums.length})',
+                    : tr(
+                        'Album của $_artistFilter (${visibleAlbums.length})',
+                        'Albums by $_artistFilter (${visibleAlbums.length})',
+                      ),
                 style: TextStyle(
                   fontSize: 18,
                   fontWeight: FontWeight.w900,
@@ -1151,7 +1209,7 @@ class _CatalogScreenState extends State<CatalogScreen> {
                           ),
                           const SizedBox(width: 4),
                           Text(
-                            'Tất cả album',
+                            tr('Tất cả album', 'All albums'),
                             style: TextStyle(
                               fontSize: 12,
                               fontWeight: FontWeight.w600,
@@ -1166,7 +1224,10 @@ class _CatalogScreenState extends State<CatalogScreen> {
               ] else ...[
                 const Spacer(),
                 IconButton(
-                  tooltip: 'Làm mới Spytify Artist',
+                  tooltip: tr(
+                    'Làm mới Spytify Artist',
+                    'Refresh Spytify Artist',
+                  ),
                   onPressed: c.catalogLoading ? null : c.loadCatalog,
                   iconSize: 16,
                   padding: EdgeInsets.zero,
@@ -1201,9 +1262,18 @@ class _CatalogScreenState extends State<CatalogScreen> {
               child: Text(
                 albums.isEmpty
                     ? (!c.authSession.authenticated && c.rustReady
-                          ? 'Vui lòng đăng nhập tài khoản Spytify để tải danh sách nghệ sĩ và album từ Cloud.'
-                          : 'Chưa có album độc quyền nào. Nghệ sĩ sau khi được duyệt có thể phát hành album tại đây.')
-                    : 'Không tìm thấy album phù hợp.',
+                          ? tr(
+                              'Vui lòng đăng nhập tài khoản Spytify để tải danh sách nghệ sĩ và album từ Cloud.',
+                              'Sign in to Spytify to load artists and albums from the Cloud.',
+                            )
+                          : tr(
+                              'Chưa có album độc quyền nào. Nghệ sĩ sau khi được duyệt có thể phát hành album tại đây.',
+                              'No exclusive albums yet. Approved artists can release albums here.',
+                            ))
+                    : tr(
+                        'Không tìm thấy album phù hợp.',
+                        'No matching albums.',
+                      ),
                 style: TextStyle(fontSize: 13, color: p.textSecondary),
               ),
             )
@@ -1305,7 +1375,10 @@ class _CatalogScreenState extends State<CatalogScreen> {
                               ),
                               const SizedBox(height: 2),
                               Text(
-                                '${album.artist} • ${album.trackCount} bài',
+                                tr(
+                                  '${album.artist} • ${album.trackCount} bài',
+                                  '${album.artist} • ${album.trackCount} songs',
+                                ),
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
                                 style: TextStyle(
@@ -1334,15 +1407,26 @@ class _CatalogScreenState extends State<CatalogScreen> {
             tracks: selectedTracks,
             onBack: () => c.selectCatalogAlbum(null),
             onAddToAlbum: (t) => showAddToAlbumDialog(context, c, t),
-            onAddTrack: () =>
-                _notice('Cần kết nối Spytify Cloud để thêm bài hát.'),
-            onEditAlbum: () =>
-                _notice('Cần kết nối Spytify Cloud để sửa album.'),
+            onAddTrack: () => _notice(
+              tr(
+                'Cần kết nối Spytify Cloud để thêm bài hát.',
+                'Connect to Spytify Cloud to add songs.',
+              ),
+            ),
+            onEditAlbum: () => _notice(
+              tr(
+                'Cần kết nối Spytify Cloud để sửa album.',
+                'Connect to Spytify Cloud to edit albums.',
+              ),
+            ),
           ),
         if (_query.trim().isNotEmpty) ...[
           const SizedBox(height: 22),
           Text(
-            'Kết quả tìm kiếm (${searchTracks.length})',
+            tr(
+              'Kết quả tìm kiếm (${searchTracks.length})',
+              'Search results (${searchTracks.length})',
+            ),
             style: TextStyle(
               fontSize: 15,
               fontWeight: FontWeight.w800,
@@ -1355,7 +1439,10 @@ class _CatalogScreenState extends State<CatalogScreen> {
             tracks: searchTracks,
             activeTrackId: c.snapshot.trackId,
             favoriteIds: c.favoriteIds,
-            emptyMessage: 'Không tìm thấy bài hát phù hợp.',
+            emptyMessage: tr(
+              'Không tìm thấy bài hát phù hợp.',
+              'No matching songs.',
+            ),
             onPlay: (t, _) => c.playTrack(t, queue: searchTracks),
             onToggleFavorite: c.toggleFavorite,
             onDownloadOffline: (t) => showDownloadOptionsModal(context, c, t),

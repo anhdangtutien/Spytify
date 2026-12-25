@@ -4,6 +4,7 @@ import 'dart:math' as math;
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
+import 'package:spytify_ferrum/l10n/tr.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:spytify_ferrum/state/ferrum_controller.dart';
 import 'package:spytify_ferrum/widgets/cover_image.dart';
@@ -95,7 +96,7 @@ class _GrainPaintState extends State<_GrainPaint> {
 
   void _tick(Duration frame) {
     final snap = widget.controller.snapshot;
-    final bins = snap.spectrumLevels;
+    final bins = widget.controller.spectrumLevels;
     var bass = 0.0;
     if (snap.isPlaying && bins.isNotEmpty) {
       final count = math.min(8, bins.length);
@@ -658,7 +659,7 @@ class _SpyGrainCoverState extends State<SpyGrainCover> {
                 width: widget.size * 0.86,
               )
             : Semantics(
-                label: 'Bìa bài đang phát',
+                label: tr('Bìa bài đang phát', 'Cover of the current song'),
                 image: true,
                 child: _GrainPaint(
                   controller: widget.controller,

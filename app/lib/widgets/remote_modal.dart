@@ -1,7 +1,7 @@
 import 'dart:async';
 import 'dart:io';
 
-import 'package:material_ui/material_ui.dart';
+import 'package:spytify_ferrum/l10n/tr.dart';
 import 'package:spytify_ferrum/screens/remote_screen.dart';
 import 'package:spytify_ferrum/services/remote/remote_host.dart';
 import 'package:spytify_ferrum/services/remote/remote_wire.dart';
@@ -9,6 +9,7 @@ import 'package:spytify_ferrum/state/ferrum_controller.dart';
 import 'package:spytify_ferrum/theme/spytify_theme.dart';
 import 'package:spytify_ferrum/widgets/spy_controls.dart';
 import 'package:spytify_ferrum/widgets/spy_dialog.dart';
+import 'package:spytify_ferrum/widgets/spy_material.dart';
 
 /// Trên điện thoại mở màn hình điều khiển, trên máy tính mở hộp thoại ghép đôi.
 Future<void> showRemoteModal(
@@ -37,9 +38,6 @@ class _RemoteDialogState extends State<_RemoteDialog> {
   late final RemoteHost _host = widget.controller.remoteHost;
   bool _busy = false;
   bool _failed = false;
-
-  String _tr(String vi, String en) =>
-      widget.controller.locale == 'en' ? en : vi;
 
   @override
   void initState() {
@@ -88,22 +86,22 @@ class _RemoteDialogState extends State<_RemoteDialog> {
         final code = _host.pairingCode;
         return SpyDialog(
           palette: p,
-          title: _tr('Chế độ Remote', 'Remote'),
+          title: tr('Chế độ Remote', 'Remote'),
           subtitle: !running
-              ? _tr(
+              ? tr(
                   'Dùng app Spytify trên điện thoại để điều khiển nhạc đang '
                       'phát trên máy tính. Hai máy cần chung mạng Wi-Fi.',
                   'Use the Spytify app on your phone to control the music '
                       'playing on this computer. Both need the same Wi-Fi.',
                 )
               : code != null
-              ? _tr(
+              ? tr(
                   'Trên điện thoại, mở Spytify, bấm nút Remote, chọn máy '
                       '"${_host.name}" rồi nhập mã này.',
                   'On your phone, open Spytify, tap Remote, choose '
                       '"${_host.name}" and enter this code.',
                 )
-              : _tr(
+              : tr(
                   'Điện thoại đã ghép đôi sẽ tự kết nối khi mở Remote.',
                   'Paired phones connect by themselves when they open Remote.',
                 ),
@@ -111,7 +109,7 @@ class _RemoteDialogState extends State<_RemoteDialog> {
               ? _buildRunning(p, code)
               : _failed
               ? Text(
-                  _tr(
+                  tr(
                     'Chưa bật được Remote. Hãy kiểm tra mạng rồi thử lại.',
                     'Could not turn Remote on. Check the network and retry.',
                   ),
@@ -122,15 +120,15 @@ class _RemoteDialogState extends State<_RemoteDialog> {
               ? [
                   SpyPillButton(
                     palette: p,
-                    label: _tr('Tắt Remote', 'Turn off'),
+                    label: tr('Tắt Remote', 'Turn off'),
                     height: 44,
                     onTap: _stop,
                   ),
                   SpyPillButton(
                     palette: p,
                     label: code != null
-                        ? _tr('Đổi mã', 'New code')
-                        : _tr('Ghép điện thoại', 'Pair a phone'),
+                        ? tr('Đổi mã', 'New code')
+                        : tr('Ghép điện thoại', 'Pair a phone'),
                     primary: code == null,
                     height: 44,
                     onTap: _host.beginPairing,
@@ -139,7 +137,7 @@ class _RemoteDialogState extends State<_RemoteDialog> {
               : [
                   SpyPillButton(
                     palette: p,
-                    label: _tr('Bật Remote', 'Turn on Remote'),
+                    label: tr('Bật Remote', 'Turn on Remote'),
                     primary: true,
                     busy: _busy,
                     height: 44,
@@ -159,7 +157,7 @@ class _RemoteDialogState extends State<_RemoteDialog> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         if (code != null) ...[
-          SpyFieldLabel(palette: p, label: _tr('Mã ghép đôi', 'Pairing code')),
+          SpyFieldLabel(palette: p, label: tr('Mã ghép đôi', 'Pairing code')),
           FittedBox(
             fit: BoxFit.scaleDown,
             alignment: Alignment.centerLeft,
@@ -175,12 +173,12 @@ class _RemoteDialogState extends State<_RemoteDialog> {
           const SizedBox(height: 6),
           Text(
             [
-              _tr(
+              tr(
                 'Mã dùng một lần, hết hạn sau 5 phút.',
                 'Works once and expires after 5 minutes.',
               ),
               if (address != null)
-                _tr(
+                tr(
                   'Nếu điện thoại không thấy máy này, nhập địa chỉ '
                       '$address$port.',
                   'If the phone cannot find this computer, enter '
@@ -191,7 +189,7 @@ class _RemoteDialogState extends State<_RemoteDialog> {
           ),
         ] else if (_host.pairingLocked)
           Text(
-            _tr(
+            tr(
               'Mã bị nhập sai quá nhiều lần nên đã hủy. Bấm Ghép điện thoại '
                   'để lấy mã mới.',
               'Too many wrong attempts, so the code was cancelled. Choose '
@@ -203,7 +201,7 @@ class _RemoteDialogState extends State<_RemoteDialog> {
           if (code != null || _host.pairingLocked) const SizedBox(height: 20),
           SpyFieldLabel(
             palette: p,
-            label: _tr('Điện thoại đã ghép', 'Paired phones'),
+            label: tr('Điện thoại đã ghép', 'Paired phones'),
           ),
           for (final d in _host.devices)
             Row(
@@ -226,8 +224,8 @@ class _RemoteDialogState extends State<_RemoteDialog> {
                       ),
                       Text(
                         d.connected
-                            ? _tr('Đang kết nối', 'Connected')
-                            : _tr('Không kết nối', 'Not connected'),
+                            ? tr('Đang kết nối', 'Connected')
+                            : tr('Không kết nối', 'Not connected'),
                         style: TextStyle(fontSize: 13, color: p.textSecondary),
                       ),
                     ],
@@ -239,7 +237,7 @@ class _RemoteDialogState extends State<_RemoteDialog> {
                     foregroundColor: p.danger,
                     minimumSize: const Size(44, 48),
                   ),
-                  child: Text(_tr('Gỡ', 'Remove')),
+                  child: Text(tr('Gỡ', 'Remove')),
                 ),
               ],
             ),

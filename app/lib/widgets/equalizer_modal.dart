@@ -1,5 +1,6 @@
 import 'dart:ui' as ui;
 
+import 'package:spytify_ferrum/l10n/tr.dart';
 import 'package:spytify_ferrum/state/ferrum_controller.dart';
 import 'package:spytify_ferrum/theme/spytify_theme.dart';
 import 'package:spytify_ferrum/widgets/spy_material.dart';
@@ -43,7 +44,7 @@ class _EqualizerDialog extends StatefulWidget {
 class _EqualizerDialogState extends State<_EqualizerDialog> {
   final TextEditingController _hoursCtrl = TextEditingController(text: '0');
   final TextEditingController _minsCtrl = TextEditingController(text: '20');
-  String _activePresetLabel = 'Cân bằng (Flat)';
+  String _activePresetLabel = tr('Cân bằng (Flat)', 'Balanced (Flat)');
   double _dspSpeed = 1.0;
   double _preampDb = 0.0;
   double _bassBoostPct = 0.0;
@@ -87,7 +88,7 @@ class _EqualizerDialogState extends State<_EqualizerDialog> {
                     children: [
                       Expanded(
                         child: Text(
-                          'Cấu hình âm thanh',
+                          tr('Cấu hình âm thanh', 'Audio setup'),
                           style: TextStyle(
                             fontSize: 14,
                             fontWeight: FontWeight.w700,
@@ -103,8 +104,8 @@ class _EqualizerDialogState extends State<_EqualizerDialog> {
                           minimumSize: const Size(0, 26),
                           padding: const EdgeInsets.symmetric(horizontal: 10),
                         ),
-                        child: const Text(
-                          'Đặt Flat',
+                        child: Text(
+                          tr('Đặt Flat', 'Set flat'),
                           style: TextStyle(fontSize: 13),
                         ),
                       ),
@@ -190,7 +191,7 @@ class _EqualizerDialogState extends State<_EqualizerDialog> {
                     children: [
                       Expanded(
                         child: Text(
-                          'Chuyển bài mượt',
+                          tr('Chuyển bài mượt', 'Crossfade'),
                           style: TextStyle(
                             fontSize: 14,
                             fontWeight: FontWeight.w700,
@@ -233,7 +234,7 @@ class _EqualizerDialogState extends State<_EqualizerDialog> {
                                 ),
                                 alignment: Alignment.center,
                                 child: Text(
-                                  secs == 0 ? 'Tắt' : '${secs}s',
+                                  secs == 0 ? tr('Tắt', 'Off') : '${secs}s',
                                   style: TextStyle(
                                     fontSize: 13,
                                     fontWeight: c.crossfadeSecs == secs
@@ -258,7 +259,7 @@ class _EqualizerDialogState extends State<_EqualizerDialog> {
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             Text(
-                              'Sóng nhạc động',
+                              tr('Sóng nhạc động', 'Moving sound wave'),
                               style: TextStyle(
                                 fontSize: 14,
                                 fontWeight: FontWeight.w700,
@@ -266,7 +267,10 @@ class _EqualizerDialogState extends State<_EqualizerDialog> {
                               ),
                             ),
                             Text(
-                              'Kiểu: ${c.visualizerStyle}',
+                              tr(
+                                'Kiểu: ${c.visualizerStyle}',
+                                'Style: ${c.visualizerStyle}',
+                              ),
                               style: TextStyle(
                                 fontSize: 13,
                                 color: p.textMuted,
@@ -300,7 +304,7 @@ class _EqualizerDialogState extends State<_EqualizerDialog> {
                     children: [
                       Expanded(
                         child: Text(
-                          'Tốc độ & Hiệu ứng DSP',
+                          tr('Tốc độ & Hiệu ứng DSP', 'Speed and DSP effects'),
                           style: TextStyle(
                             fontSize: 14,
                             fontWeight: FontWeight.w700,
@@ -309,7 +313,7 @@ class _EqualizerDialogState extends State<_EqualizerDialog> {
                         ),
                       ),
                       Text(
-                        '${_dspSpeed.toStringAsFixed(2)}x · ${_dspSpeed > 1.05 ? 'Nightcore' : (_dspSpeed < 0.95 ? 'Slowed' : 'Chuẩn')}',
+                        '${_dspSpeed.toStringAsFixed(2)}x · ${_dspSpeed > 1.05 ? 'Nightcore' : (_dspSpeed < 0.95 ? 'Slowed' : tr('Chuẩn', 'Normal'))}',
                         style: TextStyle(fontSize: 13, color: p.textMuted),
                       ),
                     ],
@@ -317,9 +321,9 @@ class _EqualizerDialogState extends State<_EqualizerDialog> {
                   const SizedBox(height: 8),
                   Row(
                     children: [
-                      for (final opt in const [
-                        ('Chuẩn 1.0x', 1.0),
-                        ('Nightcore 1.2x', 1.2),
+                      for (final opt in [
+                        (tr('Chuẩn', 'Normal'), 1.0),
+                        ('Nightcore', 1.2),
                         ('Slowed', 0.85),
                       ])
                         Expanded(
@@ -343,19 +347,22 @@ class _EqualizerDialogState extends State<_EqualizerDialog> {
                                   border: Border.all(color: p.border),
                                 ),
                                 alignment: Alignment.center,
-                                child: Text(
-                                  opt.$1,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: TextStyle(
-                                    fontSize: 13,
-                                    fontWeight:
-                                        (_dspSpeed - opt.$2).abs() < 0.02
-                                        ? FontWeight.w700
-                                        : FontWeight.w500,
-                                    color: (_dspSpeed - opt.$2).abs() < 0.02
-                                        ? (p.canvas)
-                                        : p.textSecondary,
+                                child: FittedBox(
+                                  fit: BoxFit.scaleDown,
+                                  child: Text(
+                                    opt.$1,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: TextStyle(
+                                      fontSize: 13,
+                                      fontWeight:
+                                          (_dspSpeed - opt.$2).abs() < 0.02
+                                          ? FontWeight.w700
+                                          : FontWeight.w500,
+                                      color: (_dspSpeed - opt.$2).abs() < 0.02
+                                          ? (p.canvas)
+                                          : p.textSecondary,
+                                    ),
                                   ),
                                 ),
                               ),
@@ -401,7 +408,7 @@ class _EqualizerDialogState extends State<_EqualizerDialog> {
                   Row(
                     children: [
                       Text(
-                        'Đáp tuyến tần số',
+                        tr('Đáp tuyến tần số', 'Frequency response'),
                         style: TextStyle(fontSize: 13, color: p.textMuted),
                       ),
                       const Spacer(),
@@ -467,7 +474,10 @@ class _EqualizerDialogState extends State<_EqualizerDialog> {
                                 final nextBands = List<double>.from(bands);
                                 nextBands[idx] = nextVal;
                                 setState(
-                                  () => _activePresetLabel = 'Tùy chỉnh',
+                                  () => _activePresetLabel = tr(
+                                    'Tùy chỉnh',
+                                    'Custom',
+                                  ),
                                 );
                                 c.setEq10Bands(
                                   enabled: s.eqEnabled,
@@ -552,7 +562,7 @@ class _EqualizerDialogState extends State<_EqualizerDialog> {
                           children: [
                             Expanded(
                               child: Text(
-                                'Tăng âm trầm',
+                                tr('Tăng âm trầm', 'Bass boost'),
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
                                 style: TextStyle(
@@ -606,7 +616,7 @@ class _EqualizerDialogState extends State<_EqualizerDialog> {
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
                               Text(
-                                'Âm thanh 3D',
+                                tr('Âm thanh 3D', '3D audio'),
                                 style: TextStyle(
                                   fontSize: 13,
                                   fontWeight: FontWeight.w700,
@@ -614,7 +624,7 @@ class _EqualizerDialogState extends State<_EqualizerDialog> {
                                 ),
                               ),
                               Text(
-                                'Không gian vòm',
+                                tr('Không gian vòm', 'Surround space'),
                                 style: TextStyle(
                                   fontSize: 13,
                                   color: p.textMuted,
@@ -646,7 +656,6 @@ class _EqualizerDialogState extends State<_EqualizerDialog> {
 
         return Dialog(
           backgroundColor: p.dialogSurface,
-          surfaceTintColor: Colors.transparent,
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(28),
             side: BorderSide(color: p.borderStrong),
@@ -667,7 +676,7 @@ class _EqualizerDialogState extends State<_EqualizerDialog> {
                           crossAxisAlignment: WrapCrossAlignment.center,
                           children: [
                             Text(
-                              'Chỉnh âm và hẹn giờ',
+                              tr('Chỉnh âm và hẹn giờ', 'Sound'),
                               style: spyDisplayStyle(p, size: 24),
                               overflow: TextOverflow.ellipsis,
                             ),
@@ -696,7 +705,9 @@ class _EqualizerDialogState extends State<_EqualizerDialog> {
                                   ),
                                   const SizedBox(width: 5),
                                   Text(
-                                    s.eqEnabled ? 'Đang bật' : 'Đang tắt',
+                                    s.eqEnabled
+                                        ? tr('Đang bật', 'On')
+                                        : tr('Đang tắt', 'Off'),
                                     style: TextStyle(
                                       fontSize: 13,
                                       color: p.textSecondary,
@@ -724,7 +735,9 @@ class _EqualizerDialogState extends State<_EqualizerDialog> {
                           shape: const StadiumBorder(),
                         ),
                         child: Text(
-                          s.eqEnabled ? 'EQ: Bật' : 'EQ: Tắt',
+                          s.eqEnabled
+                              ? tr('EQ: Bật', 'EQ: On')
+                              : tr('EQ: Tắt', 'EQ: Off'),
                           style: const TextStyle(
                             fontSize: 14,
                             fontWeight: FontWeight.w700,
@@ -744,7 +757,7 @@ class _EqualizerDialogState extends State<_EqualizerDialog> {
                           color: p.textSecondary,
                         ),
                         label: Text(
-                          'Đặt lại',
+                          tr('Đặt lại', 'Reset'),
                           style: TextStyle(
                             fontSize: 14,
                             color: p.textSecondary,
@@ -875,13 +888,22 @@ class _SleepTimerCard extends StatelessWidget {
     final p = palette;
     final rem = c.sleepEndsAt?.difference(DateTime.now());
     final statusText = switch (c.sleepMode) {
-      SleepTimerMode.off => 'Đang tắt',
+      SleepTimerMode.off => tr('Đang tắt', 'Off'),
       SleepTimerMode.duration =>
         rem != null && rem.inSeconds > 0
-            ? 'Còn ${rem.inMinutes + 1} phút'
-            : 'Đang đếm ngược',
-      SleepTimerMode.endOfTrack => 'Dừng khi hết bài hiện tại',
-      SleepTimerMode.endOfAlbum => 'Dừng khi hết danh sách phát',
+            ? tr(
+                'Còn ${rem.inMinutes + 1} phút',
+                '${rem.inMinutes + 1} min left',
+              )
+            : tr('Đang đếm ngược', 'Counting down'),
+      SleepTimerMode.endOfTrack => tr(
+        'Dừng khi hết bài hiện tại',
+        'Stops after this song',
+      ),
+      SleepTimerMode.endOfAlbum => tr(
+        'Dừng khi hết danh sách phát',
+        'Stops after this playlist',
+      ),
     };
 
     return Container(
@@ -900,7 +922,7 @@ class _SleepTimerCard extends StatelessWidget {
               const SizedBox(width: 7),
               Expanded(
                 child: Text(
-                  'Hẹn giờ tắt nhạc',
+                  tr('Hẹn giờ tắt nhạc', 'Sleep timer'),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
@@ -933,7 +955,7 @@ class _SleepTimerCard extends StatelessWidget {
             children: [
               Expanded(
                 child: _SleepChip(
-                  label: 'Tắt',
+                  label: tr('Tắt', 'Off'),
                   selected: c.sleepMode == SleepTimerMode.off,
                   palette: p,
                   onTap: c.cancelSleepTimer,
@@ -942,7 +964,7 @@ class _SleepTimerCard extends StatelessWidget {
               const SizedBox(width: 6),
               Expanded(
                 child: _SleepChip(
-                  label: '15p',
+                  label: tr('15p', '15m'),
                   selected: false,
                   palette: p,
                   onTap: () => c.setSleepDurationMinutes(15),
@@ -951,7 +973,7 @@ class _SleepTimerCard extends StatelessWidget {
               const SizedBox(width: 6),
               Expanded(
                 child: _SleepChip(
-                  label: '30p',
+                  label: tr('30p', '30m'),
                   selected: false,
                   palette: p,
                   onTap: () => c.setSleepDurationMinutes(30),
@@ -960,7 +982,7 @@ class _SleepTimerCard extends StatelessWidget {
               const SizedBox(width: 6),
               Expanded(
                 child: _SleepChip(
-                  label: '60p',
+                  label: tr('60p', '60m'),
                   selected: false,
                   palette: p,
                   onTap: () => c.setSleepDurationMinutes(60),
@@ -969,7 +991,7 @@ class _SleepTimerCard extends StatelessWidget {
               const SizedBox(width: 6),
               Expanded(
                 child: _SleepChip(
-                  label: 'Hết bài',
+                  label: tr('Hết bài', 'End of song'),
                   selected: c.sleepMode == SleepTimerMode.endOfTrack,
                   palette: p,
                   onTap: () => c.setSleepMode(SleepTimerMode.endOfTrack),
@@ -978,7 +1000,7 @@ class _SleepTimerCard extends StatelessWidget {
               const SizedBox(width: 6),
               Expanded(
                 child: _SleepChip(
-                  label: 'Hết album',
+                  label: tr('Hết album', 'End of album'),
                   selected: c.sleepMode == SleepTimerMode.endOfAlbum,
                   palette: p,
                   onTap: () => c.setSleepMode(SleepTimerMode.endOfAlbum),
@@ -997,7 +1019,7 @@ class _SleepTimerCard extends StatelessWidget {
                     keyboardType: TextInputType.number,
                     style: TextStyle(fontSize: 14, color: p.textPrimary),
                     decoration: InputDecoration(
-                      labelText: 'Giờ',
+                      labelText: tr('Giờ', 'Hours'),
                       labelStyle: TextStyle(fontSize: 13, color: p.textMuted),
                       isDense: true,
                       contentPadding: const EdgeInsets.symmetric(
@@ -1022,7 +1044,7 @@ class _SleepTimerCard extends StatelessWidget {
                     keyboardType: TextInputType.number,
                     style: TextStyle(fontSize: 14, color: p.textPrimary),
                     decoration: InputDecoration(
-                      labelText: 'Phút',
+                      labelText: tr('Phút', 'Minutes'),
                       labelStyle: TextStyle(fontSize: 13, color: p.textMuted),
                       isDense: true,
                       contentPadding: const EdgeInsets.symmetric(
@@ -1052,8 +1074,8 @@ class _SleepTimerCard extends StatelessWidget {
                     foregroundColor: p.onAccent,
                     padding: const EdgeInsets.symmetric(horizontal: 14),
                   ),
-                  child: const Text(
-                    'Đặt giờ',
+                  child: Text(
+                    tr('Đặt giờ', 'Set timer'),
                     style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700),
                   ),
                 ),
@@ -1094,14 +1116,17 @@ class _SleepChip extends StatelessWidget {
           borderRadius: BorderRadius.circular(14),
           border: Border.all(color: selected ? palette.accent : palette.border),
         ),
-        child: Text(
-          label,
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-          style: TextStyle(
-            fontSize: 13,
-            fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
-            color: selected ? palette.accent : palette.textPrimary,
+        child: FittedBox(
+          fit: BoxFit.scaleDown,
+          child: Text(
+            label,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+              fontSize: 13,
+              fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+              color: selected ? palette.accent : palette.textPrimary,
+            ),
           ),
         ),
       ),

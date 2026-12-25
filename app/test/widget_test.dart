@@ -14,7 +14,11 @@ import 'package:spytify_ferrum/widgets/auth_modal.dart';
 import 'package:spytify_ferrum/widgets/download_options_modal.dart';
 import 'package:spytify_ferrum/widgets/onboarding_modal.dart';
 import 'package:spytify_ferrum/widgets/shelf_carousel.dart';
+import 'package:spytify_ferrum/widgets/mini_player.dart';
+import 'package:spytify_ferrum/widgets/spyjam/voice_video_dialog.dart';
 import 'package:spytify_ferrum/widgets/spyjam_dialogs.dart';
+import 'package:spytify_ferrum/widgets/spyjam/bot_dialog.dart';
+import 'package:spytify_ferrum/widgets/spyjam/member_profile_dialog.dart';
 
 void main() {
   testWidgets(
@@ -27,7 +31,7 @@ void main() {
         tester.view.resetDevicePixelRatio();
       });
 
-      final controller = FerrumController(rustReady: false);
+      final controller = FerrumController(rustReady: false)..locale = 'vi';
       await tester.pumpWidget(SpytifyFerrumApp(controller: controller));
       await tester.pumpAndSettle();
 
@@ -354,18 +358,15 @@ void main() {
 
       await tester.tap(find.byKey(const ValueKey('spyjam-create-server')));
       await tester.pumpAndSettle();
-      expect(find.text('Tạo server Spy Jam'), findsWidgets);
-      expect(find.text('Bước 1/3'), findsOneWidget);
-      expect(find.text('Cyber Lounge'), findsOneWidget);
-      await tester.tap(find.text('Tiếp tục'));
+      await tester.enterText(
+        find.descendant(
+          of: find.byKey(const ValueKey('server-name')),
+          matching: find.byType(TextField),
+        ),
+        'Cyber Lounge',
+      );
       await tester.pumpAndSettle();
-      expect(find.text('Bước 2/3'), findsOneWidget);
-      expect(find.text('Logo / Biểu tượng Máy Chủ'), findsOneWidget);
-      await tester.tap(find.text('Tiếp tục'));
-      await tester.pumpAndSettle();
-      expect(find.text('Bước 3/3'), findsOneWidget);
-      expect(find.text('Xem trước máy chủ'), findsOneWidget);
-      await tester.tap(find.text('Tạo máy chủ'));
+      await tester.tap(find.text('Tạo máy chủ').last);
       await tester.pumpAndSettle();
       expect(
         controller.spyServers.any((s) => s.name == 'Cyber Lounge'),
@@ -377,21 +378,11 @@ void main() {
 
       await tester.tap(find.byTooltip('Cài đặt máy chủ & Quản lý thành viên'));
       await tester.pumpAndSettle();
-      expect(find.text('Tổng quan máy chủ'), findsOneWidget);
       expect(find.text('Lưu thay đổi'), findsOneWidget);
-      await tester.tap(find.text('Thành viên & Bot').first);
-      await tester.pumpAndSettle();
-      expect(find.text('Tạo / Tùy biến Bot'), findsWidgets);
-      await tester.tap(find.text('Tag & Sở thích').first);
-      await tester.pumpAndSettle();
-      expect(find.text('🎵 Yêu Âm Nhạc'), findsOneWidget);
-      await tester.tap(find.text('Mời bạn bè').first);
-      await tester.pumpAndSettle();
+      expect(find.text('Hiện trong Cộng đồng'), findsOneWidget);
       expect(find.text('Sao chép'), findsOneWidget);
       expect(find.text('DJ CyberHawk'), findsNothing);
-      await tester.tap(find.text('Vùng nguy hiểm').first);
-      await tester.pumpAndSettle();
-      expect(find.text('Xóa máy chủ vĩnh viễn'), findsOneWidget);
+      expect(find.text('Yêu Âm Nhạc'), findsOneWidget);
       await tester.tap(find.byTooltip('Đóng').last);
       await tester.pumpAndSettle();
 
@@ -400,14 +391,14 @@ void main() {
       await tester.enterText(
         find
             .descendant(
-              of: find.byType(AlertDialog),
+              of: find.byType(Dialog),
               matching: find.byType(TextField),
             )
             .first,
         'nhạc-đêm',
       );
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Tạo'));
+      await tester.tap(find.text('Tạo kênh'));
       await tester.pumpAndSettle();
       expect(find.text('nhạc-đêm'), findsWidgets);
 
@@ -415,12 +406,12 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.text('Chia sẻ Album'));
       await tester.pumpAndSettle();
-      expect(find.text('Chọn Album để chia sẻ'), findsOneWidget);
+      expect(find.text('Chia sẻ album'), findsOneWidget);
       await tester.tap(find.text('Midnight Drive'));
       await tester.pumpAndSettle();
       expect(find.textContaining('Midnight Drive (0 bài)'), findsOneWidget);
 
-      await tester.tap(find.text('Phòng thoại chung'));
+      await tester.tap(find.text('Phòng nghe chung'));
       await tester.pumpAndSettle();
       expect(controller.inVoiceCall, isTrue);
       expect(controller.inListeningRoom, isTrue);
@@ -539,12 +530,12 @@ void main() {
       await tester.pump();
       expect(controller.themeMode, SpyThemeMode.christmas);
       expect(controller.palette.isChristmas, isTrue);
-      expect(inPage('Hiệu ứng tuyết'), findsOneWidget);
+      expect(inPage('Snow effect'), findsOneWidget);
 
       controller.setThemeMode(SpyThemeMode.christmasLight);
       await tester.pump();
       expect(controller.themeMode, SpyThemeMode.christmasLight);
-      expect(find.text('Tan tuyết'), findsOneWidget);
+      expect(find.text('Melting snow'), findsOneWidget);
 
       controller.setThemeMode(SpyThemeMode.light);
       controller.setSection(NavSection.search);
@@ -556,10 +547,10 @@ void main() {
       await tester.pump();
       controller.toggleFloatingMiniPlayer().ignore();
       await tester.pumpAndSettle();
-      expect(find.byTooltip('Mở rộng cửa sổ'), findsOneWidget);
+      expect(find.byType(SpyMiniPlayer), findsOneWidget);
       controller.toggleFloatingMiniPlayer().ignore();
       await tester.pumpAndSettle();
-      expect(find.byTooltip('Mở rộng cửa sổ'), findsNothing);
+      expect(find.byType(SpyMiniPlayer), findsNothing);
     },
   );
 
@@ -573,7 +564,7 @@ void main() {
         tester.view.resetDevicePixelRatio();
       });
 
-      final controller = FerrumController(rustReady: false);
+      final controller = FerrumController(rustReady: false)..locale = 'vi';
       late BuildContext rootCtx;
       await tester.pumpWidget(
         MaterialApp(
@@ -627,12 +618,12 @@ void main() {
       await tester.pumpAndSettle();
 
       // 3. Bot Customizer dialog
-      showBotCustomizerDialog(rootCtx, controller, controller.palette);
+      showBotCustomizerDialog(rootCtx, controller);
       await tester.pumpAndSettle();
-      expect(find.text('Tạo / Tùy biến Bot'), findsOneWidget);
-      await tester.tap(find.text('Lưu cấu hình Bot'));
+      expect(find.text('Bot nhạc'), findsOneWidget);
+      await tester.tap(find.text('Lưu bot'));
       await tester.pumpAndSettle();
-      expect(find.text('Tạo / Tùy biến Bot'), findsNothing);
+      expect(find.text('Bot nhạc'), findsNothing);
 
       // 4. SpyJam Invite Chat & Voice dialogs
       showSpyJamInviteDialog(
@@ -678,14 +669,11 @@ void main() {
       await tester.pumpAndSettle();
 
       // 6. Voice & Video Settings modal
-      showVoiceVideoSettingsDialog(rootCtx, controller, controller.palette);
+      showVoiceVideoSettingsDialog(rootCtx, controller);
       await tester.pumpAndSettle();
       expect(find.text('Thoại và video'), findsOneWidget);
-      expect(
-        find.text('Kiểm tra Micro thực tế (Live VU Meter)'),
-        findsOneWidget,
-      );
-      await tester.tap(find.text('Xong'));
+      expect(find.text('Lọc tiếng ồn'), findsOneWidget);
+      await tester.tap(find.byTooltip('Đóng').last);
       await tester.pumpAndSettle();
       expect(find.text('Thoại và video'), findsNothing);
 
@@ -693,7 +681,6 @@ void main() {
       showMemberProfileDialog(
         rootCtx,
         controller,
-        controller.palette,
         name: 'N Ddawng!',
         handle: 'nguyenhuynhdang000',
       );
@@ -716,7 +703,7 @@ void main() {
         tester.view.resetDevicePixelRatio();
       });
 
-      final controller = FerrumController(rustReady: false);
+      final controller = FerrumController(rustReady: false)..locale = 'vi';
       await tester.pumpWidget(SpytifyFerrumApp(controller: controller));
       await tester.pumpAndSettle();
 

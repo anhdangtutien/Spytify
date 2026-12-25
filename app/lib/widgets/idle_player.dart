@@ -1,3 +1,4 @@
+import 'package:spytify_ferrum/l10n/tr.dart';
 import 'package:spytify_ferrum/state/ferrum_controller.dart';
 import 'package:spytify_ferrum/theme/spytify_theme.dart';
 import 'package:spytify_ferrum/widgets/shell_metrics.dart';
@@ -16,7 +17,7 @@ class IdlePlayer extends StatelessWidget {
     final p = c.palette;
     final snap = c.snapshot;
     final title = !snap.hasTrack
-        ? 'Chưa phát bài hát'
+        ? tr('Chưa phát bài hát', 'Nothing playing')
         : (snap.artist.isEmpty ? snap.title : '${snap.title}, ${snap.artist}');
     return Align(
       alignment: Alignment.centerRight,
@@ -32,7 +33,9 @@ class IdlePlayer extends StatelessWidget {
             children: [
               if (snap.hasTrack)
                 IconButton(
-                  tooltip: snap.isPlaying ? 'Tạm dừng' : 'Phát',
+                  tooltip: snap.isPlaying
+                      ? tr('Tạm dừng', 'Pause')
+                      : tr('Phát', 'Play'),
                   onPressed: c.togglePause,
                   padding: EdgeInsets.zero,
                   iconSize: 20,
@@ -67,7 +70,7 @@ class IdlePlayer extends StatelessWidget {
                 ),
                 iconAlignment: IconAlignment.end,
                 icon: const Icon(Icons.keyboard_arrow_up_rounded, size: 18),
-                label: const Text('Mở thanh phát nhạc'),
+                label: Text(tr('Mở thanh phát nhạc', 'Open player bar')),
               ),
               const SizedBox(width: 4),
             ],

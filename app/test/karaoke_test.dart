@@ -19,7 +19,7 @@ Future<FerrumController> _start(WidgetTester tester, Size size) async {
   tester.view.physicalSize = size;
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.reset);
-  final controller = FerrumController(rustReady: false);
+  final controller = FerrumController(rustReady: false)..locale = 'vi';
   await tester.pumpWidget(SpytifyFerrumApp(controller: controller));
   await tester.pumpAndSettle();
   final track = TrackItem(

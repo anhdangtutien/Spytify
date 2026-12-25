@@ -195,7 +195,7 @@ class _ListeningRoomState extends State<_ListeningRoom> {
         _RoundButton(
           palette: p,
           icon: Icons.chevron_left_rounded,
-          tooltip: 'Thu nhỏ về kênh chat',
+          tooltip: tr('Thu nhỏ về kênh chat', 'Back to the chat channel'),
           onTap: widget.onMinimize,
         ),
         const SizedBox(width: 14),
@@ -210,7 +210,10 @@ class _ListeningRoomState extends State<_ListeningRoom> {
                 style: spyDisplayStyle(p, size: widget.compact ? 26 : 34),
               ),
               Text(
-                'Phòng thoại chung của ${widget.serverName}',
+                tr(
+                  'Phòng thoại chung của ${widget.serverName}',
+                  'Voice room in ${widget.serverName}',
+                ),
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: TextStyle(fontSize: 15, color: p.textSecondary),
@@ -223,17 +226,17 @@ class _ListeningRoomState extends State<_ListeningRoom> {
           _RoundButton(
             palette: p,
             icon: Icons.add_rounded,
-            tooltip: 'Mời vào phòng thoại',
+            tooltip: tr('Mời vào phòng thoại', 'Invite to voice room'),
             onTap: _invite,
           )
         else
           Padding(
             padding: const EdgeInsets.only(right: 28),
             child: Tooltip(
-              message: 'Mời vào phòng thoại',
+              message: tr('Mời vào phòng thoại', 'Invite to voice room'),
               child: SpyPillButton(
                 palette: p,
-                label: 'Mời bạn',
+                label: tr('Mời bạn', 'Invite friends'),
                 icon: Icons.add_rounded,
                 height: 44,
                 onTap: _invite,
@@ -258,15 +261,15 @@ class _ListeningRoomState extends State<_ListeningRoom> {
           _RoomPerson(
             palette: p,
             avatarSize: avatarSize,
-            name: accountName.isEmpty ? 'Khách' : accountName,
+            name: accountName.isEmpty ? tr('Khách', 'Guest') : accountName,
             url: c.profileAvatarPath,
             status: widget.deafened
-                ? 'Đã tắt loa'
+                ? tr('Đã tắt loa', 'Deafened')
                 : c.micMuted
-                ? 'Đã tắt mic'
+                ? tr('Đã tắt mic', 'Mic muted')
                 : room.selfSpeaking
-                ? 'Đang nói'
-                : 'Đang mở mic',
+                ? tr('Đang nói', 'Speaking')
+                : tr('Đang mở mic', 'Mic on'),
             ringed: room.selfSpeaking,
           ),
           for (final person in room.people) ...[
@@ -285,12 +288,12 @@ class _ListeningRoomState extends State<_ListeningRoom> {
                     .firstOrNull
                     ?.avatarUrl,
                 status: c.isPeerMuted(person.id)
-                    ? 'Bạn đã tắt tiếng'
+                    ? tr('Bạn đã tắt tiếng', 'You muted this')
                     : !person.micOn
-                    ? 'Đã tắt mic'
+                    ? tr('Đã tắt mic', 'Mic muted')
                     : person.speaking
-                    ? 'Đang nói'
-                    : 'Đang mở mic',
+                    ? tr('Đang nói', 'Speaking')
+                    : tr('Đang mở mic', 'Mic on'),
                 ringed: person.speaking,
               ),
             ),
@@ -307,7 +310,9 @@ class _ListeningRoomState extends State<_ListeningRoom> {
                 name: botName,
                 url: c.activeRadioBotAvatar,
                 icon: Icons.graphic_eq_rounded,
-                status: c.radioBotMuted ? 'Đã tắt tiếng' : 'Bot nhạc',
+                status: c.radioBotMuted
+                    ? tr('Đã tắt tiếng', 'Muted')
+                    : tr('Bot nhạc', 'Music bot'),
                 ringed: !c.radioBotMuted,
               ),
             ),
@@ -421,13 +426,20 @@ class _RoomHero extends StatelessWidget {
         ? (
             c.activeRadioStreamTitle ?? 'Radio 24/7',
             c.activeRadioBotName ?? 'DJ Bot',
-            'Bot đang phát trong phòng',
+            tr('Bot đang phát trong phòng', 'The bot is playing in this room'),
           )
         : snap.hasTrack
-        ? (snap.title, snap.artist, 'Đang phát trên máy của bạn')
+        ? (
+            snap.title,
+            snap.artist,
+            tr('Đang phát trên máy của bạn', 'Playing on this device'),
+          )
         : (
-            'Chưa có nhạc',
-            'Chọn một bài, hoặc gõ ${c.customBotPrefix}p và tên bài trong trò chuyện để gọi bot.',
+            tr('Chưa có nhạc', 'No music'),
+            tr(
+              'Chọn một bài, hoặc gõ ${c.customBotPrefix}p và tên bài trong trò chuyện để gọi bot.',
+              'Pick a song, or type ${c.customBotPrefix}p and a song name in chat to call the bot.',
+            ),
             null,
           );
 
@@ -489,7 +501,7 @@ class _RoomHero extends StatelessWidget {
                     const SizedBox(height: 14),
                     SpyPillButton(
                       palette: p,
-                      label: 'Tìm nhạc',
+                      label: tr('Tìm nhạc', 'Find music'),
                       icon: Icons.search_rounded,
                       primary: true,
                       height: 44,
@@ -587,10 +599,10 @@ class _RoomTabs extends StatelessWidget {
         padding: const EdgeInsets.all(3),
         child: Row(
           children: [
-            for (final (tab, label) in const [
-              (_RoomTab.chat, 'Trò chuyện'),
-              (_RoomTab.queue, 'Hàng chờ'),
-              (_RoomTab.lyrics, 'Lời'),
+            for (final (tab, label) in [
+              (_RoomTab.chat, tr('Trò chuyện', 'Chat')),
+              (_RoomTab.queue, tr('Hàng chờ', 'Queue')),
+              (_RoomTab.lyrics, tr('Lời', 'Lyrics')),
             ])
               Expanded(
                 child: Semantics(
@@ -656,10 +668,16 @@ class _RoomQueue extends StatelessWidget {
           child: count == 0
               ? _RoomNotice(
                   palette: p,
-                  title: 'Chưa có bài nào chờ',
+                  title: tr('Chưa có bài nào chờ', 'Nothing in the queue'),
                   message: bot
-                      ? 'Gõ ${c.customBotPrefix}pa và tên album để bot phát cả album.'
-                      : 'Thêm bài từ Tìm kiếm hoặc Kho nhạc để nghe tiếp.',
+                      ? tr(
+                          'Gõ ${c.customBotPrefix}pa và tên album để bot phát cả album.',
+                          'Type ${c.customBotPrefix}pa and an album name to play a whole album.',
+                        )
+                      : tr(
+                          'Thêm bài từ Tìm kiếm hoặc Kho nhạc để nghe tiếp.',
+                          'Add songs from Search or Library to keep listening.',
+                        ),
                 )
               : ListView.builder(
                   padding: const EdgeInsets.symmetric(vertical: 4),
@@ -682,7 +700,7 @@ class _RoomQueue extends StatelessWidget {
             width: double.infinity,
             child: SpyPillButton(
               palette: p,
-              label: 'Thêm bài',
+              label: tr('Thêm bài', 'Add songs'),
               icon: Icons.add_rounded,
               onTap: onFindMusic,
             ),
@@ -757,7 +775,7 @@ class _RoomQueueRow extends StatelessWidget {
                 _RoundButton(
                   palette: p,
                   icon: Icons.close_rounded,
-                  tooltip: 'Bỏ khỏi hàng chờ',
+                  tooltip: tr('Bỏ khỏi hàng chờ', 'Remove from queue'),
                   filled: false,
                   onTap: onRemove,
                 ),
@@ -834,15 +852,21 @@ class _RoomLyricsState extends State<_RoomLyrics> {
     if (c.isRadioBotActive) {
       return _RoomNotice(
         palette: p,
-        title: 'Nhạc của bot chưa có lời',
-        message: 'Lời chỉ hiện với bài bạn đang phát trên máy này.',
+        title: tr('Nhạc của bot chưa có lời', 'No lyrics for bot music yet'),
+        message: tr(
+          'Lời chỉ hiện với bài bạn đang phát trên máy này.',
+          'Lyrics only show for songs playing on this device.',
+        ),
       );
     }
     if (!c.snapshot.hasTrack) {
       return _RoomNotice(
         palette: p,
-        title: 'Chưa có nhạc',
-        message: 'Phát một bài để xem lời ở đây.',
+        title: tr('Chưa có nhạc', 'No music'),
+        message: tr(
+          'Phát một bài để xem lời ở đây.',
+          'Play a song to see its lyrics here.',
+        ),
       );
     }
     if (c.lyricsLoading) {
@@ -852,8 +876,11 @@ class _RoomLyricsState extends State<_RoomLyrics> {
     if (lyrics == null || (lyrics.lines.isEmpty && lyrics.plainText.isEmpty)) {
       return _RoomNotice(
         palette: p,
-        title: 'Chưa tìm thấy lời',
-        message: 'Bài này chưa có lời trong kho lời mở LRCLIB.',
+        title: tr('Chưa tìm thấy lời', 'No lyrics found'),
+        message: tr(
+          'Bài này chưa có lời trong kho lời mở LRCLIB.',
+          'LRCLIB, the open lyrics library, has no lyrics for this song.',
+        ),
       );
     }
     if (!lyrics.synced || lyrics.lines.isEmpty) {
@@ -996,32 +1023,36 @@ class _RoomControls extends StatelessWidget {
       alignRight: true,
       items: [
         if (_next != null)
-          const SpyPopoverItem(
+          SpyPopoverItem(
             value: _RoomAction.next,
-            label: 'Bài tiếp',
+            label: tr('Bài tiếp', 'Next song'),
             icon: Icons.skip_next_rounded,
           ),
         SpyPopoverItem(
           value: _RoomAction.deafen,
-          label: deafened ? 'Bật loa' : 'Tắt tai nghe',
+          label: deafened
+              ? tr('Bật loa', 'Undeafen')
+              : tr('Tắt tai nghe', 'Deafen'),
           icon: deafened ? Icons.headset_off_rounded : Icons.headphones_rounded,
         ),
         SpyPopoverItem(
           value: _RoomAction.share,
-          label: screenSharing ? 'Dừng chia sẻ màn hình' : 'Chia sẻ màn hình',
+          label: screenSharing
+              ? tr('Dừng chia sẻ màn hình', 'Stop sharing screen')
+              : tr('Chia sẻ màn hình', 'Share screen'),
           icon: Icons.screen_share_outlined,
         ),
         if (c.isRadioBotActive)
           SpyPopoverItem(
             value: _RoomAction.botShare,
             label: c.radioBotScreenSharing
-                ? 'Tắt hình của bot'
-                : 'Xem hình của bot',
+                ? tr('Tắt hình của bot', 'Hide bot video')
+                : tr('Xem hình của bot', 'Watch bot video'),
             icon: Icons.live_tv_rounded,
           ),
-        const SpyPopoverItem(
+        SpyPopoverItem(
           value: _RoomAction.settings,
-          label: 'Cài đặt Thoại & Video',
+          label: tr('Cài đặt Thoại & Video', 'Voice and video settings'),
           icon: Icons.tune_rounded,
         ),
       ],
@@ -1037,7 +1068,7 @@ class _RoomControls extends StatelessWidget {
       case _RoomAction.botShare:
         c.toggleRadioBotScreenShare();
       case _RoomAction.settings:
-        showVoiceVideoSettingsDialog(context, c, palette);
+        showVoiceVideoSettingsDialog(context, c);
     }
   }
 
@@ -1053,7 +1084,9 @@ class _RoomControls extends StatelessWidget {
             icon: c.radioBotMuted
                 ? Icons.volume_off_rounded
                 : Icons.volume_up_rounded,
-            tooltip: c.radioBotMuted ? 'Bật tiếng bot' : 'Tắt tiếng bot',
+            tooltip: c.radioBotMuted
+                ? tr('Bật tiếng bot', 'Unmute bot')
+                : tr('Tắt tiếng bot', 'Mute bot'),
             accent: true,
             onTap: c.toggleRadioBotMute,
           )
@@ -1062,7 +1095,9 @@ class _RoomControls extends StatelessWidget {
             icon: snap.isPlaying
                 ? Icons.pause_rounded
                 : Icons.play_arrow_rounded,
-            tooltip: snap.isPlaying ? 'Tạm dừng' : 'Phát',
+            tooltip: snap.isPlaying
+                ? tr('Tạm dừng', 'Pause')
+                : tr('Phát', 'Play'),
             accent: snap.hasTrack,
             color: snap.hasTrack ? null : p.textMuted,
             onTap: snap.hasTrack ? c.togglePause : null,
@@ -1070,29 +1105,33 @@ class _RoomControls extends StatelessWidget {
     final mic = _RoundButton(
       palette: p,
       icon: c.micMuted ? Icons.mic_off_rounded : Icons.mic_none_rounded,
-      tooltip: c.micMuted ? 'Bật mic' : 'Tắt mic',
+      tooltip: c.micMuted
+          ? tr('Bật mic', 'Unmute mic')
+          : tr('Tắt mic', 'Mute mic'),
       selected: c.micMuted,
       onTap: c.toggleMicMute,
     );
     final camera = _RoundButton(
       palette: p,
       icon: cameraOn ? Icons.videocam_rounded : Icons.videocam_off_outlined,
-      tooltip: cameraOn ? 'Tắt camera' : 'Bật camera',
+      tooltip: cameraOn
+          ? tr('Tắt camera', 'Turn camera off')
+          : tr('Bật camera', 'Turn camera on'),
       selected: cameraOn,
       onTap: onToggleCamera,
     );
     final watch = _RoundButton(
       palette: p,
       icon: Icons.smart_display_outlined,
-      tooltip: 'Xem YouTube cùng nhau',
+      tooltip: tr('Xem YouTube cùng nhau', 'Watch YouTube together'),
       selected: watchPartyOpen,
       onTap: onToggleWatchParty,
     );
     final leave = Tooltip(
-      message: 'Rời phòng',
+      message: tr('Rời phòng', 'Leave room'),
       child: SpyPillButton(
         palette: p,
-        label: compact ? 'Rời' : 'Rời phòng',
+        label: compact ? tr('Rời', 'Leave') : tr('Rời phòng', 'Leave room'),
         icon: compact ? null : Icons.logout_rounded,
         primary: true,
         height: 44,
@@ -1119,11 +1158,14 @@ class _RoomControls extends StatelessWidget {
                     builder: (anchor) => _RoundButton(
                       palette: p,
                       icon: Icons.more_horiz_rounded,
-                      tooltip: 'Thêm lựa chọn',
+                      tooltip: tr('Thêm lựa chọn', 'More options'),
                       onTap: () => _openMore(anchor, context),
                     ),
                   ),
-                  leave,
+                  // Chữ tiếng Anh dài hơn, máy hẹp thì thu lại một chút.
+                  Flexible(
+                    child: FittedBox(fit: BoxFit.scaleDown, child: leave),
+                  ),
                 ],
               )
             : Row(
@@ -1133,7 +1175,7 @@ class _RoomControls extends StatelessWidget {
                   _RoundButton(
                     palette: p,
                     icon: Icons.skip_next_rounded,
-                    tooltip: 'Bài tiếp',
+                    tooltip: tr('Bài tiếp', 'Next song'),
                     filled: false,
                     color: _next == null ? p.textMuted : null,
                     onTap: _next,
@@ -1152,7 +1194,9 @@ class _RoomControls extends StatelessWidget {
                       icon: deafened
                           ? Icons.headset_off_rounded
                           : Icons.headphones_rounded,
-                      tooltip: deafened ? 'Bật loa' : 'Tắt tai nghe',
+                      tooltip: deafened
+                          ? tr('Bật loa', 'Undeafen')
+                          : tr('Tắt tai nghe', 'Deafen'),
                       selected: deafened,
                       onTap: onToggleDeafen,
                     ),
@@ -1161,8 +1205,8 @@ class _RoomControls extends StatelessWidget {
                       palette: p,
                       icon: Icons.screen_share_outlined,
                       tooltip: screenSharing
-                          ? 'Dừng chia sẻ màn hình'
-                          : 'Chia sẻ màn hình',
+                          ? tr('Dừng chia sẻ màn hình', 'Stop sharing screen')
+                          : tr('Chia sẻ màn hình', 'Share screen'),
                       selected: screenSharing,
                       onTap: onToggleScreenShare,
                     ),
@@ -1171,8 +1215,14 @@ class _RoomControls extends StatelessWidget {
                         palette: p,
                         icon: Icons.live_tv_rounded,
                         tooltip: c.radioBotScreenSharing
-                            ? 'Tắt chia sẻ màn hình Bot'
-                            : 'Yêu cầu Bot chia sẻ màn hình',
+                            ? tr(
+                                'Tắt chia sẻ màn hình Bot',
+                                'Stop bot screen share',
+                              )
+                            : tr(
+                                'Yêu cầu Bot chia sẻ màn hình',
+                                'Ask the bot to share its screen',
+                              ),
                         selected: c.radioBotScreenSharing,
                         onTap: c.toggleRadioBotScreenShare,
                       ),
@@ -1180,8 +1230,11 @@ class _RoomControls extends StatelessWidget {
                     _RoundButton(
                       palette: p,
                       icon: Icons.tune_rounded,
-                      tooltip: 'Cài đặt Thoại & Video',
-                      onTap: () => showVoiceVideoSettingsDialog(context, c, p),
+                      tooltip: tr(
+                        'Cài đặt Thoại & Video',
+                        'Voice and video settings',
+                      ),
+                      onTap: () => showVoiceVideoSettingsDialog(context, c),
                     ),
                   ]) ...[button, const SizedBox(width: 8)],
                   leave,
@@ -1281,7 +1334,8 @@ class _BotVolume extends StatelessWidget {
     return LayoutBuilder(
       builder: (context, box) => Row(
         children: [
-          if (box.maxWidth >= 260) Text('Âm lượng bot', style: style),
+          if (box.maxWidth >= 260)
+            Text(tr('Âm lượng bot', 'Bot volume'), style: style),
           Expanded(
             child: SliderTheme(
               data: _roomSliderTheme(context, p),

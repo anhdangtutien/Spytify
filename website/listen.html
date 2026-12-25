@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="vi">
+<html lang="en">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
@@ -8,8 +8,8 @@
     http-equiv="Content-Security-Policy"
     content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data:; base-uri 'none'; form-action 'none';"
   />
-  <title>Cùng nghe trên Spytify</title>
-  <link rel="icon" type="image/jpeg" href="./listen-logo.jpg" />
+  <title>Listen along on Spytify</title>
+  <link rel="icon" type="image/jpeg" href="./listen-logo.jpg?v=2" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=Be+Vietnam+Pro:wght@400;500;600;700&display=swap" rel="stylesheet" />
@@ -149,33 +149,33 @@
 <body>
   <main class="card">
     <div class="brand">
-      <img src="./listen-logo.jpg" alt="Spytify" width="40" height="40" />
+      <img src="./listen-logo.jpg?v=2" alt="Spytify" width="40" height="40" />
       <div>
         <div class="brand-name">Spytify Music</div>
-        <div class="brand-sub">Cùng lắng nghe theo thời gian thực</div>
+        <div id="brandSub" class="brand-sub">Listen together in real time</div>
       </div>
     </div>
 
-    <div id="hostBadge" class="pill">Đang kết nối phòng nghe chung...</div>
+    <div id="hostBadge" class="pill">Connecting to the listening room...</div>
 
     <section class="track-box">
-      <h1 id="trackTitle" class="track-title">Bài hát trên Spytify</h1>
-      <p id="trackArtist" class="track-artist">Đang chờ mở ứng dụng Spytify trên máy bạn...</p>
+      <h1 id="trackTitle" class="track-title">A song on Spytify</h1>
+      <p id="trackArtist" class="track-artist">Waiting for Spytify to open on your computer...</p>
     </section>
 
     <p id="statusText" class="status">
-      Đang mở Spytify Desktop tự động. Nếu trình duyệt hỏi quyền mở ứng dụng, hãy chọn <strong>Mở Spytify</strong>.
+      Opening the Spytify desktop app. If your browser asks for permission, choose <strong>Open Spytify</strong>.
     </p>
 
     <div class="actions">
       <a id="downloadBtn" class="btn btn-download hidden" href="https://www.spytify.stream/#download" rel="noopener noreferrer">
-        Tải Spytify miễn phí (Windows / macOS)
+        Download Spytify for free
       </a>
       <a id="openAppBtn" class="btn btn-primary" href="spytify://listen">
-        Mở bằng ứng dụng Spytify
+        Open in the Spytify app
       </a>
       <a id="openWebBtn" class="btn btn-ghost" href="https://www.spytify.stream/app/" rel="noopener noreferrer">
-        Nghe nhanh trên bản Web
+        Listen on the web instead
       </a>
     </div>
   </main>
@@ -203,7 +203,12 @@
       var deepLinkUrl = query ? ('spytify://listen?' + query) : 'spytify://listen';
       var webAppUrl = query ? ('https://www.spytify.stream/app/?' + query) : 'https://www.spytify.stream/app/';
 
-      var title = safeParams.get('ti') || 'Bài hát trên Spytify';
+      // Tiếng Anh là mặc định, tiếng Việt khi khách đã chọn VI trên spytify.stream
+      var vi = false;
+      try { vi = (params.get('lang') || localStorage.getItem('spytify_lang')) === 'vi'; } catch (e) {}
+      function L(viText, enText) { return vi ? viText : enText; }
+
+      var title = safeParams.get('ti') || L('Bài hát trên Spytify', 'A song on Spytify');
       var artist = safeParams.get('ar') || 'Spytify Community';
       var hostName = safeParams.get('h');
 
@@ -215,10 +220,20 @@
       var downloadBtn = document.getElementById('downloadBtn');
       var openWebBtn = document.getElementById('openWebBtn');
 
+      if (vi) {
+        document.documentElement.lang = 'vi';
+        document.title = 'Cùng nghe trên Spytify';
+        document.getElementById('brandSub').textContent = 'Cùng lắng nghe theo thời gian thực';
+        if (statusEl) statusEl.innerHTML = 'Đang mở Spytify Desktop tự động. Nếu trình duyệt hỏi quyền mở ứng dụng, hãy chọn <strong>Mở Spytify</strong>.';
+        if (downloadBtn) downloadBtn.textContent = 'Tải Spytify miễn phí';
+        if (openAppBtn) openAppBtn.textContent = 'Mở bằng ứng dụng Spytify';
+        if (openWebBtn) openWebBtn.textContent = 'Nghe nhanh trên bản Web';
+      }
+
       if (hostBadgeEl) {
         hostBadgeEl.textContent = hostName
-          ? ('Cùng nghe với ' + hostName)
-          : 'Lời mời cùng nghe trên Spytify';
+          ? (L('Cùng nghe với ', 'Listening along with ') + hostName)
+          : L('Lời mời cùng nghe trên Spytify', 'You are invited to listen along on Spytify');
       }
       if (titleEl) titleEl.textContent = title;
       if (artistEl) artistEl.textContent = artist;
@@ -242,7 +257,7 @@
         if (appOpened) return;
         if (downloadBtn) downloadBtn.classList.remove('hidden');
         if (statusEl) {
-          statusEl.textContent = 'Chưa thấy Spytify Desktop trên máy bạn. Hãy tải và cài đặt Spytify để cùng nghe đồng bộ, hoặc mở nhanh bản Web.';
+          statusEl.textContent = L('Chưa thấy Spytify Desktop trên máy bạn. Hãy tải và cài đặt Spytify để cùng nghe đồng bộ, hoặc mở nhanh bản Web.', 'Spytify did not open on this computer. Download and install it to listen in sync, or use the web version.');
         }
       }, 1500);
     })();

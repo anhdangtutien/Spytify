@@ -15,9 +15,6 @@ abstract interface class RemotePlayer {
   List<Object> get queue;
   RemoteTrack describe(Object track);
 
-  /// Đọc lại trạng thái khi cửa sổ đang ẩn và app không tự cập nhật.
-  Future<void> refresh();
-
   Future<void> setPlaying(bool playing);
   Future<void> next();
   Future<void> previous();
@@ -447,10 +444,8 @@ class RemoteHost extends ChangeNotifier {
     if (_listening) return;
     _listening = true;
     player.changes.addListener(_scheduleFlush);
-    _tick = Timer.periodic(const Duration(seconds: 1), (_) async {
-      await player.refresh();
-      _scheduleFlush();
-    });
+    // Vị trí phát vẫn cần gửi đều dù trình phát không báo gì mới.
+    _tick = Timer.periodic(const Duration(seconds: 1), (_) => _scheduleFlush());
   }
 
   void _stopUpdates() {

@@ -122,10 +122,11 @@ fn parse_single_audius_track(item: &Value, host: &str) -> Option<SearchResultIte
         .or_else(|| item.pointer("/artwork/150x150").and_then(|v| v.as_str()))
         .map(|s| s.to_string());
 
-    let stream_url = if let Some(d) = item.pointer("/stream/url").and_then(|v| v.as_str()) {
-        d.to_string()
-    } else if let Some(tid) = track_id {
+    // `/stream/url` là link ký tạm, lưu vào lịch sử hay album rồi mở lại sau sẽ hỏng.
+    let stream_url = if let Some(tid) = track_id {
         format!("{host}/v1/tracks/{tid}/stream?app_name=Spytify")
+    } else if let Some(d) = item.pointer("/stream/url").and_then(|v| v.as_str()) {
+        d.to_string()
     } else {
         return None;
     };

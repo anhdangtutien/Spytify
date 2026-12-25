@@ -707,7 +707,10 @@ class _SpyTopBarState extends State<SpyTopBar> {
                     child: Tooltip(
                       message: sess.authenticated
                           ? sess.displayName
-                          : 'Đăng nhập Spytify Cloud',
+                          : tr(
+                              'Đăng nhập Spytify Cloud',
+                              'Sign in to Spytify Cloud',
+                            ),
                       child: Container(
                         width: 32,
                         height: 32,
@@ -844,7 +847,11 @@ class _SpyTopBarState extends State<SpyTopBar> {
         item('favorites', 'heart', strings.favorites),
         const SpyPopoverItem.divider(),
         item('settings', 'settings', strings.settings),
-        item('theme', 'palette', 'Đổi nhanh giao diện'),
+        item(
+          'theme',
+          'palette',
+          tr('Đổi nhanh giao diện', 'Quick appearance switch'),
+        ),
         item(
           'language',
           'globe',

@@ -1,3 +1,5 @@
+use crate::i18n::tr;
+use crate::tr_format;
 use base64::engine::general_purpose::{STANDARD, URL_SAFE, URL_SAFE_NO_PAD};
 use base64::Engine;
 use hmac::{Hmac, Mac};
@@ -154,14 +156,14 @@ mod keychain {
         .map_err(|e| format!("Keychain: {e}"))?;
         options.set_access_control(access);
         set_generic_password_options(value.as_bytes(), options)
-            .map_err(|e| format!("Không lưu được vào Keychain: {e}"))
+            .map_err(|e| tr_format!("Không lưu được vào Keychain: {e}", "Couldn't save to the Keychain: {e}"))
     }
 
     pub fn get(key: &str) -> Result<Option<String>, String> {
         match get_generic_password(SERVICE, key) {
             Ok(bytes) => Ok(String::from_utf8(bytes).ok()),
             Err(e) if e.code() == ERR_ITEM_NOT_FOUND => Ok(None),
-            Err(e) => Err(format!("Không đọc được Keychain: {e}")),
+            Err(e) => Err(tr_format!("Không đọc được Keychain: {e}", "Couldn't read the Keychain: {e}")),
         }
     }
 
@@ -169,7 +171,7 @@ mod keychain {
         match delete_generic_password(SERVICE, key) {
             Ok(()) => Ok(()),
             Err(e) if e.code() == ERR_ITEM_NOT_FOUND => Ok(()),
-            Err(e) => Err(format!("Không xóa được mục Keychain: {e}")),
+            Err(e) => Err(tr_format!("Không xóa được mục Keychain: {e}", "Couldn't delete the Keychain item: {e}")),
         }
     }
 }
@@ -251,7 +253,7 @@ fn write_secure_store_file(
 
 fn validate_secure_store_key(key: &str) -> Result<(), String> {
     if key.is_empty() || key.len() > 256 || key.chars().any(|c| c.is_control()) {
-        return Err("Khóa lưu trữ không hợp lệ.".to_string());
+        return Err(tr("Khóa lưu trữ không hợp lệ.", "Invalid storage key.").to_string());
     }
     Ok(())
 }
@@ -259,7 +261,7 @@ fn validate_secure_store_key(key: &str) -> Result<(), String> {
 pub fn secure_store_set_in_dir(dir: &Path, key: &str, value: &str) -> Result<(), String> {
     validate_secure_store_key(key)?;
     if value.len() > MAX_STORE_VALUE_BYTES {
-        return Err("Giá trị lưu trữ quá lớn.".to_string());
+        return Err(tr("Giá trị lưu trữ quá lớn.", "The stored value is too large.").to_string());
     }
     // Fail-closed: never write plaintext if DPAPI encryption fails.
     let encrypted = secret_protect::protect_strict(value)?;
@@ -294,7 +296,7 @@ pub fn secure_store_set(key: &str, value: &str) -> Result<(), String> {
     {
         validate_secure_store_key(key)?;
         if value.len() > MAX_STORE_VALUE_BYTES {
-            return Err("Giá trị lưu trữ quá lớn.".to_string());
+            return Err(tr("Giá trị lưu trữ quá lớn.", "The stored value is too large.").to_string());
         }
         keychain::set(key, value)
     }

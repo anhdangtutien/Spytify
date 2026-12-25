@@ -10,7 +10,11 @@ import 'package:spytify_ferrum/widgets/auth_modal.dart';
 import 'package:spytify_ferrum/widgets/recap_modal.dart';
 import 'package:spytify_ferrum/widgets/remote_modal.dart';
 import 'package:spytify_ferrum/widgets/settings_dialogs.dart';
-import 'package:spytify_ferrum/widgets/spyjam_dialogs.dart';
+import 'package:spytify_ferrum/widgets/spyjam/screen_share_dialog.dart';
+import 'package:spytify_ferrum/widgets/spyjam/voice_video_dialog.dart';
+import 'package:spytify_ferrum/widgets/spyjam/create_server_dialog.dart';
+import 'package:spytify_ferrum/widgets/spyjam/server_settings_dialog.dart';
+import 'package:spytify_ferrum/widgets/spyjam/profile_editor_dialog.dart';
 
 typedef _Open = Future<void> Function(BuildContext, FerrumController);
 
@@ -36,12 +40,12 @@ void main() {
     'recap': showRecapModal,
     'remote': showRemoteModal,
     'change password': showChangePasswordDialog,
-    'create server': (x, c) => showCreateSpyJamServerDialog(x, c, c.palette),
+    'create server': (x, c) => showCreateSpyJamServerDialog(x, c),
     'server settings': (x, c) =>
-        showSpyJamServerSettingsDialog(x, c, c.palette, serverId: 'a'),
-    'voice settings': (x, c) => showVoiceVideoSettingsDialog(x, c, c.palette),
-    'screen share': (x, c) => showScreenSharePickerDialog(x, c, c.palette),
-    'edit profile': (x, c) => showSpyJamProfileEditorDialog(x, c, c.palette),
+        showSpyJamServerSettingsDialog(x, c, serverId: 'a'),
+    'voice settings': (x, c) => showVoiceVideoSettingsDialog(x, c),
+    'screen share': (x, c) => showScreenSharePickerDialog(x, c),
+    'edit profile': (x, c) => showSpyJamProfileEditorDialog(x, c),
   };
 
   for (final size in const [Size(390, 844), Size(1040, 640)]) {
@@ -51,7 +55,7 @@ void main() {
       tester.view.physicalSize = size;
       tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.reset);
-      final controller = FerrumController(rustReady: false);
+      final controller = FerrumController(rustReady: false)..locale = 'vi';
       await tester.pumpWidget(SpytifyFerrumApp(controller: controller));
       await tester.pumpAndSettle();
       controller.spyServers = const [

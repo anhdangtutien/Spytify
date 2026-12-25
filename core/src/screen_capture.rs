@@ -4,6 +4,9 @@
 //! and encodes frames as standard 24-bit BMP buffers for fast decoding
 //! in Flutter (`Image.memory(..., gaplessPlayback: true)`).
 
+use crate::i18n::tr;
+use crate::tr_format;
+
 const BMP_FILE_HEADER_LEN: usize = 14;
 const BMP_INFO_HEADER_LEN: usize = 40;
 const BMP_TOTAL_HEADER_LEN: usize = BMP_FILE_HEADER_LEN + BMP_INFO_HEADER_LEN;
@@ -45,10 +48,10 @@ pub fn build_bmp_24(width: u32, height: u32, pixels: &[u8]) -> Result<Vec<u8>, S
     let stride = bmp_row_stride(width);
     let expected_len = stride
         .checked_mul(height as usize)
-        .ok_or_else(|| "Kích thước ảnh chụp màn hình vượt giới hạn.".to_string())?;
+        .ok_or_else(|| tr("Kích thước ảnh chụp màn hình vượt giới hạn.", "The screen capture is too large.").to_string())?;
     if pixels.len() != expected_len {
-        return Err(format!(
-            "Kích thước pixel không khớp: nhận {} byte, cần {} byte.",
+        return Err(tr_format!(
+            "Kích thước pixel không khớp: nhận {} byte, cần {} byte.", "Pixel data size mismatch: got {} bytes, need {} bytes.",
             pixels.len(),
             expected_len
         ));
@@ -56,9 +59,9 @@ pub fn build_bmp_24(width: u32, height: u32, pixels: &[u8]) -> Result<Vec<u8>, S
 
     let file_size = BMP_TOTAL_HEADER_LEN
         .checked_add(expected_len)
-        .ok_or_else(|| "Dung lượng file BMP vượt giới hạn.".to_string())?;
+        .ok_or_else(|| tr("Dung lượng file BMP vượt giới hạn.", "The BMP file is too large.").to_string())?;
     if file_size > u32::MAX as usize {
-        return Err("Dung lượng file BMP vượt quá 4GB.".to_string());
+        return Err(tr("Dung lượng file BMP vượt quá 4GB.", "The BMP file is larger than 4 GB.").to_string());
     }
 
     let mut out = Vec::with_capacity(file_size);
@@ -90,7 +93,7 @@ pub fn build_bmp_24(width: u32, height: u32, pixels: &[u8]) -> Result<Vec<u8>, S
 fn primary_screen_source() -> ScreenShareSourceDto {
     ScreenShareSourceDto {
         id: PRIMARY_SCREEN_ID.to_string(),
-        title: "Toàn màn hình (Màn hình chính)".to_string(),
+        title: tr("Toàn màn hình (Màn hình chính)", "Entire screen (main display)").to_string(),
         kind: "screen".to_string(),
     }
 }
@@ -305,7 +308,7 @@ pub fn capture_screen_frame(
     unsafe {
         let screen_dc = GetDC(ptr::null_mut());
         if screen_dc.is_null() {
-            return Err("Không thể mở Desktop DC để chụp màn hình.".to_string());
+            return Err(tr("Không thể mở Desktop DC để chụp màn hình.", "Couldn't access the desktop to capture it.").to_string());
         }
         let mut guard = DcGuard {
             screen_dc,
@@ -316,7 +319,7 @@ pub fn capture_screen_frame(
 
         let (src_x, src_y, src_w, src_h, is_window) = if let Some(hwnd) = window_hwnd {
             if IsWindowVisible(hwnd) == 0 {
-                return Err("Cửa sổ được chọn không còn hiển thị.".to_string());
+                return Err(tr("Cửa sổ được chọn không còn hiển thị.", "The selected window is no longer visible.").to_string());
             }
             let mut rect = Rect {
                 left: 0,
@@ -325,19 +328,19 @@ pub fn capture_screen_frame(
                 bottom: 0,
             };
             if GetWindowRect(hwnd, &mut rect) == 0 {
-                return Err("Không lấy được kích thước cửa sổ đã chọn.".to_string());
+                return Err(tr("Không lấy được kích thước cửa sổ đã chọn.", "Couldn't get the size of the selected window.").to_string());
             }
             let w = rect.right - rect.left;
             let h = rect.bottom - rect.top;
             if w <= 0 || h <= 0 {
-                return Err("Cửa sổ được chọn đang bị thu nhỏ hoặc có kích thước 0.".to_string());
+                return Err(tr("Cửa sổ được chọn đang bị thu nhỏ hoặc có kích thước 0.", "The selected window is minimized.").to_string());
             }
             (rect.left, rect.top, w, h, true)
         } else {
             let w = GetSystemMetrics(SM_CXSCREEN);
             let h = GetSystemMetrics(SM_CYSCREEN);
             if w <= 0 || h <= 0 {
-                return Err("Không lấy được kích thước màn hình desktop.".to_string());
+                return Err(tr("Không lấy được kích thước màn hình desktop.", "Couldn't get the screen size.").to_string());
             }
             (0, 0, w, h, false)
         };
@@ -346,23 +349,23 @@ pub fn capture_screen_frame(
         let stride = bmp_row_stride(dst_w);
         let pixel_len = stride
             .checked_mul(dst_h as usize)
-            .ok_or_else(|| "Kích thước ảnh chụp màn hình vượt giới hạn.".to_string())?;
+            .ok_or_else(|| tr("Kích thước ảnh chụp màn hình vượt giới hạn.", "The screen capture is too large.").to_string())?;
 
         let mem_dc = CreateCompatibleDC(screen_dc);
         if mem_dc.is_null() {
-            return Err("Không thể tạo Compatible DC.".to_string());
+            return Err(tr("Không thể tạo Compatible DC.", "Couldn't prepare the screen capture.").to_string());
         }
         guard.mem_dc = mem_dc;
 
         let bitmap = CreateCompatibleBitmap(screen_dc, dst_w as i32, dst_h as i32);
         if bitmap.is_null() {
-            return Err("Không thể tạo bitmap chụp màn hình.".to_string());
+            return Err(tr("Không thể tạo bitmap chụp màn hình.", "Couldn't create the screen capture image.").to_string());
         }
         guard.bitmap = bitmap;
 
         let old_obj = SelectObject(mem_dc, bitmap);
         if old_obj.is_null() {
-            return Err("Không thể chọn bitmap vào DC.".to_string());
+            return Err(tr("Không thể chọn bitmap vào DC.", "Couldn't set up the screen capture image.").to_string());
         }
         guard.old_obj = old_obj;
 
@@ -421,7 +424,7 @@ pub fn capture_screen_frame(
                 SRCCOPY,
             );
             if ok == 0 {
-                return Err("Sao chép hình ảnh màn hình (StretchBlt) thất bại.".to_string());
+                return Err(tr("Sao chép hình ảnh màn hình (StretchBlt) thất bại.", "Couldn't copy the screen image.").to_string());
             }
         }
 
@@ -453,7 +456,7 @@ pub fn capture_screen_frame(
             DIB_RGB_COLORS,
         );
         if lines == 0 {
-            return Err("Đọc dữ liệu pixel màn hình (GetDIBits) thất bại.".to_string());
+            return Err(tr("Đọc dữ liệu pixel màn hình (GetDIBits) thất bại.", "Couldn't read the screen image.").to_string());
         }
 
         build_bmp_24(dst_w, dst_h, &pixels)
@@ -465,7 +468,7 @@ pub fn capture_screen_frame(
     _max_width: u32,
     _source_id: Option<String>,
 ) -> Result<Vec<u8>, String> {
-    Err("Chia sẻ màn hình chỉ hỗ trợ trên Windows.".to_string())
+    Err(tr("Chia sẻ màn hình chỉ hỗ trợ trên Windows.", "Screen sharing is only available on Windows.").to_string())
 }
 
 #[cfg(test)]

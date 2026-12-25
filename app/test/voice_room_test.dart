@@ -4,8 +4,11 @@ import 'package:spytify_ferrum/state/ferrum_controller.dart';
 import 'package:spytify_ferrum/state/voice_room.dart';
 
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
   FerrumController build() {
     final c = FerrumController(rustReady: false)
+      ..locale = 'vi'
       ..activeServerId = 'srv_a'
       ..activeChannelId = 'chat_1'
       ..spyChannels = const [

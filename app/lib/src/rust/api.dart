@@ -15,11 +15,13 @@ import 'models.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
 import 'playback_extras.dart';
+import 'playback_tracker.dart';
 import 'playlist_import.dart';
 import 'r2_storage.dart';
 import 'remote_server.dart';
 import 'screen_capture.dart';
 import 'settings_store.dart';
+import 'sources/youtube_video.dart';
 import 'spyjam.dart';
 import 'updater.dart';
 
@@ -180,6 +182,45 @@ Future<PlaybackSnapshot> audioResetEq() =>
 
 Future<PlaybackSnapshot> audioSnapshot() =>
     RustLib.instance.api.crateApiAudioSnapshot();
+
+/// Báo cho giao diện mỗi khi trạng thái phát thay đổi, kèm nhịp vị trí khi đang phát.
+Stream<PlaybackEventDto> playbackEvents() =>
+    RustLib.instance.api.crateApiPlaybackEvents();
+
+Future<void> playbackSetVisible({required bool visible}) =>
+    RustLib.instance.api.crateApiPlaybackSetVisible(visible: visible);
+
+Future<void> playbackSetSleep({
+  required SleepModeDto mode,
+  required int minutes,
+}) =>
+    RustLib.instance.api.crateApiPlaybackSetSleep(mode: mode, minutes: minutes);
+
+/// Phổ âm lúc này. Gọi đồng bộ vì hình sóng đọc ở mỗi khung hình.
+Float32List audioSpectrum() => RustLib.instance.api.crateApiAudioSpectrum();
+
+Future<YoutubeVideoStreamsDto> youtubeVideoStreams({required String videoId}) =>
+    RustLib.instance.api.crateApiYoutubeVideoStreams(videoId: videoId);
+
+Future<String> youtubeMp4Url({
+  required String videoId,
+  required int maxHeight,
+}) => RustLib.instance.api.crateApiYoutubeMp4Url(
+  videoId: videoId,
+  maxHeight: maxHeight,
+);
+
+Future<String> youtubeDownloadMp4({
+  required String videoId,
+  required String title,
+  required int maxHeight,
+  String? targetDir,
+}) => RustLib.instance.api.crateApiYoutubeDownloadMp4(
+  videoId: videoId,
+  title: title,
+  maxHeight: maxHeight,
+  targetDir: targetDir,
+);
 
 Future<List<TrackItem>> libraryScanFolder({required String dirPath}) =>
     RustLib.instance.api.crateApiLibraryScanFolder(dirPath: dirPath);

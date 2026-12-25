@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:spytify_ferrum/theme/spytify_theme.dart';
 import 'package:spytify_ferrum/widgets/spy_grain_reveal.dart';
 import 'package:spytify_ferrum/widgets/spy_material.dart';
+import 'package:spytify_ferrum/widgets/spy_popup.dart';
 
 class SpyPopoverItem<T> {
   const SpyPopoverItem({
@@ -114,7 +115,7 @@ Future<T?> showSpyPopoverPanel<T>({
   final still = MediaQuery.disableAnimationsOf(anchorContext);
 
   return Navigator.of(anchorContext, rootNavigator: true).push<T>(
-    _PopoverRoute<T>(
+    SpyPopupRoute<T>(
       still: still,
       pageBuilder: (dialogContext, animation, _) => CustomSingleChildLayout(
         delegate: _PopoverLayout(
@@ -135,22 +136,6 @@ Future<T?> showSpyPopoverPanel<T>({
       ),
     ),
   );
-}
-
-class _PopoverRoute<T> extends RawDialogRoute<T> {
-  _PopoverRoute({required super.pageBuilder, required bool still})
-    : _closing = still ? Duration.zero : kGrainRevealOut,
-      super(
-        barrierLabel: 'popover_dismiss',
-        barrierColor: Colors.transparent,
-        transitionDuration: still ? Duration.zero : kGrainRevealIn,
-        transitionBuilder: (_, _, _, child) => child,
-      );
-
-  final Duration _closing;
-
-  @override
-  Duration get reverseTransitionDuration => _closing;
 }
 
 class _PopoverLayout extends SingleChildLayoutDelegate {
@@ -255,7 +240,8 @@ class _GrainPanelState extends State<_GrainPanel> {
     final p = widget.palette;
     return SpyGrainReveal(
       animation: widget.animation,
-      palette: p,
+      grain: p.textPrimary,
+      front: p.accent,
       origin: _origin,
       child: Container(
         constraints: BoxConstraints(

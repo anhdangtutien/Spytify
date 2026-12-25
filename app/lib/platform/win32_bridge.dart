@@ -1,5 +1,6 @@
 import 'dart:io';
 
+import 'package:spytify_ferrum/l10n/tr.dart';
 import 'package:flutter/services.dart';
 import 'package:spytify_ferrum/platform/app_paths.dart';
 
@@ -52,6 +53,11 @@ class Win32Bridge {
     await _invoke('windowSetMinimizeToTray', enabled);
   }
 
+  /// Ngôn ngữ của menu ở khay hệ thống.
+  static Future<void> setLanguage(String code) async {
+    await _invoke('setLanguage', code == 'vi');
+  }
+
   static Future<void> hideToTray() async {
     await _invoke('windowHideToTray');
   }
@@ -71,7 +77,7 @@ class Win32Bridge {
   }
 
   static Future<String?> pickAudioFile() async {
-    final result = await _invoke('pickAudioFile');
+    final result = await _invoke('pickAudioFile', spyLanguage == 'vi');
     return result is String && result.isNotEmpty ? result : null;
   }
 
@@ -79,12 +85,12 @@ class Win32Bridge {
     // iOS apps only see their own files: use the Documents folder, which the
     // user fills from the Files app or over the cable.
     if (Platform.isIOS) return AppPaths.userFilesDir;
-    final result = await _invoke('pickFolder');
+    final result = await _invoke('pickFolder', spyLanguage == 'vi');
     return result is String && result.isNotEmpty ? result : null;
   }
 
   static Future<String?> pickImageFile() async {
-    final result = await _invoke('pickImageFile');
+    final result = await _invoke('pickImageFile', spyLanguage == 'vi');
     return result is String && result.isNotEmpty ? result : null;
   }
 

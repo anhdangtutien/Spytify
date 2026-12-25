@@ -1,6 +1,8 @@
+use crate::i18n::tr;
+use crate::tr_format;
 use crate::cloud_auth::load_access_token;
 use crate::env_config::{api_origin, supabase_anon_key, supabase_url};
-use crate::library_db::LibraryDb;
+use crate::library_db::{album_key, LibraryDb};
 use crate::livekit_auth::create_livekit_token;
 use crate::models::{TrackItem, TrackSource};
 use crate::security::sign_client_attestation_with_secret;
@@ -91,7 +93,7 @@ pub fn parse_livekit_token_response(status: u16, body: &str) -> Result<LiveKitJo
             .get("error")
             .and_then(|v| v.as_str())
             .filter(|s| !s.is_empty())
-            .unwrap_or("Không lấy được token LiveKit");
+            .unwrap_or(tr("Không lấy được token LiveKit", "Couldn't get access to the voice room"));
         return Err(format!("LiveKit HTTP {status}: {err_msg}"));
     }
     let token = val
@@ -99,14 +101,14 @@ pub fn parse_livekit_token_response(status: u16, body: &str) -> Result<LiveKitJo
         .and_then(|v| v.as_str())
         .map(str::trim)
         .filter(|s| !s.is_empty())
-        .ok_or_else(|| "Phản hồi LiveKit thiếu token".to_string())?
+        .ok_or_else(|| tr("Phản hồi LiveKit thiếu token", "The voice server didn't send an access token").to_string())?
         .to_string();
     let server_url = val
         .get("serverUrl")
         .and_then(|v| v.as_str())
         .map(str::trim)
         .filter(|s| s.starts_with("wss://"))
-        .ok_or_else(|| "Phản hồi LiveKit thiếu serverUrl wss://".to_string())?
+        .ok_or_else(|| tr("Phản hồi LiveKit thiếu serverUrl wss://", "The voice server didn't send its address").to_string())?
         .to_string();
     let identity = val
         .get("identity")
@@ -163,7 +165,7 @@ pub async fn fetch_livekit_room_token(
     if let Some(fallback) = try_local_livekit_env_fallback(&clean_room, participant_name) {
         return Ok(fallback);
     }
-    Err("Không kết nối được /api/livekit-token và chưa có LIVEKIT_URL/KEY/SECRET dự phòng.".to_string())
+    Err(tr("Không kết nối được /api/livekit-token và chưa có LIVEKIT_URL/KEY/SECRET dự phòng.", "Couldn't reach the voice server. Check your connection and try again.").to_string())
 }
 
 fn try_local_livekit_env_fallback(room: &str, participant_name: &str) -> Option<LiveKitJoinInfoDto> {
@@ -197,9 +199,18 @@ fn track_to_library_json(t: &TrackItem) -> Value {
     })
 }
 
+async fn post_library(client: &reqwest::Client, endpoint: &str, body: &Value) -> bool {
+    let request = attach_auth_and_attestation(
+        client.post(endpoint).json(body),
+        "POST",
+        "/api/library",
+    );
+    matches!(request.send().await, Ok(res) if res.status().is_success())
+}
+
 pub async fn sync_library_with_cloud() -> Result<CloudLibrarySyncDto, String> {
     let (_, _, _) =
-        load_access_token().ok_or_else(|| "Cần đăng nhập tài khoản để đồng bộ Cloud.".to_string())?;
+        load_access_token().ok_or_else(|| tr("Cần đăng nhập tài khoản để đồng bộ Cloud.", "Sign in to sync with the Cloud.").to_string())?;
     let endpoint = format!("{}/api/library", api_origin());
     let client = reqwest::Client::builder()
         .timeout(Duration::from_secs(15))
@@ -250,9 +261,9 @@ pub async fn sync_library_with_cloud() -> Result<CloudLibrarySyncDto, String> {
         )
         .send()
         .await
-        .map_err(|e| format!("Lỗi sync favorites: {e}"))?;
+        .map_err(|e| tr_format!("Lỗi sync favorites: {e}", "Couldn't sync liked songs: {e}"))?;
         if !res.status().is_success() {
-            return Err(format!("Library sync_favorites trả về HTTP {}", res.status().as_u16()));
+            return Err(tr_format!("Library sync_favorites trả về HTTP {}", "Couldn't sync liked songs (HTTP {})", res.status().as_u16()));
         }
     }
 
@@ -264,9 +275,9 @@ pub async fn sync_library_with_cloud() -> Result<CloudLibrarySyncDto, String> {
         )
         .send()
         .await
-        .map_err(|e| format!("Lỗi sync albums: {e}"))?;
+        .map_err(|e| tr_format!("Lỗi sync albums: {e}", "Couldn't sync albums: {e}"))?;
         if !res.status().is_success() {
-            return Err(format!("Library sync_albums trả về HTTP {}", res.status().as_u16()));
+            return Err(tr_format!("Library sync_albums trả về HTTP {}", "Couldn't sync albums (HTTP {})", res.status().as_u16()));
         }
     }
 
@@ -287,24 +298,35 @@ pub async fn sync_library_with_cloud() -> Result<CloudLibrarySyncDto, String> {
     )
     .send()
     .await
-    .map_err(|e| format!("Lỗi tải dữ liệu từ Cloud: {e}"))?;
+    .map_err(|e| tr_format!("Lỗi tải dữ liệu từ Cloud: {e}", "Couldn't load your data from the Cloud: {e}"))?;
     let pull_status = pull_res.status().as_u16();
     let pull_val: Value = pull_res.json().await.unwrap_or(Value::Null);
     if !(200..300).contains(&pull_status) {
-        let msg = pull_val.get("error").and_then(|v| v.as_str()).unwrap_or("pull_library lỗi");
+        let msg = pull_val.get("error").and_then(|v| v.as_str()).unwrap_or(tr("pull_library lỗi", "Couldn't load your library"));
         return Err(format!("Library HTTP {pull_status}: {msg}"));
     }
 
     let existing_fav_ids: HashSet<String> = favorites.into_iter().map(|t| t.id).collect();
+    let mut unsent_favorites = Vec::<String>::new();
+    // (tên để so khớp, id trên đám mây)
+    let mut unsent_albums = Vec::<(String, String)>::new();
     let mut pulled_favorites = 0u32;
     if let Some(arr) = pull_val.get("favorites").and_then(|v| v.as_array()) {
         let db = LibraryDb::open_default()?;
+        let removed = db.removed_items("favorite")?;
         for row in arr {
             let raw_track = row.get("track_json").unwrap_or(row);
             let Some(id) = raw_track.get("id").and_then(|v| v.as_str()).filter(|s| !s.is_empty()) else {
                 continue;
             };
             if existing_fav_ids.contains(id) {
+                continue;
+            }
+            // Người dùng đã bỏ thích bài này trên máy, không kéo về lại.
+            if let Some(sent) = removed.get(id) {
+                if !sent {
+                    unsent_favorites.push(id.to_string());
+                }
                 continue;
             }
             let item = TrackItem {
@@ -330,6 +352,7 @@ pub async fn sync_library_with_cloud() -> Result<CloudLibrarySyncDto, String> {
     if let Some(arr) = pull_val.get("albums").and_then(|v| v.as_array()) {
         let db = LibraryDb::open_default()?;
         let mut local_albums = db.album_list()?;
+        let removed = db.removed_items("album")?;
         for alb_row in arr {
             let title = alb_row
                 .get("title")
@@ -345,7 +368,13 @@ pub async fn sync_library_with_cloud() -> Result<CloudLibrarySyncDto, String> {
                 .and_then(|v| v.as_str())
                 .map(str::trim)
                 .unwrap_or("");
-            let title_lower = title.to_lowercase();
+            let title_lower = album_key(title);
+            if let Some(sent) = removed.get(&title_lower) {
+                if !sent && !cloud_id.is_empty() {
+                    unsent_albums.push((title_lower, cloud_id.to_string()));
+                }
+                continue;
+            }
             let target_id = if let Some(existing) = local_albums.iter().find(|a| {
                 (!cloud_id.is_empty() && a.id == cloud_id)
                     || a.name.trim().to_lowercase() == title_lower
@@ -425,6 +454,28 @@ pub async fn sync_library_with_cloud() -> Result<CloudLibrarySyncDto, String> {
         }
     }
 
+    // Lỗi ở bước này không làm hỏng lần đồng bộ: mục đã xóa vẫn được nhớ và
+    // lần sau gửi lại.
+    if !unsent_favorites.is_empty() {
+        let body = json!({ "action": "delete_favorites", "trackIds": unsent_favorites });
+        if post_library(&client, &endpoint, &body).await {
+            let db = LibraryDb::open_default()?;
+            for id in &unsent_favorites {
+                db.mark_removed_sent("favorite", id)?;
+            }
+        }
+    }
+    if !unsent_albums.is_empty() {
+        let ids: Vec<&str> = unsent_albums.iter().map(|(_, id)| id.as_str()).collect();
+        let body = json!({ "action": "delete_albums", "albumIds": ids });
+        if post_library(&client, &endpoint, &body).await {
+            let db = LibraryDb::open_default()?;
+            for (key, _) in &unsent_albums {
+                db.mark_removed_sent("album", key)?;
+            }
+        }
+    }
+
     Ok(CloudLibrarySyncDto {
         pushed_favorites: fav_payload.len() as u32,
         pushed_albums: album_payload.len() as u32,
@@ -441,7 +492,7 @@ pub fn parse_ticket_response(status: u16, body: &str) -> Result<String, String> 
             .get("error")
             .and_then(|v| v.as_str())
             .filter(|s| !s.is_empty())
-            .unwrap_or("Gửi ticket hỗ trợ thất bại");
+            .unwrap_or(tr("Gửi ticket hỗ trợ thất bại", "Couldn't send the support request"));
         return Err(format!("Ticket HTTP {status}: {msg}"));
     }
     Ok(val
@@ -460,15 +511,15 @@ pub async fn submit_support_ticket(
 ) -> Result<String, String> {
     let clean_email = email.trim().to_ascii_lowercase();
     if !clean_email.contains('@') {
-        return Err("Email người gửi ticket không hợp lệ.".to_string());
+        return Err(tr("Email người gửi ticket không hợp lệ.", "Enter a valid email address.").to_string());
     }
     let clean_title = title.trim();
     if clean_title.chars().count() < 4 {
-        return Err("Tiêu đề ticket cần tối thiểu 4 ký tự.".to_string());
+        return Err(tr("Tiêu đề ticket cần tối thiểu 4 ký tự.", "The subject needs at least 4 characters.").to_string());
     }
     let clean_desc = description.trim();
     if clean_desc.chars().count() < 10 {
-        return Err("Nội dung ticket cần tối thiểu 10 ký tự.".to_string());
+        return Err(tr("Nội dung ticket cần tối thiểu 10 ký tự.", "The message needs at least 10 characters.").to_string());
     }
 
     let endpoint = format!("{}/api/support-ticket", api_origin());
@@ -488,7 +539,7 @@ pub async fn submit_support_ticket(
     let res = attach_auth_and_attestation(client.post(&endpoint).json(&payload), "POST", "/api/support-ticket")
         .send()
         .await
-        .map_err(|e| format!("Lỗi gửi ticket: {e}"))?;
+        .map_err(|e| tr_format!("Lỗi gửi ticket: {e}", "Couldn't send the support request: {e}"))?;
     let status = res.status().as_u16();
     let text = res.text().await.unwrap_or_default();
     parse_ticket_response(status, &text)
@@ -499,7 +550,7 @@ pub async fn fetch_admin_config_json() -> Result<String, String> {
     let res = attach_auth_and_attestation(shared_http_client().get(&endpoint), "GET", "/api/admin-config")
         .send()
         .await
-        .map_err(|e| format!("Lỗi tải admin-config: {e}"))?;
+        .map_err(|e| tr_format!("Lỗi tải admin-config: {e}", "Couldn't load the app configuration: {e}"))?;
     let status = res.status().as_u16();
     let text = res.text().await.unwrap_or_default();
     if !(200..300).contains(&status) {
@@ -516,10 +567,10 @@ pub async fn cloud_signed_post(path: String, payload_json: String) -> Result<Str
         || clean_path.contains("..")
         || clean_path.chars().any(|c| c.is_whitespace())
     {
-        return Err("Đường dẫn API không hợp lệ".to_string());
+        return Err(tr("Đường dẫn API không hợp lệ", "Invalid API path").to_string());
     }
     if load_access_token().is_none() {
-        return Err("Chưa đăng nhập phiên Cloud".to_string());
+        return Err(tr("Chưa đăng nhập phiên Cloud", "You're not signed in to the Cloud").to_string());
     }
     let endpoint = format!("{}{}", api_origin(), clean_path);
     let mut res = {
@@ -530,7 +581,7 @@ pub async fn cloud_signed_post(path: String, payload_json: String) -> Result<Str
         attach_auth_and_attestation(req, "POST", clean_path)
             .send()
             .await
-            .map_err(|e| format!("Lỗi kết nối Cloud API: {e}"))?
+            .map_err(|e| tr_format!("Lỗi kết nối Cloud API: {e}", "Couldn't reach the Cloud: {e}"))?
     };
     if res.status().as_u16() == 401
         && crate::cloud_auth::refresh_access_token_if_possible()
@@ -544,7 +595,7 @@ pub async fn cloud_signed_post(path: String, payload_json: String) -> Result<Str
         res = attach_auth_and_attestation(retry_req, "POST", clean_path)
             .send()
             .await
-            .map_err(|e| format!("Lỗi kết nối Cloud API: {e}"))?;
+            .map_err(|e| tr_format!("Lỗi kết nối Cloud API: {e}", "Couldn't reach the Cloud: {e}"))?;
     }
     let status = res.status().as_u16();
     let text = res.text().await.unwrap_or_default();
@@ -571,7 +622,7 @@ pub async fn cloud_signed_post(path: String, payload_json: String) -> Result<Str
 pub async fn supabase_get_profiles(query: String) -> Result<String, String> {
     let clean_query = query.trim();
     if clean_query.chars().any(|c| c.is_whitespace()) {
-        return Err("Tham số truy vấn không hợp lệ".to_string());
+        return Err(tr("Tham số truy vấn không hợp lệ", "Invalid query").to_string());
     }
     let anon = supabase_anon_key();
     let endpoint = format!("{}/rest/v1/spytify_profiles?{}", supabase_url(), clean_query);
@@ -581,7 +632,7 @@ pub async fn supabase_get_profiles(query: String) -> Result<String, String> {
         .bearer_auth(&anon)
         .send()
         .await
-        .map_err(|e| format!("Lỗi tải hồ sơ từ Supabase: {e}"))?;
+        .map_err(|e| tr_format!("Lỗi tải hồ sơ từ Supabase: {e}", "Couldn't load profiles: {e}"))?;
     let status = res.status().as_u16();
     let text = res.text().await.unwrap_or_default();
     if !(200..300).contains(&status) {

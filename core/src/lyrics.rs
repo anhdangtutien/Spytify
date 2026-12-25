@@ -1,3 +1,5 @@
+use crate::i18n::tr;
+use crate::tr_format;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::time::Duration;
@@ -98,7 +100,9 @@ pub fn parse_lrc(lrc: &str) -> Vec<LyricLineDto> {
 }
 
 /// Thông báo khi kho lời trả lời được nhưng không có bài này. Lỗi khác là lỗi mạng.
-const NOT_FOUND: &str = "Không tìm thấy lời bài hát phù hợp trên LRCLIB.";
+fn not_found() -> String {
+    tr("Không tìm thấy lời bài hát phù hợp trên LRCLIB.", "No lyrics found for this song on LRCLIB.").to_string()
+}
 
 /// Bỏ các ngoặc chỉ mô tả bản ghi, ví dụ "(Live)" hoặc "[Official Video HD]".
 fn strip_version_brackets(title: &str) -> String {
@@ -126,7 +130,7 @@ fn strip_version_brackets(title: &str) -> String {
 }
 
 /// Chỉ giữ chữ và số viết thường để so tên không phụ thuộc dấu câu.
-fn compare_key(text: &str) -> String {
+pub(crate) fn compare_key(text: &str) -> String {
     text.to_lowercase()
         .chars()
         .filter(|c| c.is_alphanumeric())
@@ -134,7 +138,7 @@ fn compare_key(text: &str) -> String {
 }
 
 /// Các cặp (tên bài, nghệ sĩ) nên thử, từ chắc nhất tới ít chắc hơn.
-fn lyric_queries(title: &str, artist: &str) -> Vec<(String, String)> {
+pub(crate) fn lyric_queries(title: &str, artist: &str) -> Vec<(String, String)> {
     let title = strip_version_brackets(&clean_track_title(title));
     let artist = clean_artist_name(artist);
     let mut out: Vec<(String, String)> = Vec::new();
@@ -198,7 +202,7 @@ pub async fn fetch_lyrics(
 ) -> Result<LyricsDataDto, String> {
     let queries = lyric_queries(title, artist);
     if queries.is_empty() {
-        return Err("Thiếu tên bài hát để tìm lời.".to_string());
+        return Err(tr("Thiếu tên bài hát để tìm lời.", "The song needs a title to find lyrics.").to_string());
     }
     let duration = duration_secs.filter(|&v| v > 0);
     let client = reqwest::Client::builder()
@@ -213,9 +217,9 @@ pub async fn fetch_lyrics(
             let resp = request
                 .send()
                 .await
-                .map_err(|e| format!("Không thể kết nối LRCLIB: {e}"))?;
+                .map_err(|e| tr_format!("Không thể kết nối LRCLIB: {e}", "Couldn't reach LRCLIB: {e}"))?;
             if !resp.status().is_success() {
-                return Err(format!("LRCLIB trả về HTTP {}", resp.status()));
+                return Err(tr_format!("LRCLIB trả về HTTP {}", "LRCLIB returned HTTP {}", resp.status()));
             }
             resp.json::<Vec<Value>>().await.map_err(|e| e.to_string())
         }
@@ -253,7 +257,7 @@ pub async fn fetch_lyrics(
         }
     }
 
-    plain.ok_or_else(|| network_error.unwrap_or_else(|| NOT_FOUND.to_string()))
+    plain.ok_or_else(|| network_error.unwrap_or_else(|| not_found()))
 }
 
 fn extract_lrclib_entry(val: &Value) -> Option<LyricsDataDto> {

@@ -51,9 +51,6 @@ class FerrumRemotePlayer implements RemotePlayer {
   }
 
   @override
-  Future<void> refresh() => _controller.refreshHiddenPlayback();
-
-  @override
   Future<void> setPlaying(bool playing) async {
     final s = _controller.snapshot;
     if (s.hasTrack && s.isPlaying != playing) await _controller.togglePause();

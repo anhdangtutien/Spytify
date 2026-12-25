@@ -53,7 +53,12 @@ class _BotLiveScreenShareViewState extends State<_BotLiveScreenShareView> {
       await _loadActiveStream();
     } catch (e) {
       if (mounted) {
-        setState(() => _errorMsg = 'Không thể khởi tạo WebView2: $e');
+        setState(
+          () => _errorMsg = tr(
+            'Không thể khởi tạo WebView2: $e',
+            "Couldn't start WebView2: $e",
+          ),
+        );
       }
     }
   }
@@ -73,7 +78,10 @@ class _BotLiveScreenShareViewState extends State<_BotLiveScreenShareView> {
     if (vid == null) {
       if (mounted) {
         setState(
-          () => _errorMsg = 'Nguồn phát hiện tại không phải YouTube Live.',
+          () => _errorMsg = tr(
+            'Nguồn phát hiện tại không phải YouTube Live.',
+            'The current source is not a YouTube Live stream.',
+          ),
         );
       }
       return;
@@ -92,7 +100,12 @@ class _BotLiveScreenShareViewState extends State<_BotLiveScreenShareView> {
       await wv.loadUrl(url);
     } catch (e) {
       if (mounted) {
-        setState(() => _errorMsg = 'Lỗi tải hình ảnh luồng live: $e');
+        setState(
+          () => _errorMsg = tr(
+            'Lỗi tải hình ảnh luồng live: $e',
+            "Couldn't load the live video: $e",
+          ),
+        );
       }
     }
   }
@@ -118,8 +131,8 @@ class _BotLiveScreenShareViewState extends State<_BotLiveScreenShareView> {
 
     return _LiveFrame(
       palette: p,
-      label: '$botName đang chia sẻ',
-      stopLabel: 'Tắt chia sẻ',
+      label: tr('$botName đang chia sẻ', '$botName is sharing'),
+      stopLabel: tr('Tắt chia sẻ', 'Stop sharing'),
       onStop: widget.onStopShare,
       child:
           _supportsWebview &&
@@ -145,7 +158,7 @@ Future<void> _toggleScreenShare(
     c.setScreenSharing(false);
     return;
   }
-  if (await showScreenSharePickerDialog(context, c, p)) {
+  if (await showScreenSharePickerDialog(context, c)) {
     c.setScreenSharing(true);
   }
 }
@@ -202,7 +215,12 @@ class _WatchPartyPlayerCardState extends State<_WatchPartyPlayerCard> {
       }
     } catch (e) {
       if (mounted) {
-        setState(() => _statusMsg = 'Không khởi tạo được WebView2: $e');
+        setState(
+          () => _statusMsg = tr(
+            'Không khởi tạo được WebView2: $e',
+            "Couldn't start WebView2: $e",
+          ),
+        );
       }
     }
   }
@@ -250,13 +268,13 @@ class _WatchPartyPlayerCardState extends State<_WatchPartyPlayerCard> {
       if (!mounted) return;
       setState(() {
         _loading = false;
-        _statusMsg = 'Đang phát video ($vid)';
+        _statusMsg = tr('Đang phát video ($vid)', 'Playing video ($vid)');
       });
     } catch (e) {
       if (!mounted) return;
       setState(() {
         _loading = false;
-        _statusMsg = 'Lỗi tải video: $e';
+        _statusMsg = tr('Lỗi tải video: $e', "Couldn't load the video: $e");
       });
     }
   }
@@ -266,7 +284,10 @@ class _WatchPartyPlayerCardState extends State<_WatchPartyPlayerCard> {
     final vid = YoutubeVideoResolver.extractVideoId(raw);
     if (vid == null) {
       setState(
-        () => _statusMsg = 'Link hoặc ID YouTube không hợp lệ (ví dụ: https://youtu.be/dQw4w9WgXcQ).',
+        () => _statusMsg = tr(
+          'Link hoặc ID YouTube không hợp lệ (ví dụ: https://youtu.be/dQw4w9WgXcQ).',
+          'That YouTube link or ID is not valid (for example: https://youtu.be/dQw4w9WgXcQ).',
+        ),
       );
       return;
     }
@@ -276,7 +297,10 @@ class _WatchPartyPlayerCardState extends State<_WatchPartyPlayerCard> {
   Future<void> _pickTag(String query) async {
     setState(() {
       _loading = true;
-      _statusMsg = 'Đang tìm "$query" trên YouTube...';
+      _statusMsg = tr(
+        'Đang tìm "$query" trên YouTube...',
+        'Searching YouTube for "$query"...',
+      );
     });
     await widget.controller.search(query);
     if (!mounted) return;
@@ -293,7 +317,10 @@ class _WatchPartyPlayerCardState extends State<_WatchPartyPlayerCard> {
     }
     setState(() {
       _loading = false;
-      _statusMsg = 'Không tìm thấy video YouTube cho "$query".';
+      _statusMsg = tr(
+        'Không tìm thấy video YouTube cho "$query".',
+        'No YouTube video found for "$query".',
+      );
     });
   }
 
@@ -326,13 +353,19 @@ class _WatchPartyPlayerCardState extends State<_WatchPartyPlayerCard> {
                         controller: _urlCtrl,
                         onSubmitted: (_) => _submitUrl(),
                         style: TextStyle(fontSize: 16, color: p.textPrimary),
-                        decoration: _bareInput(p, 'Dán link YouTube để xem'),
+                        decoration: _bareInput(
+                          p,
+                          tr(
+                            'Dán link YouTube để xem',
+                            'Paste a YouTube link to watch',
+                          ),
+                        ),
                       ),
                     ),
                     _RoundButton(
                       palette: p,
                       icon: Icons.arrow_forward_rounded,
-                      tooltip: 'Phát video',
+                      tooltip: tr('Phát video', 'Play video'),
                       filled: false,
                       onTap: _submitUrl,
                     ),
@@ -344,7 +377,7 @@ class _WatchPartyPlayerCardState extends State<_WatchPartyPlayerCard> {
             _RoundButton(
               palette: p,
               icon: Icons.close_rounded,
-              tooltip: 'Đóng xem chung',
+              tooltip: tr('Đóng xem chung', 'Stop watching together'),
               onTap: widget.onClose,
             ),
           ],
@@ -366,7 +399,12 @@ class _WatchPartyPlayerCardState extends State<_WatchPartyPlayerCard> {
                       else
                         _LiveNotice(
                           icon: Icons.ondemand_video_rounded,
-                          message: _videoId != null ? 'Video đã sẵn sàng' : 'Dán link YouTube hoặc chọn một chủ đề bên dưới',
+                          message: _videoId != null
+                              ? tr('Video đã sẵn sàng', 'Video ready')
+                              : tr(
+                                  'Dán link YouTube hoặc chọn một chủ đề bên dưới',
+                                  'Paste a YouTube link or pick a topic below',
+                                ),
                         ),
                       if (_loading)
                         ColoredBox(
@@ -401,7 +439,7 @@ class _WatchPartyPlayerCardState extends State<_WatchPartyPlayerCard> {
               if (trackVid != null)
                 SpyChoicePill(
                   palette: p,
-                  label: 'Bài đang phát',
+                  label: tr('Bài đang phát', 'Current song'),
                   selected: _videoId == trackVid,
                   onTap: () {
                     _urlCtrl.text = 'https://www.youtube.com/watch?v=$trackVid';

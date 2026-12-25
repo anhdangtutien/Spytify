@@ -1,5 +1,8 @@
 part of '../spyjam_screen.dart';
 
+/// Người gửi có thể dùng một trong hai ngôn ngữ.
+final _nowPlaying = RegExp('🎵 (Đang nghe|Now playing):');
+
 class _MessageTile extends StatefulWidget {
   const _MessageTile({
     required this.message,
@@ -58,7 +61,10 @@ class _MessageTileState extends State<_MessageTile> {
             spyJamGlassTooltip(
               palette: p,
               message: message.senderName,
-              hint: '@$handle • Thành viên SpyJam',
+              hint: tr(
+                '@$handle • Thành viên SpyJam',
+                '@$handle • Spy Jam member',
+              ),
               child: _SpyAvatar(
                 palette: p,
                 name: message.senderName,
@@ -79,7 +85,10 @@ class _MessageTileState extends State<_MessageTile> {
                               child: spyJamGlassTooltip(
                                 palette: p,
                                 message: message.senderName,
-                                hint: '@$handle • Thành viên SpyJam',
+                                hint: tr(
+                                  '@$handle • Thành viên SpyJam',
+                                  '@$handle • Spy Jam member',
+                                ),
                                 child: Text(
                                   message.senderName,
                                   maxLines: 1,
@@ -104,7 +113,7 @@ class _MessageTileState extends State<_MessageTile> {
                                   borderRadius: BorderRadius.circular(6),
                                 ),
                                 child: Text(
-                                  roleBadge.toUpperCase(),
+                                  trRole(roleBadge),
                                   style: TextStyle(
                                     fontSize: 12,
                                     fontWeight: FontWeight.w800,
@@ -116,7 +125,7 @@ class _MessageTileState extends State<_MessageTile> {
                             ],
                             const SizedBox(width: 8),
                             Text(
-                              message.createdAt,
+                              _chatTimeLabel(message.createdAt),
                               style: TextStyle(
                                 fontSize: 14,
                                 color: p.textSecondary,
@@ -139,8 +148,11 @@ class _MessageTileState extends State<_MessageTile> {
                                   height: 32,
                                   child: IconButton(
                                     tooltip: widget.pinned
-                                        ? 'Bỏ ghim tin nhắn'
-                                        : 'Ghim tin nhắn',
+                                        ? tr(
+                                            'Bỏ ghim tin nhắn',
+                                            'Unpin message',
+                                          )
+                                        : tr('Ghim tin nhắn', 'Pin message'),
                                     onPressed: widget.onTogglePin,
                                     padding: EdgeInsets.zero,
                                     iconSize: 18,
@@ -159,7 +171,7 @@ class _MessageTileState extends State<_MessageTile> {
                                   width: 32,
                                   height: 32,
                                   child: IconButton(
-                                    tooltip: 'Trả lời',
+                                    tooltip: tr('Trả lời', 'Reply'),
                                     onPressed: widget.onReply,
                                     padding: EdgeInsets.zero,
                                     iconSize: 18,
@@ -211,9 +223,12 @@ class _MessageTileState extends State<_MessageTile> {
                   const SizedBox(height: 4),
                   Builder(
                     builder: (context) {
-                      if (message.body.startsWith('🎵 Đang nghe:')) {
+                      final nowPlaying = _nowPlaying.matchAsPrefix(
+                        message.body,
+                      );
+                      if (nowPlaying != null) {
                         final payload = message.body
-                            .substring('🎵 Đang nghe:'.length)
+                            .substring(nowPlaying.end)
                             .trim();
                         final albumSplit = payload.split(' · ');
                         final mainPart = albumSplit.first.trim();
@@ -287,7 +302,7 @@ class _MessageTileState extends State<_MessageTile> {
                               ),
                               const SizedBox(width: 10),
                               Tooltip(
-                                message: 'Phát bài hát',
+                                message: tr('Phát bài hát', 'Play song'),
                                 child: Material(
                                   color: p.accent,
                                   shape: const CircleBorder(),
@@ -392,7 +407,10 @@ class _MessageTileState extends State<_MessageTile> {
                           const SizedBox(width: 8),
                           Flexible(
                             child: Text(
-                              '${message.sharedAlbumTitle} (${message.sharedAlbumCount} bài)',
+                              tr(
+                                '${message.sharedAlbumTitle} (${message.sharedAlbumCount} bài)',
+                                '${message.sharedAlbumTitle} (${message.sharedAlbumCount} songs)',
+                              ),
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                               style: TextStyle(
@@ -404,7 +422,7 @@ class _MessageTileState extends State<_MessageTile> {
                           ),
                           const SizedBox(width: 10),
                           Tooltip(
-                            message: 'Phát Album',
+                            message: tr('Phát Album', 'Play album'),
                             child: Material(
                               color: p.accent,
                               shape: const CircleBorder(),
@@ -559,7 +577,9 @@ class _LongMessageCard extends StatelessWidget {
                   shape: const StadiumBorder(),
                 ),
                 child: Text(
-                  expanded ? 'Thu gọn' : 'Xem đầy đủ',
+                  expanded
+                      ? tr('Thu gọn', 'Show less')
+                      : tr('Xem đầy đủ', 'View full size'),
                   style: const TextStyle(
                     fontSize: 15,
                     fontWeight: FontWeight.w700,

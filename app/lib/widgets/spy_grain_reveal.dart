@@ -3,7 +3,6 @@ import 'dart:typed_data';
 import 'dart:ui' show PointMode;
 
 import 'package:material_ui/material_ui.dart';
-import 'package:spytify_ferrum/theme/spytify_theme.dart';
 
 const Duration kGrainRevealIn = Duration(milliseconds: 340);
 const Duration kGrainRevealOut = Duration(milliseconds: 170);
@@ -14,13 +13,19 @@ class SpyGrainReveal extends StatelessWidget {
   const SpyGrainReveal({
     super.key,
     required this.animation,
-    required this.palette,
+    required this.grain,
+    required this.front,
     required this.child,
     this.origin = Alignment.center,
   });
 
   final Animation<double> animation;
-  final SpyPalette palette;
+
+  /// Màu của đa số hạt.
+  final Color grain;
+
+  /// Màu của vài hạt chạy trước.
+  final Color front;
   final Alignment origin;
   final Widget child;
 
@@ -31,8 +36,8 @@ class SpyGrainReveal extends StatelessWidget {
       foregroundPainter: _RevealPainter(
         animation: animation,
         origin: origin,
-        grain: palette.textPrimary,
-        front: palette.accent,
+        grain: grain,
+        front: front,
       ),
       child: FadeTransition(
         opacity: CurvedAnimation(
@@ -49,11 +54,13 @@ class SpyGrainReveal extends StatelessWidget {
 class SpyGrainEntrance extends StatefulWidget {
   const SpyGrainEntrance({
     super.key,
-    required this.palette,
+    required this.grain,
+    required this.front,
     required this.child,
   });
 
-  final SpyPalette palette;
+  final Color grain;
+  final Color front;
   final Widget child;
 
   @override
@@ -76,7 +83,8 @@ class _SpyGrainEntranceState extends State<SpyGrainEntrance>
   @override
   Widget build(BuildContext context) => SpyGrainReveal(
     animation: _entrance,
-    palette: widget.palette,
+    grain: widget.grain,
+    front: widget.front,
     child: widget.child,
   );
 }

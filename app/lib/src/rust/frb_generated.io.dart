@@ -21,11 +21,13 @@ import 'models.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated_io.dart';
 
 import 'playback_extras.dart';
+import 'playback_tracker.dart';
 import 'playlist_import.dart';
 import 'r2_storage.dart';
 import 'remote_server.dart';
 import 'screen_capture.dart';
 import 'settings_store.dart';
+import 'sources/youtube_video.dart';
 import 'spyjam.dart';
 import 'updater.dart';
 
@@ -36,6 +38,14 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
     required super.generalizedFrbRustBinding,
     required super.portManager,
   });
+
+  @protected
+  AnyhowException dco_decode_AnyhowException(dynamic raw);
+
+  @protected
+  RustStreamSink<PlaybackEventDto> dco_decode_StreamSink_playback_event_dto_Sse(
+    dynamic raw,
+  );
 
   @protected
   String dco_decode_String(dynamic raw);
@@ -169,6 +179,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   ClientAttestation? dco_decode_opt_box_autoadd_client_attestation(dynamic raw);
 
   @protected
+  TrackItem? dco_decode_opt_box_autoadd_track_item(dynamic raw);
+
+  @protected
   int? dco_decode_opt_box_autoadd_u_32(dynamic raw);
 
   @protected
@@ -176,6 +189,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   PerformanceProfileDto dco_decode_performance_profile_dto(dynamic raw);
+
+  @protected
+  PlaybackEventDto dco_decode_playback_event_dto(dynamic raw);
 
   @protected
   PlaybackSnapshot dco_decode_playback_snapshot(dynamic raw);
@@ -208,6 +224,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   SearchResultItem dco_decode_search_result_item(dynamic raw);
 
   @protected
+  SleepModeDto dco_decode_sleep_mode_dto(dynamic raw);
+
+  @protected
   SpyJamChannelDto dco_decode_spy_jam_channel_dto(dynamic raw);
 
   @protected
@@ -236,6 +255,17 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void dco_decode_unit(dynamic raw);
+
+  @protected
+  YoutubeVideoStreamsDto dco_decode_youtube_video_streams_dto(dynamic raw);
+
+  @protected
+  AnyhowException sse_decode_AnyhowException(SseDeserializer deserializer);
+
+  @protected
+  RustStreamSink<PlaybackEventDto> sse_decode_StreamSink_playback_event_dto_Sse(
+    SseDeserializer deserializer,
+  );
 
   @protected
   String sse_decode_String(SseDeserializer deserializer);
@@ -401,6 +431,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  TrackItem? sse_decode_opt_box_autoadd_track_item(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   int? sse_decode_opt_box_autoadd_u_32(SseDeserializer deserializer);
 
   @protected
@@ -410,6 +445,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   PerformanceProfileDto sse_decode_performance_profile_dto(
     SseDeserializer deserializer,
   );
+
+  @protected
+  PlaybackEventDto sse_decode_playback_event_dto(SseDeserializer deserializer);
 
   @protected
   PlaybackSnapshot sse_decode_playback_snapshot(SseDeserializer deserializer);
@@ -450,6 +488,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   SearchResultItem sse_decode_search_result_item(SseDeserializer deserializer);
 
   @protected
+  SleepModeDto sse_decode_sleep_mode_dto(SseDeserializer deserializer);
+
+  @protected
   SpyJamChannelDto sse_decode_spy_jam_channel_dto(SseDeserializer deserializer);
 
   @protected
@@ -478,6 +519,23 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_decode_unit(SseDeserializer deserializer);
+
+  @protected
+  YoutubeVideoStreamsDto sse_decode_youtube_video_streams_dto(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  void sse_encode_AnyhowException(
+    AnyhowException self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_StreamSink_playback_event_dto_Sse(
+    RustStreamSink<PlaybackEventDto> self,
+    SseSerializer serializer,
+  );
 
   @protected
   void sse_encode_String(String self, SseSerializer serializer);
@@ -693,6 +751,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_opt_box_autoadd_track_item(
+    TrackItem? self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_opt_box_autoadd_u_32(int? self, SseSerializer serializer);
 
   @protected
@@ -701,6 +765,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_performance_profile_dto(
     PerformanceProfileDto self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_playback_event_dto(
+    PlaybackEventDto self,
     SseSerializer serializer,
   );
 
@@ -762,6 +832,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_sleep_mode_dto(SleepModeDto self, SseSerializer serializer);
+
+  @protected
   void sse_encode_spy_jam_channel_dto(
     SpyJamChannelDto self,
     SseSerializer serializer,
@@ -799,6 +872,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_unit(void self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_youtube_video_streams_dto(
+    YoutubeVideoStreamsDto self,
+    SseSerializer serializer,
+  );
 }
 
 // Section: wire_class

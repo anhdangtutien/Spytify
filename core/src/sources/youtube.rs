@@ -1,3 +1,4 @@
+use crate::i18n::tr;
 use crate::models::{SearchResultItem, TrackSource};
 use serde_json::Value;
 use std::collections::{HashMap, HashSet};
@@ -668,14 +669,15 @@ pub async fn resolve_youtube_music_stream(
         }
     }
 
-    Err("Không thể trích xuất luồng âm thanh YouTube Music cho bài hát này.".to_string())
+    Err(tr("Không thể trích xuất luồng âm thanh YouTube Music cho bài hát này.", "Couldn't get an audio stream for this song from YouTube Music.").to_string())
 }
 
-async fn fetch_visionos_audio_stream(
+/// Thông tin phát của một video. `None` khi YouTube không cho phát.
+pub(super) async fn fetch_visionos_player(
     client: &reqwest::Client,
     video_id: &str,
     visitor_data: &str,
-) -> Result<Option<(String, u64)>, String> {
+) -> Result<Option<Value>, String> {
     let mut client_obj = serde_json::json!({
         "clientName": "VISIONOS",
         "clientVersion": "1.02",
@@ -727,9 +729,17 @@ async fn fetch_visionos_audio_stream(
         .pointer("/playabilityStatus/status")
         .and_then(|v| v.as_str())
         .unwrap_or("");
-    if status != "OK" {
+    Ok((status == "OK").then_some(val))
+}
+
+async fn fetch_visionos_audio_stream(
+    client: &reqwest::Client,
+    video_id: &str,
+    visitor_data: &str,
+) -> Result<Option<(String, u64)>, String> {
+    let Some(val) = fetch_visionos_player(client, video_id, visitor_data).await? else {
         return Ok(None);
-    }
+    };
 
     let duration_secs = val
         .pointer("/videoDetails/lengthSeconds")

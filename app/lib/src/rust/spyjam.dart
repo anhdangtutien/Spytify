@@ -46,7 +46,10 @@ class SpyJamMessageDto {
   final String? sharedAlbumTitle;
   final int sharedAlbumCount;
   final String? imageUrl;
+
+  /// Giờ gửi dạng ISO 8601; trống khi máy chủ không có.
   final String createdAt;
+  final String? senderId;
 
   const SpyJamMessageDto({
     required this.id,
@@ -60,6 +63,7 @@ class SpyJamMessageDto {
     required this.sharedAlbumCount,
     this.imageUrl,
     required this.createdAt,
+    this.senderId,
   });
 
   @override
@@ -74,7 +78,8 @@ class SpyJamMessageDto {
       sharedAlbumTitle.hashCode ^
       sharedAlbumCount.hashCode ^
       imageUrl.hashCode ^
-      createdAt.hashCode;
+      createdAt.hashCode ^
+      senderId.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -91,7 +96,8 @@ class SpyJamMessageDto {
           sharedAlbumTitle == other.sharedAlbumTitle &&
           sharedAlbumCount == other.sharedAlbumCount &&
           imageUrl == other.imageUrl &&
-          createdAt == other.createdAt;
+          createdAt == other.createdAt &&
+          senderId == other.senderId;
 }
 
 class SpyJamServerDto {

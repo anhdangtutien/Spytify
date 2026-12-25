@@ -1,3 +1,4 @@
+import 'package:spytify_ferrum/l10n/tr.dart';
 import 'package:spytify_ferrum/widgets/album_dialogs.dart';
 import 'package:spytify_ferrum/src/rust/models.dart';
 import 'package:spytify_ferrum/state/ferrum_controller.dart';
@@ -10,7 +11,7 @@ String trackSourceName(TrackSource source) => switch (source) {
   TrackSource.youTube => 'YouTube',
   TrackSource.audius => 'Audius',
   TrackSource.soundCloud => 'SoundCloud',
-  TrackSource.local => 'Trên máy',
+  TrackSource.local => tr('Trên máy', 'On this device'),
   TrackSource.catalog => 'Spytify',
 };
 
@@ -26,7 +27,13 @@ Future<void> enqueueWithNotice(
     ..hideCurrentSnackBar()
     ..showSnackBar(
       SnackBar(
-        content: Text(controller.statusNotice ?? 'Đã thêm vào cuối hàng chờ.'),
+        content: Text(
+          controller.statusNotice ??
+              tr(
+                'Đã thêm vào cuối hàng chờ.',
+                'Added to the end of the queue.',
+              ),
+        ),
         duration: const Duration(seconds: 2),
       ),
     );
@@ -61,26 +68,26 @@ class SpyTrackRow extends StatelessWidget {
       palette: controller.palette,
       alignRight: true,
       items: [
-        const SpyPopoverItem(
+        SpyPopoverItem(
           value: _TrackAction.queue,
-          label: 'Thêm vào hàng chờ',
+          label: tr('Thêm vào hàng chờ', 'Add to queue'),
           icon: Icons.queue_music_rounded,
         ),
-        const SpyPopoverItem(
+        SpyPopoverItem(
           value: _TrackAction.album,
-          label: 'Thêm vào album',
+          label: tr('Thêm vào album', 'Add to album'),
           icon: Icons.library_add_outlined,
         ),
         if (compact)
-          const SpyPopoverItem(
+          SpyPopoverItem(
             value: _TrackAction.download,
-            label: 'Tải xuống',
+            label: tr('Tải xuống', 'Download'),
             icon: Icons.download_rounded,
           ),
         if (onRemove != null)
-          const SpyPopoverItem(
+          SpyPopoverItem(
             value: _TrackAction.remove,
-            label: 'Bỏ khỏi album này',
+            label: tr('Bỏ khỏi album này', 'Remove from this album'),
             icon: Icons.playlist_remove_rounded,
           ),
       ],
@@ -181,7 +188,9 @@ class SpyTrackRow extends StatelessWidget {
                 const SizedBox(width: 8),
               ],
               IconButton(
-                tooltip: favorite ? 'Bỏ yêu thích' : 'Yêu thích',
+                tooltip: favorite
+                    ? tr('Bỏ yêu thích', 'Unlike')
+                    : tr('Yêu thích', 'Like'),
                 onPressed: () => c.toggleFavorite(track),
                 iconSize: 20,
                 color: favorite ? p.accent : p.textPrimary,
@@ -193,7 +202,7 @@ class SpyTrackRow extends StatelessWidget {
               ),
               if (!compact)
                 IconButton(
-                  tooltip: 'Tải xuống',
+                  tooltip: tr('Tải xuống', 'Download'),
                   onPressed: () => showDownloadOptionsModal(context, c, track),
                   iconSize: 20,
                   color: p.textPrimary,
@@ -201,7 +210,7 @@ class SpyTrackRow extends StatelessWidget {
                 ),
               Builder(
                 builder: (anchor) => IconButton(
-                  tooltip: 'Thêm lựa chọn',
+                  tooltip: tr('Thêm lựa chọn', 'More options'),
                   onPressed: () => _openMenu(anchor, context),
                   iconSize: 20,
                   color: p.textPrimary,

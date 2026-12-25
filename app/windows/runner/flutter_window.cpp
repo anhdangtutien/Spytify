@@ -31,6 +31,15 @@ constexpr DWORD kMaxLinkBytes = 4096;
 RECT g_saved_window_rect{};
 bool g_saved_window_rect_valid = false;
 bool g_floating_mini = false;
+POINT g_mini_position{};
+bool g_mini_position_valid = false;
+
+// Size of the pinned player in physical pixels. Keep in step with
+// kMiniPlayerSize in lib/widgets/mini_player.dart.
+SIZE MiniPlayerSize(HMONITOR monitor) {
+  const int dpi = static_cast<int>(FlutterDesktopGetDpiForMonitor(monitor));
+  return SIZE{MulDiv(420, dpi, 96), MulDiv(124, dpi, 96)};
+}
 
 std::string WideToUtf8(const std::wstring& wide) {
   if (wide.empty()) {
@@ -64,7 +73,8 @@ std::wstring Utf8ToWide(const std::string& utf8) {
   return out;
 }
 
-std::optional<std::string> ShowNativePicker(HWND owner, int kind) {
+std::optional<std::string> ShowNativePicker(HWND owner, int kind,
+                                            bool vietnamese) {
   Microsoft::WRL::ComPtr<IFileOpenDialog> dialog;
   if (FAILED(CoCreateInstance(CLSID_FileOpenDialog, nullptr,
                               CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&dialog)))) {
@@ -83,20 +93,20 @@ std::optional<std::string> ShowNativePicker(HWND owner, int kind) {
   }
   dialog->SetOptions(options);
   if (folder) {
-    dialog->SetTitle(L"Chọn thư mục nhạc");
+    dialog->SetTitle(vietnamese ? L"Chọn thư mục nhạc" : L"Choose a music folder");
   } else if (kind == 2) {
-    dialog->SetTitle(L"Chọn ảnh đại diện");
+    dialog->SetTitle(vietnamese ? L"Chọn ảnh" : L"Choose a picture");
     const COMDLG_FILTERSPEC kImageTypes[] = {
-        {L"File ảnh", L"*.png;*.jpg;*.jpeg;*.webp;*.bmp;*.gif"},
-        {L"Tất cả file", L"*.*"},
+        {vietnamese ? L"File ảnh" : L"Pictures", L"*.png;*.jpg;*.jpeg;*.webp;*.bmp;*.gif"},
+        {vietnamese ? L"Tất cả file" : L"All files", L"*.*"},
     };
     dialog->SetFileTypes(2, kImageTypes);
     dialog->SetFileTypeIndex(1);
   } else {
-    dialog->SetTitle(L"Chọn file nhạc");
+    dialog->SetTitle(vietnamese ? L"Chọn file nhạc" : L"Choose a music file");
     const COMDLG_FILTERSPEC kAudioTypes[] = {
-        {L"File âm thanh", L"*.mp3;*.flac;*.wav;*.ogg;*.m4a;*.aac;*.opus;*.wma;*.mp4"},
-        {L"Tất cả file", L"*.*"},
+        {vietnamese ? L"File âm thanh" : L"Audio files", L"*.mp3;*.flac;*.wav;*.ogg;*.m4a;*.aac;*.opus;*.wma;*.mp4"},
+        {vietnamese ? L"Tất cả file" : L"All files", L"*.*"},
     };
     dialog->SetFileTypes(2, kAudioTypes);
     dialog->SetFileTypeIndex(1);
@@ -217,6 +227,10 @@ bool FlutterWindow::OnCreate() {
             ShowWindow(hwnd, SW_MINIMIZE);
           }
           result->Success();
+        } else if (method == "setLanguage") {
+          const bool* vietnamese = std::get_if<bool>(call.arguments());
+          vietnamese_ = vietnamese != nullptr && *vietnamese;
+          result->Success();
         } else if (method == "windowSetMinimizeToTray") {
           if (const auto* enabled = std::get_if<bool>(call.arguments())) {
             minimize_to_tray_ = *enabled;
@@ -249,8 +263,9 @@ bool FlutterWindow::OnCreate() {
           const int pickerKind = method == "pickFolder" ? 0
                                  : method == "pickImageFile" ? 2
                                                               : 1;
-          const std::optional<std::string> path =
-              ShowNativePicker(hwnd, pickerKind);
+          const bool* vietnamese = std::get_if<bool>(call.arguments());
+          const std::optional<std::string> path = ShowNativePicker(
+              hwnd, pickerKind, vietnamese != nullptr && *vietnamese);
           if (path.has_value()) {
             result->Success(flutter::EncodableValue(path.value()));
           } else {
@@ -264,19 +279,37 @@ bool FlutterWindow::OnCreate() {
             GetWindowRect(hwnd, &g_saved_window_rect);
             g_saved_window_rect_valid = true;
             g_floating_mini = true;
-            UINT dpi = 96;
-            if (HDC hdc = GetDC(hwnd)) {
-              dpi = static_cast<UINT>(GetDeviceCaps(hdc, LOGPIXELSX));
-              ReleaseDC(hwnd, hdc);
+            // Return to where the player was left, unless that screen is gone.
+            HMONITOR monitor =
+                g_mini_position_valid
+                    ? MonitorFromPoint(g_mini_position, MONITOR_DEFAULTTONULL)
+                    : nullptr;
+            const bool reuse_position = monitor != nullptr;
+            if (!monitor) {
+              monitor = MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST);
             }
-            const int w = MulDiv(520, static_cast<int>(dpi), 96);
-            const int h = MulDiv(68, static_cast<int>(dpi), 96);
-            SetWindowPos(hwnd, HWND_TOPMOST, g_saved_window_rect.left,
-                         g_saved_window_rect.top, w, h, SWP_SHOWWINDOW);
+            const SIZE size = MiniPlayerSize(monitor);
+            MONITORINFO monitor_info{};
+            monitor_info.cbSize = sizeof(monitor_info);
+            GetMonitorInfo(monitor, &monitor_info);
+            const RECT& work = monitor_info.rcWork;
+            const int margin = size.cy / 5;
+            POINT origin{work.right - size.cx - margin,
+                         work.bottom - size.cy - margin};
+            if (reuse_position) {
+              origin = g_mini_position;
+            }
+            SetWindowPos(hwnd, HWND_TOPMOST, origin.x, origin.y, size.cx,
+                         size.cy, SWP_SHOWWINDOW);
           }
           result->Success();
         } else if (method == "windowExitFloatingMini") {
           if (hwnd) {
+            RECT mini_rect{};
+            if (g_floating_mini && GetWindowRect(hwnd, &mini_rect)) {
+              g_mini_position = POINT{mini_rect.left, mini_rect.top};
+              g_mini_position_valid = true;
+            }
             g_floating_mini = false;
             if (g_saved_window_rect_valid) {
               SetWindowPos(hwnd, HWND_NOTOPMOST, g_saved_window_rect.left,
@@ -402,14 +435,14 @@ void FlutterWindow::RestoreFromTray(HWND hwnd) {
 void FlutterWindow::ShowTrayContextMenu(HWND hwnd) {
   HMENU menu = CreatePopupMenu();
   if (!menu) return;
-  AppendMenuW(menu, MF_STRING, kTrayMenuOpen, L"Hi\u1ec7n Spytify");
+  AppendMenuW(menu, MF_STRING, kTrayMenuOpen, vietnamese_ ? L"Hi\u1ec7n Spytify" : L"Open Spytify");
   AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
   AppendMenuW(menu, MF_STRING, kTrayMenuTogglePause,
-              L"T\u1ea1m d\u1eebng / Ph\u00e1t ti\u1ebfp");
-  AppendMenuW(menu, MF_STRING, kTrayMenuPrev, L"B\u00e0i tr\u01b0\u1edbc \u0111\u00f3");
-  AppendMenuW(menu, MF_STRING, kTrayMenuNext, L"B\u00e0i ti\u1ebfp theo");
+              vietnamese_ ? L"T\u1ea1m d\u1eebng / Ph\u00e1t ti\u1ebfp" : L"Pause / Resume");
+  AppendMenuW(menu, MF_STRING, kTrayMenuPrev, vietnamese_ ? L"B\u00e0i tr\u01b0\u1edbc \u0111\u00f3" : L"Previous song");
+  AppendMenuW(menu, MF_STRING, kTrayMenuNext, vietnamese_ ? L"B\u00e0i ti\u1ebfp theo" : L"Next song");
   AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
-  AppendMenuW(menu, MF_STRING, kTrayMenuExit, L"Tho\u00e1t \u1ee9ng d\u1ee5ng");
+  AppendMenuW(menu, MF_STRING, kTrayMenuExit, vietnamese_ ? L"Tho\u00e1t \u1ee9ng d\u1ee5ng" : L"Quit");
   POINT pt{};
   GetCursorPos(&pt);
   SetForegroundWindow(hwnd);
@@ -563,8 +596,9 @@ FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
             monitor_info.rcWork.bottom - monitor_info.rcWork.top;
       }
       if (g_floating_mini) {
-        info->ptMinTrackSize.x = 360;
-        info->ptMinTrackSize.y = 60;
+        const SIZE size = MiniPlayerSize(monitor);
+        info->ptMinTrackSize = POINT{size.cx, size.cy};
+        info->ptMaxTrackSize = info->ptMinTrackSize;
       } else {
         // The layout needs 1040 x 640 logical pixels, so scale with the
         // display, but never ask for more than the screen can show.

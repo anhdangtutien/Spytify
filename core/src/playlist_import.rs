@@ -1,3 +1,5 @@
+use crate::i18n::tr;
+use crate::tr_format;
 use crate::models::{TrackItem, TrackSource};
 use crate::sources::{audius, soundcloud, youtube};
 use serde::{Deserialize, Serialize};
@@ -92,13 +94,13 @@ pub fn detect_external_playlist_provider(url: &str) -> Option<&'static str> {
 
 pub async fn import_external_playlist(url: &str) -> Result<ExternalPlaylistResult, String> {
     let provider = detect_external_playlist_provider(url).ok_or_else(|| {
-        "Chỉ hỗ trợ link playlist/album từ YouTube, Spotify, SoundCloud hoặc Audius.".to_string()
+        tr("Chỉ hỗ trợ link playlist/album từ YouTube, Spotify, SoundCloud hoặc Audius.", "Use a playlist or album link from YouTube, Spotify, SoundCloud or Audius.").to_string()
     })?;
 
     match provider {
         "youtube" => {
             let list_id = extract_youtube_playlist_id(url)
-                .ok_or_else(|| "Không tìm thấy YouTube Playlist ID hợp lệ.".to_string())?;
+                .ok_or_else(|| tr("Không tìm thấy YouTube Playlist ID hợp lệ.", "This link has no valid YouTube playlist.").to_string())?;
             import_youtube_playlist(&list_id).await
         }
         "spotify" => import_spotify_playlist(url).await,
@@ -161,16 +163,16 @@ async fn import_youtube_playlist(list_id: &str) -> Result<ExternalPlaylistResult
         .json(&payload)
         .send()
         .await
-        .map_err(|e| format!("Không tải được YouTube Playlist: {e}"))?;
+        .map_err(|e| tr_format!("Không tải được YouTube Playlist: {e}", "Couldn't load the YouTube playlist: {e}"))?;
 
     if !resp.status().is_success() {
-        return Err(format!("YouTube trả về HTTP {}", resp.status()));
+        return Err(tr_format!("YouTube trả về HTTP {}", "YouTube returned HTTP {}", resp.status()));
     }
 
     let val: Value = resp
         .json()
         .await
-        .map_err(|e| format!("Lỗi đọc JSON YouTube Playlist: {e}"))?;
+        .map_err(|e| tr_format!("Lỗi đọc JSON YouTube Playlist: {e}", "Couldn't read the YouTube playlist: {e}"))?;
 
     let title = val
         .pointer("/metadata/playlistMetadataRenderer/title")
@@ -185,7 +187,7 @@ async fn import_youtube_playlist(list_id: &str) -> Result<ExternalPlaylistResult
     collect_yt_videos(&val, &mut seen, &mut tracks);
 
     if tracks.is_empty() {
-        return Err("Không tìm thấy bài hát công khai nào trong YouTube Playlist.".to_string());
+        return Err(tr("Không tìm thấy bài hát công khai nào trong YouTube Playlist.", "This YouTube playlist has no public songs.").to_string());
     }
 
     Ok(ExternalPlaylistResult {
@@ -265,9 +267,9 @@ async fn import_spotify_playlist(raw_url: &str) -> Result<ExternalPlaylistResult
                 .get(raw_url.trim())
                 .send()
                 .await
-                .map_err(|e| format!("Không giải được link rút gọn Spotify: {e}"))?;
+                .map_err(|e| tr_format!("Không giải được link rút gọn Spotify: {e}", "Couldn't open the short Spotify link: {e}"))?;
             extract_spotify_target(res.url().as_str())
-                .ok_or_else(|| "Link Spotify không hợp lệ hoặc không phải Playlist/Album.".to_string())?
+                .ok_or_else(|| tr("Link Spotify không hợp lệ hoặc không phải Playlist/Album.", "This isn't a Spotify playlist or album link.").to_string())?
         }
     };
 
@@ -276,30 +278,30 @@ async fn import_spotify_playlist(raw_url: &str) -> Result<ExternalPlaylistResult
         .get(&embed_url)
         .send()
         .await
-        .map_err(|e| format!("Không tải được trang Spotify: {e}"))?;
+        .map_err(|e| tr_format!("Không tải được trang Spotify: {e}", "Couldn't load the Spotify page: {e}"))?;
 
     if !resp.status().is_success() {
-        return Err("Playlist/Album Spotify không công khai hoặc không truy cập được.".to_string());
+        return Err(tr("Playlist/Album Spotify không công khai hoặc không truy cập được.", "This Spotify playlist or album isn't public or can't be reached.").to_string());
     }
 
     let html = resp.text().await.map_err(|e| e.to_string())?;
     let marker = html
         .find("__NEXT_DATA__")
-        .ok_or_else(|| "Không tìm thấy dữ liệu nhúng trên trang Spotify.".to_string())?;
+        .ok_or_else(|| tr("Không tìm thấy dữ liệu nhúng trên trang Spotify.", "The Spotify page has no song data.").to_string())?;
     let after = &html[marker..];
     let gt = after
         .find('>')
-        .ok_or_else(|| "Cấu trúc trang Spotify không hợp lệ.".to_string())?;
+        .ok_or_else(|| tr("Cấu trúc trang Spotify không hợp lệ.", "Couldn't read the Spotify page.").to_string())?;
     let json_part = &after[gt + 1..];
     let end = json_part
         .find("</script>")
-        .ok_or_else(|| "Cấu trúc script Spotify bị cắt.".to_string())?;
+        .ok_or_else(|| tr("Cấu trúc script Spotify bị cắt.", "The Spotify page is incomplete.").to_string())?;
     let val: Value =
         serde_json::from_str(json_part[..end].trim()).map_err(|e| e.to_string())?;
 
     let entity = val
         .pointer("/props/pageProps/state/data/entity")
-        .ok_or_else(|| "Không đọc được danh sách bài hát Spotify (có thể bị riêng tư).".to_string())?;
+        .ok_or_else(|| tr("Không đọc được danh sách bài hát Spotify (có thể bị riêng tư).", "Couldn't read the Spotify songs. The playlist may be private.").to_string())?;
 
     let playlist_title = entity
         .get("name")
@@ -312,7 +314,7 @@ async fn import_spotify_playlist(raw_url: &str) -> Result<ExternalPlaylistResult
     let track_list = entity
         .get("trackList")
         .and_then(|v| v.as_array())
-        .ok_or_else(|| "Playlist Spotify trống.".to_string())?;
+        .ok_or_else(|| tr("Playlist Spotify trống.", "This Spotify playlist is empty.").to_string())?;
 
     let mut tracks = Vec::new();
     for item in track_list.iter().take(25) {
@@ -334,7 +336,7 @@ async fn import_spotify_playlist(raw_url: &str) -> Result<ExternalPlaylistResult
     }
 
     if tracks.is_empty() {
-        return Err("Không đối chiếu được bài hát từ link Spotify này.".to_string());
+        return Err(tr("Không đối chiếu được bài hát từ link Spotify này.", "Couldn't match any songs from this Spotify link.").to_string());
     }
 
     Ok(ExternalPlaylistResult {

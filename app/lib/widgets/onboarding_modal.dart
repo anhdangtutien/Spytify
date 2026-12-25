@@ -1,5 +1,6 @@
 import 'dart:math' as math;
 
+import 'package:spytify_ferrum/l10n/tr.dart';
 import 'package:flutter/services.dart';
 import 'package:spytify_ferrum/state/ferrum_controller.dart';
 import 'package:spytify_ferrum/theme/spytify_theme.dart';
@@ -25,7 +26,7 @@ Future<void> showOnboardingModal(
   await showGeneralDialog<void>(
     context: context,
     barrierDismissible: true,
-    barrierLabel: 'Đóng hướng dẫn',
+    barrierLabel: tr('Đóng hướng dẫn', 'Close guide'),
     barrierColor: Colors.transparent,
     transitionDuration: const Duration(milliseconds: 200),
     pageBuilder: (_, _, _) => _OnboardingDialog(controller: controller),
@@ -61,40 +62,64 @@ class _OnboardingStep {
 }
 
 final _onboardingSteps = <_OnboardingStep>[
-  const _OnboardingStep(
+  _OnboardingStep(
     icon: Icons.auto_awesome_rounded,
-    tag: 'KHỞI ĐẦU',
-    title: 'Chào mừng đến Spytify',
-    description: 'Kiến trúc lai giữa giao diện Flutter mượt mà và lõi âm thanh Rust hiệu năng cao, tối ưu RAM/CPU/GPU.',
-    tip: 'Dùng phím mũi tên ← / → hoặc nhấn vào thanh tiến trình bên trên để nhảy nhanh tới bất kỳ bước nào.',
+    tag: tr('KHỞI ĐẦU', 'START'),
+    title: tr('Chào mừng đến Spytify', 'Welcome to Spytify'),
+    description: tr(
+      'Kiến trúc lai giữa giao diện Flutter mượt mà và lõi âm thanh Rust hiệu năng cao, tối ưu RAM/CPU/GPU.',
+      'A smooth interface on a fast Rust audio core, light on memory, CPU and GPU.',
+    ),
+    tip: tr(
+      'Dùng phím mũi tên ← / → hoặc nhấn vào thanh tiến trình bên trên để nhảy nhanh tới bất kỳ bước nào.',
+      'Use the ← / → arrow keys or click the progress bar above to jump to any step.',
+    ),
   ),
   _OnboardingStep(
     icon: Icons.headphones_rounded,
     tag: 'SMART DJ',
-    title: 'Trang chủ & Smart DJ',
-    description: 'Khám phá các bản Mix theo nghệ sĩ bạn hay nghe và danh sách gợi ý Smart DJ cùng thể loại.',
-    tip: 'Bấm vào bài hát hoặc nghệ sĩ để phát và tự động tạo luồng gợi ý tiếp theo.',
-    actionLabel: 'Thử Smart DJ ngay',
+    title: tr('Trang chủ & Smart DJ', 'Home and Smart DJ'),
+    description: tr(
+      'Khám phá các bản Mix theo nghệ sĩ bạn hay nghe và danh sách gợi ý Smart DJ cùng thể loại.',
+      'Find mixes from artists you play often and Smart DJ picks in the same genre.',
+    ),
+    tip: tr(
+      'Bấm vào bài hát hoặc nghệ sĩ để phát và tự động tạo luồng gợi ý tiếp theo.',
+      'Click a song or artist to play it and get the next suggestions.',
+    ),
+    actionLabel: tr('Thử Smart DJ ngay', 'Try Smart DJ'),
     targetKey: OnboardingTourTargets.mainContent,
     requiredSection: NavSection.home,
   ),
   _OnboardingStep(
     icon: Icons.search_rounded,
-    tag: 'ĐA NGUỒN',
-    title: 'Tìm kiếm đa nguồn',
-    description: 'Tìm kiếm và phát ngay từ YouTube Stream, SoundCloud, Audius Hi-Fi, Spytify Artist hoặc Bộ nhớ máy.',
-    tip: 'Bấm kính lúp trên thanh tiêu đề hoặc nhấn Ctrl + K để mở nhanh ô tìm kiếm.',
-    actionLabel: 'Mở trang Tìm kiếm',
+    tag: tr('ĐA NGUỒN', 'MANY SOURCES'),
+    title: tr('Tìm kiếm đa nguồn', 'Search many sources'),
+    description: tr(
+      'Tìm kiếm và phát ngay từ YouTube Stream, SoundCloud, Audius Hi-Fi, Spytify Artist hoặc Bộ nhớ máy.',
+      'Search and play from YouTube, SoundCloud, Audius Hi-Fi, Spytify Artist or this device.',
+    ),
+    tip: tr(
+      'Bấm kính lúp trên thanh tiêu đề hoặc nhấn Ctrl + K để mở nhanh ô tìm kiếm.',
+      'Click the magnifier in the title bar or press Ctrl + K to open search.',
+    ),
+    actionLabel: tr('Mở trang Tìm kiếm', 'Open Search'),
     targetKey: OnboardingTourTargets.topBar,
     requiredSection: NavSection.search,
   ),
   _OnboardingStep(
     icon: Icons.library_music_rounded,
-    tag: 'THƯ VIỆN',
-    title: 'Thư viện & Album cá nhân',
-    description: 'Quản lý bài hát yêu thích, tạo Album riêng, nhập playlist từ URL ngoài hoặc lưu trực tiếp từ hàng đợi.',
-    tip: 'Dùng thanh bên trái để chuyển nhanh giữa Yêu thích, Album và các nguồn nhạc.',
-    actionLabel: 'Mở Album của bạn',
+    tag: tr('THƯ VIỆN', 'LIBRARY'),
+    title: tr('Thư viện & Album cá nhân', 'Your library and albums'),
+    description: tr(
+      'Quản lý bài hát yêu thích, tạo Album riêng, nhập playlist từ URL ngoài hoặc lưu trực tiếp từ hàng đợi.',
+      'Keep liked songs, create albums, import playlists from a link or save the queue.',
+    ),
+    tip: tr(
+      'Dùng thanh bên trái để chuyển nhanh giữa Yêu thích, Album và các nguồn nhạc.',
+      'Use the left menu to switch between Liked songs, Albums and music sources.',
+    ),
+    actionLabel: tr('Mở Album của bạn', 'Open your albums'),
     targetKey: OnboardingTourTargets.sidebar,
     requiredSection: NavSection.library,
     requiredLibraryTab: 1,
@@ -102,78 +127,130 @@ final _onboardingSteps = <_OnboardingStep>[
   _OnboardingStep(
     icon: Icons.album_rounded,
     tag: 'LOSSLESS',
-    title: 'Nhạc Lossless & Bộ nhớ máy',
-    description: 'Quét thư mục nhạc FLAC/WAV/MP3/MP4 trên máy, hỗ trợ tải nhạc offline (.m4a) và video MP4 theo độ phân giải.',
-    tip:
-        'Nhấn vào tick xanh trên bài local để tải lại MP4 ở độ phân giải khác.',
-    actionLabel: 'Mở nhạc trên máy',
+    title: tr('Nhạc Lossless & Bộ nhớ máy', 'Lossless and local music'),
+    description: tr(
+      'Quét thư mục nhạc FLAC/WAV/MP3/MP4 trên máy, hỗ trợ tải nhạc offline (.m4a) và video MP4 theo độ phân giải.',
+      'Scan FLAC/WAV/MP3/MP4 folders, and download music (.m4a) or MP4 video at the quality you choose.',
+    ),
+    tip: tr(
+      'Nhấn vào tick xanh trên bài local để tải lại MP4 ở độ phân giải khác.',
+      'Click the check mark on a local song to download the MP4 at another quality.',
+    ),
+    actionLabel: tr('Mở nhạc trên máy', 'Open local music'),
     targetKey: OnboardingTourTargets.mainContent,
     requiredSection: NavSection.library,
     requiredLibraryTab: 2,
   ),
   _OnboardingStep(
     icon: Icons.graphic_eq_rounded,
-    tag: 'ÂM THANH DSP',
+    tag: tr('ÂM THANH DSP', 'DSP AUDIO'),
     title: 'Equalizer 10-band & Crossfade DSP',
-    description: 'Tinh chỉnh 10 dải tần (32Hz–16kHz), Bass Boost, âm thanh 3D, Crossfade 0–12s và Hẹn giờ tắt nhạc.',
-    tip: 'Biểu tượng EQ trên thanh phát nhạc bên dưới hiển thị luôn số giây Crossfade đang bật.',
-    actionLabel: 'Mở Equalizer',
+    description: tr(
+      'Tinh chỉnh 10 dải tần (32Hz–16kHz), Bass Boost, âm thanh 3D, Crossfade 0–12s và Hẹn giờ tắt nhạc.',
+      'Adjust 10 bands (32Hz–16kHz), bass boost, 3D audio, 0–12s crossfade and a sleep timer.',
+    ),
+    tip: tr(
+      'Biểu tượng EQ trên thanh phát nhạc bên dưới hiển thị luôn số giây Crossfade đang bật.',
+      'The EQ icon in the player bar also shows the crossfade seconds.',
+    ),
+    actionLabel: tr('Mở Equalizer', 'Open Equalizer'),
     targetKey: OnboardingTourTargets.playerBar,
   ),
   _OnboardingStep(
     icon: Icons.lyrics_rounded,
     tag: 'KARAOKE',
-    title: 'Karaoke & Lời bài hát đồng bộ',
-    description: 'Tự động tải lời đồng bộ từ LRCLIB, hỗ trợ tách giọng ca sĩ (Vocal Cut) và Chế độ Rạp hát (Theater).',
-    tip: 'Nhấn nút micro Karaoke trên thanh phát nhạc để mở sân khấu lời bài hát.',
-    actionLabel: 'Bật Karaoke ngay',
+    title: tr('Karaoke & Lời bài hát đồng bộ', 'Karaoke and synced lyrics'),
+    description: tr(
+      'Tự động tải lời đồng bộ từ LRCLIB, hỗ trợ tách giọng ca sĩ (Vocal Cut) và Chế độ Rạp hát (Theater).',
+      'Loads synced lyrics from LRCLIB, with vocal removal and a theatre mode.',
+    ),
+    tip: tr(
+      'Nhấn nút micro Karaoke trên thanh phát nhạc để mở sân khấu lời bài hát.',
+      'Press the Karaoke microphone in the player bar to open the lyrics stage.',
+    ),
+    actionLabel: tr('Bật Karaoke ngay', 'Turn on Karaoke'),
     targetKey: OnboardingTourTargets.playerBar,
   ),
   _OnboardingStep(
     icon: Icons.phonelink_rounded,
     tag: 'LAN REMOTE',
-    title: 'Spytify Remote qua mạng LAN',
-    description: 'Điều khiển phát/tạm dừng, chuyển bài, tua, âm lượng và hàng chờ từ app Spytify trên điện thoại trong cùng Wi-Fi.',
-    tip:
-        'Nhấn nút Remote trên thanh tiêu đề để lấy mã ghép đôi cho điện thoại.',
-    actionLabel: 'Mở LAN Remote',
+    title: tr(
+      'Spytify Remote qua mạng LAN',
+      'Spytify Remote over your network',
+    ),
+    description: tr(
+      'Điều khiển phát/tạm dừng, chuyển bài, tua, âm lượng và hàng chờ từ app Spytify trên điện thoại trong cùng Wi-Fi.',
+      'Play, pause, skip, seek, change volume and edit the queue from the Spytify app on a phone on the same Wi-Fi.',
+    ),
+    tip: tr(
+      'Nhấn nút Remote trên thanh tiêu đề để lấy mã ghép đôi cho điện thoại.',
+      'Press Remote in the title bar to get a pairing code for your phone.',
+    ),
+    actionLabel: tr('Mở LAN Remote', 'Open LAN Remote'),
     targetKey: OnboardingTourTargets.topBar,
   ),
   _OnboardingStep(
     icon: Icons.groups_rounded,
     tag: 'SPY JAM',
-    title: 'Phòng nghe chung Spy Jam',
-    description: 'Tham gia máy chủ cộng đồng, trò chuyện trong kênh chat, xem thành viên trực tuyến và nghe nhạc đồng bộ.',
-    tip: 'Bấm biểu tượng Spy Jam bên thanh trái để chuyển sang không gian cộng đồng.',
-    actionLabel: 'Mở Spy Jam',
+    title: tr('Phòng nghe chung Spy Jam', 'Listen together in Spy Jam'),
+    description: tr(
+      'Tham gia máy chủ cộng đồng, trò chuyện trong kênh chat, xem thành viên trực tuyến và nghe nhạc đồng bộ.',
+      'Join community servers, chat in channels, see who is online and listen in sync.',
+    ),
+    tip: tr(
+      'Bấm biểu tượng Spy Jam bên thanh trái để chuyển sang không gian cộng đồng.',
+      'Click the Spy Jam icon on the left to enter the community.',
+    ),
+    actionLabel: tr('Mở Spy Jam', 'Open Spy Jam'),
     targetKey: OnboardingTourTargets.sidebar,
     requiredSection: NavSection.spyjam,
   ),
   _OnboardingStep(
     icon: Icons.forum_rounded,
     tag: 'DM & LIVEKIT',
-    title: 'Trò chuyện riêng & Phòng thoại LiveKit',
-    description: 'Nhắn tin riêng (DM) với bạn bè và tham gia phòng thoại độ trễ thấp tích hợp sẵn ngay trong Spy Jam.',
-    tip: 'Khi rời Spy Jam quá 60s, ứng dụng tự giải phóng dữ liệu nặng và vẫn giữ trạng thái nghe nhạc.',
-    actionLabel: 'Vào Spy Jam',
+    title: tr(
+      'Trò chuyện riêng & Phòng thoại LiveKit',
+      'Private messages and voice rooms',
+    ),
+    description: tr(
+      'Nhắn tin riêng (DM) với bạn bè và tham gia phòng thoại độ trễ thấp tích hợp sẵn ngay trong Spy Jam.',
+      'Message friends privately and join low-latency voice rooms inside Spy Jam.',
+    ),
+    tip: tr(
+      'Khi rời Spy Jam quá 60s, ứng dụng tự giải phóng dữ liệu nặng và vẫn giữ trạng thái nghe nhạc.',
+      'After 60s away from Spy Jam, the app frees heavy data and keeps your music playing.',
+    ),
+    actionLabel: tr('Vào Spy Jam', 'Enter Spy Jam'),
     targetKey: OnboardingTourTargets.mainContent,
     requiredSection: NavSection.spyjam,
   ),
   _OnboardingStep(
     icon: Icons.palette_rounded,
-    tag: 'CÁ NHÂN HÓA',
-    title: 'Hồ sơ, nền và màu nhấn',
-    description: 'Tùy chỉnh ảnh bìa, ảnh đại diện, nền Đen, Trắng hoặc Giáng sinh và màu nhấn riêng của bạn.',
-    tip: 'Mọi thay đổi hồ sơ & ngôn ngữ tự động đồng bộ ngược lên tài khoản Spytify Cloud.',
+    tag: tr('CÁ NHÂN HÓA', 'MAKE IT YOURS'),
+    title: tr('Hồ sơ, nền và màu nhấn', 'Profile, background and accent color'),
+    description: tr(
+      'Tùy chỉnh ảnh bìa, ảnh đại diện, nền Đen, Trắng hoặc Giáng sinh và màu nhấn riêng của bạn.',
+      'Choose your cover, picture, a Black, White or Christmas background and your own accent color.',
+    ),
+    tip: tr(
+      'Mọi thay đổi hồ sơ & ngôn ngữ tự động đồng bộ ngược lên tài khoản Spytify Cloud.',
+      'Profile and language changes sync to your Spytify Cloud account.',
+    ),
     targetKey: OnboardingTourTargets.mainContent,
     requiredSection: NavSection.settings,
   ),
-  const _OnboardingStep(
+  _OnboardingStep(
     icon: Icons.celebration_rounded,
-    tag: 'HOÀN TẤT',
-    title: 'Sẵn sàng thưởng thức âm nhạc!',
-    description: 'Mọi tính năng đã sẵn sàng. Chúc bạn có những giờ phút nghe nhạc tuyệt vời cùng Spytify.',
-    tip: 'Bạn có thể mở lại hướng dẫn này bất kỳ lúc nào trong Cài đặt → Hỗ trợ & Liên hệ.',
+    tag: tr('HOÀN TẤT', 'DONE'),
+    title: tr('Sẵn sàng thưởng thức âm nhạc!', 'Ready to listen!'),
+    description: tr(
+      'Mọi tính năng đã sẵn sàng. Chúc bạn có những giờ phút nghe nhạc tuyệt vời cùng Spytify.',
+      'Everything is ready. Enjoy your music with Spytify.',
+    ),
+    tip: tr(
+      'Bạn có thể mở lại hướng dẫn này bất kỳ lúc nào trong Cài đặt → Hỗ trợ & Liên hệ.',
+      'You can open this guide again in Settings → Help.',
+    ),
   ),
 ];
 
@@ -413,7 +490,10 @@ class _OnboardingDialogState extends State<_OnboardingDialog> {
                     border: Border.all(color: p.accent.withValues(alpha: 0.35)),
                   ),
                   child: Text(
-                    'Bước ${_stepIndex + 1}/$total • ${step.tag}',
+                    tr(
+                      'Bước ${_stepIndex + 1}/$total • ${step.tag}',
+                      'Step ${_stepIndex + 1}/$total • ${step.tag}',
+                    ),
                     style: TextStyle(
                       fontSize: 13,
                       fontWeight: FontWeight.w800,
@@ -434,8 +514,8 @@ class _OnboardingDialogState extends State<_OnboardingDialog> {
                     minimumSize: Size.zero,
                     tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                   ),
-                  child: const Text(
-                    'Bỏ qua',
+                  child: Text(
+                    tr('Bỏ qua', 'Skip'),
                     style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
                   ),
                 ),
@@ -614,8 +694,8 @@ class _OnboardingDialogState extends State<_OnboardingDialog> {
                       vertical: 10,
                     ),
                   ),
-                  child: const Text(
-                    'Quay lại',
+                  child: Text(
+                    tr('Quay lại', 'Back'),
                     style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
                   ),
                 ),
@@ -640,7 +720,9 @@ class _OnboardingDialogState extends State<_OnboardingDialog> {
                     size: 16,
                   ),
                   label: Text(
-                    isLast ? 'Bắt đầu ngay' : 'Tiếp theo',
+                    isLast
+                        ? tr('Bắt đầu ngay', 'Start now')
+                        : tr('Tiếp theo', 'Next'),
                     style: const TextStyle(
                       fontSize: 14,
                       fontWeight: FontWeight.w700,

@@ -23,6 +23,7 @@
 <body>
 <div id="stage"></div>
 <script src="/livekit-client.js"></script>
+<script src="/devices.js"></script>
 <script>
 const config = __CONFIG__;
 const { Room, RoomEvent, Track } = LivekitClient;
@@ -31,6 +32,8 @@ const tiles = new Map();
 const voices = new Map();
 let deafened = config.deafened;
 let peers = {};
+let settings = config.settings;
+const micGain = new SpyMicGain(settings.micVolume);
 let focusedKey = null;
 let share = null;
 
@@ -72,10 +75,50 @@ function reportState() {
 // ---- Tiếng ----
 function applyVolume(participant) {
   const setting = peers[participant.identity] || {};
-  participant.setVolume(deafened || setting.muted ? 0 : setting.volume ?? 1);
+  participant.setVolume(deafened || setting.muted ? 0 : (setting.volume ?? 1) * settings.speakerVolume);
 }
 function applyVolumes() {
   room.remoteParticipants.forEach(applyVolume);
+}
+
+function micOptions(deviceId) {
+  return {
+    ...(deviceId && { deviceId }),
+    noiseSuppression: settings.noiseSuppression,
+    echoCancellation: settings.echoCancellation,
+  };
+}
+async function setMic(on) {
+  const deviceId = on ? await SpyDevices.find('audioinput', settings.micLabel) : '';
+  await room.localParticipant.setMicrophoneEnabled(on, micOptions(deviceId));
+  const track = room.localParticipant.getTrackPublication(Track.Source.Microphone)?.track;
+  if (on && track && !track.getProcessor()) await track.setProcessor(micGain);
+}
+async function setCamera(on) {
+  const deviceId = on ? await SpyDevices.find('videoinput', settings.cameraLabel) : '';
+  await room.localParticipant.setCameraEnabled(on, deviceId ? { deviceId } : undefined);
+}
+async function useSpeaker() {
+  const deviceId = await SpyDevices.find('audiooutput', settings.speakerLabel);
+  await room.switchActiveDevice('audiooutput', deviceId || 'default');
+}
+async function applySettings(next) {
+  const old = settings;
+  settings = next;
+  micGain.set(next.micVolume);
+  applyVolumes();
+  if (next.speakerLabel !== old.speakerLabel) await useSpeaker().catch((e) => fail('speaker', e));
+  const micChanged = ['micLabel', 'noiseSuppression', 'echoCancellation'].some((key) => next[key] !== old[key]);
+  const mic = room.localParticipant.getTrackPublication(Track.Source.Microphone)?.track;
+  if (micChanged && mic) {
+    const deviceId = await SpyDevices.find('audioinput', next.micLabel);
+    await mic.restartTrack(micOptions(deviceId || 'default')).catch((e) => fail('mic', e));
+  }
+  const camera = room.localParticipant.getTrackPublication(Track.Source.Camera)?.track;
+  if (next.cameraLabel !== old.cameraLabel && camera) {
+    const deviceId = await SpyDevices.find('videoinput', next.cameraLabel);
+    await camera.restartTrack(deviceId ? { deviceId } : undefined).catch((e) => fail('camera', e));
+  }
 }
 
 // ---- Hình ----
@@ -91,8 +134,8 @@ function addTile(track, participant, source, local) {
   video.muted = true;
   track.attach(video);
   const label = document.createElement('span');
-  const name = local ? 'Bạn' : participant.name || participant.identity;
-  label.textContent = screen ? name + ' đang chia sẻ màn hình' : name;
+  const name = local ? config.you : participant.name || participant.identity;
+  label.textContent = screen ? name + ' ' + config.sharing : name;
   tile.append(video, label);
   tile.onclick = () => {
     focusedKey = focusedKey === key ? null : key;
@@ -214,9 +257,10 @@ async function stopShare() {
 
 // App gọi các hàm này.
 window.spyRoom = {
-  setMic: (on) => room.localParticipant.setMicrophoneEnabled(on).catch((e) => fail('mic', e)),
-  setCamera: (on) => room.localParticipant.setCameraEnabled(on).catch((e) => fail('camera', e)),
+  setMic: (on) => setMic(on).catch((e) => fail('mic', e)),
+  setCamera: (on) => setCamera(on).catch((e) => fail('camera', e)),
   setShare: (options) => (options ? startShare(options) : stopShare()).catch((e) => fail('screen', e)),
+  setSettings: applySettings,
   setDeafened: (on) => { deafened = on; applyVolumes(); },
   setPeers: (next) => { peers = next; applyVolumes(); },
 };
@@ -229,7 +273,8 @@ window.spyRoom = {
     return;
   }
   reportState();
-  if (config.mic) window.spyRoom.setMic(true);
+  if (config.mic) await window.spyRoom.setMic(true);
+  if (settings.speakerLabel) await useSpeaker().catch((e) => fail('speaker', e));
 })();
 </script>
 </body>

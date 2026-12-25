@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:spytify_ferrum/l10n/tr.dart';
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:spytify_ferrum/platform/win32_bridge.dart';
 import 'package:spytify_ferrum/services/youtube_embed_server.dart';
@@ -44,7 +45,7 @@ class _MiniTheatreOverlayState extends State<MiniTheatreOverlay> {
   bool _loadingIframe = false;
   bool _captionsEnabled = false;
   DateTime _lastSeekSync = DateTime.fromMillisecondsSinceEpoch(0);
-  String _videoStatus = 'Chưa khởi tạo iframe';
+  String _videoStatus = tr('Chưa khởi tạo iframe', 'Iframe not started');
 
   bool get _supportsWebview =>
       !kIsWeb && Platform.isWindows && widget.controller.rustReady;
@@ -85,8 +86,14 @@ class _MiniTheatreOverlayState extends State<MiniTheatreOverlay> {
             setState(() {
               _loadingIframe = false;
               _videoStatus = key.startsWith('local:')
-                  ? 'Đang phát video MP4 cục bộ đồng bộ'
-                  : 'Đang phát YouTube đồng bộ (${key.replaceFirst('yt:', '')})';
+                  ? tr(
+                      'Đang phát video MP4 cục bộ đồng bộ',
+                      'Playing local MP4 in sync',
+                    )
+                  : tr(
+                      'Đang phát YouTube đồng bộ (${key.replaceFirst('yt:', '')})',
+                      'Playing YouTube in sync (${key.replaceFirst('yt:', '')})',
+                    );
             });
             unawaited(_syncIframePlayback(forceSeek: true));
           },
@@ -94,15 +101,20 @@ class _MiniTheatreOverlayState extends State<MiniTheatreOverlay> {
             if (!mounted) return;
             setState(() {
               _loadingIframe = false;
-              _videoStatus =
-                  'YouTube báo lỗi phát ($code) — video có thể tắt nhúng';
+              _videoStatus = tr(
+                'YouTube báo lỗi phát ($code) — video có thể tắt nhúng',
+                'YouTube reported a playback error ($code). The video may not allow embedding',
+              );
             });
           },
         );
       });
       setState(() {
         _webviewReady = true;
-        _videoStatus = 'WebView2 Iframe đã sẵn sàng';
+        _videoStatus = tr(
+          'WebView2 Iframe đã sẵn sàng',
+          'WebView2 iframe ready',
+        );
       });
       _syncTimer = Timer.periodic(
         const Duration(milliseconds: 600),
@@ -112,7 +124,10 @@ class _MiniTheatreOverlayState extends State<MiniTheatreOverlay> {
     } catch (e) {
       if (mounted) {
         setState(() {
-          _videoStatus = 'Không khởi tạo được WebView2: $e';
+          _videoStatus = tr(
+            'Không khởi tạo được WebView2: $e',
+            "Couldn't start WebView2: $e",
+          );
         });
       }
     }
@@ -180,7 +195,10 @@ class _MiniTheatreOverlayState extends State<MiniTheatreOverlay> {
       if (mounted) {
         setState(() {
           _loadingIframe = false;
-          _videoStatus = 'Đang phát ảnh bìa (không có video)';
+          _videoStatus = tr(
+            'Đang phát ảnh bìa (không có video)',
+            'Showing the cover (no video)',
+          );
         });
       }
       try {
@@ -199,7 +217,10 @@ class _MiniTheatreOverlayState extends State<MiniTheatreOverlay> {
       if (mounted) {
         setState(() {
           _loadingIframe = true;
-          _videoStatus = 'Đang nạp video MP4 cục bộ...';
+          _videoStatus = tr(
+            'Đang nạp video MP4 cục bộ...',
+            'Loading local MP4...',
+          );
         });
       }
       try {
@@ -214,13 +235,19 @@ class _MiniTheatreOverlayState extends State<MiniTheatreOverlay> {
         if (!mounted || _activeMediaKey != nextKey) return;
         setState(() {
           _loadingIframe = false;
-          _videoStatus = 'Đang phát video MP4 cục bộ đồng bộ';
+          _videoStatus = tr(
+            'Đang phát video MP4 cục bộ đồng bộ',
+            'Playing local MP4 in sync',
+          );
         });
       } catch (e) {
         if (!mounted) return;
         setState(() {
           _loadingIframe = false;
-          _videoStatus = 'Lỗi tải video MP4: $e';
+          _videoStatus = tr(
+            'Lỗi tải video MP4: $e',
+            "Couldn't load the MP4: $e",
+          );
         });
       }
       return;
@@ -230,8 +257,14 @@ class _MiniTheatreOverlayState extends State<MiniTheatreOverlay> {
       setState(() {
         _loadingIframe = true;
         _videoStatus = isLive
-            ? 'Đang phát YouTube Live ($vid)...'
-            : 'Đang nạp YouTube iframe ($vid)...';
+            ? tr(
+                'Đang phát YouTube Live ($vid)...',
+                'Playing YouTube Live ($vid)...',
+              )
+            : tr(
+                'Đang nạp YouTube iframe ($vid)...',
+                'Loading YouTube iframe ($vid)...',
+              );
       });
     }
 
@@ -249,14 +282,20 @@ class _MiniTheatreOverlayState extends State<MiniTheatreOverlay> {
       setState(() {
         _loadingIframe = false;
         _videoStatus = isLive
-            ? 'Đang phát trực tiếp YouTube ($vid)'
-            : 'Đang phát YouTube đồng bộ ($vid)';
+            ? tr(
+                'Đang phát trực tiếp YouTube ($vid)',
+                'Playing YouTube live ($vid)',
+              )
+            : tr(
+                'Đang phát YouTube đồng bộ ($vid)',
+                'Playing YouTube in sync ($vid)',
+              );
       });
     } catch (e) {
       if (!mounted) return;
       setState(() {
         _loadingIframe = false;
-        _videoStatus = 'Lỗi tải iframe: $e';
+        _videoStatus = tr('Lỗi tải iframe: $e', "Couldn't load the iframe: $e");
       });
     }
   }
@@ -616,8 +655,8 @@ class _TheatreCardContentState extends State<_TheatreCardContent> {
                       ),
                     ),
                     const SizedBox(width: 6),
-                    const Text(
-                      'Đang tải YouTube...',
+                    Text(
+                      tr('Đang tải YouTube...', 'Loading YouTube...'),
                       style: TextStyle(fontSize: 12, color: Colors.white70),
                     ),
                   ],
@@ -634,17 +673,12 @@ class _TheatreCardContentState extends State<_TheatreCardContent> {
       context: context,
       barrierColor: Colors.black.withValues(alpha: 0.72),
       builder: (ctx) => AlertDialog(
-        backgroundColor: p.dialogSurface,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(14),
-          side: BorderSide(color: p.borderStrong),
-        ),
         title: Row(
           children: [
             Icon(Icons.help_outline_rounded, size: 18, color: p.accent),
             const SizedBox(width: 8),
             Text(
-              'Hướng dẫn sử dụng Mini Theatre',
+              tr('Hướng dẫn sử dụng Mini Theatre', 'How to use Mini Theatre'),
               style: TextStyle(
                 fontSize: 15,
                 fontWeight: FontWeight.w800,
@@ -661,22 +695,46 @@ class _TheatreCardContentState extends State<_TheatreCardContent> {
             children: [
               _helpRow(
                 p,
-                'Kéo tiêu đề / Nút lưới',
-                'Di chuyển tự do và tự hít 4 góc màn hình',
+                tr('Kéo tiêu đề / Nút lưới', 'Drag the title / Grid button'),
+                tr(
+                  'Di chuyển tự do và tự hít 4 góc màn hình',
+                  'Move it freely or snap it to a corner',
+                ),
               ),
               _helpRow(
                 p,
-                'Nút phóng to (⤢)',
-                'Đổi 3 chế độ: Nhỏ → Trung bình → Toàn màn hình',
+                tr('Nút phóng to (⤢)', 'Expand button (⤢)'),
+                tr(
+                  'Đổi 3 chế độ: Nhỏ → Trung bình → Toàn màn hình',
+                  'Switch between 3 sizes: Small → Medium → Full screen',
+                ),
               ),
-              _helpRow(p, 'Đúp chuột nửa trái / phím ←', 'Lùi nhanh 5 giây'),
               _helpRow(
                 p,
-                'Đúp chuột nửa phải / phím →',
-                'Tua tới nhanh 5 giây',
+                tr(
+                  'Đúp chuột nửa trái / phím ←',
+                  'Double-click the left half / ← key',
+                ),
+                tr('Lùi nhanh 5 giây', 'Back 5 seconds'),
               ),
-              _helpRow(p, 'Phím Space', 'Phát / Tạm dừng bài hát'),
-              _helpRow(p, 'Phím Esc', 'Đóng cửa sổ Mini Theatre'),
+              _helpRow(
+                p,
+                tr(
+                  'Đúp chuột nửa phải / phím →',
+                  'Double-click the right half / → key',
+                ),
+                tr('Tua tới nhanh 5 giây', 'Forward 5 seconds'),
+              ),
+              _helpRow(
+                p,
+                tr('Phím Space', 'Space key'),
+                tr('Phát / Tạm dừng bài hát', 'Play / pause'),
+              ),
+              _helpRow(
+                p,
+                tr('Phím Esc', 'Esc key'),
+                tr('Đóng cửa sổ Mini Theatre', 'Close Mini Theatre'),
+              ),
               const SizedBox(height: 10),
               Container(
                 width: double.infinity,
@@ -690,7 +748,10 @@ class _TheatreCardContentState extends State<_TheatreCardContent> {
                   border: Border.all(color: p.border),
                 ),
                 child: Text(
-                  'Trạng thái: ${widget.videoStatus}',
+                  tr(
+                    'Trạng thái: ${widget.videoStatus}',
+                    'Status: ${widget.videoStatus}',
+                  ),
                   style: TextStyle(fontSize: 13, color: p.textSecondary),
                 ),
               ),
@@ -704,7 +765,7 @@ class _TheatreCardContentState extends State<_TheatreCardContent> {
               backgroundColor: p.accent,
               foregroundColor: p.onAccent,
             ),
-            child: const Text('Đã hiểu'),
+            child: Text(tr('Đã hiểu', 'Got it')),
           ),
         ],
       ),
@@ -837,7 +898,12 @@ class _TheatreCardContentState extends State<_TheatreCardContent> {
                             ],
                             Expanded(
                               child: Text(
-                                s.hasTrack ? s.title : 'Chưa phát bài hát',
+                                s.hasTrack
+                                    ? s.title
+                                    : tr(
+                                        'Chưa phát bài hát',
+                                        'Nothing playing',
+                                      ),
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
                                 style: TextStyle(
@@ -853,8 +919,8 @@ class _TheatreCardContentState extends State<_TheatreCardContent> {
                       if (widget.sourceRaw.toLowerCase() == 'youtube')
                         IconButton(
                           tooltip: widget.captionsEnabled
-                              ? 'Tắt phụ đề (CC)'
-                              : 'Bật phụ đề (CC)',
+                              ? tr('Tắt phụ đề (CC)', 'Turn captions off (CC)')
+                              : tr('Bật phụ đề (CC)', 'Turn captions on (CC)'),
                           onPressed: widget.onToggleCaptions,
                           iconSize: 18,
                           style: IconButton.styleFrom(
@@ -872,7 +938,7 @@ class _TheatreCardContentState extends State<_TheatreCardContent> {
                           ),
                         ),
                       IconButton(
-                        tooltip: 'Hướng dẫn sử dụng',
+                        tooltip: tr('Hướng dẫn sử dụng', 'How to use'),
                         onPressed: () => _showHelpDialog(context, p),
                         iconSize: 18,
                         style: IconButton.styleFrom(
@@ -885,7 +951,7 @@ class _TheatreCardContentState extends State<_TheatreCardContent> {
                       ),
                       if (!isFullscreen)
                         IconButton(
-                          tooltip: 'Đổi góc hiển thị',
+                          tooltip: tr('Đổi góc hiển thị', 'Change corner'),
                           onPressed: widget.onCycleCorner,
                           iconSize: 18,
                           style: IconButton.styleFrom(
@@ -897,7 +963,10 @@ class _TheatreCardContentState extends State<_TheatreCardContent> {
                           icon: const Icon(Icons.grid_view_rounded),
                         ),
                       IconButton(
-                        tooltip: 'Phóng to / Thu nhỏ (3 chế độ)',
+                        tooltip: tr(
+                          'Phóng to / Thu nhỏ (3 chế độ)',
+                          'Expand / shrink (3 sizes)',
+                        ),
                         onPressed: c.cycleMiniTheatreSize,
                         iconSize: 18,
                         style: IconButton.styleFrom(
@@ -913,7 +982,7 @@ class _TheatreCardContentState extends State<_TheatreCardContent> {
                         ),
                       ),
                       IconButton(
-                        tooltip: 'Đóng',
+                        tooltip: tr('Đóng', 'Close'),
                         onPressed: c.closeMiniTheatre,
                         iconSize: 18,
                         style: IconButton.styleFrom(

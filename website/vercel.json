@@ -1,5 +1,14 @@
 {
+  "redirects": [
+    {
+      "source": "/",
+      "has": [{ "type": "query", "key": "join" }],
+      "destination": "/join.html",
+      "permanent": false
+    }
+  ],
   "rewrites": [
+    { "source": "/join", "destination": "/join.html" },
     { "source": "/terms", "destination": "/terms.html" },
     { "source": "/privacy", "destination": "/terms.html" },
     { "source": "/assets/(.*)", "destination": "/app/assets/$1" },

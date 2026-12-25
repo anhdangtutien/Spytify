@@ -28,6 +28,7 @@ const SERVER_CHAT_ROOM_PREFIX = 'spytify_srv_chat_';
 const SERVERS_REGISTRY_ROOM_ID = 'spytify_servers_registry';
 const SERVER_INVITES_ROOM_ID = 'spytify_server_invites';
 const FOLLOW_GRAPH_ROOM_ID = 'spytify_follow_graph';
+const JOIN_REQUESTS_ROOM_ID = 'spytify_server_join_requests';
 
 const RESERVED_ROOM_IDS = new Set([
   'spytify_system_remote_config',
@@ -35,6 +36,7 @@ const RESERVED_ROOM_IDS = new Set([
   SERVERS_REGISTRY_ROOM_ID,
   SERVER_INVITES_ROOM_ID,
   FOLLOW_GRAPH_ROOM_ID,
+  JOIN_REQUESTS_ROOM_ID,
   'spytify_servers_registry_v1',
   'spytify_server_invites_v1',
   'spytify_account_status',
@@ -231,7 +233,13 @@ function mergePreservedServerMembers(existingMembers, incomingMembers, kickedIds
   return Array.from(next).slice(0, 500);
 }
 
-export function validateServerMutation({ existingServer, incomingServer, actorId, isOfficialAdmin = false }) {
+export function validateServerMutation({
+  existingServer,
+  incomingServer,
+  actorId,
+  isOfficialAdmin = false,
+  hasInvite = false,
+}) {
   const cleanActor = String(actorId || '').trim();
   if (!cleanActor || !incomingServer || typeof incomingServer !== 'object' || Array.isArray(incomingServer)) {
     return { ok: false, status: 400, error: 'Invalid server payload' };
@@ -357,6 +365,16 @@ export function validateServerMutation({ existingServer, incomingServer, actorId
 
   const incomingMembers = normalizeIdList(incomingServer.member_ids);
   const actorInIncoming = incomingMembers.includes(cleanActor);
+  // Listed communities are visible to everyone, so knowing the ID is not an invitation.
+  if (
+    existingServer.is_public === true &&
+    serverId !== OFFICIAL_SERVER_ID &&
+    actorInIncoming &&
+    !existingMembers.includes(cleanActor) &&
+    !hasInvite
+  ) {
+    return { ok: false, status: 403, error: 'This community requires approval to join' };
+  }
   const nextMembers = existingMembers.filter((id) => id !== cleanActor);
   if (actorInIncoming) {
     nextMembers.push(cleanActor);
@@ -461,6 +479,124 @@ function isUserInServer(server, userId) {
     (Array.isArray(server.member_ids) && server.member_ids.includes(userId)) ||
     (Array.isArray(server.moderator_ids) && server.moderator_ids.includes(userId))
   );
+}
+
+function memberCount(server) {
+  return normalizeIdList(server?.member_ids).filter((id) => !isBotUserId(id)).length;
+}
+
+export function isServerFull(server) {
+  const limit = Number(server?.max_members);
+  return Number.isFinite(limit) && limit > 0 && memberCount(server) >= limit;
+}
+
+/** Public card of a listed community. Null when it is not listed or the caller is banned from it. */
+export function toCommunityListing(server, userId, requestedIds = new Set()) {
+  if (!server?.id || server.deleted) return null;
+  if (server.is_public !== true && server.id !== OFFICIAL_SERVER_ID) return null;
+  if (normalizeIdList(server.kicked_ids).includes(userId)) return null;
+  const joined = isUserInServer(server, userId);
+  return {
+    id: server.id,
+    name: server.name,
+    description: typeof server.description === 'string' ? server.description.slice(0, 300) : '',
+    icon: sanitizeServerIcon(server.icon),
+    is_verified: Boolean(server.is_verified),
+    is_official: server.id === OFFICIAL_SERVER_ID,
+    member_count: memberCount(server),
+    is_full: isServerFull(server),
+    joined,
+    requested: !joined && requestedIds.has(server.id),
+  };
+}
+
+/** What the invite page may show to anyone who has the link, before sign-in. */
+export function toInvitePreview(server) {
+  if (!server?.id || server.deleted) return null;
+  return {
+    name: String(server.name || 'Spy Jam').slice(0, 100),
+    icon: sanitizeServerIcon(server.icon, ''),
+    member_count: memberCount(server),
+    is_full: isServerFull(server),
+    needs_approval: server.is_public === true && server.id !== OFFICIAL_SERVER_ID,
+  };
+}
+
+async function handleInvitePreview(req, res) {
+  const id = (new URL(req.url, 'http://localhost').searchParams.get('invite') || '').trim();
+  if (!/^[\w.-]{1,160}$/.test(id)) return sendJson(res, 404, { ok: false, error: 'Invite not found' });
+  if (!process.env.SUPABASE_SERVICE_ROLE_KEY?.trim()) {
+    return sendJson(res, 503, { ok: false, error: 'Community service is not configured' });
+  }
+  if (!(await checkDistributedRateLimit(req, res, { bucket: 'invite_ip', limit: 30, windowMs: 60_000 }))) return;
+  try {
+    const server = toInvitePreview(await fetchServerByIdService(id));
+    if (!server) return sendJson(res, 404, { ok: false, error: 'Invite not found' });
+    return sendJson(res, 200, { ok: true, server });
+  } catch {
+    return sendJson(res, 502, { ok: false, error: 'Unable to load the invite' });
+  }
+}
+
+/** Decides whether `userId` may ask to join `server`. */
+export function validateJoinRequest(server, userId) {
+  if (!server || server.deleted || server.is_public !== true) {
+    return { ok: false, status: 404, error: 'Community not found' };
+  }
+  if (isUserInServer(server, userId)) return { ok: false, status: 409, error: 'Already a member' };
+  if (normalizeIdList(server.kicked_ids).includes(userId)) {
+    return { ok: false, status: 403, error: 'You are banned or kicked from this server' };
+  }
+  if (isServerFull(server)) return { ok: false, status: 409, error: 'This community is full' };
+  return { ok: true };
+}
+
+function joinRequestRowId(serverId, userId) {
+  return `srv_join_${serverId}_${userId}`;
+}
+
+async function hasPendingInvite(serverId, userId) {
+  const rowId = encodeURIComponent(`srv_inv_${serverId}_${userId}`);
+  const [invite, legacy] = await Promise.all([
+    supabaseServiceFetch(`spytify_community_invites?select=id&id=eq.${rowId}&limit=1`),
+    supabaseServiceFetch(`spytify_direct_messages?select=id&id=eq.${rowId}&limit=1`),
+  ]);
+  return [invite, legacy].some((r) => r.ok && Array.isArray(r.data) && r.data.length > 0);
+}
+
+/** Writes a server to both the community table and the legacy registry. */
+async function persistServer(server) {
+  const updatedAt = new Date().toISOString();
+  const [commSave, legSave] = await Promise.all([
+    supabaseServiceFetch('spytify_community_servers?on_conflict=id', {
+      method: 'POST',
+      prefer: 'resolution=merge-duplicates',
+      body: {
+        id: server.id,
+        owner_id: server.owner_id,
+        server_data: server,
+        deleted: false,
+        updated_at: updatedAt,
+      },
+    }),
+    supabaseServiceFetch('spytify_direct_messages?on_conflict=id', {
+      method: 'POST',
+      prefer: 'resolution=merge-duplicates',
+      body: {
+        id: `srv_reg_${server.id}`,
+        room_id: SERVERS_REGISTRY_ROOM_ID,
+        sender_id: server.owner_id,
+        receiver_id: server.id,
+        sender_username: server.name || 'Server',
+        sender_display_name: server.name || 'Server',
+        sender_avatar: server.icon || '🎧',
+        content: JSON.stringify(server),
+        created_at: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+        sent_at: updatedAt,
+      },
+    }),
+  ]);
+  return commSave.ok || legSave.ok;
 }
 
 export function redactServerForNonMember(server, userId) {
@@ -696,10 +832,12 @@ function isUserServerManager(server, userId, isOfficialAdmin = false) {
 
 export default async function handler(req, res) {
   const cors = applyCors(req, res, {
-    methods: 'POST, OPTIONS',
+    methods: 'GET, POST, OPTIONS',
     allowHeaders: 'Content-Type, Authorization, x-spytify-client-ts, x-spytify-client-sig',
   });
   if (cors.handled) return;
+
+  if (req.method === 'GET') return handleInvitePreview(req, res);
 
   if (req.method !== 'POST') {
     return sendJson(res, 405, { ok: false, error: 'Method Not Allowed' });
@@ -858,7 +996,7 @@ export default async function handler(req, res) {
         : (rawSentAt || nowIso);
       const resolvedCreatedAt = isOfficialWelcomeSeed
         ? (rawCreatedAt && rawCreatedAt !== LEGACY_OFFICIAL_WELCOME_TS ? rawCreatedAt : sentAt)
-        : rawCreatedAt;
+        : (rawCreatedAt || sentAt);
       const rawContent = typeof body?.encodedContent === 'string'
         ? body.encodedContent.slice(0, MAX_CONTENT_LEN)
         : typeof msg?.content === 'string'
@@ -1330,45 +1468,15 @@ export default async function handler(req, res) {
         incomingServer: incoming,
         actorId: verifiedUserId,
         isOfficialAdmin,
+        hasInvite: existing?.is_public === true && (await hasPendingInvite(serverId, verifiedUserId)),
       });
       if (!validation.ok) {
         return sendJson(res, validation.status || 403, { ok: false, error: validation.error });
       }
       const cleanServer = validation.mergedServer;
-      const sentAt = new Date().toISOString();
-
-      const [commSave, legSave] = await Promise.all([
-        supabaseServiceFetch('spytify_community_servers?on_conflict=id', {
-          method: 'POST',
-          prefer: 'resolution=merge-duplicates',
-          body: {
-            id: cleanServer.id,
-            owner_id: cleanServer.owner_id || verifiedUserId,
-            server_data: cleanServer,
-            deleted: false,
-            updated_at: sentAt,
-          },
-        }),
-        supabaseServiceFetch('spytify_direct_messages?on_conflict=id', {
-          method: 'POST',
-          prefer: 'resolution=merge-duplicates',
-          body: {
-            id: `srv_reg_${cleanServer.id}`,
-            room_id: SERVERS_REGISTRY_ROOM_ID,
-            sender_id: cleanServer.owner_id || verifiedUserId,
-            receiver_id: cleanServer.id,
-            sender_username: cleanServer.name || 'Server',
-            sender_display_name: cleanServer.name || 'Server',
-            sender_avatar: cleanServer.icon || '🎧',
-            content: JSON.stringify(cleanServer),
-            created_at: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-            sent_at: sentAt,
-          },
-        }),
-      ]);
-
+      if (!cleanServer.owner_id) cleanServer.owner_id = verifiedUserId;
       return sendJson(res, 200, {
-        ok: commSave.ok || legSave.ok,
+        ok: await persistServer(cleanServer),
         server: cleanServer,
       });
     }
@@ -1390,6 +1498,7 @@ export default async function handler(req, res) {
         supabaseServiceFetch(`spytify_community_messages?server_id=eq.${encodeURIComponent(serverId)}`, { method: 'DELETE' }),
         supabaseServiceFetch(`spytify_direct_messages?room_id=like.${encodeURIComponent(`${SERVER_CHAT_ROOM_PREFIX}${serverId}%`)}`, { method: 'DELETE' }),
         supabaseServiceFetch(`spytify_direct_messages?id=like.${encodeURIComponent(`srv_inv_${serverId}%`)}`, { method: 'DELETE' }),
+        supabaseServiceFetch(`spytify_direct_messages?room_id=eq.${JOIN_REQUESTS_ROOM_ID}&receiver_id=eq.${encodeURIComponent(serverId)}`, { method: 'DELETE' }),
         supabaseServiceFetch('spytify_community_servers?on_conflict=id', {
           method: 'POST',
           prefer: 'resolution=merge-duplicates',
@@ -1516,6 +1625,107 @@ export default async function handler(req, res) {
         communityRows: scoped.communityRows,
         legacyRows: scoped.legacyRows,
       });
+    }
+
+    if (action === 'list_communities') {
+      const [servers, requests] = await Promise.all([
+        supabaseServiceFetch(
+          `spytify_community_servers?select=id,server_data&deleted=eq.false&or=(id.eq.${OFFICIAL_SERVER_ID},server_data->>is_public.eq.true)&order=updated_at.desc&limit=200`
+        ),
+        supabaseServiceFetch(
+          `spytify_direct_messages?select=receiver_id&room_id=eq.${JOIN_REQUESTS_ROOM_ID}&sender_id=eq.${encodeURIComponent(verifiedUserId)}`
+        ),
+      ]);
+      if (!servers.ok || !Array.isArray(servers.data)) {
+        return sendJson(res, 502, { ok: false, error: 'Unable to load communities' });
+      }
+      const requestedIds = new Set((Array.isArray(requests.data) ? requests.data : []).map((row) => row.receiver_id));
+      const communities = servers.data
+        .map((row) => (typeof row.server_data === 'string' ? JSON.parse(row.server_data) : row.server_data))
+        .map((server) => toCommunityListing(server, verifiedUserId, requestedIds))
+        .filter(Boolean)
+        .sort((a, b) => Number(b.is_official) - Number(a.is_official) || b.member_count - a.member_count);
+      return sendJson(res, 200, { ok: true, communities });
+    }
+
+    if (action === 'request_join') {
+      const serverId = typeof body?.serverId === 'string' ? body.serverId.trim() : '';
+      const check = validateJoinRequest(await fetchServerByIdService(serverId), verifiedUserId);
+      if (!check.ok) return sendJson(res, check.status, { ok: false, error: check.error });
+      const profile = await fetchProfileBasic(verifiedUserId);
+      const saved = await supabaseServiceFetch('spytify_direct_messages?on_conflict=id', {
+        method: 'POST',
+        prefer: 'resolution=merge-duplicates',
+        body: {
+          id: joinRequestRowId(serverId, verifiedUserId),
+          room_id: JOIN_REQUESTS_ROOM_ID,
+          sender_id: verifiedUserId,
+          receiver_id: serverId,
+          sender_username: profile?.username || 'operative',
+          sender_display_name: profile?.display_name || profile?.username || 'Operative',
+          sender_avatar: null,
+          content: 'JOIN_REQUEST',
+          created_at: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+          sent_at: new Date().toISOString(),
+        },
+      });
+      return sendJson(res, saved.ok ? 200 : 502, { ok: saved.ok });
+    }
+
+    if (action === 'cancel_join_request') {
+      const serverId = typeof body?.serverId === 'string' ? body.serverId.trim() : '';
+      if (!serverId) return sendJson(res, 400, { ok: false, error: 'serverId is required' });
+      const removed = await supabaseServiceFetch(
+        `spytify_direct_messages?id=eq.${encodeURIComponent(joinRequestRowId(serverId, verifiedUserId))}`,
+        { method: 'DELETE' }
+      );
+      return sendJson(res, removed.ok ? 200 : 502, { ok: removed.ok });
+    }
+
+    if (action === 'fetch_join_requests' || action === 'resolve_join_request') {
+      const serverId = typeof body?.serverId === 'string' ? body.serverId.trim() : '';
+      const server = await fetchServerByIdService(serverId);
+      if (!isUserServerManager(server, verifiedUserId)) {
+        return sendJson(res, 403, { ok: false, error: 'Only the owner or a moderator can review requests' });
+      }
+
+      if (action === 'fetch_join_requests') {
+        const rows = await supabaseServiceFetch(
+          `spytify_direct_messages?select=sender_id,sender_username,sender_display_name,sent_at&room_id=eq.${JOIN_REQUESTS_ROOM_ID}&receiver_id=eq.${encodeURIComponent(serverId)}&order=sent_at.asc&limit=100`
+        );
+        if (!rows.ok || !Array.isArray(rows.data)) {
+          return sendJson(res, 502, { ok: false, error: 'Unable to load requests' });
+        }
+        return sendJson(res, 200, {
+          ok: true,
+          requests: rows.data
+            .filter((row) => !isUserInServer(server, row.sender_id))
+            .map((row) => ({
+              user_id: row.sender_id,
+              username: row.sender_username,
+              display_name: row.sender_display_name,
+              sent_at: row.sent_at,
+            })),
+        });
+      }
+
+      const targetUserId = typeof body?.targetUserId === 'string' ? body.targetUserId.trim() : '';
+      const rowPath = `spytify_direct_messages?id=eq.${encodeURIComponent(joinRequestRowId(serverId, targetUserId))}`;
+      const pending = await supabaseServiceFetch(`${rowPath}&select=id&limit=1`);
+      if (!targetUserId || !Array.isArray(pending.data) || pending.data.length === 0) {
+        return sendJson(res, 404, { ok: false, error: 'This request was withdrawn or already answered' });
+      }
+      if (body?.accept === true && !isUserInServer(server, targetUserId)) {
+        const check = validateJoinRequest(server, targetUserId);
+        if (!check.ok) return sendJson(res, check.status, { ok: false, error: check.error });
+        const saved = await persistServer({
+          ...server,
+          member_ids: [...normalizeIdList(server.member_ids), targetUserId],
+        });
+        if (!saved) return sendJson(res, 502, { ok: false, error: 'Unable to add the member' });
+      }
+      await supabaseServiceFetch(rowPath, { method: 'DELETE' });
+      return sendJson(res, 200, { ok: true });
     }
 
     if (action === 'send_invite') {

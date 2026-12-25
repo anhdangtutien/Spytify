@@ -1,4 +1,5 @@
-import 'package:material_ui/material_ui.dart';
+import 'package:spytify_ferrum/l10n/tr.dart';
+import 'package:spytify_ferrum/widgets/spy_material.dart';
 import 'package:spytify_ferrum/state/ferrum_controller.dart';
 import 'package:spytify_ferrum/theme/spytify_theme.dart';
 import 'package:spytify_ferrum/widgets/spy_dialog.dart';
@@ -40,7 +41,10 @@ class _RecapDialog extends StatelessWidget {
         return SpyDialog(
           palette: p,
           title: 'Spytify Recap',
-          subtitle: 'Gu nhạc của bạn: ${recap.vibeLabel}',
+          subtitle: tr(
+            'Gu nhạc của bạn: ${recap.vibeLabel}',
+            'Your music vibe: ${recap.vibeLabel}',
+          ),
           width: 560,
           body: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -50,9 +54,12 @@ class _RecapDialog extends StatelessWidget {
                 runSpacing: 16,
                 children: [
                   for (final (value, label) in [
-                    ('${recap.totalPlays}', 'Lượt phát'),
-                    ('${recap.estimatedMinutes}', 'Phút nghe'),
-                    ('${recap.favoritesCount}', 'Yêu thích'),
+                    ('${recap.totalPlays}', tr('Lượt phát', 'Plays')),
+                    (
+                      '${recap.estimatedMinutes}',
+                      tr('Phút nghe', 'Minutes listened'),
+                    ),
+                    ('${recap.favoritesCount}', tr('Yêu thích', 'Like')),
                     ('${recap.albumsCount}', 'Album'),
                   ])
                     Column(
@@ -73,20 +80,31 @@ class _RecapDialog extends StatelessWidget {
               ),
               _RankedList(
                 palette: p,
-                title: 'Nghệ sĩ nghe nhiều',
-                emptyText: 'Chưa có dữ liệu nghệ sĩ.',
+                title: tr('Nghệ sĩ nghe nhiều', 'Top artists'),
+                emptyText: tr(
+                  'Chưa có dữ liệu nghệ sĩ.',
+                  'No artist data yet.',
+                ),
                 rows: [
                   for (final artist in recap.topArtists)
-                    (artist.name, null, '${artist.plays} lượt'),
+                    (
+                      artist.name,
+                      null,
+                      tr('${artist.plays} lượt', '${artist.plays} plays'),
+                    ),
                 ],
               ),
               _RankedList(
                 palette: p,
-                title: 'Bài nghe nhiều',
-                emptyText: 'Chưa có dữ liệu bài hát.',
+                title: tr('Bài nghe nhiều', 'Top songs'),
+                emptyText: tr('Chưa có dữ liệu bài hát.', 'No song data yet.'),
                 rows: [
                   for (final track in recap.topTracks)
-                    (track.title, track.artist, '${track.plays} lượt'),
+                    (
+                      track.title,
+                      track.artist,
+                      tr('${track.plays} lượt', '${track.plays} plays'),
+                    ),
                 ],
               ),
             ],

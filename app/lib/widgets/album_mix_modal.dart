@@ -1,5 +1,6 @@
 import 'dart:math';
 
+import 'package:spytify_ferrum/l10n/tr.dart';
 import 'package:spytify_ferrum/src/rust/models.dart';
 import 'package:spytify_ferrum/state/ferrum_controller.dart';
 import 'package:spytify_ferrum/theme/ref_art.dart';
@@ -103,8 +104,8 @@ class _AlbumMixDialogState extends State<_AlbumMixDialog> {
     }
     final hours = total ~/ 3600;
     final mins = (total % 3600) ~/ 60;
-    if (hours > 0) return '$hours giờ $mins phút';
-    return '$mins phút';
+    if (hours > 0) return tr('$hours giờ $mins phút', '$hours h $mins min');
+    return tr('$mins phút', '$mins min');
   }
 
   Future<void> _saveAsAlbum() async {
@@ -123,7 +124,10 @@ class _AlbumMixDialogState extends State<_AlbumMixDialog> {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(
-            'Đã lưu "${widget.title}" (${_tracks.length} bài) vào Album của bạn.',
+            tr(
+              'Đã lưu "${widget.title}" (${_tracks.length} bài) vào Album của bạn.',
+              'Saved "${widget.title}" (${_tracks.length} songs) to your albums.',
+            ),
             style: const TextStyle(fontSize: 14),
           ),
           duration: const Duration(seconds: 2),
@@ -293,7 +297,7 @@ class _AlbumMixDialogState extends State<_AlbumMixDialog> {
                                       ),
                                     ),
                                     IconButton(
-                                      tooltip: 'Đóng',
+                                      tooltip: tr('Đóng', 'Close'),
                                       onPressed: () =>
                                           Navigator.of(context).pop(),
                                       style: IconButton.styleFrom(
@@ -335,7 +339,10 @@ class _AlbumMixDialogState extends State<_AlbumMixDialog> {
                                   children: [
                                     Flexible(
                                       child: Text(
-                                        '${widget.artistName}  ·  ${tracks.length} bài hát  ·  ${_formatTotalDuration(tracks)}',
+                                        tr(
+                                          '${widget.artistName}  ·  ${tracks.length} bài hát  ·  ${_formatTotalDuration(tracks)}',
+                                          '${widget.artistName}  ·  ${tracks.length} songs  ·  ${_formatTotalDuration(tracks)}',
+                                        ),
                                         maxLines: 1,
                                         overflow: TextOverflow.ellipsis,
                                         style: TextStyle(
@@ -373,7 +380,10 @@ class _AlbumMixDialogState extends State<_AlbumMixDialog> {
                                             ),
                                             const SizedBox(width: 5),
                                             Text(
-                                              'Đang gợi ý thêm bài hát...',
+                                              tr(
+                                                'Đang gợi ý thêm bài hát...',
+                                                'Finding more songs...',
+                                              ),
                                               style: TextStyle(
                                                 fontSize: 13,
                                                 fontWeight: FontWeight.w600,
@@ -415,8 +425,8 @@ class _AlbumMixDialogState extends State<_AlbumMixDialog> {
                                 Icons.play_arrow_rounded,
                                 size: 17,
                               ),
-                              label: const Text(
-                                'Phát Album Mix',
+                              label: Text(
+                                tr('Phát Album Mix', 'Play mix'),
                                 style: TextStyle(
                                   fontSize: 14,
                                   fontWeight: FontWeight.w700,
@@ -438,8 +448,8 @@ class _AlbumMixDialogState extends State<_AlbumMixDialog> {
                               ),
                             ),
                             icon: const Icon(Icons.shuffle_rounded, size: 15),
-                            label: const Text(
-                              'Xáo trộn',
+                            label: Text(
+                              tr('Xáo trộn', 'Shuffle'),
                               style: TextStyle(
                                 fontSize: 14,
                                 fontWeight: FontWeight.w600,
@@ -463,8 +473,8 @@ class _AlbumMixDialogState extends State<_AlbumMixDialog> {
                               Icons.create_new_folder_outlined,
                               size: 15,
                             ),
-                            label: const Text(
-                              'Thêm vào Album',
+                            label: Text(
+                              tr('Thêm vào Album', 'Add to album'),
                               style: TextStyle(
                                 fontSize: 14,
                                 fontWeight: FontWeight.w600,
@@ -493,7 +503,7 @@ class _AlbumMixDialogState extends State<_AlbumMixDialog> {
                       ),
                       Expanded(
                         child: Text(
-                          'TIÊU ĐỀ',
+                          tr('TIÊU ĐỀ', 'TITLE'),
                           style: TextStyle(
                             fontSize: 13,
                             fontWeight: FontWeight.w700,
@@ -515,7 +525,10 @@ class _AlbumMixDialogState extends State<_AlbumMixDialog> {
                   child: tracks.isEmpty
                       ? Center(
                           child: Text(
-                            'Chưa có bài hát trong tuyển tập này.',
+                            tr(
+                              'Chưa có bài hát trong tuyển tập này.',
+                              'No songs in this collection yet.',
+                            ),
                             style: TextStyle(
                               fontSize: 14,
                               color: p.textSecondary,

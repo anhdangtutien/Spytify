@@ -8,7 +8,9 @@ import 'package:spytify_ferrum/src/rust/spyjam.dart';
 import 'package:spytify_ferrum/state/ferrum_controller.dart';
 
 class _JamController extends FerrumController {
-  _JamController() : super(rustReady: false);
+  _JamController() : super(rustReady: false) {
+    locale = 'vi';
+  }
 
   @override
   List<PeerPresenceState> get listeningFriends => [
