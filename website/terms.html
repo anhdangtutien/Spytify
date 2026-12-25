@@ -1,0 +1,237 @@
+<!DOCTYPE html>
+<html lang="vi" class="scroll-smooth">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <title>Điều khoản sử dụng &amp; Chính sách tài khoản — Spytify</title>
+  <meta name="description" id="meta-description" content="Điều khoản sử dụng, quy tắc cộng đồng Spy Jam và chính sách quyền riêng tư tài khoản Spytify.">
+  <link rel="icon" type="image/x-icon" href="assets/favicon.ico">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=Be+Vietnam+Pro:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          colors: { brand: { DEFAULT: '#FF2A55', dark: '#E01E45' } },
+          fontFamily: {
+            sans: ['"Plus Jakarta Sans"', '"Be Vietnam Pro"', 'sans-serif'],
+            mono: ['"JetBrains Mono"', 'monospace']
+          }
+        }
+      }
+    }
+  </script>
+  <style>
+    :root { color-scheme: dark; }
+    html, body {
+      background-color: #09090b;
+      color: #e4e4e7;
+      font-family: 'Plus Jakarta Sans', 'Be Vietnam Pro', -apple-system, BlinkMacSystemFont, sans-serif;
+      -webkit-font-smoothing: antialiased;
+    }
+    .lang-btn { color: #71717a; transition: color .15s ease, background-color .15s ease; }
+    .lang-btn:hover { color: #e4e4e7; }
+    .lang-btn-active { background: #ffffff; color: #09090b; font-weight: 700; }
+  </style>
+</head>
+<body class="selection:bg-brand selection:text-white">
+  <header class="sticky top-0 z-50 bg-[#09090b]/90 backdrop-blur-md border-b border-white/[0.07]">
+    <div class="max-w-3xl mx-auto px-5 h-16 flex items-center justify-between gap-4">
+      <a href="./" class="flex items-center gap-2.5 shrink-0">
+        <img src="assets/spytify-logo.png" alt="Spytify" class="w-7 h-7 object-contain">
+        <span class="text-base font-bold tracking-tight text-white">Spytify</span>
+      </a>
+
+      <div class="flex items-center gap-2.5">
+        <div class="inline-flex items-center p-0.5 rounded-lg bg-[#111114] border border-white/[0.08] text-[11px] font-mono" role="group" aria-label="Language switcher">
+          <button type="button" data-lang-btn="vi" onclick="setTermsLang('vi')" class="lang-btn lang-btn-active px-2 py-1 rounded-md cursor-pointer">VI</button>
+          <button type="button" data-lang-btn="en" onclick="setTermsLang('en')" class="lang-btn px-2 py-1 rounded-md cursor-pointer">EN</button>
+        </div>
+        <a href="./" id="back-home" class="px-3 py-1.5 rounded-lg bg-[#111114] hover:bg-[#19191e] border border-white/[0.1] text-white text-xs font-medium transition-colors">
+          Trang chủ
+        </a>
+      </div>
+    </div>
+  </header>
+
+  <main class="max-w-3xl mx-auto px-5 py-12 sm:py-16">
+    <h1 id="policy-title" class="text-2xl sm:text-4xl font-extrabold text-white tracking-tight">
+      Điều khoản sử dụng &amp; Chính sách tài khoản
+    </h1>
+    <p id="policy-updated" class="mt-2 text-xs font-mono text-zinc-500">
+      Cập nhật lần cuối: 09/12/2026
+    </p>
+    <p id="policy-intro" class="mt-5 text-sm sm:text-base text-zinc-300 leading-relaxed">
+      Khi tạo và sử dụng tài khoản Spytify (bao gồm ứng dụng Desktop và Spy Jam Web tại spytify.stream), bạn xác nhận đã đọc và đồng ý với các quy định dưới đây.
+    </p>
+
+    <div id="policy-sections" class="mt-10 space-y-8 border-t border-white/[0.08] pt-8"></div>
+  </main>
+
+  <footer class="border-t border-white/[0.07] py-8">
+    <div class="max-w-3xl mx-auto px-5 flex flex-col sm:flex-row items-center justify-between gap-4 text-xs text-zinc-500">
+      <span>Spytify · by <a href="https://github.com/anhdangtutien" target="_blank" rel="noopener noreferrer" class="text-zinc-300 hover:text-white transition-colors">anhdangtutien</a></span>
+      <div class="flex items-center gap-5">
+        <a href="./" id="footer-home" class="hover:text-zinc-200 transition-colors">Trang chủ</a>
+        <a href="app/" class="hover:text-zinc-200 transition-colors">Spy Jam Web</a>
+        <a href="https://github.com/anhdangtutien/Spytify" target="_blank" rel="noopener noreferrer" class="hover:text-zinc-200 transition-colors">GitHub</a>
+      </div>
+    </div>
+  </footer>
+
+  <script>
+  var POLICY_CONTENT = {
+    vi: {
+      metaTitle: 'Điều khoản sử dụng & Chính sách tài khoản — Spytify',
+      title: 'Điều khoản sử dụng & Chính sách tài khoản',
+      updated: 'Cập nhật lần cuối: 09/12/2026',
+      intro: 'Khi tạo và sử dụng tài khoản Spytify (bao gồm ứng dụng Desktop và Spy Jam Web tại spytify.stream), bạn xác nhận đã đọc và đồng ý với các quy định dưới đây.',
+      homeLabel: 'Trang chủ',
+      sections: [
+        {
+          heading: '1. Tài khoản & Bảo mật',
+          items: [
+            'Bạn xác nhận đủ 13 tuổi trở lên (hoặc có sự đồng ý hợp pháp của phụ huynh/người giám hộ).',
+            'Bạn tự chịu trách nhiệm bảo mật mật khẩu, tài khoản Google liên kết và mã xác thực 2 lớp (2FA); không chia sẻ, mua bán hoặc cho người khác dùng chung tài khoản.',
+            'Tên người dùng (@username), tên hiển thị, ảnh đại diện và ảnh bìa không được mạo danh quản trị viên Spytify, mạo danh cá nhân khác hoặc chứa nội dung phản cảm, kích động thù hận hay lừa đảo.'
+          ]
+        },
+        {
+          heading: '2. Quy tắc ứng xử trong Spy Jam (Chat, Thoại & Chia sẻ màn hình)',
+          items: [
+            'Nghiêm cấm quấy rối, đe dọa, xúc phạm người khác, spam tin nhắn/hình ảnh hoặc phá rối phòng thoại.',
+            'Cấm tuyệt đối việc phát tán mã độc, liên kết lừa đảo (phishing), nội dung đồi trụy, bạo lực cực đoan, thông tin cá nhân người khác khi chưa được phép (doxxing) hoặc nội dung vi phạm pháp luật.',
+            'Người chia sẻ màn hình hoặc mở YouTube Watch Party tự chịu trách nhiệm hoàn toàn về hình ảnh, âm thanh và nội dung mình phát trong phòng.',
+            'Chủ máy chủ (Owner) và Quản trị viên (Mod) có quyền quản lý thành viên trong máy chủ riêng; quản trị Spytify có quyền tạm khóa, chấm dứt tài khoản hoặc gỡ bỏ nội dung vi phạm nghiêm trọng mà không cần báo trước.'
+          ]
+        },
+        {
+          heading: '3. Nguồn phát nhạc & Bản quyền nội dung',
+          items: [
+            'Spytify là trình phát đa nguồn (tệp nội bộ, YouTube, SoundCloud, Audius) và không lưu trữ, phân phối hay sở hữu tệp âm thanh có bản quyền từ bên thứ ba.',
+            'Bạn tự chịu trách nhiệm pháp lý đối với tệp nhạc trên thiết bị, hình ảnh tải lên khung chat và danh sách phát do bạn nhập hoặc chia sẻ.'
+          ]
+        },
+        {
+          heading: '4. Quyền riêng tư & Dữ liệu cá nhân',
+          items: [
+            'Nguyên tắc Local-First: kho nhạc nội bộ, lịch sử cục bộ và tùy chỉnh giao diện được lưu trực tiếp trên thiết bị của bạn (SQLite).',
+            'Khi đăng nhập, hệ thống chỉ lưu dữ liệu cần thiết để đồng bộ tài khoản (gồm @username, tên hiển thị, email liên kết, mã băm mật khẩu, ảnh đại diện/ảnh bìa, album đồng bộ, máy chủ và tin nhắn Spy Jam).',
+            'Hạ tầng xác thực và truyền tải sử dụng Google OAuth 2.0, Supabase, gửi OTP email qua noreply@spytify.stream và thoại/màn hình thời gian thực qua LiveKit (không ghi âm hay lưu nội dung cuộc gọi).',
+            'Spytify không bán dữ liệu cá nhân cho bên thứ ba và không chạy quảng cáo theo dõi hành vi.'
+          ]
+        },
+        {
+          heading: '5. Giới hạn trách nhiệm & Quyền người dùng',
+          items: [
+            'Ứng dụng được cung cấp miễn phí theo hiện trạng (as-is); tính khả dụng của nguồn phát bên thứ ba (YouTube, SoundCloud, Audius) nằm ngoài phạm vi kiểm soát của Spytify.',
+            'Bạn có quyền rời máy chủ cộng đồng mặc định bất kỳ lúc nào, tự chỉnh sửa hồ sơ hoặc gửi yêu cầu xóa tài khoản & dữ liệu đám mây qua github.com/anhdangtutien/Spytify.',
+            'Chính sách có thể được cập nhật theo phiên bản mới; việc tiếp tục sử dụng tài khoản đồng nghĩa bạn đồng ý với bản cập nhật hiện hành.'
+          ]
+        }
+      ]
+    },
+    en: {
+      metaTitle: 'Terms of Use & Account Policy — Spytify',
+      title: 'Terms of Use & Account Policy',
+      updated: 'Last updated: Dec 9, 2026',
+      intro: 'By creating or using a Spytify account (Desktop app and Spy Jam Web at spytify.stream), you confirm that you have read and agree to the following terms.',
+      homeLabel: 'Home',
+      sections: [
+        {
+          heading: '1. Accounts & Security',
+          items: [
+            'You confirm that you are at least 13 years old (or have legal consent from a parent/guardian).',
+            'You are responsible for safeguarding your password, linked Google account, and 2FA codes; do not share, sell, or transfer your account.',
+            'Usernames (@username), display names, avatars, and banners must not impersonate Spytify maintainers or other people, or contain abusive, hateful, or deceptive content.'
+          ]
+        },
+        {
+          heading: '2. Spy Jam Conduct (Chat, Voice & Screen Share)',
+          items: [
+            'Harassment, threats, defamation, image/message spamming, and disrupting voice rooms are strictly prohibited.',
+            'Distributing malware, phishing links, sexually explicit or extreme violent material, private personal information without consent (doxxing), or illegal content is strictly forbidden.',
+            'Users who share their screen or host a YouTube Watch Party are solely responsible for the audio, video, and content they broadcast.',
+            'Server Owners and Moderators manage members within their servers; Spytify administrators may suspend or terminate accounts and remove severely violating content without prior notice.'
+          ]
+        },
+        {
+          heading: '3. Music Sources & Content Rights',
+          items: [
+            'Spytify is a multi-source player (local files, YouTube, SoundCloud, Audius) and does not host, distribute, or own copyrighted audio from third-party platforms.',
+            'You remain legally responsible for your local audio files, uploaded chat images, and playlists you import or share.'
+          ]
+        },
+        {
+          heading: '4. Privacy & Personal Data',
+          items: [
+            'Local-First design: your local music library, playback history, and preferences are stored directly on your device (SQLite).',
+            'When signed in, only the data required to operate and sync your account is stored (@username, display name, email, salted/encrypted password hash, avatar/banner, synced albums, Spy Jam servers, and messages).',
+            'Authentication and real-time transport rely on Google OAuth 2.0, Supabase, password-reset OTP email via noreply@spytify.stream, and LiveKit for voice/screen sharing (calls and streams are not recorded or stored).',
+            'Spytify does not sell personal data to third parties and does not run behavioral ad tracking.'
+          ]
+        },
+        {
+          heading: '5. Limitations & Your Rights',
+          items: [
+            'Spytify is provided free of charge "as-is"; availability of external media sources (YouTube, SoundCloud, Audius) is outside Spytify’s control.',
+            'You may leave the default community server at any time, update your profile, or request account and cloud data deletion via github.com/anhdangtutien/Spytify.',
+            'These terms may be updated as features evolve; continuing to use your account constitutes acceptance of the current version.'
+          ]
+        }
+      ]
+    }
+  };
+
+  function setTermsLang(lang) {
+    var normalized = lang === 'en' ? 'en' : 'vi';
+    var copy = POLICY_CONTENT[normalized];
+    document.documentElement.lang = normalized;
+    document.title = copy.metaTitle;
+    document.getElementById('policy-title').textContent = copy.title;
+    document.getElementById('policy-updated').textContent = copy.updated;
+    document.getElementById('policy-intro').textContent = copy.intro;
+    document.getElementById('back-home').textContent = copy.homeLabel;
+    document.getElementById('footer-home').textContent = copy.homeLabel;
+
+    var container = document.getElementById('policy-sections');
+    container.innerHTML = '';
+    copy.sections.forEach(function (sec) {
+      var wrap = document.createElement('section');
+      var h2 = document.createElement('h2');
+      h2.className = 'text-lg font-bold text-white';
+      h2.textContent = sec.heading;
+      var ul = document.createElement('ul');
+      ul.className = 'mt-3 space-y-2 pl-5 list-disc text-sm text-zinc-300 leading-relaxed';
+      sec.items.forEach(function (item) {
+        var li = document.createElement('li');
+        li.textContent = item;
+        ul.appendChild(li);
+      });
+      wrap.appendChild(h2);
+      wrap.appendChild(ul);
+      container.appendChild(wrap);
+    });
+
+    document.querySelectorAll('[data-lang-btn]').forEach(function (btn) {
+      btn.classList.toggle('lang-btn-active', btn.getAttribute('data-lang-btn') === normalized);
+    });
+    try { localStorage.setItem('spytify_landing_lang', normalized); } catch (e) {}
+  }
+
+  (function () {
+    var initial = 'vi';
+    try {
+      var qp = new URLSearchParams(window.location.search).get('lang');
+      var saved = localStorage.getItem('spytify_landing_lang');
+      if (qp === 'en' || qp === 'vi') initial = qp;
+      else if (saved === 'en' || saved === 'vi') initial = saved;
+      else initial = (navigator.language || '').toLowerCase().startsWith('vi') ? 'vi' : 'en';
+    } catch (e) {}
+    setTermsLang(initial);
+  })();
+  </script>
+</body>
+</html>

@@ -1,0 +1,1599 @@
+import 'package:spytify_ferrum/src/rust/cloud_auth.dart';
+import 'package:spytify_ferrum/state/ferrum_controller.dart';
+import 'package:spytify_ferrum/theme/spytify_theme.dart';
+import 'package:spytify_ferrum/widgets/spy_icon.dart';
+import 'package:spytify_ferrum/widgets/spy_material.dart';
+
+Future<void> showAuthModal(
+  BuildContext context,
+  FerrumController controller,
+) async {
+  // Thông báo cũ của trang khác sẽ bị hiểu nhầm là lỗi đăng nhập.
+  controller.statusNotice = null;
+  await showDialog<void>(
+    context: context,
+    barrierColor: Colors.black.withValues(alpha: 0.72),
+    builder: (ctx) => _AuthDialog(controller: controller),
+  );
+}
+
+class _AuthDialog extends StatefulWidget {
+  const _AuthDialog({required this.controller});
+
+  final FerrumController controller;
+
+  @override
+  State<_AuthDialog> createState() => _AuthDialogState();
+}
+
+class _AuthDialogState extends State<_AuthDialog> {
+  final TextEditingController _emailCtrl = TextEditingController();
+  final TextEditingController _passCtrl = TextEditingController();
+  final TextEditingController _nameCtrl = TextEditingController();
+  final TextEditingController _otpCtrl = TextEditingController();
+  final TextEditingController _signUpOtpCtrl = TextEditingController();
+  final TextEditingController _login2faCtrl = TextEditingController();
+  final TextEditingController _newPassCtrl = TextEditingController();
+  final TextEditingController _confirmPassCtrl = TextEditingController();
+  bool _isSignUp = false;
+  bool _signUpOtpSent = false;
+  bool _signUpOtpBusy = false;
+  bool _isForgotPassword = false;
+  bool _resetSent = false;
+  bool _use2faReset = false;
+  bool _needs2fa = false;
+  bool _forgotBusy = false;
+  bool _resetComplete = false;
+  AccountLookupDto? _lookedUpAccount;
+  String? _forgotError;
+  bool _obscurePassword = true;
+  bool _rememberDevice = false;
+  int _accountMode = 1; // 0: Tài khoản trên máy, 1: Tài khoản khác
+  SavedAccountEntry? _selectedSavedAccount;
+
+  Future<void> _submitSavedPassword() async {
+    final acc = _selectedSavedAccount;
+    if (acc == null) return;
+    final c = widget.controller;
+    final ok = await c.signIn(
+      email: acc.identifier,
+      password: _passCtrl.text,
+      rememberPassword: _rememberDevice,
+      totpCode: _needs2fa ? _login2faCtrl.text.trim() : null,
+    );
+    if (!mounted) return;
+    if (ok) {
+      Navigator.of(context).pop();
+    } else if (c.statusNotice?.contains('REQUIRES_2FA') == true) {
+      setState(() => _needs2fa = true);
+    }
+  }
+
+  Future<void> _sendResetLink() async {
+    if (_forgotBusy) return;
+    final target = _emailCtrl.text.trim();
+    if (target.isEmpty) {
+      setState(() {
+        _forgotError = 'Vui lòng nhập email hoặc username cần khôi phục.';
+        _resetSent = false;
+      });
+      return;
+    }
+    setState(() {
+      _forgotBusy = true;
+      _forgotError = null;
+      _resetComplete = false;
+    });
+    final lookup = await widget.controller.lookupAccount(target);
+    if (!mounted) return;
+    if (lookup != null && !lookup.found) {
+      setState(() {
+        _forgotBusy = false;
+        _forgotError = 'Không tìm thấy tài khoản phù hợp.';
+        _resetSent = false;
+        _lookedUpAccount = null;
+      });
+      return;
+    }
+    _lookedUpAccount = lookup;
+
+    if (!target.contains('@')) {
+      final masked = lookup?.maskedEmail ?? '';
+      if (lookup != null && lookup.has2Fa) {
+        setState(() {
+          _forgotBusy = false;
+          _use2faReset = true;
+          _resetSent = true;
+          _forgotError = null;
+        });
+        return;
+      }
+      setState(() {
+        _forgotBusy = false;
+        _resetSent = false;
+        _forgotError = masked.isNotEmpty
+            ? 'Vui lòng nhập đầy đủ email ($masked) để nhận mã OTP khôi phục.'
+            : 'Vui lòng nhập địa chỉ email để nhận mã OTP.';
+      });
+      return;
+    }
+
+    final ok = await widget.controller.sendOtpEmail(target, createUser: false);
+    if (!mounted) return;
+    setState(() {
+      _forgotBusy = false;
+      _use2faReset = false;
+      _forgotError = ok
+          ? null
+          : (widget.controller.statusNotice ?? 'Không gửi được email OTP.');
+      _resetSent = ok;
+    });
+  }
+
+  Future<void> _submitResetPassword() async {
+    if (_forgotBusy) return;
+    final code = _otpCtrl.text.trim();
+    final newPass = _newPassCtrl.text;
+    final confirmPass = _confirmPassCtrl.text;
+    if (code.length < 6) {
+      setState(() => _forgotError = 'Vui lòng nhập mã 6 chữ số.');
+      return;
+    }
+    if (newPass.length < 6) {
+      setState(() => _forgotError = 'Mật khẩu mới phải có ít nhất 6 ký tự.');
+      return;
+    }
+    if (newPass != confirmPass) {
+      setState(() => _forgotError = 'Mật khẩu xác nhận không khớp.');
+      return;
+    }
+    setState(() {
+      _forgotBusy = true;
+      _forgotError = null;
+    });
+    final String? err;
+    if (_use2faReset && (_lookedUpAccount?.userId.isNotEmpty ?? false)) {
+      err = await widget.controller.resetPasswordWith2fa(
+        userId: _lookedUpAccount!.userId,
+        totpCode: code,
+        newPassword: newPass,
+      );
+    } else {
+      err = await widget.controller.resetPasswordWithOtp(
+        email: _emailCtrl.text.trim(),
+        otpCode: code,
+        newPassword: newPass,
+        userId: _lookedUpAccount?.userId,
+      );
+    }
+    if (!mounted) return;
+    if (err != null) {
+      setState(() {
+        _forgotBusy = false;
+        _forgotError = err;
+      });
+      return;
+    }
+    _passCtrl.clear();
+    _otpCtrl.clear();
+    _newPassCtrl.clear();
+    _confirmPassCtrl.clear();
+    setState(() {
+      _forgotBusy = false;
+      _resetComplete = true;
+      _resetSent = false;
+      _isForgotPassword = false;
+      _forgotError = null;
+    });
+  }
+
+  @override
+  void dispose() {
+    _emailCtrl.dispose();
+    _passCtrl.dispose();
+    _nameCtrl.dispose();
+    _otpCtrl.dispose();
+    _signUpOtpCtrl.dispose();
+    _login2faCtrl.dispose();
+    _newPassCtrl.dispose();
+    _confirmPassCtrl.dispose();
+    super.dispose();
+  }
+
+  Future<void> _submit() async {
+    final c = widget.controller;
+    final ok = _isSignUp
+        ? await c.signUp(
+            email: _emailCtrl.text,
+            password: _passCtrl.text,
+            displayName: _nameCtrl.text,
+          )
+        : await c.signIn(
+            email: _emailCtrl.text,
+            password: _passCtrl.text,
+            rememberPassword: _rememberDevice,
+            totpCode: _needs2fa ? _login2faCtrl.text.trim() : null,
+          );
+    if (!mounted) return;
+    if (ok) {
+      Navigator.of(context).pop();
+    } else if (c.statusNotice?.contains('REQUIRES_2FA') == true) {
+      setState(() => _needs2fa = true);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return ListenableBuilder(
+      listenable: widget.controller,
+      builder: (context, _) {
+        final c = widget.controller;
+        final p = c.palette;
+        final savedCount = c.savedAccounts.length;
+
+        return Dialog(
+          backgroundColor: p.dialogSurface,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(28),
+            side: BorderSide(color: p.borderStrong),
+          ),
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 440),
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.all(20),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Row(
+                    children: [
+                      const SizedBox(width: 28),
+                      Expanded(
+                        child: Row(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: [
+                            Container(
+                              width: 26,
+                              height: 26,
+                              decoration: BoxDecoration(
+                                color: p.accent.withValues(alpha: 0.16),
+                                borderRadius: BorderRadius.circular(14),
+                                border: Border.all(
+                                  color: p.accent.withValues(alpha: 0.35),
+                                ),
+                              ),
+                              alignment: Alignment.center,
+                              child: SpyIcon(
+                                'spytify_mark',
+                                size: 15,
+                                color: p.accent,
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            Flexible(
+                              child: Text(
+                                'Đăng nhập Spytify',
+                                style: spyDisplayStyle(p, size: 24),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      IconButton(
+                        onPressed: () => Navigator.of(context).pop(),
+                        style: IconButton.styleFrom(
+                          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                          minimumSize: const Size(28, 28),
+                          padding: EdgeInsets.zero,
+                        ),
+                        icon: Icon(
+                          Icons.close_rounded,
+                          size: 17,
+                          color: p.textSecondary,
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 14),
+                  Container(
+                    padding: const EdgeInsets.all(4),
+                    decoration: BoxDecoration(
+                      color: p.background,
+                      borderRadius: BorderRadius.circular(14),
+                      border: Border.all(color: p.border),
+                    ),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: InkWell(
+                            onTap: () => setState(() {
+                              _accountMode = 0;
+                              _needs2fa = false;
+                            }),
+                            borderRadius: BorderRadius.circular(14),
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(vertical: 8),
+                              decoration: BoxDecoration(
+                                color: _accountMode == 0
+                                    ? p.surfaceElevated
+                                    : Colors.transparent,
+                                borderRadius: BorderRadius.circular(14),
+                              ),
+                              child: Row(
+                                mainAxisAlignment: MainAxisAlignment.center,
+                                children: [
+                                  Flexible(
+                                    child: Text(
+                                      'Tài khoản trên máy',
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: TextStyle(
+                                        fontSize: 14,
+                                        fontWeight: _accountMode == 0
+                                            ? FontWeight.w700
+                                            : FontWeight.w500,
+                                        color: _accountMode == 0
+                                            ? p.textPrimary
+                                            : p.textMuted,
+                                      ),
+                                    ),
+                                  ),
+                                  const SizedBox(width: 6),
+                                  Container(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 6,
+                                      vertical: 1,
+                                    ),
+                                    decoration: BoxDecoration(
+                                      color: p.surfaceElevated,
+                                      borderRadius: BorderRadius.circular(999),
+                                      border: Border.all(color: p.border),
+                                    ),
+                                    child: Text(
+                                      '$savedCount',
+                                      style: TextStyle(
+                                        fontSize: 13,
+                                        fontWeight: FontWeight.w700,
+                                        color: p.textSecondary,
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ),
+                        Expanded(
+                          child: InkWell(
+                            onTap: () => setState(() {
+                              _accountMode = 1;
+                              _selectedSavedAccount = null;
+                              _needs2fa = false;
+                            }),
+                            borderRadius: BorderRadius.circular(14),
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(vertical: 8),
+                              decoration: BoxDecoration(
+                                color: _accountMode == 1
+                                    ? p.surfaceElevated
+                                    : Colors.transparent,
+                                borderRadius: BorderRadius.circular(14),
+                              ),
+                              alignment: Alignment.center,
+                              child: Text(
+                                'Tài khoản khác',
+                                style: TextStyle(
+                                  fontSize: 14,
+                                  fontWeight: _accountMode == 1
+                                      ? FontWeight.w700
+                                      : FontWeight.w500,
+                                  color: _accountMode == 1
+                                      ? p.textPrimary
+                                      : p.textMuted,
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 14),
+                  SizedBox(
+                    width: double.infinity,
+                    height: 40,
+                    child: FilledButton(
+                      onPressed: c.googleAuthPending
+                          ? null
+                          : () async {
+                              final ok = await c.signInWithGoogle();
+                              if (ok && context.mounted) {
+                                Navigator.of(context).pop();
+                              }
+                            },
+                      style: FilledButton.styleFrom(
+                        backgroundColor: p.textPrimary,
+                        foregroundColor: p.canvas,
+                        shape: const StadiumBorder(),
+                      ),
+                      child: Row(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          if (c.googleAuthPending) ...[
+                            const SizedBox(
+                              width: 14,
+                              height: 14,
+                              child: CircularProgressIndicator(strokeWidth: 2),
+                            ),
+                            const SizedBox(width: 8),
+                          ] else ...[
+                            const Icon(Icons.g_mobiledata_rounded, size: 22),
+                            const SizedBox(width: 6),
+                          ],
+                          Flexible(
+                            child: Text(
+                              c.googleAuthPending
+                                  ? 'Đang chờ Google OAuth...'
+                                  : 'Đăng nhập với tài khoản Google',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                fontSize: 14,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  Row(
+                    children: [
+                      Expanded(child: Divider(height: 1, color: p.border)),
+                      Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 10),
+                        child: Text(
+                          'hoặc',
+                          style: TextStyle(fontSize: 13, color: p.textMuted),
+                        ),
+                      ),
+                      Expanded(child: Divider(height: 1, color: p.border)),
+                    ],
+                  ),
+                  const SizedBox(height: 12),
+                  if (_accountMode == 0) ...[
+                    Container(
+                      padding: const EdgeInsets.all(12),
+                      decoration: BoxDecoration(
+                        color: p.background.withValues(alpha: 0.7),
+                        borderRadius: BorderRadius.circular(18),
+                        border: Border.all(color: p.border),
+                      ),
+                      child: c.savedAccounts.isEmpty
+                          ? Text(
+                              'Chưa có tài khoản nào được lưu trên máy. Đăng nhập bằng Google hoặc tick "Lưu mật khẩu trên thiết bị này" để đăng nhập nhanh lần sau.',
+                              textAlign: TextAlign.center,
+                              style: TextStyle(
+                                fontSize: 14,
+                                height: 1.45,
+                                color: p.textMuted,
+                              ),
+                            )
+                          : Column(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [
+                                for (final acc in c.savedAccounts)
+                                  Padding(
+                                    padding: const EdgeInsets.only(bottom: 8),
+                                    child: InkWell(
+                                      onTap: () async {
+                                        if (acc.provider == 'google') {
+                                          final ok = await c.signInWithGoogle();
+                                          if (ok && context.mounted) {
+                                            Navigator.of(context).pop();
+                                          }
+                                        } else if (acc.savedPassword != null &&
+                                            acc.savedPassword!.isNotEmpty) {
+                                          final ok = await c.signIn(
+                                            email: acc.identifier,
+                                            password: acc.savedPassword!,
+                                            rememberPassword: true,
+                                          );
+                                          if (ok && context.mounted) {
+                                            Navigator.of(context).pop();
+                                          }
+                                        } else {
+                                          c.statusNotice = null;
+                                          _passCtrl.clear();
+                                          _login2faCtrl.clear();
+                                          setState(() {
+                                            _selectedSavedAccount = acc;
+                                            _needs2fa = false;
+                                          });
+                                        }
+                                      },
+                                      borderRadius: BorderRadius.circular(14),
+                                      child: Container(
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 10,
+                                          vertical: 8,
+                                        ),
+                                        decoration: BoxDecoration(
+                                          color: p.surfaceElevated.withValues(
+                                            alpha: 0.55,
+                                          ),
+                                          borderRadius: BorderRadius.circular(
+                                            10,
+                                          ),
+                                          border: Border.all(color: p.border),
+                                        ),
+                                        child: Row(
+                                          children: [
+                                            CircleAvatar(
+                                              radius: 16,
+                                              backgroundColor: p.accent
+                                                  .withValues(alpha: 0.2),
+                                              child: Text(
+                                                (acc.displayName.isNotEmpty
+                                                        ? acc.displayName
+                                                        : acc.identifier)
+                                                    .substring(0, 1)
+                                                    .toUpperCase(),
+                                                style: TextStyle(
+                                                  fontSize: 14,
+                                                  fontWeight: FontWeight.w800,
+                                                  color: p.accent,
+                                                ),
+                                              ),
+                                            ),
+                                            const SizedBox(width: 10),
+                                            Expanded(
+                                              child: Column(
+                                                crossAxisAlignment:
+                                                    CrossAxisAlignment.start,
+                                                children: [
+                                                  Text(
+                                                    acc.displayName,
+                                                    maxLines: 1,
+                                                    overflow:
+                                                        TextOverflow.ellipsis,
+                                                    style: TextStyle(
+                                                      fontSize: 14,
+                                                      fontWeight:
+                                                          FontWeight.w700,
+                                                      color: p.textPrimary,
+                                                    ),
+                                                  ),
+                                                  Text(
+                                                    acc.email.isNotEmpty
+                                                        ? acc.email
+                                                        : '@${acc.identifier}',
+                                                    maxLines: 1,
+                                                    overflow:
+                                                        TextOverflow.ellipsis,
+                                                    style: TextStyle(
+                                                      fontSize: 13,
+                                                      color: p.textMuted,
+                                                    ),
+                                                  ),
+                                                ],
+                                              ),
+                                            ),
+                                            Container(
+                                              padding:
+                                                  const EdgeInsets.symmetric(
+                                                    horizontal: 6,
+                                                    vertical: 2,
+                                                  ),
+                                              decoration: BoxDecoration(
+                                                color: p.background,
+                                                borderRadius:
+                                                    BorderRadius.circular(6),
+                                                border: Border.all(
+                                                  color: p.border,
+                                                ),
+                                              ),
+                                              child: Text(
+                                                acc.provider == 'google'
+                                                    ? 'Google'
+                                                    : (acc.savedPassword != null
+                                                          ? 'Đã lưu'
+                                                          : 'Nhập MK'),
+                                                style: TextStyle(
+                                                  fontSize: 13,
+                                                  fontWeight: FontWeight.w600,
+                                                  color: p.textSecondary,
+                                                ),
+                                              ),
+                                            ),
+                                            const SizedBox(width: 4),
+                                            IconButton(
+                                              onPressed: () {
+                                                if (_selectedSavedAccount
+                                                        ?.identifier ==
+                                                    acc.identifier) {
+                                                  setState(
+                                                    () =>
+                                                        _selectedSavedAccount =
+                                                            null,
+                                                  );
+                                                }
+                                                c.removeSavedAccount(
+                                                  acc.identifier,
+                                                );
+                                              },
+                                              padding: EdgeInsets.zero,
+                                              constraints: const BoxConstraints(
+                                                minWidth: 24,
+                                                minHeight: 24,
+                                              ),
+                                              icon: Icon(
+                                                Icons.close_rounded,
+                                                size: 14,
+                                                color: p.textMuted,
+                                              ),
+                                            ),
+                                          ],
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                              ],
+                            ),
+                    ),
+                    if (_selectedSavedAccount != null &&
+                        c.savedAccounts.isNotEmpty) ...[
+                      const SizedBox(height: 10),
+                      Container(
+                        padding: const EdgeInsets.all(12),
+                        decoration: BoxDecoration(
+                          color: p.background.withValues(alpha: 0.7),
+                          borderRadius: BorderRadius.circular(18),
+                          border: Border.all(color: p.border),
+                        ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            Row(
+                              children: [
+                                Icon(
+                                  Icons.lock_outline_rounded,
+                                  size: 14,
+                                  color: p.accent,
+                                ),
+                                const SizedBox(width: 6),
+                                Expanded(
+                                  child: Text(
+                                    'Nhập mật khẩu · ${_selectedSavedAccount!.displayName}',
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: TextStyle(
+                                      fontSize: 14,
+                                      fontWeight: FontWeight.w700,
+                                      color: p.textPrimary,
+                                    ),
+                                  ),
+                                ),
+                                InkWell(
+                                  onTap: () => setState(() {
+                                    _selectedSavedAccount = null;
+                                    _needs2fa = false;
+                                    c.statusNotice = null;
+                                  }),
+                                  child: Text(
+                                    'Đóng',
+                                    style: TextStyle(
+                                      fontSize: 13,
+                                      color: p.textMuted,
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 10),
+                            TextField(
+                              controller: _passCtrl,
+                              autofocus: true,
+                              obscureText: _obscurePassword,
+                              onSubmitted: (_) => _submitSavedPassword(),
+                              style: TextStyle(
+                                fontSize: 14,
+                                color: p.textPrimary,
+                              ),
+                              decoration: InputDecoration(
+                                hintText: 'Nhập mật khẩu...',
+                                hintStyle: TextStyle(
+                                  fontSize: 14,
+                                  color: p.textMuted,
+                                ),
+                                prefixIcon: Icon(
+                                  Icons.lock_outline_rounded,
+                                  size: 16,
+                                  color: p.textMuted,
+                                ),
+                                suffixIcon: IconButton(
+                                  onPressed: () => setState(
+                                    () => _obscurePassword = !_obscurePassword,
+                                  ),
+                                  icon: Icon(
+                                    _obscurePassword
+                                        ? Icons.visibility_outlined
+                                        : Icons.visibility_off_outlined,
+                                    size: 16,
+                                    color: p.textMuted,
+                                  ),
+                                ),
+                                isDense: true,
+                                filled: true,
+                                fillColor: p.surfaceElevated.withValues(
+                                  alpha: 0.45,
+                                ),
+                                enabledBorder: OutlineInputBorder(
+                                  borderRadius: BorderRadius.circular(14),
+                                  borderSide: BorderSide(color: p.border),
+                                ),
+                                focusedBorder: OutlineInputBorder(
+                                  borderRadius: BorderRadius.circular(14),
+                                  borderSide: BorderSide(color: p.accent),
+                                ),
+                              ),
+                            ),
+                            const SizedBox(height: 8),
+                            InkWell(
+                              onTap: () => setState(
+                                () => _rememberDevice = !_rememberDevice,
+                              ),
+                              child: Row(
+                                children: [
+                                  SizedBox(
+                                    width: 18,
+                                    height: 18,
+                                    child: Checkbox(
+                                      value: _rememberDevice,
+                                      activeColor: p.accent,
+                                      onChanged: (v) => setState(
+                                        () => _rememberDevice = v ?? false,
+                                      ),
+                                    ),
+                                  ),
+                                  const SizedBox(width: 8),
+                                  Expanded(
+                                    child: Text(
+                                      'Lưu mật khẩu trên thiết bị này',
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: TextStyle(
+                                        fontSize: 13,
+                                        color: p.textSecondary,
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                            if (_needs2fa) ...[
+                              const SizedBox(height: 8),
+                              TextField(
+                                controller: _login2faCtrl,
+                                keyboardType: TextInputType.number,
+                                maxLength: 6,
+                                onSubmitted: (_) => _submitSavedPassword(),
+                                style: TextStyle(
+                                  fontSize: 14,
+                                  color: p.textPrimary,
+                                ),
+                                decoration: InputDecoration(
+                                  counterText: '',
+                                  hintText: 'Mã 2FA từ Authenticator (6 số)',
+                                  hintStyle: TextStyle(
+                                    fontSize: 14,
+                                    color: p.textMuted,
+                                  ),
+                                  prefixIcon: Icon(
+                                    Icons.verified_user_outlined,
+                                    size: 16,
+                                    color: p.accent,
+                                  ),
+                                  isDense: true,
+                                  filled: true,
+                                  fillColor: p.surfaceElevated.withValues(
+                                    alpha: 0.45,
+                                  ),
+                                  enabledBorder: OutlineInputBorder(
+                                    borderRadius: BorderRadius.circular(14),
+                                    borderSide: BorderSide(color: p.accent),
+                                  ),
+                                  focusedBorder: OutlineInputBorder(
+                                    borderRadius: BorderRadius.circular(14),
+                                    borderSide: BorderSide(color: p.accent),
+                                  ),
+                                ),
+                              ),
+                            ],
+                            if (c.statusNotice != null) ...[
+                              const SizedBox(height: 8),
+                              Text(
+                                c.statusNotice!.contains('REQUIRES_2FA')
+                                    ? 'Tài khoản đang bật 2FA. Nhập mã 6 số để tiếp tục.'
+                                    : c.statusNotice!,
+                                style: TextStyle(fontSize: 14, color: p.accent),
+                              ),
+                            ],
+                            const SizedBox(height: 10),
+                            SizedBox(
+                              height: 38,
+                              child: FilledButton(
+                                onPressed: c.authLoading
+                                    ? null
+                                    : _submitSavedPassword,
+                                style: FilledButton.styleFrom(
+                                  backgroundColor: p.accent,
+                                  foregroundColor: p.onAccent,
+                                  shape: const StadiumBorder(),
+                                ),
+                                child: Text(
+                                  c.authLoading ? 'Đang xử lý...' : 'Đăng nhập',
+                                  style: const TextStyle(
+                                    fontSize: 14,
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                    const SizedBox(height: 12),
+                  ],
+                  if (_accountMode != 0 || c.savedAccounts.isEmpty)
+                    Container(
+                      padding: const EdgeInsets.all(14),
+                      decoration: BoxDecoration(
+                        color: p.background.withValues(alpha: 0.7),
+                        borderRadius: BorderRadius.circular(18),
+                        border: Border.all(color: p.border),
+                      ),
+                      child: _isForgotPassword
+                          ? Column(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [
+                                Row(
+                                  children: [
+                                    Icon(
+                                      Icons.lock_reset_rounded,
+                                      size: 15,
+                                      color: p.accent,
+                                    ),
+                                    const SizedBox(width: 6),
+                                    Expanded(
+                                      child: Text(
+                                        'Khôi phục mật khẩu',
+                                        style: TextStyle(
+                                          fontSize: 14,
+                                          fontWeight: FontWeight.w700,
+                                          color: p.textPrimary,
+                                        ),
+                                      ),
+                                    ),
+                                    InkWell(
+                                      onTap: () => setState(() {
+                                        _isForgotPassword = false;
+                                        _resetSent = false;
+                                        _forgotError = null;
+                                      }),
+                                      child: Text(
+                                        'Quay lại đăng nhập',
+                                        style: TextStyle(
+                                          fontSize: 13,
+                                          fontWeight: FontWeight.w600,
+                                          color: p.accent,
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                                const SizedBox(height: 8),
+                                Text(
+                                  'Nhập email hoặc username để nhận liên kết đặt lại mật khẩu qua hệ thống Spytify.',
+                                  style: TextStyle(
+                                    fontSize: 13,
+                                    color: p.textMuted,
+                                  ),
+                                ),
+                                const SizedBox(height: 10),
+                                TextField(
+                                  controller: _emailCtrl,
+                                  onSubmitted: (_) => _sendResetLink(),
+                                  style: TextStyle(
+                                    fontSize: 14,
+                                    color: p.textPrimary,
+                                  ),
+                                  decoration: InputDecoration(
+                                    hintText: 'Email hoặc username...',
+                                    hintStyle: TextStyle(
+                                      fontSize: 14,
+                                      color: p.textMuted,
+                                    ),
+                                    prefixIcon: Icon(
+                                      Icons.mail_outline_rounded,
+                                      size: 16,
+                                      color: p.textMuted,
+                                    ),
+                                    isDense: true,
+                                    filled: true,
+                                    fillColor: p.surfaceElevated.withValues(
+                                      alpha: 0.45,
+                                    ),
+                                    enabledBorder: OutlineInputBorder(
+                                      borderRadius: BorderRadius.circular(14),
+                                      borderSide: BorderSide(color: p.border),
+                                    ),
+                                    focusedBorder: OutlineInputBorder(
+                                      borderRadius: BorderRadius.circular(14),
+                                      borderSide: BorderSide(color: p.accent),
+                                    ),
+                                  ),
+                                ),
+                                if (_forgotError != null) ...[
+                                  const SizedBox(height: 8),
+                                  Text(
+                                    _forgotError!,
+                                    style: TextStyle(
+                                      fontSize: 13,
+                                      color: p.danger,
+                                    ),
+                                  ),
+                                ],
+                                if (_resetSent) ...[
+                                  const SizedBox(height: 10),
+                                  Container(
+                                    padding: const EdgeInsets.all(10),
+                                    decoration: BoxDecoration(
+                                      color: p.success.withValues(alpha: 0.14),
+                                      borderRadius: BorderRadius.circular(14),
+                                      border: Border.all(
+                                        color: p.success.withValues(
+                                          alpha: 0.45,
+                                        ),
+                                      ),
+                                    ),
+                                    child: Row(
+                                      children: [
+                                        Icon(
+                                          Icons.check_circle_outline_rounded,
+                                          size: 16,
+                                          color: p.success,
+                                        ),
+                                        const SizedBox(width: 8),
+                                        Expanded(
+                                          child: Text(
+                                            _use2faReset
+                                                ? 'Tài khoản đã bật 2FA. Nhập mã 6 số từ ứng dụng Authenticator và mật khẩu mới.'
+                                                : 'Đã gửi mã OTP tới "${_emailCtrl.text.trim()}". Nhập mã 6 số và mật khẩu mới bên dưới.',
+                                            style: TextStyle(
+                                              fontSize: 13,
+                                              color: p.success,
+                                            ),
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                  const SizedBox(height: 10),
+                                  TextField(
+                                    controller: _otpCtrl,
+                                    keyboardType: TextInputType.number,
+                                    style: TextStyle(
+                                      fontSize: 14,
+                                      color: p.textPrimary,
+                                    ),
+                                    decoration: InputDecoration(
+                                      hintText: _use2faReset
+                                          ? 'Mã 2FA (6 chữ số)'
+                                          : 'Mã OTP từ email (6 chữ số)',
+                                      hintStyle: TextStyle(
+                                        fontSize: 14,
+                                        color: p.textMuted,
+                                      ),
+                                      prefixIcon: Icon(
+                                        Icons.pin_outlined,
+                                        size: 16,
+                                        color: p.textMuted,
+                                      ),
+                                      isDense: true,
+                                      filled: true,
+                                      fillColor: p.surfaceElevated.withValues(
+                                        alpha: 0.45,
+                                      ),
+                                      enabledBorder: OutlineInputBorder(
+                                        borderRadius: BorderRadius.circular(14),
+                                        borderSide: BorderSide(color: p.border),
+                                      ),
+                                      focusedBorder: OutlineInputBorder(
+                                        borderRadius: BorderRadius.circular(14),
+                                        borderSide: BorderSide(color: p.accent),
+                                      ),
+                                    ),
+                                  ),
+                                  const SizedBox(height: 8),
+                                  TextField(
+                                    controller: _newPassCtrl,
+                                    obscureText: true,
+                                    style: TextStyle(
+                                      fontSize: 14,
+                                      color: p.textPrimary,
+                                    ),
+                                    decoration: InputDecoration(
+                                      hintText:
+                                          'Mật khẩu mới (tối thiểu 6 ký tự)',
+                                      hintStyle: TextStyle(
+                                        fontSize: 14,
+                                        color: p.textMuted,
+                                      ),
+                                      prefixIcon: Icon(
+                                        Icons.lock_outline_rounded,
+                                        size: 16,
+                                        color: p.textMuted,
+                                      ),
+                                      isDense: true,
+                                      filled: true,
+                                      fillColor: p.surfaceElevated.withValues(
+                                        alpha: 0.45,
+                                      ),
+                                      enabledBorder: OutlineInputBorder(
+                                        borderRadius: BorderRadius.circular(14),
+                                        borderSide: BorderSide(color: p.border),
+                                      ),
+                                      focusedBorder: OutlineInputBorder(
+                                        borderRadius: BorderRadius.circular(14),
+                                        borderSide: BorderSide(color: p.accent),
+                                      ),
+                                    ),
+                                  ),
+                                  const SizedBox(height: 8),
+                                  TextField(
+                                    controller: _confirmPassCtrl,
+                                    obscureText: true,
+                                    onSubmitted: (_) => _submitResetPassword(),
+                                    style: TextStyle(
+                                      fontSize: 14,
+                                      color: p.textPrimary,
+                                    ),
+                                    decoration: InputDecoration(
+                                      hintText: 'Xác nhận mật khẩu mới',
+                                      hintStyle: TextStyle(
+                                        fontSize: 14,
+                                        color: p.textMuted,
+                                      ),
+                                      prefixIcon: Icon(
+                                        Icons.lock_reset_rounded,
+                                        size: 16,
+                                        color: p.textMuted,
+                                      ),
+                                      isDense: true,
+                                      filled: true,
+                                      fillColor: p.surfaceElevated.withValues(
+                                        alpha: 0.45,
+                                      ),
+                                      enabledBorder: OutlineInputBorder(
+                                        borderRadius: BorderRadius.circular(14),
+                                        borderSide: BorderSide(color: p.border),
+                                      ),
+                                      focusedBorder: OutlineInputBorder(
+                                        borderRadius: BorderRadius.circular(14),
+                                        borderSide: BorderSide(color: p.accent),
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                                const SizedBox(height: 12),
+                                SizedBox(
+                                  height: 40,
+                                  child: FilledButton.icon(
+                                    onPressed: _forgotBusy
+                                        ? null
+                                        : (_resetSent
+                                              ? _submitResetPassword
+                                              : _sendResetLink),
+                                    style: FilledButton.styleFrom(
+                                      backgroundColor: p.accent,
+                                      foregroundColor: p.onAccent,
+                                      shape: const StadiumBorder(),
+                                    ),
+                                    icon: Icon(
+                                      _resetSent
+                                          ? Icons.check_rounded
+                                          : Icons.send_rounded,
+                                      size: 14,
+                                    ),
+                                    label: Text(
+                                      _forgotBusy
+                                          ? 'Đang xử lý...'
+                                          : (_resetSent
+                                                ? 'Đặt lại mật khẩu'
+                                                : 'Gửi mã OTP khôi phục'),
+                                      style: const TextStyle(
+                                        fontSize: 14,
+                                        fontWeight: FontWeight.w700,
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                                if (_resetSent && !_use2faReset) ...[
+                                  const SizedBox(height: 6),
+                                  Align(
+                                    alignment: Alignment.center,
+                                    child: TextButton(
+                                      onPressed: _forgotBusy
+                                          ? null
+                                          : _sendResetLink,
+                                      child: Text(
+                                        'Gửi lại mã OTP',
+                                        style: TextStyle(
+                                          fontSize: 13,
+                                          color: p.textSecondary,
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ],
+                            )
+                          : Column(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [
+                                if (_resetComplete) ...[
+                                  const SizedBox(height: 8),
+                                  Container(
+                                    padding: const EdgeInsets.all(9),
+                                    decoration: BoxDecoration(
+                                      color: p.success.withValues(alpha: 0.14),
+                                      borderRadius: BorderRadius.circular(14),
+                                      border: Border.all(
+                                        color: p.success.withValues(
+                                          alpha: 0.45,
+                                        ),
+                                      ),
+                                    ),
+                                    child: Text(
+                                      'Đã đặt lại mật khẩu thành công! Vui lòng đăng nhập bằng mật khẩu mới.',
+                                      style: TextStyle(
+                                        fontSize: 13,
+                                        color: p.success,
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                                const SizedBox(height: 10),
+                                Row(
+                                  children: [
+                                    Icon(
+                                      Icons.person_outline_rounded,
+                                      size: 14,
+                                      color: p.textSecondary,
+                                    ),
+                                    const SizedBox(width: 6),
+                                    Text(
+                                      _isSignUp ? 'Tạo tài khoản' : 'Đăng nhập',
+                                      style: TextStyle(
+                                        fontSize: 14,
+                                        fontWeight: FontWeight.w700,
+                                        color: p.textPrimary,
+                                      ),
+                                    ),
+                                    const Spacer(),
+                                    InkWell(
+                                      onTap: () => setState(() {
+                                        _isForgotPassword = true;
+                                        _resetSent = false;
+                                        _forgotError = null;
+                                      }),
+                                      child: Text(
+                                        'Quên mật khẩu?',
+                                        style: TextStyle(
+                                          fontSize: 13,
+                                          color: p.textMuted,
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                                const SizedBox(height: 10),
+                                if (_isSignUp) ...[
+                                  TextField(
+                                    controller: _nameCtrl,
+                                    style: TextStyle(
+                                      fontSize: 14,
+                                      color: p.textPrimary,
+                                    ),
+                                    decoration: InputDecoration(
+                                      hintText: 'Tên hiển thị...',
+                                      hintStyle: TextStyle(
+                                        fontSize: 14,
+                                        color: p.textMuted,
+                                      ),
+                                      prefixIcon: Icon(
+                                        Icons.badge_outlined,
+                                        size: 16,
+                                        color: p.textMuted,
+                                      ),
+                                      isDense: true,
+                                      filled: true,
+                                      fillColor: p.surfaceElevated.withValues(
+                                        alpha: 0.45,
+                                      ),
+                                      border: OutlineInputBorder(
+                                        borderRadius: BorderRadius.circular(14),
+                                      ),
+                                    ),
+                                  ),
+                                  const SizedBox(height: 10),
+                                  Row(
+                                    children: [
+                                      Expanded(
+                                        child: TextField(
+                                          controller: _signUpOtpCtrl,
+                                          keyboardType: TextInputType.number,
+                                          maxLength: 6,
+                                          style: TextStyle(
+                                            fontSize: 14,
+                                            color: p.textPrimary,
+                                          ),
+                                          decoration: InputDecoration(
+                                            counterText: '',
+                                            hintText:
+                                                'Mã OTP xác thực email (6 số)',
+                                            hintStyle: TextStyle(
+                                              fontSize: 14,
+                                              color: p.textMuted,
+                                            ),
+                                            prefixIcon: Icon(
+                                              Icons.pin_outlined,
+                                              size: 16,
+                                              color: p.textMuted,
+                                            ),
+                                            isDense: true,
+                                            filled: true,
+                                            fillColor: p.surfaceElevated
+                                                .withValues(alpha: 0.45),
+                                            enabledBorder: OutlineInputBorder(
+                                              borderRadius:
+                                                  BorderRadius.circular(14),
+                                              borderSide: BorderSide(
+                                                color: p.border,
+                                              ),
+                                            ),
+                                            focusedBorder: OutlineInputBorder(
+                                              borderRadius:
+                                                  BorderRadius.circular(14),
+                                              borderSide: BorderSide(
+                                                color: p.accent,
+                                              ),
+                                            ),
+                                          ),
+                                        ),
+                                      ),
+                                      const SizedBox(width: 8),
+                                      OutlinedButton(
+                                        onPressed: _signUpOtpBusy
+                                            ? null
+                                            : () async {
+                                                final em = _emailCtrl.text
+                                                    .trim();
+                                                if (!em.contains('@')) {
+                                                  c.statusNotice = 'Vui lòng nhập email hợp lệ để nhận mã OTP.';
+                                                  setState(() {});
+                                                  return;
+                                                }
+                                                setState(
+                                                  () => _signUpOtpBusy = true,
+                                                );
+                                                final ok = await c.sendOtpEmail(
+                                                  em,
+                                                  createUser: true,
+                                                );
+                                                if (!mounted) return;
+                                                setState(() {
+                                                  _signUpOtpBusy = false;
+                                                  _signUpOtpSent = ok;
+                                                });
+                                              },
+                                        style: OutlinedButton.styleFrom(
+                                          foregroundColor: p.accent,
+                                          side: BorderSide(
+                                            color: p.accent.withValues(
+                                              alpha: 0.55,
+                                            ),
+                                          ),
+                                          padding: const EdgeInsets.symmetric(
+                                            horizontal: 10,
+                                            vertical: 11,
+                                          ),
+                                          shape: const StadiumBorder(),
+                                        ),
+                                        child: Text(
+                                          _signUpOtpBusy
+                                              ? 'Đang gửi...'
+                                              : (_signUpOtpSent
+                                                    ? 'Gửi lại OTP'
+                                                    : 'Gửi OTP'),
+                                          style: const TextStyle(
+                                            fontSize: 13,
+                                            fontWeight: FontWeight.w700,
+                                          ),
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                  const SizedBox(height: 10),
+                                ],
+                                TextField(
+                                  controller: _emailCtrl,
+                                  style: TextStyle(
+                                    fontSize: 14,
+                                    color: p.textPrimary,
+                                  ),
+                                  decoration: InputDecoration(
+                                    hintText: _isSignUp
+                                        ? 'Email (vd: ten@gmail.com)...'
+                                        : 'Username hoặc email...',
+                                    hintStyle: TextStyle(
+                                      fontSize: 14,
+                                      color: p.textMuted,
+                                    ),
+                                    prefixIcon: Icon(
+                                      Icons.person_outline_rounded,
+                                      size: 16,
+                                      color: p.textMuted,
+                                    ),
+                                    isDense: true,
+                                    filled: true,
+                                    fillColor: p.surfaceElevated.withValues(
+                                      alpha: 0.45,
+                                    ),
+                                    enabledBorder: OutlineInputBorder(
+                                      borderRadius: BorderRadius.circular(14),
+                                      borderSide: BorderSide(color: p.border),
+                                    ),
+                                    focusedBorder: OutlineInputBorder(
+                                      borderRadius: BorderRadius.circular(14),
+                                      borderSide: BorderSide(color: p.accent),
+                                    ),
+                                  ),
+                                ),
+                                const SizedBox(height: 10),
+                                TextField(
+                                  controller: _passCtrl,
+                                  obscureText: _obscurePassword,
+                                  onSubmitted: (_) => _submit(),
+                                  style: TextStyle(
+                                    fontSize: 14,
+                                    color: p.textPrimary,
+                                  ),
+                                  decoration: InputDecoration(
+                                    hintText: 'Tối thiểu 6 ký tự',
+                                    hintStyle: TextStyle(
+                                      fontSize: 14,
+                                      color: p.textMuted,
+                                    ),
+                                    prefixIcon: Icon(
+                                      Icons.lock_outline_rounded,
+                                      size: 16,
+                                      color: p.textMuted,
+                                    ),
+                                    suffixIcon: IconButton(
+                                      onPressed: () => setState(
+                                        () => _obscurePassword =
+                                            !_obscurePassword,
+                                      ),
+                                      icon: Icon(
+                                        _obscurePassword
+                                            ? Icons.visibility_outlined
+                                            : Icons.visibility_off_outlined,
+                                        size: 16,
+                                        color: p.textMuted,
+                                      ),
+                                    ),
+                                    isDense: true,
+                                    filled: true,
+                                    fillColor: p.surfaceElevated.withValues(
+                                      alpha: 0.45,
+                                    ),
+                                    enabledBorder: OutlineInputBorder(
+                                      borderRadius: BorderRadius.circular(14),
+                                      borderSide: BorderSide(color: p.border),
+                                    ),
+                                    focusedBorder: OutlineInputBorder(
+                                      borderRadius: BorderRadius.circular(14),
+                                      borderSide: BorderSide(color: p.accent),
+                                    ),
+                                  ),
+                                ),
+                                const SizedBox(height: 8),
+                                InkWell(
+                                  onTap: () => setState(
+                                    () => _rememberDevice = !_rememberDevice,
+                                  ),
+                                  child: Row(
+                                    children: [
+                                      SizedBox(
+                                        width: 18,
+                                        height: 18,
+                                        child: Checkbox(
+                                          value: _rememberDevice,
+                                          activeColor: p.accent,
+                                          onChanged: (v) => setState(
+                                            () => _rememberDevice = v ?? false,
+                                          ),
+                                        ),
+                                      ),
+                                      const SizedBox(width: 8),
+                                      Expanded(
+                                        child: Text(
+                                          'Lưu mật khẩu trên thiết bị này',
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: TextStyle(
+                                            fontSize: 13,
+                                            color: p.textSecondary,
+                                          ),
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                                if (_needs2fa && !_isSignUp) ...[
+                                  const SizedBox(height: 10),
+                                  TextField(
+                                    controller: _login2faCtrl,
+                                    keyboardType: TextInputType.number,
+                                    maxLength: 6,
+                                    onSubmitted: (_) => _submit(),
+                                    style: TextStyle(
+                                      fontSize: 14,
+                                      color: p.textPrimary,
+                                    ),
+                                    decoration: InputDecoration(
+                                      counterText: '',
+                                      hintText:
+                                          'Mã 2FA từ Authenticator (6 số)',
+                                      hintStyle: TextStyle(
+                                        fontSize: 14,
+                                        color: p.textMuted,
+                                      ),
+                                      prefixIcon: Icon(
+                                        Icons.verified_user_outlined,
+                                        size: 16,
+                                        color: p.accent,
+                                      ),
+                                      isDense: true,
+                                      filled: true,
+                                      fillColor: p.surfaceElevated.withValues(
+                                        alpha: 0.45,
+                                      ),
+                                      enabledBorder: OutlineInputBorder(
+                                        borderRadius: BorderRadius.circular(14),
+                                        borderSide: BorderSide(color: p.accent),
+                                      ),
+                                      focusedBorder: OutlineInputBorder(
+                                        borderRadius: BorderRadius.circular(14),
+                                        borderSide: BorderSide(color: p.accent),
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                                if (c.statusNotice != null) ...[
+                                  const SizedBox(height: 8),
+                                  Text(
+                                    c.statusNotice!.contains('REQUIRES_2FA')
+                                        ? 'Tài khoản đang bật 2FA. Nhập mã 6 số từ ứng dụng Authenticator để tiếp tục.'
+                                        : c.statusNotice!,
+                                    style: TextStyle(
+                                      fontSize: 14,
+                                      color: p.accent,
+                                    ),
+                                  ),
+                                ],
+                                const SizedBox(height: 12),
+                                SizedBox(
+                                  height: 40,
+                                  child: FilledButton(
+                                    onPressed: c.authLoading ? null : _submit,
+                                    style: FilledButton.styleFrom(
+                                      backgroundColor: p.accent,
+                                      foregroundColor: p.onAccent,
+                                      shape: const StadiumBorder(),
+                                    ),
+                                    child: Text(
+                                      c.authLoading
+                                          ? 'Đang xử lý...'
+                                          : (_isSignUp
+                                                ? 'Tạo tài khoản'
+                                                : 'Đăng nhập'),
+                                      style: const TextStyle(
+                                        fontSize: 14,
+                                        fontWeight: FontWeight.w700,
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                                const SizedBox(height: 10),
+                                Divider(height: 1, color: p.border),
+                                const SizedBox(height: 8),
+                                Center(
+                                  child: InkWell(
+                                    onTap: c.authLoading
+                                        ? null
+                                        : () {
+                                            c.statusNotice = null;
+                                            setState(
+                                              () => _isSignUp = !_isSignUp,
+                                            );
+                                          },
+                                    child: Text.rich(
+                                      TextSpan(
+                                        style: TextStyle(
+                                          fontSize: 13,
+                                          color: p.textMuted,
+                                        ),
+                                        children: [
+                                          TextSpan(
+                                            text: _isSignUp
+                                                ? 'Đã có tài khoản? '
+                                                : 'Chưa có tài khoản? ',
+                                          ),
+                                          TextSpan(
+                                            text: _isSignUp
+                                                ? 'Đăng nhập'
+                                                : 'Tạo tài khoản',
+                                            style: TextStyle(
+                                              fontWeight: FontWeight.w700,
+                                              decoration:
+                                                  TextDecoration.underline,
+                                              color: p.textPrimary,
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                    ),
+                  const SizedBox(height: 10),
+                  SizedBox(
+                    width: double.infinity,
+                    child: OutlinedButton.icon(
+                      onPressed: () => Navigator.of(context).pop(),
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: p.textSecondary,
+                        side: BorderSide(color: p.border),
+                        shape: const StadiumBorder(),
+                      ),
+                      icon: const Icon(Icons.home_outlined, size: 15),
+                      label: const Text(
+                        'Quay lại trang chủ',
+                        style: TextStyle(fontSize: 14),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  Text(
+                    'Điều khoản & Chính sách',
+                    style: TextStyle(
+                      fontSize: 13,
+                      decoration: TextDecoration.underline,
+                      color: p.textMuted,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        );
+      },
+    );
+  }
+}

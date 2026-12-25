@@ -1,0 +1,236 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<style>
+  html, body { margin: 0; height: 100%; background: #000; overflow: hidden; }
+  body { font: 600 14px "Be Vietnam Pro", "Segoe UI", sans-serif; color: #fff; }
+  #stage { position: fixed; inset: 0; display: grid; gap: 8px; }
+  .tile { position: relative; overflow: hidden; background: #111; border-radius: 16px; cursor: pointer; }
+  .tile video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+  .tile.screen video { object-fit: contain; background: #000; }
+  .tile.mirror video { transform: scaleX(-1); }
+  .tile span { position: absolute; left: 10px; bottom: 10px; max-width: calc(100% - 44px); padding: 5px 12px;
+    border-radius: 99px; background: rgba(0, 0, 0, .72); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  /* Một hình lớn, các hình còn lại xếp thành cột bên phải. */
+  #stage.focused { grid-template-columns: minmax(0, 1fr) 22%; grid-auto-rows: minmax(0, 1fr); }
+  #stage.focused .main { grid-column: 1; grid-row: 1 / -1; }
+  #stage.focused .tile:not(.main) { grid-column: 2; }
+  #stage.alone { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); }
+  #stage.alone .tile { border-radius: 0; }
+</style>
+</head>
+<body>
+<div id="stage"></div>
+<script src="/livekit-client.js"></script>
+<script>
+const config = __CONFIG__;
+const { Room, RoomEvent, Track } = LivekitClient;
+const stage = document.getElementById('stage');
+const tiles = new Map();
+const voices = new Map();
+let deafened = config.deafened;
+let peers = {};
+let focusedKey = null;
+let share = null;
+
+function post(message) {
+  window.chrome?.webview?.postMessage(JSON.stringify(message));
+}
+function fail(kind, error) {
+  post({ type: 'error', kind, message: String(error?.message || error) });
+}
+
+const room = new Room({ webAudioMix: true, adaptiveStream: false, dynacast: true });
+
+// ---- Người trong phòng ----
+let lastState = '';
+let stateTimer = 0;
+function reportState() {
+  if (stateTimer) return;
+  stateTimer = setTimeout(() => {
+    stateTimer = 0;
+    const people = [...room.remoteParticipants.values()].map((p) => ({
+      id: p.identity,
+      name: p.name || p.identity,
+      mic: p.isMicrophoneEnabled,
+      speaking: p.isSpeaking,
+    }));
+    const state = JSON.stringify({
+      type: 'state',
+      connected: room.state === 'connected',
+      selfSpeaking: room.localParticipant.isSpeaking,
+      videos: tiles.size,
+      people,
+    });
+    if (state === lastState) return;
+    lastState = state;
+    window.chrome?.webview?.postMessage(state);
+  }, 120);
+}
+
+// ---- Tiếng ----
+function applyVolume(participant) {
+  const setting = peers[participant.identity] || {};
+  participant.setVolume(deafened || setting.muted ? 0 : setting.volume ?? 1);
+}
+function applyVolumes() {
+  room.remoteParticipants.forEach(applyVolume);
+}
+
+// ---- Hình ----
+function addTile(track, participant, source, local) {
+  const key = participant.identity + ':' + source;
+  removeTile(key);
+  const tile = document.createElement('div');
+  const screen = source === Track.Source.ScreenShare;
+  tile.className = 'tile' + (screen ? ' screen' : local ? ' mirror' : '');
+  const video = document.createElement('video');
+  video.autoplay = true;
+  video.playsInline = true;
+  video.muted = true;
+  track.attach(video);
+  const label = document.createElement('span');
+  const name = local ? 'Bạn' : participant.name || participant.identity;
+  label.textContent = screen ? name + ' đang chia sẻ màn hình' : name;
+  tile.append(video, label);
+  tile.onclick = () => {
+    focusedKey = focusedKey === key ? null : key;
+    layout();
+  };
+  tiles.set(key, { tile, video, track, screen });
+  stage.append(tile);
+  layout();
+}
+function removeTile(key) {
+  const entry = tiles.get(key);
+  if (!entry) return;
+  entry.track.detach(entry.video);
+  entry.tile.remove();
+  tiles.delete(key);
+  if (focusedKey === key) focusedKey = null;
+  layout();
+}
+function layout() {
+  const entries = [...tiles.entries()];
+  const main = tiles.has(focusedKey) ? focusedKey : entries.find(([, t]) => t.screen)?.[0];
+  entries.forEach(([key, t]) => t.tile.classList.toggle('main', key === main));
+  stage.className = entries.length < 2 ? 'alone' : main ? 'focused' : '';
+  if (stage.className === '') {
+    const columns = Math.ceil(Math.sqrt(entries.length));
+    stage.style.gridTemplateColumns = `repeat(${columns}, minmax(0, 1fr))`;
+    stage.style.gridTemplateRows = '';
+  } else {
+    stage.style.gridTemplateColumns = '';
+    // "grid-row: 1 / -1" chỉ trải hết khi số hàng được khai báo.
+    stage.style.gridTemplateRows =
+      main && entries.length > 1 ? `repeat(${entries.length - 1}, minmax(0, 1fr))` : '';
+  }
+  reportState();
+}
+
+room
+  .on(RoomEvent.TrackSubscribed, (track, publication, participant) => {
+    if (track.kind === 'video') {
+      addTile(track, participant, publication.source, false);
+      return;
+    }
+    const element = track.attach();
+    document.body.append(element);
+    voices.set(track, element);
+    applyVolume(participant);
+  })
+  .on(RoomEvent.TrackUnsubscribed, (track, publication, participant) => {
+    if (track.kind === 'video') {
+      removeTile(participant.identity + ':' + publication.source);
+      return;
+    }
+    track.detach();
+    voices.get(track)?.remove();
+    voices.delete(track);
+  })
+  .on(RoomEvent.LocalTrackPublished, (publication, participant) => {
+    if (publication.track?.kind === 'video') addTile(publication.track, participant, publication.source, true);
+  })
+  .on(RoomEvent.LocalTrackUnpublished, (publication, participant) => {
+    removeTile(participant.identity + ':' + publication.source);
+  })
+  .on(RoomEvent.Disconnected, () => {
+    [...tiles.keys()].forEach(removeTile);
+    reportState();
+  });
+for (const event of [
+  RoomEvent.Connected, RoomEvent.Reconnecting, RoomEvent.Reconnected,
+  RoomEvent.ParticipantConnected, RoomEvent.ParticipantDisconnected,
+  RoomEvent.ActiveSpeakersChanged, RoomEvent.TrackMuted, RoomEvent.TrackUnmuted,
+  RoomEvent.TrackPublished, RoomEvent.TrackUnpublished,
+]) room.on(event, reportState);
+
+// ---- Chia sẻ màn hình: app chụp hình, trang này chỉ mã hóa và gửi đi ----
+async function startShare({ fps, height }) {
+  await stopShare();
+  const generator = new MediaStreamTrackGenerator({ kind: 'video' });
+  generator.contentHint = 'detail';
+  const writer = generator.writable.getWriter();
+  const socket = new WebSocket(`ws://${location.host}/screen?key=${config.key}`);
+  socket.binaryType = 'arraybuffer';
+  share = { generator, socket };
+  const current = share;
+  socket.onopen = () => socket.send('next');
+  socket.onmessage = async ({ data }) => {
+    if (typeof data === 'string') {
+      fail('screen', data);
+      if (share === current) stopShare();
+      return;
+    }
+    try {
+      const bitmap = await createImageBitmap(new Blob([data], { type: 'image/bmp' }));
+      const frame = new VideoFrame(bitmap, { timestamp: performance.now() * 1000 });
+      bitmap.close();
+      await writer.write(frame);
+    } catch (error) {
+      if (share === current) {
+        fail('screen', error);
+        stopShare();
+      }
+      return;
+    }
+    if (socket.readyState === WebSocket.OPEN) socket.send('next');
+  };
+  await room.localParticipant.publishTrack(generator, {
+    source: Track.Source.ScreenShare,
+    name: 'screen',
+    simulcast: false,
+    videoEncoding: { maxBitrate: height > 720 ? 5_000_000 : 2_500_000, maxFramerate: fps },
+  });
+}
+async function stopShare() {
+  const current = share;
+  if (!current) return;
+  share = null;
+  current.socket.close();
+  await room.localParticipant.unpublishTrack(current.generator, true);
+}
+
+// App gọi các hàm này.
+window.spyRoom = {
+  setMic: (on) => room.localParticipant.setMicrophoneEnabled(on).catch((e) => fail('mic', e)),
+  setCamera: (on) => room.localParticipant.setCameraEnabled(on).catch((e) => fail('camera', e)),
+  setShare: (options) => (options ? startShare(options) : stopShare()).catch((e) => fail('screen', e)),
+  setDeafened: (on) => { deafened = on; applyVolumes(); },
+  setPeers: (next) => { peers = next; applyVolumes(); },
+};
+
+(async () => {
+  try {
+    await room.connect(config.url, config.token);
+  } catch (error) {
+    fail('connect', error);
+    return;
+  }
+  reportState();
+  if (config.mic) window.spyRoom.setMic(true);
+})();
+</script>
+</body>
+</html>

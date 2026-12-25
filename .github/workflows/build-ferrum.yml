@@ -1,15 +1,15 @@
-name: Build & Release Spytify Ferrum (Windows)
+name: Build & Release Spytify (Windows)
 
 on:
   workflow_dispatch:
   push:
     branches:
-      - ferrum
+      - main
     tags:
-      - 'ferrum-v*'
+      - 'v*'
     paths:
-      - 'ferrum-core/**'
-      - 'ferrum-flutter/**'
+      - 'core/**'
+      - 'app/**'
       - 'README.md'
       - '.github/workflows/build-ferrum.yml'
 
@@ -25,7 +25,7 @@ concurrency:
 
 jobs:
   build-windows:
-    name: Build Spytify Ferrum for Windows
+    name: Build Spytify for Windows
     runs-on: windows-latest
     defaults:
       run:
@@ -48,7 +48,7 @@ jobs:
       - name: Rust cache
         uses: swatinem/rust-cache@v2
         with:
-          workspaces: './ferrum-core -> target'
+          workspaces: './core -> target'
           cache-targets: true
 
       - name: Show toolchain versions
@@ -58,18 +58,18 @@ jobs:
           cargo --version
 
       - name: Get Flutter dependencies
-        working-directory: ferrum-flutter
+        working-directory: app
         run: flutter pub get
 
-      - name: Build Spytify Ferrum (Windows Release)
-        working-directory: ferrum-flutter
+      - name: Build Spytify (Windows Release)
+        working-directory: app
         run: flutter build windows --release
 
       - name: Verify build output
         run: |
-          $release = 'ferrum-flutter/build/windows/x64/runner/Release'
-          $exe = Join-Path $release 'spytify_ferrum.exe'
-          $dll = Join-Path $release 'ferrum_core.dll'
+          $release = 'app/build/windows/x64/runner/Release'
+          $exe = Join-Path $release 'Spytify.exe'
+          $dll = Join-Path $release 'spytify_core.dll'
           foreach ($file in @($exe, $dll)) {
             if (-not (Test-Path -LiteralPath $file)) {
               throw "Missing build artifact: $file"
@@ -79,63 +79,84 @@ jobs:
 
       - name: Package Windows release
         run: |
-          $release = 'ferrum-flutter/build/windows/x64/runner/Release'
-          $version = (Select-String -Path 'ferrum-flutter/pubspec.yaml' -Pattern '^version:\s*(.+)$').Matches[0].Groups[1].Value.Trim()
-          $safeVersion = $version -replace '[^A-Za-z0-9._+-]', '-'
-          New-Item -ItemType Directory -Force -Path 'dist-ferrum' | Out-Null
-          $zip = "dist-ferrum/Spytify-Ferrum-Windows-x64-$safeVersion.zip"
-          if (Test-Path -LiteralPath $zip) { Remove-Item -LiteralPath $zip -Force }
-          Compress-Archive -Path "$release/*" -DestinationPath $zip -CompressionLevel Optimal
-          $hash = Get-FileHash -Algorithm SHA256 -LiteralPath $zip
-          "$($hash.Hash)  $([System.IO.Path]::GetFileName($zip))" | Set-Content -Encoding ASCII "$zip.sha256"
-          Get-ChildItem -LiteralPath 'dist-ferrum' | Select-Object Name, Length
+          $release = (Resolve-Path 'app/build/windows/x64/runner/Release').Path
+          $version = (Select-String -Path 'app/pubspec.yaml' -Pattern '^version:\s*([^+\s]+)').Matches[0].Groups[1].Value
+          $label = (Select-String -Path 'app/lib/app_version.dart' -Pattern "kSpytifyVersionLabel = '([^']+)'").Matches[0].Groups[1].Value
+          $dist = (New-Item -ItemType Directory -Force -Path 'dist').FullName
+
+          $nsis = "${env:ProgramFiles(x86)}\NSIS\makensis.exe"
+          if (-not (Test-Path -LiteralPath $nsis)) { choco install nsis -y --no-progress }
+          $setup = Join-Path $dist "Spytify_${version}_x64-setup.exe"
+          & $nsis /INPUTCHARSET UTF8 "/DVERSION=$version" "/DLABEL=$label" "/DSOURCE=$release" "/DOUTPUT=$setup" 'app/windows/installer/spytify.nsi'
+          if ($LASTEXITCODE -ne 0) { throw 'makensis failed' }
+
+          Compress-Archive -Path "$release/*" -DestinationPath (Join-Path $dist "Spytify_${version}_x64-portable.zip") -CompressionLevel Optimal
+          Get-ChildItem -LiteralPath $dist -File | ForEach-Object {
+            "$((Get-FileHash -Algorithm SHA256 -LiteralPath $_.FullName).Hash.ToLower())  $($_.Name)"
+          } | Set-Content -Encoding ASCII (Join-Path $env:RUNNER_TEMP 'sums.txt')
+          Move-Item (Join-Path $env:RUNNER_TEMP 'sums.txt') (Join-Path $dist 'SHA256SUMS-windows.txt')
+          Get-ChildItem -LiteralPath $dist | Select-Object Name, Length
+
+      # Cài đè lên một bản 1.x giả lập, đúng cách bản cũ tự cập nhật.
+      - name: Test installer
+        run: |
+          $dir = Join-Path $env:LOCALAPPDATA 'Spytify'
+          $key = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\Spytify'
+          New-Item -ItemType Directory -Force -Path $dir | Out-Null
+          Set-Content (Join-Path $dir 'Spytify.exe') 'old'
+          New-Item -Force -Path $key | Out-Null
+          Set-ItemProperty $key InstallLocation "`"$dir`""
+
+          $setup = (Get-ChildItem dist/*-setup.exe).FullName
+          Start-Process -FilePath $setup -ArgumentList '/S', '/UPDATE' -Wait
+          foreach ($name in 'Spytify.exe', 'spytify_core.dll', 'flutter_windows.dll', 'vcruntime140.dll', 'data/app.so', 'uninstall.exe') {
+            if (-not (Test-Path -LiteralPath (Join-Path $dir $name))) { throw "Installer did not write $name" }
+          }
+          if ((Get-Item (Join-Path $dir 'Spytify.exe')).Length -lt 10KB) { throw 'Old exe was not replaced' }
+
+          Start-Process -FilePath (Join-Path $dir 'uninstall.exe') -ArgumentList '/S', "_?=$dir" -Wait
+          if (Test-Path -LiteralPath (Join-Path $dir 'Spytify.exe')) { throw 'Uninstaller left the app behind' }
+          if (Test-Path $key) { throw 'Uninstaller left its registry key behind' }
 
       - name: Upload Windows package
         uses: actions/upload-artifact@v4
         with:
-          name: Spytify-Ferrum-Windows-x64
-          path: dist-ferrum/*
+          name: Spytify-Windows-x64
+          path: dist/*
           if-no-files-found: error
 
       - name: Upload unpacked Windows build
         uses: actions/upload-artifact@v4
         with:
-          name: Spytify-Ferrum-Windows-x64-unpacked
-          path: ferrum-flutter/build/windows/x64/runner/Release/
+          name: Spytify-Windows-x64-unpacked
+          path: app/build/windows/x64/runner/Release/
           if-no-files-found: error
 
       - name: Resolve release metadata
         id: release
-        if: startsWith(github.ref, 'refs/tags/ferrum-v')
+        if: startsWith(github.ref, 'refs/tags/v')
         run: |
           $tag = '${{ github.ref_name }}'
-          $version = $tag -replace '^ferrum-v', ''
+          $version = $tag -replace '^v', ''
           $isPrerelease = $version -match '-(alpha|beta|rc)'
           $label = if ($isPrerelease) { ' · Beta' } else { '' }
-          "name=Spytify Ferrum v$version$label" >> $env:GITHUB_OUTPUT
+          "name=Spytify v$version$label" >> $env:GITHUB_OUTPUT
           "prerelease=$($isPrerelease.ToString().ToLower())" >> $env:GITHUB_OUTPUT
 
-      - name: Publish GitHub Release (ferrum tags)
-        if: startsWith(github.ref, 'refs/tags/ferrum-v')
+      - name: Publish GitHub Release (version tags)
+        if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
         with:
           name: ${{ steps.release.outputs.name }}
           body: |
             ## ${{ steps.release.outputs.name }}
 
-            Spytify Ferrum — giao diện Flutter Desktop và lõi Rust `ferrum_core.dll` / Flutter Desktop UI with the native Rust core.
+            1. Tải `Spytify_*_x64-setup.exe` bên dưới và mở file để cài. / Download `Spytify_*_x64-setup.exe` below and run it.
+            2. Không muốn cài thì tải bản `portable.zip`, giải nén cả thư mục rồi chạy `Spytify.exe`. / To skip installing, unzip the whole `portable.zip` and run `Spytify.exe`.
 
-            ### 📥 Cách chạy / How to run
-
-            1. Tải file `Spytify-Ferrum-Windows-x64-*.zip` bên dưới.
-            2. Giải nén toàn bộ thư mục.
-            3. Chạy `spytify_ferrum.exe` (giữ `ferrum_core.dll` và thư mục `data` cạnh file exe).
-
-            Kiểm tra toàn vẹn bằng file `.zip.sha256` đi kèm.
-
-            > Bản ổn định Tauri v1.1.5 vẫn được phát hành tại [trang Releases](https://github.com/anhdangtutien/Spytify/releases).
+            Mã SHA-256 nằm trong `SHA256SUMS-windows.txt`.
           prerelease: ${{ steps.release.outputs.prerelease }}
-          make_latest: 'false'
-          files: dist-ferrum/*
+          make_latest: ${{ steps.release.outputs.prerelease == 'false' }}
+          files: dist/*
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

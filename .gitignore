@@ -12,10 +12,9 @@ dist-ssr/
 *.local
 
 # Tauri & Rust
-src-tauri/target/
-ferrum-desktop/target/
+legacy/src-tauri/target/
 target/
-src-tauri/gen/schemas/
+legacy/src-tauri/gen/schemas/
 
 # Databases & local user state
 *.db
@@ -27,6 +26,9 @@ src-tauri/gen/schemas/
 
 # Audio & test media files
 *.mp3
+!legacy/src/assets/call-ringtone.mp3
+!website/app/assets/call-ringtone-*.mp3
+!website/assets/call-ringtone-*.mp3
 *.flac
 *.wav
 *.aac

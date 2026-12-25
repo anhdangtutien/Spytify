@@ -1,0 +1,622 @@
+name: Build & Release Spytify (Windows, macOS, Linux)
+
+on:
+  workflow_dispatch: # Allows manual trigger from GitHub Actions tab
+  push:
+    tags:
+      - 'v*' # Triggers once on new release tag like v1.3.3
+
+permissions:
+  contents: write
+
+jobs:
+  # ─────────────────────────────────────────────────────────────
+  # 0. VERIFY TESTS & PRODUCTION BUILD BEFORE PACKAGING
+  # ─────────────────────────────────────────────────────────────
+  verify:
+    name: Verify Tests & Build
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Run unit tests
+        run: npm test
+
+      - name: Run TypeScript & Vite build
+        run: npm run build
+
+  # ─────────────────────────────────────────────────────────────
+  # 1. BUILD WINDOWS (.exe & .msi)
+  # ─────────────────────────────────────────────────────────────
+  build-windows:
+    name: Build Windows
+    needs: [verify]
+    runs-on: windows-latest
+    permissions:
+      contents: write
+    env:
+      VITE_SUPABASE_URL: ${{ secrets.VITE_SUPABASE_URL }}
+      VITE_SUPABASE_ANON_KEY: ${{ secrets.VITE_SUPABASE_ANON_KEY }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: 'npm'
+
+      - name: Setup Rust stable
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Rust Cache
+        uses: swatinem/rust-cache@v2
+        with:
+          workspaces: './src-tauri -> target'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Create .env file for Vite build
+        shell: bash
+        run: |
+          echo "VITE_SUPABASE_URL=${{ secrets.VITE_SUPABASE_URL || secrets.SUPABASE_URL }}" > .env
+          echo "VITE_SUPABASE_ANON_KEY=${{ secrets.VITE_SUPABASE_ANON_KEY || secrets.SUPABASE_ANON_KEY }}" >> .env
+          if [ -n "${{ secrets.VITE_API_ORIGIN }}" ]; then
+            echo "VITE_API_ORIGIN=${{ secrets.VITE_API_ORIGIN }}" >> .env
+          fi
+          cp .env .env.production
+
+      - name: Build Windows Installer
+        uses: tauri-apps/tauri-action@v0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          VITE_SUPABASE_URL: ${{ secrets.VITE_SUPABASE_URL || secrets.SUPABASE_URL }}
+          VITE_SUPABASE_ANON_KEY: ${{ secrets.VITE_SUPABASE_ANON_KEY || secrets.SUPABASE_ANON_KEY }}
+          VITE_API_ORIGIN: ${{ secrets.VITE_API_ORIGIN }}
+          SPYTIFY_CLIENT_ATTEST_SECRET: ${{ secrets.SPYTIFY_CLIENT_ATTEST_SECRET }}
+        with:
+          tagName: v__VERSION__
+          releaseName: 'Spytify v__VERSION__ — Fix Linux (portable) + ổn định'
+          releaseBody: |
+            🐧 **SPYTIFY v__VERSION__ — Fix triệt để Linux + bản ổn định**
+
+            - **Linux chạy được không cần FUSE:** thêm bản **portable `Spytify_*_linux-x64-portable.tar.gz`** — tải về, giải nén và chạy `./Spytify-*-linux-x64/Spytify.sh` (không cần cài đặt, không cần FUSE2, đã kèm sẵn WebKitGTK).
+            - **AppImage:** vẫn phát hành; cần `sudo apt install libfuse2` rồi `chmod +x Spytify_*.AppImage && ./Spytify_*.AppImage`, hoặc chạy `./Spytify_*.AppImage --appimage-extract-and-run` nếu không có FUSE2.
+            - **.deb:** `sudo apt install libwebkit2gtk-4.1-0` rồi `sudo apt install ./Spytify_*.deb` (Ubuntu 22.04+ / Mint 21+).
+            - **Hết đứng hình splash trên Linux:** tắt DMA-BUF renderer của WebKitGTK mặc định cho **mọi** bản Linux (AppImage, .deb, portable); tự đặt `WEBKIT_DISABLE_DMABUF_RENDERER=0` nếu muốn bật lại.
+            - **Lưu ý tương thích:** build trên Ubuntu 22.04 (glibc 2.35) nên không chạy trên Ubuntu 20.04 / Mint 20.x — hãy dùng Mint 21+ / Ubuntu 22.04+.
+            - Gồm các nâng cấp mới v1.5.9: fix triệt để lỗi vòng lặp bắt cập nhật liên tục khi bật Hotfix cùng phiên bản (`updater.ts`, `App.tsx`, `UpdateModal.tsx`), giữ toàn bộ tính năng Liquid Glass Popovers, dock server Spy Jam bo tròn, Spytify Artist Sync, Loading 6 theme và AudioVisualizer HiDPI của v1.5.8.
+            - **Bản dự phòng:** v1.5.8 vẫn được giữ trên GitHub khi có bản mới hơn.
+
+            ⬇️ Tải: https://github.com/anhdangtutien/Spytify/releases/tag/v__VERSION__
+            🌐 Trang chủ: https://www.spytify.stream
+          releaseDraft: false
+          prerelease: false
+
+      - name: Generate & Upload Windows SHA256SUMS
+        if: startsWith(github.ref, 'refs/tags/')
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const fs = require('fs');
+            const path = require('path');
+            const crypto = require('crypto');
+            const { execSync } = require('child_process');
+
+            const dirs = [
+              'src-tauri/target/release/bundle/nsis',
+              'src-tauri/target/release/bundle/msi',
+            ];
+            const lines = [];
+            for (const dir of dirs) {
+              if (!fs.existsSync(dir)) continue;
+              for (const name of fs.readdirSync(dir)) {
+                if (!/\.(exe|msi)$/i.test(name)) continue;
+                const full = path.join(dir, name);
+                const hash = crypto.createHash('sha256').update(fs.readFileSync(full)).digest('hex');
+                lines.push(`${hash}  ${name}`);
+              }
+            }
+            if (lines.length === 0) return;
+
+            const tag = context.ref.replace('refs/tags/', '');
+            const rel = await github.rest.repos.getReleaseByTag({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              tag,
+            });
+            const existing = (rel.data.assets || []).find((a) => a.name === 'SHA256SUMS-windows.txt');
+            if (existing) {
+              await github.rest.repos.deleteReleaseAsset({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                asset_id: existing.id,
+              });
+            }
+            await github.rest.repos.uploadReleaseAsset({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              release_id: rel.data.id,
+              name: 'SHA256SUMS-windows.txt',
+              data: lines.join('\n') + '\n',
+            });
+
+      - name: Upload Windows artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: Spytify-Windows-Installer
+          path: src-tauri/target/release/bundle/nsis/*.exe
+
+  # ─────────────────────────────────────────────────────────────
+  # 2. BUILD MACOS (.dmg & .app Universal: Apple Silicon & Intel)
+  # ─────────────────────────────────────────────────────────────
+  build-macos:
+    name: Build macOS (DMG & APP)
+    needs: [verify]
+    runs-on: macos-latest
+    permissions:
+      contents: write
+    env:
+      VITE_SUPABASE_URL: ${{ secrets.VITE_SUPABASE_URL }}
+      VITE_SUPABASE_ANON_KEY: ${{ secrets.VITE_SUPABASE_ANON_KEY }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: 'npm'
+
+      - name: Setup Rust stable & macOS targets
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-darwin,x86_64-apple-darwin
+
+      - name: Rust Cache
+        uses: swatinem/rust-cache@v2
+        with:
+          workspaces: './src-tauri -> target'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Create .env file for Vite build
+        shell: bash
+        run: |
+          echo "VITE_SUPABASE_URL=${{ secrets.VITE_SUPABASE_URL || secrets.SUPABASE_URL }}" > .env
+          echo "VITE_SUPABASE_ANON_KEY=${{ secrets.VITE_SUPABASE_ANON_KEY || secrets.SUPABASE_ANON_KEY }}" >> .env
+          if [ -n "${{ secrets.VITE_API_ORIGIN }}" ]; then
+            echo "VITE_API_ORIGIN=${{ secrets.VITE_API_ORIGIN }}" >> .env
+          fi
+          cp .env .env.production
+
+      - name: Build macOS Application & DMG
+        uses: tauri-apps/tauri-action@v0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          VITE_SUPABASE_URL: ${{ secrets.VITE_SUPABASE_URL || secrets.SUPABASE_URL }}
+          VITE_SUPABASE_ANON_KEY: ${{ secrets.VITE_SUPABASE_ANON_KEY || secrets.SUPABASE_ANON_KEY }}
+          VITE_API_ORIGIN: ${{ secrets.VITE_API_ORIGIN }}
+          SPYTIFY_CLIENT_ATTEST_SECRET: ${{ secrets.SPYTIFY_CLIENT_ATTEST_SECRET }}
+        with:
+          tagName: v__VERSION__
+          releaseName: 'Spytify v__VERSION__ — Fix Linux (portable) + ổn định'
+          releaseBody: |
+            🐧 **SPYTIFY v__VERSION__ — Fix triệt để Linux + bản ổn định**
+
+            - **Linux chạy được không cần FUSE:** thêm bản **portable `Spytify_*_linux-x64-portable.tar.gz`** — tải về, giải nén và chạy `./Spytify-*-linux-x64/Spytify.sh` (không cần cài đặt, không cần FUSE2, đã kèm sẵn WebKitGTK).
+            - **AppImage:** vẫn phát hành; cần `sudo apt install libfuse2` rồi `chmod +x Spytify_*.AppImage && ./Spytify_*.AppImage`, hoặc chạy `./Spytify_*.AppImage --appimage-extract-and-run` nếu không có FUSE2.
+            - **.deb:** `sudo apt install libwebkit2gtk-4.1-0` rồi `sudo apt install ./Spytify_*.deb` (Ubuntu 22.04+ / Mint 21+).
+            - **Hết đứng hình splash trên Linux:** tắt DMA-BUF renderer của WebKitGTK mặc định cho **mọi** bản Linux (AppImage, .deb, portable); tự đặt `WEBKIT_DISABLE_DMABUF_RENDERER=0` nếu muốn bật lại.
+            - **Lưu ý tương thích:** build trên Ubuntu 22.04 (glibc 2.35) nên không chạy trên Ubuntu 20.04 / Mint 20.x — hãy dùng Mint 21+ / Ubuntu 22.04+.
+            - Gồm các nâng cấp mới v1.5.9: fix triệt để lỗi vòng lặp bắt cập nhật liên tục khi bật Hotfix cùng phiên bản (`updater.ts`, `App.tsx`, `UpdateModal.tsx`), giữ toàn bộ tính năng Liquid Glass Popovers, dock server Spy Jam bo tròn, Spytify Artist Sync, Loading 6 theme và AudioVisualizer HiDPI của v1.5.8.
+            - **Bản dự phòng:** v1.5.8 vẫn được giữ trên GitHub khi có bản mới hơn.
+
+            ⬇️ Tải: https://github.com/anhdangtutien/Spytify/releases/tag/v__VERSION__
+            🌐 Trang chủ: https://www.spytify.stream
+          releaseDraft: false
+          prerelease: false
+          args: --target universal-apple-darwin
+
+      - name: Generate & Upload macOS SHA256SUMS
+        if: startsWith(github.ref, 'refs/tags/')
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const fs = require('fs');
+            const path = require('path');
+            const crypto = require('crypto');
+
+            const dirs = [
+              'src-tauri/target/universal-apple-darwin/release/bundle/dmg',
+              'src-tauri/target/release/bundle/dmg',
+            ];
+            const lines = [];
+            for (const dir of dirs) {
+              if (!fs.existsSync(dir)) continue;
+              for (const name of fs.readdirSync(dir)) {
+                if (!/\.dmg$/i.test(name)) continue;
+                const full = path.join(dir, name);
+                const hash = crypto.createHash('sha256').update(fs.readFileSync(full)).digest('hex');
+                lines.push(`${hash}  ${name}`);
+              }
+            }
+            if (lines.length === 0) return;
+
+            const tag = context.ref.replace('refs/tags/', '');
+            const rel = await github.rest.repos.getReleaseByTag({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              tag,
+            });
+            const existing = (rel.data.assets || []).find((a) => a.name === 'SHA256SUMS-macos.txt');
+            if (existing) {
+              await github.rest.repos.deleteReleaseAsset({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                asset_id: existing.id,
+              });
+            }
+            await github.rest.repos.uploadReleaseAsset({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              release_id: rel.data.id,
+              name: 'SHA256SUMS-macos.txt',
+              data: lines.join('\n') + '\n',
+            });
+
+      - name: Upload macOS artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: Spytify-macOS-Universal-Package
+          path: |
+            src-tauri/target/universal-apple-darwin/release/bundle/dmg/*.dmg
+            src-tauri/target/release/bundle/dmg/*.dmg
+            src-tauri/target/universal-apple-darwin/release/bundle/macos/*.app
+            src-tauri/target/release/bundle/macos/*.app
+
+  # ─────────────────────────────────────────────────────────────
+  # 3. BUILD LINUX (.AppImage & .deb)
+  # ─────────────────────────────────────────────────────────────
+  build-linux:
+    name: Build Linux (AppImage & DEB)
+    needs: [verify]
+    runs-on: ubuntu-22.04
+    permissions:
+      contents: write
+    env:
+      VITE_SUPABASE_URL: ${{ secrets.VITE_SUPABASE_URL }}
+      VITE_SUPABASE_ANON_KEY: ${{ secrets.VITE_SUPABASE_ANON_KEY }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: 'npm'
+
+      - name: Setup Rust stable
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Rust Cache
+        uses: swatinem/rust-cache@v2
+        with:
+          workspaces: './src-tauri -> target'
+
+      - name: Install Linux build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            libwebkit2gtk-4.1-dev \
+            build-essential \
+            curl \
+            wget \
+            file \
+            libxdo-dev \
+            libssl-dev \
+            libayatana-appindicator3-dev \
+            librsvg2-dev \
+            patchelf \
+            libfuse2 \
+            libasound2-dev \
+            libpulse-dev
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Create .env file for Vite build
+        shell: bash
+        run: |
+          echo "VITE_SUPABASE_URL=${{ secrets.VITE_SUPABASE_URL || secrets.SUPABASE_URL }}" > .env
+          echo "VITE_SUPABASE_ANON_KEY=${{ secrets.VITE_SUPABASE_ANON_KEY || secrets.SUPABASE_ANON_KEY }}" >> .env
+          if [ -n "${{ secrets.VITE_API_ORIGIN }}" ]; then
+            echo "VITE_API_ORIGIN=${{ secrets.VITE_API_ORIGIN }}" >> .env
+          fi
+          cp .env .env.production
+
+      - name: Build Linux bundles
+        uses: tauri-apps/tauri-action@v0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          VITE_SUPABASE_URL: ${{ secrets.VITE_SUPABASE_URL || secrets.SUPABASE_URL }}
+          VITE_SUPABASE_ANON_KEY: ${{ secrets.VITE_SUPABASE_ANON_KEY || secrets.SUPABASE_ANON_KEY }}
+          VITE_API_ORIGIN: ${{ secrets.VITE_API_ORIGIN }}
+          SPYTIFY_CLIENT_ATTEST_SECRET: ${{ secrets.SPYTIFY_CLIENT_ATTEST_SECRET }}
+        with:
+          tagName: v__VERSION__
+          releaseName: 'Spytify v__VERSION__ — Fix Linux (portable) + ổn định'
+          releaseBody: |
+            🐧 **SPYTIFY v__VERSION__ — Fix triệt để Linux + bản ổn định**
+
+            - **Linux chạy được không cần FUSE:** thêm bản **portable `Spytify_*_linux-x64-portable.tar.gz`** — tải về, giải nén và chạy `./Spytify-*-linux-x64/Spytify.sh` (không cần cài đặt, không cần FUSE2, đã kèm sẵn WebKitGTK).
+            - **AppImage:** vẫn phát hành; cần `sudo apt install libfuse2` rồi `chmod +x Spytify_*.AppImage && ./Spytify_*.AppImage`, hoặc chạy `./Spytify_*.AppImage --appimage-extract-and-run` nếu không có FUSE2.
+            - **.deb:** `sudo apt install libwebkit2gtk-4.1-0` rồi `sudo apt install ./Spytify_*.deb` (Ubuntu 22.04+ / Mint 21+).
+            - **Hết đứng hình splash trên Linux:** tắt DMA-BUF renderer của WebKitGTK mặc định cho **mọi** bản Linux (AppImage, .deb, portable); tự đặt `WEBKIT_DISABLE_DMABUF_RENDERER=0` nếu muốn bật lại.
+            - **Lưu ý tương thích:** build trên Ubuntu 22.04 (glibc 2.35) nên không chạy trên Ubuntu 20.04 / Mint 20.x — hãy dùng Mint 21+ / Ubuntu 22.04+.
+            - Gồm các nâng cấp mới v1.5.9: fix triệt để lỗi vòng lặp bắt cập nhật liên tục khi bật Hotfix cùng phiên bản (`updater.ts`, `App.tsx`, `UpdateModal.tsx`), giữ toàn bộ tính năng Liquid Glass Popovers, dock server Spy Jam bo tròn, Spytify Artist Sync, Loading 6 theme và AudioVisualizer HiDPI của v1.5.8.
+            - **Bản dự phòng:** v1.5.8 vẫn được giữ trên GitHub khi có bản mới hơn.
+
+            ⬇️ Tải: https://github.com/anhdangtutien/Spytify/releases/tag/v__VERSION__
+            🌐 Trang chủ: https://www.spytify.stream
+          releaseDraft: false
+          prerelease: false
+          args: --bundles deb,appimage
+
+      - name: Build portable Linux tarball (no FUSE required)
+        if: startsWith(github.ref, 'refs/tags/')
+        shell: bash
+        run: |
+          set -euo pipefail
+          VERSION=$(node -p "require('./src-tauri/tauri.conf.json').version")
+          cd src-tauri/target/release/bundle/appimage
+          APPIMAGE=$(ls Spytify_${VERSION}_*.AppImage | head -n 1)
+          chmod +x "$APPIMAGE"
+          rm -rf squashfs-root "Spytify-${VERSION}-linux-x64"
+          "./$APPIMAGE" --appimage-extract
+          mv squashfs-root "Spytify-${VERSION}-linux-x64"
+          cat > "Spytify-${VERSION}-linux-x64/Spytify.sh" <<'LAUNCHER'
+          #!/usr/bin/env bash
+          # Spytify portable launcher — no FUSE / installation required.
+          DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+          export WEBKIT_DISABLE_DMABUF_RENDERER="${WEBKIT_DISABLE_DMABUF_RENDERER:-1}"
+          exec "$DIR/AppRun" "$@"
+          LAUNCHER
+          chmod +x "Spytify-${VERSION}-linux-x64/Spytify.sh"
+          tar -czf "Spytify_${VERSION}_linux-x64-portable.tar.gz" "Spytify-${VERSION}-linux-x64"
+          ls -lh "Spytify_${VERSION}_linux-x64-portable.tar.gz"
+
+      - name: Upload portable Linux tarball to release
+        if: startsWith(github.ref, 'refs/tags/')
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          VERSION=$(node -p "require('./src-tauri/tauri.conf.json').version")
+          gh release upload "${GITHUB_REF_NAME}" \
+            "src-tauri/target/release/bundle/appimage/Spytify_${VERSION}_linux-x64-portable.tar.gz" \
+            --clobber
+
+      - name: Generate & Upload Linux SHA256SUMS
+        if: startsWith(github.ref, 'refs/tags/')
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const fs = require('fs');
+            const path = require('path');
+            const crypto = require('crypto');
+
+            const dirs = [
+              'src-tauri/target/release/bundle/appimage',
+              'src-tauri/target/release/bundle/deb',
+            ];
+            const lines = [];
+            for (const dir of dirs) {
+              if (!fs.existsSync(dir)) continue;
+              for (const name of fs.readdirSync(dir)) {
+                if (!/\.(AppImage|deb)$/i.test(name) && !/linux-x64-portable\.tar\.gz$/i.test(name)) continue;
+                const full = path.join(dir, name);
+                const hash = crypto.createHash('sha256').update(fs.readFileSync(full)).digest('hex');
+                lines.push(`${hash}  ${name}`);
+              }
+            }
+            if (lines.length === 0) return;
+
+            const tag = context.ref.replace('refs/tags/', '');
+            const rel = await github.rest.repos.getReleaseByTag({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              tag,
+            });
+            const existing = (rel.data.assets || []).find((a) => a.name === 'SHA256SUMS-linux.txt');
+            if (existing) {
+              await github.rest.repos.deleteReleaseAsset({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                asset_id: existing.id,
+              });
+            }
+            await github.rest.repos.uploadReleaseAsset({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              release_id: rel.data.id,
+              name: 'SHA256SUMS-linux.txt',
+              data: lines.join('\n') + '\n',
+            });
+
+      - name: Upload Linux artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: Spytify-Linux-Package
+          path: |
+            src-tauri/target/release/bundle/appimage/*.AppImage
+            src-tauri/target/release/bundle/appimage/*portable.tar.gz
+            src-tauri/target/release/bundle/deb/*.deb
+
+  # ─────────────────────────────────────────────────────────────
+  # 4. BUILD ANDROID (.apk - Optional)
+  # ─────────────────────────────────────────────────────────────
+  build-android:
+    name: Build Android APK
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    env:
+      VITE_SUPABASE_URL: ${{ secrets.VITE_SUPABASE_URL }}
+      VITE_SUPABASE_ANON_KEY: ${{ secrets.VITE_SUPABASE_ANON_KEY }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Java 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'zulu'
+          java-version: 21
+
+      - name: Setup Android SDK
+        # The deprecated `android-actions/setup-android@v3` step fails on newer
+        # runners ("Failed to find package 'tools'"). GitHub's ubuntu-latest
+        # image already ships the Android SDK with cmdline-tools, so point the
+        # build at it and accept licenses explicitly instead.
+        run: |
+          SDK_ROOT="${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}"
+          echo "ANDROID_HOME=$SDK_ROOT" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$SDK_ROOT" >> "$GITHUB_ENV"
+          echo "$SDK_ROOT/cmdline-tools/latest/bin" >> "$GITHUB_PATH"
+          echo "$SDK_ROOT/platform-tools" >> "$GITHUB_PATH"
+          export PATH="$SDK_ROOT/cmdline-tools/latest/bin:$PATH"
+          yes | sdkmanager --licenses > /dev/null 2>&1 || true
+
+      - name: Install NDK & Build-Tools
+        run: |
+          sdkmanager --install "ndk;26.1.10909125" "build-tools;34.0.0" "platforms;android-34"
+          echo "NDK_HOME=$ANDROID_HOME/ndk/26.1.10909125" >> $GITHUB_ENV
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: 'npm'
+
+      - name: Setup Rust stable & Android targets
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android,armv7-linux-androideabi,i686-linux-android,x86_64-linux-android
+
+      - name: Install Linux build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev build-essential curl wget file libxdo-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Create .env file for Vite build
+        shell: bash
+        run: |
+          echo "VITE_SUPABASE_URL=${{ secrets.VITE_SUPABASE_URL || secrets.SUPABASE_URL }}" > .env
+          echo "VITE_SUPABASE_ANON_KEY=${{ secrets.VITE_SUPABASE_ANON_KEY || secrets.SUPABASE_ANON_KEY }}" >> .env
+          cp .env .env.production
+
+      - name: Initialize & Build Android APK
+        run: |
+          npx tauri android init --ci
+          npx tauri android build --apk
+
+      - name: Upload Android APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Spytify-Android-APK
+          path: src-tauri/gen/android/app/build/outputs/apk/**/*.apk
+
+  # ─────────────────────────────────────────────────────────────
+  # 5. CLEANUP OLD RELEASES (Keep only current tag release)
+  # ─────────────────────────────────────────────────────────────
+  cleanup-old-releases:
+    name: Delete Old Releases (Keep Current Only)
+    needs: [build-windows, build-macos, build-linux]
+    if: ${{ always() && startsWith(github.ref, 'refs/tags/') && (needs.build-windows.result == 'success' || needs.build-macos.result == 'success' || needs.build-linux.result == 'success') }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Delete previous releases after new installers are uploaded
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const { owner, repo } = context.repo;
+            const currentTag = context.ref.replace('refs/tags/', '');
+            const currentRelease = (
+              await github.rest.repos.getReleaseByTag({
+                owner,
+                repo,
+                tag: currentTag,
+              })
+            ).data;
+
+            if (currentRelease.draft || !Array.isArray(currentRelease.assets) || currentRelease.assets.length === 0) {
+              core.info(`Release ${currentTag} is draft or has no uploaded assets yet; skipping old release deletion.`);
+              return;
+            }
+
+            const releases = await github.paginate(github.rest.repos.listReleases, {
+              owner,
+              repo,
+              per_page: 100,
+            });
+
+            const cutoffMs = Date.now() - 30 * 60 * 1000;
+
+            // Keep the current stable build on GitHub as the fallback when a
+            // newer release is published.
+
+            const PROTECTED_TAGS = new Set(['v1.5.8', 'v1.5.9']);
+
+            const toDelete = releases.filter((r) => {
+
+              if (r.id === currentRelease.id) return false;
+
+              if (PROTECTED_TAGS.has(String(r.tag_name || '').trim())) return false;
+              if (r.draft) {
+                const createdMs = Date.parse(r.created_at || '');
+                if (Number.isFinite(createdMs) && createdMs >= cutoffMs) {
+                  return false;
+                }
+              }
+              return true;
+            });
+
+            core.info(`Keeping current release ${currentTag} (id=${currentRelease.id}); deleting ${toDelete.length} older release(s)...`);
+
+            for (const rel of toDelete) {
+              try {
+                await github.rest.repos.deleteRelease({
+                  owner,
+                  repo,
+                  release_id: rel.id,
+                });
+                core.info(`Deleted release ${rel.tag_name || '(untagged)'} (id=${rel.id}, draft=${Boolean(rel.draft)})`);
+              } catch (err) {
+                if (err && err.status === 404) {
+                  core.info(`Release ${rel.tag_name || '(untagged)'} (id=${rel.id}) was already deleted.`);
+                  continue;
+                }
+                throw err;
+              }
+            }

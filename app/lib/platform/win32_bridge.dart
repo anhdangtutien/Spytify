@@ -1,0 +1,199 @@
+import 'dart:io';
+
+import 'package:flutter/services.dart';
+
+/// Bridge to the Win32 runner (`windows/runner/flutter_window.cpp`).
+/// All calls are no-ops (or null) on platforms/test environments without the
+/// native handler, so widget tests stay green.
+class Win32Bridge {
+  static const MethodChannel _channel = MethodChannel('spytify/platform');
+
+  /// [onOpenLink] nhận link `spytify://` mà Windows mở khi app đang chạy.
+  static void setTrayActionHandler(
+    void Function(String action)? handler, {
+    void Function(String link)? onOpenLink,
+  }) {
+    if (!Platform.isWindows) return;
+    _channel.setMethodCallHandler((call) async {
+      if (call.method == 'trayAction' && call.arguments is String) {
+        handler?.call(call.arguments as String);
+      } else if (call.method == 'openLink' && call.arguments is String) {
+        onOpenLink?.call(call.arguments as String);
+      }
+      return null;
+    });
+  }
+
+  static Future<Object?> _invoke(String method, [Object? arguments]) async {
+    if (!Platform.isWindows) return null;
+    try {
+      return await _channel.invokeMethod<Object?>(method, arguments);
+    } on MissingPluginException {
+      return null;
+    } on PlatformException {
+      return null;
+    }
+  }
+
+  static Future<void> dragWindow() async {
+    await _invoke('windowDrag');
+  }
+
+  static Future<void> startResize(String edge) async {
+    await _invoke('windowStartResize', edge);
+  }
+
+  static Future<void> minimizeWindow() async {
+    await _invoke('windowMinimize');
+  }
+
+  static Future<void> setMinimizeToTray(bool enabled) async {
+    await _invoke('windowSetMinimizeToTray', enabled);
+  }
+
+  static Future<void> hideToTray() async {
+    await _invoke('windowHideToTray');
+  }
+
+  static Future<bool> toggleMaximizeWindow() async {
+    final result = await _invoke('windowToggleMaximize');
+    return result == true;
+  }
+
+  static Future<bool> isWindowMaximized() async {
+    final result = await _invoke('windowIsMaximized');
+    return result == true;
+  }
+
+  static Future<void> closeWindow() async {
+    await _invoke('windowClose');
+  }
+
+  static Future<String?> pickAudioFile() async {
+    final result = await _invoke('pickAudioFile');
+    return result is String && result.isNotEmpty ? result : null;
+  }
+
+  static Future<String?> pickFolder() async {
+    final result = await _invoke('pickFolder');
+    return result is String && result.isNotEmpty ? result : null;
+  }
+
+  static Future<String?> pickImageFile() async {
+    final result = await _invoke('pickImageFile');
+    return result is String && result.isNotEmpty ? result : null;
+  }
+
+  static Future<void> setFloatingMiniPlayer(bool enabled) async {
+    await _invoke(
+      enabled ? 'windowEnterFloatingMini' : 'windowExitFloatingMini',
+    );
+  }
+
+  static Future<void> playWavFile(String path) async {
+    if (path.trim().isEmpty) return;
+    await _invoke('playWavFile', path);
+  }
+
+  static Future<void> playRingtoneMp3(
+    String path, {
+    bool loop = true,
+    int volume = 950,
+  }) async {
+    if (path.trim().isEmpty) return;
+    await _invoke('playRingtoneMp3', {
+      'path': path,
+      'loop': loop,
+      'volume': volume.clamp(0, 1000),
+    });
+  }
+
+  static Future<void> stopRingtoneMp3() async {
+    await _invoke('stopRingtoneMp3');
+  }
+
+  static Future<void> openExternalUrl(String url) async {
+    final trimmed = url.trim();
+    if (!trimmed.startsWith('https://') && !trimmed.startsWith('http://')) {
+      return;
+    }
+    try {
+      if (Platform.isWindows) {
+        await Process.start('rundll32', [
+          'url.dll,FileProtocolHandler',
+          trimmed,
+        ], mode: ProcessStartMode.detached);
+      } else if (Platform.isMacOS) {
+        await Process.start('open', [trimmed], mode: ProcessStartMode.detached);
+      } else if (Platform.isLinux) {
+        await Process.start('xdg-open', [
+          trimmed,
+        ], mode: ProcessStartMode.detached);
+      }
+    } catch (_) {}
+  }
+
+  /// Registers the `spytify://` URI scheme for the current Windows user
+  /// (`HKCU\Software\Classes\spytify`) without requiring admin privileges.
+  static Future<void> registerSpytifyUriProtocol() async {
+    if (!Platform.isWindows) return;
+    try {
+      final exe = Platform.resolvedExecutable;
+      if (exe.isEmpty) return;
+      final cmd = '"$exe" "%1"';
+      await Process.run('reg.exe', [
+        'add',
+        r'HKCU\Software\Classes\spytify',
+        '/ve',
+        '/d',
+        'URL:Spytify Protocol',
+        '/f',
+      ]);
+      await Process.run('reg.exe', [
+        'add',
+        r'HKCU\Software\Classes\spytify',
+        '/v',
+        'URL Protocol',
+        '/d',
+        '',
+        '/f',
+      ]);
+      await Process.run('reg.exe', [
+        'add',
+        r'HKCU\Software\Classes\spytify\shell\open\command',
+        '/ve',
+        '/d',
+        cmd,
+        '/f',
+      ]);
+    } catch (_) {}
+  }
+
+  static Future<String?> saveClipboardImageToTempFile() async {
+    if (!Platform.isWindows) return null;
+    try {
+      final outPath =
+          '${Directory.systemTemp.path}${Platform.pathSeparator}spytify_clip_${DateTime.now().millisecondsSinceEpoch}.png';
+      final escaped = outPath.replaceAll("'", "''");
+      final script =
+          "Add-Type -AssemblyName System.Windows.Forms; "
+          "Add-Type -AssemblyName System.Drawing; "
+          "if ([System.Windows.Forms.Clipboard]::ContainsImage()) { "
+          "\$img = [System.Windows.Forms.Clipboard]::GetImage(); "
+          "\$img.Save('$escaped', [System.Drawing.Imaging.ImageFormat]::Png); "
+          "\$img.Dispose(); Write-Output 'OK' }";
+      final res = await Process.run('powershell', [
+        '-NoProfile',
+        '-Sta',
+        '-Command',
+        script,
+      ]);
+      if (res.exitCode == 0 &&
+          res.stdout.toString().contains('OK') &&
+          File(outPath).existsSync()) {
+        return outPath;
+      }
+    } catch (_) {}
+    return null;
+  }
+}
