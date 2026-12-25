@@ -36,6 +36,11 @@ pub fn take_audio_signal() -> Option<AudioSignal> {
     }
 }
 
+/// True when iOS reported an event the audio thread has not handled yet.
+pub fn audio_signal_pending() -> bool {
+    AUDIO_SIGNAL.load(Ordering::Acquire) != SIGNAL_NONE
+}
+
 /// Called from Swift when `AVAudioSession` reports an interruption.
 #[no_mangle]
 pub extern "C" fn ferrum_ios_audio_interrupted() {

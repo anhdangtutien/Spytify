@@ -1252,7 +1252,20 @@ impl AudioEngine {
                                 if let Ok(mut guard) = thread_status.lock() {
                                     guard.is_loading = false;
                                 }
+                                let output_lost =
+                                    output_stale || crate::ios_support::audio_signal_pending();
                                 let outcome = match (result, sink.as_ref()) {
+                                    (Ok(prepared), Some(s)) if output_lost => {
+                                        // Seeking a stopped audio unit blocks forever. Stay paused;
+                                        // the track is reopened when the output comes back.
+                                        duration_sec = prepared.duration_secs;
+                                        s.pause();
+                                        s.append(prepared.source);
+                                        is_paused = true;
+                                        resume_after_interruption |= play_when_ready;
+                                        last_error = None;
+                                        Ok(())
+                                    }
                                     (Ok(prepared), Some(s)) => {
                                         duration_sec = prepared.duration_secs;
                                         s.set_volume(volume);
@@ -1411,11 +1424,15 @@ impl AudioEngine {
                                     secs
                                 };
                                 let dur = Duration::from_secs(target);
-                                let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(
-                                    || {
-                                        let _ = s.try_seek(dur);
-                                    },
-                                ));
+                                // Seeking a stopped audio unit blocks forever. While iOS holds
+                                // the output, only remember the target; restoring seeks to it.
+                                if !output_stale && !crate::ios_support::audio_signal_pending() {
+                                    let _ = std::panic::catch_unwind(
+                                        std::panic::AssertUnwindSafe(|| {
+                                            let _ = s.try_seek(dur);
+                                        }),
+                                    );
+                                }
                                 elapsed_before_pause = target as f64;
                                 if !is_paused {
                                     start_time = Some(Instant::now());
