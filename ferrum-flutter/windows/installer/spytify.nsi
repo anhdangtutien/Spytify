@@ -77,7 +77,7 @@ Section
   !insertmacro WAIT_FOR_EXIT
   RMDir /r "$INSTDIR\data"
   SetOutPath "$INSTDIR"
-  File /r "${SOURCE}/*"
+  File /r "${SOURCE}\*"
   WriteUninstaller "$INSTDIR\uninstall.exe"
 
   CreateShortcut "$SMPROGRAMS\${APP}.lnk" "$INSTDIR\${EXE}"

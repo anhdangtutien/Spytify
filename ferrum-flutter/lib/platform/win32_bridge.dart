@@ -8,11 +8,17 @@ import 'package:flutter/services.dart';
 class Win32Bridge {
   static const MethodChannel _channel = MethodChannel('spytify/platform');
 
-  static void setTrayActionHandler(void Function(String action)? handler) {
+  /// [onOpenLink] nhận link `spytify://` mà Windows mở khi app đang chạy.
+  static void setTrayActionHandler(
+    void Function(String action)? handler, {
+    void Function(String link)? onOpenLink,
+  }) {
     if (!Platform.isWindows) return;
     _channel.setMethodCallHandler((call) async {
       if (call.method == 'trayAction' && call.arguments is String) {
         handler?.call(call.arguments as String);
+      } else if (call.method == 'openLink' && call.arguments is String) {
+        onOpenLink?.call(call.arguments as String);
       }
       return null;
     });

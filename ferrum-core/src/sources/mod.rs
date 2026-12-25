@@ -28,6 +28,7 @@ pub async fn search_all_sources(
     let filter = source_filter.trim().to_ascii_lowercase();
     match filter.as_str() {
         "youtube" => youtube::search_youtube(trimmed).await,
+        "instrumental" => youtube::search_instrumentals(trimmed).await,
         "audius" => audius::search_audius(trimmed).await,
         "soundcloud" => soundcloud::search_soundcloud(trimmed).await,
         _ => {

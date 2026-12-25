@@ -369,13 +369,14 @@ void main() {
       expect(find.text('Lưu thay đổi'), findsOneWidget);
       await tester.tap(find.text('Thành viên & Bot').first);
       await tester.pumpAndSettle();
-      expect(find.text('ON-DEMAND DJ'), findsWidgets);
+      expect(find.text('Tạo / Tùy biến Bot'), findsWidgets);
       await tester.tap(find.text('Tag & Sở thích').first);
       await tester.pumpAndSettle();
       expect(find.text('🎵 Yêu Âm Nhạc'), findsOneWidget);
       await tester.tap(find.text('Mời bạn bè').first);
       await tester.pumpAndSettle();
-      expect(find.text('Sao chép link'), findsOneWidget);
+      expect(find.text('Sao chép'), findsOneWidget);
+      expect(find.text('DJ CyberHawk'), findsNothing);
       await tester.tap(find.text('Vùng nguy hiểm').first);
       await tester.pumpAndSettle();
       expect(find.text('Xóa máy chủ vĩnh viễn'), findsOneWidget);
@@ -630,7 +631,7 @@ void main() {
         channelName: 'chung',
       );
       await tester.pumpAndSettle();
-      expect(find.text('Mời vào phòng chat'), findsOneWidget);
+      expect(find.text('Mời vào kênh'), findsOneWidget);
       await tester.tap(find.byIcon(Icons.close_rounded));
       await tester.pumpAndSettle();
 
@@ -642,7 +643,7 @@ void main() {
         channelName: 'Phòng Chill',
       );
       await tester.pumpAndSettle();
-      expect(find.text('Mời vào phòng thoại'), findsOneWidget);
+      expect(find.text('Mời vào phòng nghe'), findsOneWidget);
       await tester.tap(find.byIcon(Icons.close_rounded));
       await tester.pumpAndSettle();
 

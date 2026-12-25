@@ -295,21 +295,19 @@ class KaraokeVocalToggle extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final s = controller.snapshot;
+    final c = controller;
     return KaraokeToggle(
-      palette: controller.palette,
-      label: label,
+      palette: c.palette,
+      label: c.playingInstrumental
+          ? tr('Bản không lời', 'Instrumental')
+          : label,
+      tooltip: c.findingInstrumental
+          ? tr('Đang tìm bản không lời', 'Looking for an instrumental')
+          : null,
       icon: Icons.mic_none_rounded,
-      selected: s.vocalCut,
+      selected: c.vocalsRemoved,
       showLabel: showLabel,
-      onTap: () => controller.setEq10Bands(
-        enabled: s.eqEnabled,
-        gains: List<double>.generate(
-          10,
-          (i) => i < s.eqBands.length ? s.eqBands[i].toDouble() : 0.0,
-        ),
-        vocalCut: !s.vocalCut,
-      ),
+      onTap: () => c.setVocalsRemoved(!c.vocalsRemoved),
     );
   }
 }

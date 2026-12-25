@@ -832,6 +832,30 @@ fn extract_clean_video_id(raw: &str) -> String {
     }
 }
 
+/// Tìm bản karaoke và bản không lời. Tìm nhạc thường lọc bỏ các bản này.
+pub async fn search_instrumentals(query: &str) -> Result<Vec<SearchResultItem>, String> {
+    let client = reqwest::Client::builder()
+        .user_agent("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36")
+        .timeout(std::time::Duration::from_secs(8))
+        .build()
+        .map_err(|e| e.to_string())?;
+    let (instrumental, karaoke) = (format!("{query} instrumental"), format!("{query} karaoke"));
+    let (first, second) = tokio::join!(
+        search_innertube(&client, &instrumental),
+        search_innertube(&client, &karaoke),
+    );
+    if let (Err(err), Err(_)) = (&first, &second) {
+        return Err(err.clone());
+    }
+    let mut seen = HashSet::new();
+    Ok(first
+        .unwrap_or_default()
+        .into_iter()
+        .chain(second.unwrap_or_default())
+        .filter(|item| seen.insert(item.url_or_id.clone()))
+        .collect())
+}
+
 async fn search_innertube(
     client: &reqwest::Client,
     query: &str,

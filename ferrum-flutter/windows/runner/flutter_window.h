@@ -18,6 +18,11 @@ class FlutterWindow : public Win32Window {
   explicit FlutterWindow(const flutter::DartProject& project);
   virtual ~FlutterWindow();
 
+  // Shows the window of the copy that is already running and passes it the
+  // spytify:// link from this process's command line, if there is one. Returns
+  // false when no such window is found.
+  static bool ForwardToRunningInstance();
+
  protected:
   // Win32Window:
   bool OnCreate() override;

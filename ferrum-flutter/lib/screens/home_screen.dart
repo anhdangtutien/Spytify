@@ -82,7 +82,7 @@ List<String> get _dailyMixTitles => [
 
 String _moodLabel(String mood) {
   return switch (mood) {
-    'US-UK' => 'Billboard US/UK Hot 100',
+    'US-UK' => tr('Đang hot ở Mỹ', 'Hot in the US'),
     'UK Top 40' => 'UK Top 40',
     'V-Pop' => tr('V-Pop Thịnh Hành', 'V-Pop Trending'),
     'K-Pop' => 'K-Pop Viral & Hits',

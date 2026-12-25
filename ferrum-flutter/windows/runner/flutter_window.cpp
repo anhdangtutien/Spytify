@@ -11,6 +11,7 @@
 
 #include "flutter/generated_plugin_registrant.h"
 #include "resource.h"
+#include "utils.h"
 #include <flutter/standard_method_codec.h>
 
 namespace {
@@ -22,6 +23,10 @@ constexpr UINT kTrayMenuExit = 1002;
 constexpr UINT kTrayMenuTogglePause = 1003;
 constexpr UINT kTrayMenuPrev = 1004;
 constexpr UINT kTrayMenuNext = 1005;
+
+// Marks a WM_COPYDATA message as a link from a second launch of this app.
+constexpr ULONG_PTR kOpenLinkMagic = 0x53505931;
+constexpr DWORD kMaxLinkBytes = 4096;
 
 RECT g_saved_window_rect{};
 bool g_saved_window_rect_valid = false;
@@ -119,6 +124,39 @@ FlutterWindow::FlutterWindow(const flutter::DartProject& project)
     : project_(project) {}
 
 FlutterWindow::~FlutterWindow() {}
+
+bool FlutterWindow::ForwardToRunningInstance() {
+  // The first copy may still be creating its window.
+  HWND target = nullptr;
+  for (int attempt = 0; attempt < 20 && !target; ++attempt) {
+    if (attempt > 0) Sleep(100);
+    target = FindWindowW(L"FLUTTER_RUNNER_WIN32_WINDOW", L"Spytify");
+  }
+  if (!target) {
+    return false;
+  }
+
+  std::string link;
+  for (const std::string& argument : GetCommandLineArguments()) {
+    if (argument.rfind("spytify://", 0) == 0 &&
+        argument.size() <= kMaxLinkBytes) {
+      link = argument;
+      break;
+    }
+  }
+
+  DWORD process_id = 0;
+  GetWindowThreadProcessId(target, &process_id);
+  AllowSetForegroundWindow(process_id);
+
+  COPYDATASTRUCT data{};
+  data.dwData = kOpenLinkMagic;
+  data.cbData = static_cast<DWORD>(link.size());
+  data.lpData = link.empty() ? nullptr : link.data();
+  SendMessageTimeoutW(target, WM_COPYDATA, 0, reinterpret_cast<LPARAM>(&data),
+                      SMTO_ABORTIFHUNG, 5000, nullptr);
+  return true;
+}
 
 bool FlutterWindow::OnCreate() {
   if (!Win32Window::OnCreate()) {
@@ -355,7 +393,9 @@ void FlutterWindow::HideTrayIcon() {
 
 void FlutterWindow::RestoreFromTray(HWND hwnd) {
   ShowWindow(hwnd, SW_SHOW);
-  ShowWindow(hwnd, SW_RESTORE);
+  if (IsIconic(hwnd)) {
+    ShowWindow(hwnd, SW_RESTORE);
+  }
   SetForegroundWindow(hwnd);
 }
 
@@ -467,6 +507,21 @@ FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
   }
 
   switch (message) {
+    case WM_COPYDATA: {
+      const auto* data = reinterpret_cast<const COPYDATASTRUCT*>(lparam);
+      if (!data || data->dwData != kOpenLinkMagic) {
+        break;
+      }
+      RestoreFromTray(hwnd);
+      if (data->lpData && data->cbData > 0 && data->cbData <= kMaxLinkBytes &&
+          platform_channel_) {
+        platform_channel_->InvokeMethod(
+            "openLink",
+            std::make_unique<flutter::EncodableValue>(std::string(
+                static_cast<const char*>(data->lpData), data->cbData)));
+      }
+      return TRUE;
+    }
     case kTrayCallbackMsg: {
       if (lparam == WM_LBUTTONUP || lparam == WM_LBUTTONDBLCLK) {
         RestoreFromTray(hwnd);

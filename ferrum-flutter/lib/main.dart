@@ -71,15 +71,8 @@ Future<void> main(List<String> args) async {
     initError: initError,
   );
   await controller.bootstrap();
-  for (final arg in args) {
-    final trimmed = arg.trim();
-    if (trimmed.startsWith('spytify://') ||
-        trimmed.startsWith('https://www.spytify.stream/join/') ||
-        trimmed.startsWith('https://spytify.stream/join/')) {
-      unawaited(controller.joinByInviteLink(trimmed));
-      break;
-    }
-  }
+  final link = args.map((arg) => arg.trim()).where(isSpytifyLink).firstOrNull;
+  if (link != null) unawaited(controller.openExternalLink(link));
   runApp(SpytifyFerrumApp(controller: controller));
 }
 
@@ -126,7 +119,7 @@ class _SpytifyFerrumAppState extends State<SpytifyFerrumApp> {
         case 'next':
           widget.controller.nextTrack();
       }
-    });
+    }, onOpenLink: widget.controller.openExternalLink);
     _lifecycle = AppLifecycleListener(
       onShow: () => widget.controller.setAppVisible(true),
       onResume: () => widget.controller.setAppVisible(true),

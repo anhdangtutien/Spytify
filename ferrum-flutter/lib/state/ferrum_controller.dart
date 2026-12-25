@@ -8,7 +8,8 @@ import 'package:flutter/painting.dart' show FileImage;
 import 'package:spytify_ferrum/l10n/tr.dart';
 import 'package:spytify_ferrum/app_version.dart';
 import 'package:spytify_ferrum/platform/win32_bridge.dart';
-import 'package:spytify_ferrum/services/apple_music_charts_service.dart';
+import 'package:spytify_ferrum/services/music_charts_service.dart';
+import 'package:spytify_ferrum/services/instrumental_finder.dart';
 import 'package:spytify_ferrum/services/realtime_presence_service.dart';
 import 'package:spytify_ferrum/services/voice_sound_service.dart';
 import 'package:spytify_ferrum/services/youtube_video_resolver.dart';
@@ -161,6 +162,15 @@ const List<SpyJamTag> kRhythmBotTags = [
   SpyJamTag(id: 'bot_tag_ondemand', name: '🎵 On-Demand DJ', color: '#10B981'),
   SpyJamTag(id: 'bot_tag_queue', name: '📑 Music Queue', color: '#00E5FF'),
 ];
+
+/// Link mời mà app nhận: `spytify://` hoặc trang spytify.stream.
+bool isSpytifyLink(String raw) {
+  final uri = Uri.tryParse(raw.trim());
+  if (uri == null) return false;
+  if (uri.scheme == 'spytify') return true;
+  return uri.scheme == 'https' &&
+      (uri.host == 'spytify.stream' || uri.host == 'www.spytify.stream');
+}
 
 class SpyJamMember {
   const SpyJamMember({
@@ -624,6 +634,7 @@ class FerrumController extends ChangeNotifier {
     lyricsLoading = false;
     if (karaokeOpen && snapshot.hasTrack && snapshot.trackId.isNotEmpty) {
       unawaited(loadLyricsForCurrentTrack());
+      if (_vocalsRemoved) unawaited(setVocalsRemoved(true));
     }
   }
 
@@ -2183,6 +2194,117 @@ class FerrumController extends ChangeNotifier {
       );
     }
     notifyListeners();
+  }
+
+  /// Bản gốc của các bài đang được thay bằng bản không lời, theo link bản thay.
+  final Map<String, TrackItem> _instrumentalOriginals = {};
+  bool _vocalsRemoved = false;
+  bool findingInstrumental = false;
+
+  bool get playingInstrumental =>
+      snapshot.hasTrack && _instrumentalOriginals.containsKey(snapshot.path);
+
+  bool get vocalsRemoved => playingInstrumental || snapshot.vocalCut;
+
+  /// Tách giọng ngay trên bài đang phát, đồng thời tìm bản không lời có sẵn để
+  /// thay vào. Không có bản nào khớp thì giữ nguyên cách tách giọng.
+  Future<void> setVocalsRemoved(bool removed) async {
+    _vocalsRemoved = removed;
+    if (removed) {
+      if (!playingInstrumental) await _setVocalCut(true);
+      await _switchToInstrumental();
+      return;
+    }
+    await _setVocalCut(false);
+    final original = _instrumentalOriginals[snapshot.path];
+    if (original != null) await _swapCurrentTrack(original);
+  }
+
+  Future<void> _setVocalCut(bool on) => setEq10Bands(
+    enabled: snapshot.eqEnabled,
+    gains: snapshot.eqBands.map((v) => v.toDouble()).toList(),
+    vocalCut: on,
+  );
+
+  Future<void> _switchToInstrumental() async {
+    final index = snapshot.queueIndex;
+    if (!rustReady || isLiveStream || index < 0 || index >= queue.length) {
+      return;
+    }
+    if (playingInstrumental) return;
+    final original = queue[index];
+    if (original.id != snapshot.trackId) return;
+    final duration = snapshot.durationSec;
+    findingInstrumental = true;
+    notifyListeners();
+    TrackItem? found;
+    try {
+      final candidates = await rust.searchTracks(
+        query: '${original.title} ${original.artist}',
+        sourceFilter: 'instrumental',
+      );
+      final match = findInstrumental(
+        candidates,
+        title: original.title,
+        artist: original.artist,
+        durationSecs: duration.toInt(),
+      );
+      if (match != null) {
+        found = TrackItem(
+          id: original.id,
+          title: original.title,
+          artist: original.artist,
+          album: original.album,
+          durationSecs: match.durationSecs,
+          pathOrUrl: searchResultToTrackItem(match).pathOrUrl,
+          coverArt: original.coverArt,
+          source: TrackSource.youTube,
+        );
+      }
+    } catch (_) {
+      // Không tìm được thì vẫn đang tách giọng trên bản gốc.
+    }
+    findingInstrumental = false;
+    final stillWanted = _vocalsRemoved && snapshot.trackId == original.id;
+    if (found == null || !stillWanted) {
+      notifyListeners();
+      return;
+    }
+    _instrumentalOriginals[found.pathOrUrl] = original;
+    if (await _swapCurrentTrack(found)) {
+      await _setVocalCut(false);
+    } else if (snapshot.trackId == original.id) {
+      await _swapCurrentTrack(original);
+    }
+  }
+
+  /// Đổi nguồn phát của bài hiện tại mà vẫn giữ vị trí đang nghe.
+  Future<bool> _swapCurrentTrack(TrackItem replacement) async {
+    final index = queue.indexWhere((t) => t.id == replacement.id);
+    if (index < 0) return false;
+    final seq = ++_playSeq;
+    final position = snapshot.positionSec;
+    final wasPlaying = snapshot.isPlaying;
+    final tracks = [...queue]..[index] = replacement;
+    try {
+      final next = await rust.audioSetQueueAndPlay(
+        tracks: tracks,
+        startIndex: index,
+      );
+      if (seq != _playSeq) return false;
+      queue = tracks;
+      snapshot = next;
+      if (next.lastError?.trim().isNotEmpty ?? false) return false;
+      snapshot = await rust.audioSeek(positionSecs: BigInt.from(position));
+      if (!wasPlaying) snapshot = await rust.audioTogglePause();
+      return true;
+    } catch (_) {
+      return false;
+    } finally {
+      _extendPollingGrace();
+      _syncPollingTimer();
+      notifyListeners();
+    }
   }
 
   Future<void> applyEqPreset(EqPresetDto preset) async {
@@ -5219,48 +5341,97 @@ class FerrumController extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Bạn bè chưa ở trong máy chủ [serverId], người đang trực tuyến lên trước.
+  List<SpyJamMember> invitableFriends(String serverId) {
+    final joined = _serverRolesById[serverId]?.memberIds ?? const <String>{};
+    final friends = <SpyJamMember>[];
+    for (final raw in _cachedRawProfiles ?? const <Map<String, dynamic>>[]) {
+      final id = (raw['id'] as String?)?.trim() ?? '';
+      final username = (raw['username'] as String?)?.trim() ?? '';
+      if (id.isEmpty || joined.contains(id)) continue;
+      if (!spyFriendUsernames.contains(username.toLowerCase())) continue;
+      final name = (raw['display_name'] as String?)?.trim() ?? '';
+      friends.add(
+        SpyJamMember(
+          id: id,
+          username: username,
+          displayName: name.isEmpty ? username : name,
+          avatarUrl: raw['avatar'] as String?,
+          isOnline: peerPresenceFor(id, username: username) != null,
+        ),
+      );
+    }
+    friends.sort((a, b) {
+      if (a.isOnline != b.isOnline) return a.isOnline ? -1 : 1;
+      return a.displayName.toLowerCase().compareTo(b.displayName.toLowerCase());
+    });
+    return friends;
+  }
+
+  Future<bool> sendServerInviteToFriend(
+    SpyJamMember friend,
+    SpyJamServerDto server,
+  ) => _sendInvite(
+    friend,
+    serverId: server.id,
+    serverName: server.name,
+    channelId: '',
+    channelName: server.name,
+    isVoice: false,
+  );
+
   Future<bool> sendVoiceInviteToMember(
     SpyJamMember member, {
     required bool isVoice,
     required String channelName,
     String? channelId,
-  }) async {
+  }) {
     final serverId = activeServerId ?? 'srv_spytify_official';
-    String serverName = 'Spy Jam';
-    for (final s in spyServers) {
-      if (s.id == serverId) {
-        serverName = s.name;
-        break;
-      }
-    }
-    final resolvedChannelId = channelId ?? activeChannelId ?? channelName;
+    return _sendInvite(
+      member,
+      serverId: serverId,
+      serverName:
+          spyServers.where((s) => s.id == serverId).firstOrNull?.name ??
+          'Spy Jam',
+      channelId: channelId ?? activeChannelId ?? channelName,
+      channelName: channelName,
+      isVoice: isVoice,
+    );
+  }
+
+  /// Báo ngay cho người đang trực tuyến và lưu lên máy chủ cho người vắng mặt.
+  Future<bool> _sendInvite(
+    SpyJamMember member, {
+    required String serverId,
+    required String serverName,
+    required String channelId,
+    required String channelName,
+    required bool isVoice,
+  }) async {
+    if (!rustReady || !authSession.authenticated) return false;
     _presenceService.sendVoiceCallInvite(
       targetUserId: member.id,
       serverId: serverId,
       serverName: serverName,
-      channelId: resolvedChannelId,
+      channelId: channelId,
       channelName: channelName,
       isVoice: isVoice,
       isDmCall: false,
     );
-    if (rustReady && authSession.authenticated) {
-      unawaited(
-        _postSignedApi('/api/community', {
-          'action': 'send_invite',
-          'invite': {
-            'id': 'inv_${DateTime.now().millisecondsSinceEpoch}_${member.id}',
-            'serverId': serverId,
-            'serverName': serverName,
-            'channelId': resolvedChannelId,
-            'channelName': channelName,
-            'isVoice': isVoice,
-            'targetUserId': member.id,
-            'createdAt': DateTime.now().toUtc().toIso8601String(),
-          },
-        }),
-      );
-    }
-    return true;
+    final res = await _postSignedApi('/api/community', {
+      'action': 'send_invite',
+      'invite': {
+        'id': 'inv_${DateTime.now().millisecondsSinceEpoch}_${member.id}',
+        'serverId': serverId,
+        'serverName': serverName,
+        'channelId': channelId,
+        'channelName': channelName,
+        'isVoice': isVoice,
+        'targetUserId': member.id,
+        'createdAt': DateTime.now().toUtc().toIso8601String(),
+      },
+    });
+    return res != null && res['_httpError'] != true;
   }
 
   void startDmPrivateCall({required String friendName, SpyJamMember? member}) {
@@ -5333,9 +5504,7 @@ class FerrumController extends ChangeNotifier {
     bool isVoice = false;
 
     final uri = Uri.tryParse(trimmed);
-    if (uri != null &&
-        (uri.scheme == 'https' || uri.scheme == 'http') &&
-        uri.host.contains('spytify.stream')) {
+    if (uri != null && uri.scheme == 'https' && isSpytifyLink(trimmed)) {
       serverId = (uri.queryParameters['join'] ?? '').trim();
       if (serverId.isEmpty) {
         final segs = uri.pathSegments;
@@ -5450,6 +5619,16 @@ class FerrumController extends ChangeNotifier {
       await selectChannel(channelId);
     }
     return null;
+  }
+
+  /// Mở link mời từ trình duyệt hoặc ứng dụng khác. Lỗi hiện ở thanh thông báo
+  /// vì lúc này không có hộp thoại nào đang mở.
+  Future<void> openExternalLink(String link) async {
+    if (!isSpytifyLink(link)) return;
+    final error = await joinByInviteLink(link);
+    if (error == null) return;
+    statusNotice = error;
+    notifyListeners();
   }
 
   Future<bool> joinSpyJamByInvite(String rawLink) async {
@@ -7072,7 +7251,7 @@ class FerrumController extends ChangeNotifier {
     }
 
     try {
-      final chart = await AppleMusicChartsService.fetchChart(mood);
+      final chart = await MusicChartsService.fetchChart(mood);
       if (chart.isNotEmpty) {
         smartDjTracks = chart.take(15).toList();
       } else {

@@ -9,7 +9,9 @@ import 'package:spytify_ferrum/src/rust/spyjam.dart';
 import 'package:spytify_ferrum/state/ferrum_controller.dart';
 import 'package:spytify_ferrum/theme/spytify_theme.dart';
 import 'package:spytify_ferrum/widgets/avatar_crop_dialog.dart';
+import 'package:spytify_ferrum/widgets/spy_dialog.dart';
 import 'package:spytify_ferrum/widgets/spy_icon.dart';
+import 'package:spytify_ferrum/widgets/spy_invite_panel.dart';
 import 'package:spytify_ferrum/widgets/spy_material.dart';
 
 Future<void> showCreateSpyJamServerDialog(
@@ -982,7 +984,6 @@ class _ServerSettingsDialogState extends State<_ServerSettingsDialog> {
   bool _allowInvites = true;
   String _selectedAccent = '#22C55E';
   final Set<String> _selectedTags = {};
-  final Set<String> _invitedFriends = {};
   final List<(String, Color)> _serverTags = [
     ('🎵 Yêu Âm Nhạc', Color(0xFF06B6D4)),
     ('☕ Chill / Lofi', Color(0xFF10B981)),
@@ -1837,195 +1838,29 @@ class _ServerSettingsDialogState extends State<_ServerSettingsDialog> {
   }
 
   Widget _inviteTab(SpyPalette p) {
-    final inviteLink = widget.controller.buildRealInviteLink(
-      serverId: widget.server.id,
-      isVoice: false,
-    );
-    const friends = [
-      (
-        'DJ CyberHawk',
-        '@cyberhawk',
-        'DJ / HOST · After Dark - Mr.Kitty',
-        false,
-      ),
-      ('NeonSamurai', '@neonsamurai', 'PRODUCER · Phonk Radio 24/7', false),
-      ('Luna Lofi', '@lunalofi', 'CHILL HOST · Lofi Girl Radio 24/7', false),
-      ('Rythm', '@rythm', 'ON-DEMAND DJ', true),
-    ];
-
+    final c = widget.controller;
     return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Text(
           'Mời bạn bè vào máy chủ',
           style: TextStyle(
-            fontSize: 15,
+            fontSize: 16,
             fontWeight: FontWeight.w700,
             color: p.textPrimary,
           ),
         ),
-        const SizedBox(height: 3),
-        Text(
-          'Chia sẻ liên kết bên dưới hoặc mời trực tiếp từ danh sách bạn bè của bạn.',
-          style: TextStyle(fontSize: 13, color: p.textMuted),
-        ),
         const SizedBox(height: 12),
-        Row(
-          children: [
-            Expanded(
-              child: Container(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 12,
-                  vertical: 10,
-                ),
-                decoration: BoxDecoration(
-                  color: p.background,
-                  borderRadius: BorderRadius.circular(14),
-                  border: Border.all(color: p.border),
-                ),
-                child: SelectableText(
-                  inviteLink,
-                  style: TextStyle(fontSize: 14, color: p.textPrimary),
-                ),
-              ),
-            ),
-            const SizedBox(width: 8),
-            FilledButton.icon(
-              onPressed: () {
-                Clipboard.setData(ClipboardData(text: inviteLink));
-                _toast('Đã sao chép link mời: $inviteLink');
-              },
-              style: FilledButton.styleFrom(
-                backgroundColor: p.isLight ? p.textPrimary : Colors.white,
-                foregroundColor: p.canvas,
-                shape: const StadiumBorder(),
-              ),
-              icon: const Icon(Icons.copy_rounded, size: 14),
-              label: const Text(
-                'Sao chép link',
-                style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700),
-              ),
-            ),
-          ],
-        ),
-        const SizedBox(height: 14),
-        Row(
-          children: [
-            Text(
-              'Danh sách bạn bè (29)',
-              style: TextStyle(fontSize: 13, color: p.textMuted),
-            ),
-            const Spacer(),
-            Text(
-              'Trạng thái',
-              style: TextStyle(fontSize: 13, color: p.textMuted),
-            ),
-          ],
-        ),
-        const SizedBox(height: 8),
-        for (final f in friends)
-          Container(
-            margin: const EdgeInsets.only(bottom: 8),
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-            decoration: BoxDecoration(
-              color: p.surfaceElevated.withValues(alpha: 0.35),
-              borderRadius: BorderRadius.circular(18),
-              border: Border.all(color: p.border),
-            ),
-            child: Row(
-              children: [
-                CircleAvatar(
-                  radius: 16,
-                  backgroundColor: p.surfaceElevated,
-                  child: Text(
-                    f.$1[0],
-                    style: TextStyle(
-                      fontSize: 14,
-                      fontWeight: FontWeight.w700,
-                      color: p.textPrimary,
-                    ),
-                  ),
-                ),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text.rich(
-                        TextSpan(
-                          children: [
-                            TextSpan(
-                              text: '${f.$1} ',
-                              style: TextStyle(
-                                fontSize: 14,
-                                fontWeight: FontWeight.w700,
-                                color: p.textPrimary,
-                              ),
-                            ),
-                            TextSpan(
-                              text: f.$2,
-                              style: TextStyle(
-                                fontSize: 13,
-                                color: p.textMuted,
-                              ),
-                            ),
-                          ],
-                        ),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                      Text(
-                        f.$3,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(fontSize: 13, color: p.textMuted),
-                      ),
-                    ],
-                  ),
-                ),
-                const SizedBox(width: 8),
-                if (f.$4 || _invitedFriends.contains(f.$1))
-                  Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 10,
-                      vertical: 5,
-                    ),
-                    decoration: BoxDecoration(
-                      color: p.success.withValues(alpha: 0.16),
-                      borderRadius: BorderRadius.circular(999),
-                      border: Border.all(
-                        color: p.success.withValues(alpha: 0.4),
-                      ),
-                    ),
-                    child: Text(
-                      f.$4 ? '✓ Đã tham gia' : '✓ Đã gửi lời mời',
-                      style: TextStyle(
-                        fontSize: 13,
-                        fontWeight: FontWeight.w700,
-                        color: p.success,
-                      ),
-                    ),
-                  )
-                else
-                  OutlinedButton.icon(
-                    onPressed: () {
-                      setState(() => _invitedFriends.add(f.$1));
-                      _toast('Đã gửi lời mời tới ${f.$1}.');
-                    },
-                    style: OutlinedButton.styleFrom(
-                      foregroundColor: p.textPrimary,
-                      side: BorderSide(color: p.border),
-                      shape: const StadiumBorder(),
-                    ),
-                    icon: const Icon(Icons.person_add_alt_1_rounded, size: 14),
-                    label: const Text(
-                      'Gửi lời mời',
-                      style: TextStyle(fontSize: 13),
-                    ),
-                  ),
-              ],
-            ),
+        SpyInvitePanel(
+          palette: p,
+          link: c.buildRealInviteLink(
+            serverId: widget.server.id,
+            isVoice: false,
           ),
+          people: c.invitableFriends(widget.server.id),
+          emptyText: 'Không còn người bạn nào để mời. Sao chép link ở trên để gửi cho người khác.',
+          onInvite: (m) => c.sendServerInviteToFriend(m, widget.server),
+        ),
       ],
     );
   }
@@ -2861,7 +2696,7 @@ Future<void> showSpyJamInviteDialog(
   );
 }
 
-class _SpyJamInviteDialog extends StatefulWidget {
+class _SpyJamInviteDialog extends StatelessWidget {
   const _SpyJamInviteDialog({
     required this.controller,
     required this.palette,
@@ -2875,22 +2710,8 @@ class _SpyJamInviteDialog extends StatefulWidget {
   final String channelName;
 
   @override
-  State<_SpyJamInviteDialog> createState() => _SpyJamInviteDialogState();
-}
-
-class _SpyJamInviteDialogState extends State<_SpyJamInviteDialog> {
-  final Set<String> _invited = <String>{};
-
-  @override
   Widget build(BuildContext context) {
-    final c = widget.controller;
-    final p = widget.palette;
-    final serverId = c.activeServerId ?? 'srv_spytify_official';
-    final link = c.buildRealInviteLink(
-      serverId: serverId,
-      channelId: c.activeChannelId ?? widget.channelName,
-      isVoice: widget.isVoice,
-    );
+    final c = controller;
     final selfId = c.authSession.userId.trim();
     final members =
         c.spyMembers.where((m) => selfId.isEmpty || m.id != selfId).toList()
@@ -2900,346 +2721,24 @@ class _SpyJamInviteDialogState extends State<_SpyJamInviteDialog> {
               b.displayName.toLowerCase(),
             );
           });
-
-    return Dialog(
-      backgroundColor: p.dialogSurface,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(28),
-        side: BorderSide(color: p.border),
-      ),
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 440),
-        child: SingleChildScrollView(
-          padding: const EdgeInsets.all(20),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Row(
-                children: [
-                  Container(
-                    width: 32,
-                    height: 32,
-                    decoration: BoxDecoration(
-                      color: p.accent.withValues(alpha: 0.14),
-                      borderRadius: BorderRadius.circular(14),
-                      border: Border.all(
-                        color: p.accent.withValues(alpha: 0.35),
-                      ),
-                    ),
-                    alignment: Alignment.center,
-                    child: Icon(
-                      widget.isVoice
-                          ? Icons.record_voice_over_rounded
-                          : Icons.person_add_alt_1_rounded,
-                      size: 16,
-                      color: p.accent,
-                    ),
-                  ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: Text(
-                      widget.isVoice
-                          ? 'Mời vào phòng thoại'
-                          : 'Mời vào phòng chat',
-                      style: TextStyle(
-                        fontSize: 15,
-                        fontWeight: FontWeight.w800,
-                        color: p.textPrimary,
-                      ),
-                    ),
-                  ),
-                  IconButton(
-                    onPressed: () => Navigator.of(context).pop(),
-                    style: IconButton.styleFrom(
-                      minimumSize: const Size(28, 28),
-                      padding: EdgeInsets.zero,
-                    ),
-                    icon: Icon(
-                      Icons.close_rounded,
-                      size: 18,
-                      color: p.textMuted,
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 10),
-              Align(
-                alignment: Alignment.centerLeft,
-                child: Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 9,
-                    vertical: 4,
-                  ),
-                  decoration: BoxDecoration(
-                    color: p.surfaceElevated,
-                    borderRadius: BorderRadius.circular(999),
-                    border: Border.all(color: p.border),
-                  ),
-                  child: Text(
-                    '${widget.isVoice ? '🔊' : '#'} ${widget.channelName}',
-                    style: TextStyle(
-                      fontSize: 13,
-                      fontWeight: FontWeight.w700,
-                      color: p.textPrimary,
-                    ),
-                  ),
-                ),
-              ),
-              const SizedBox(height: 12),
-              Container(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 10,
-                  vertical: 8,
-                ),
-                decoration: BoxDecoration(
-                  color: p.surfaceElevated.withValues(alpha: 0.6),
-                  borderRadius: BorderRadius.circular(14),
-                  border: Border.all(color: p.border),
-                ),
-                child: Row(
-                  children: [
-                    Expanded(
-                      child: Text(
-                        link,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          fontSize: 13,
-                          fontFamily: 'monospace',
-                          color: p.textSecondary,
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    FilledButton.tonal(
-                      onPressed: () {
-                        Clipboard.setData(ClipboardData(text: link));
-                        ScaffoldMessenger.maybeOf(context)?.showSnackBar(
-                          const SnackBar(
-                            content: Text(
-                              'Đã sao chép liên kết mời.',
-                              style: TextStyle(fontSize: 14),
-                            ),
-                            duration: Duration(seconds: 2),
-                          ),
-                        );
-                      },
-                      style: FilledButton.styleFrom(
-                        backgroundColor: p.accent,
-                        foregroundColor: p.onAccent,
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 10,
-                          vertical: 6,
-                        ),
-                        minimumSize: Size.zero,
-                      ),
-                      child: const Text(
-                        'Sao chép',
-                        style: TextStyle(fontSize: 13),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(height: 14),
-              if (members.isEmpty)
-                Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 12,
-                    vertical: 18,
-                  ),
-                  decoration: BoxDecoration(
-                    color: p.surfaceElevated.withValues(alpha: 0.4),
-                    borderRadius: BorderRadius.circular(18),
-                    border: Border.all(color: p.border),
-                  ),
-                  alignment: Alignment.center,
-                  child: Text(
-                    'Chưa có thành viên nào khác. Hãy sao chép link mời ở trên để gửi cho bạn bè!',
-                    textAlign: TextAlign.center,
-                    style: TextStyle(fontSize: 13, color: p.textMuted),
-                  ),
-                )
-              else
-                ConstrainedBox(
-                  constraints: const BoxConstraints(maxHeight: 260),
-                  child: ListView.builder(
-                    shrinkWrap: true,
-                    itemCount: members.length,
-                    itemBuilder: (_, idx) {
-                      final m = members[idx];
-                      final done = _invited.contains(m.id);
-                      final hasUrl =
-                          m.avatarUrl != null &&
-                          (m.avatarUrl!.startsWith('http://') ||
-                              m.avatarUrl!.startsWith('https://'));
-                      return Container(
-                        margin: const EdgeInsets.only(bottom: 8),
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 10,
-                          vertical: 8,
-                        ),
-                        decoration: BoxDecoration(
-                          color: p.surfaceElevated.withValues(alpha: 0.4),
-                          borderRadius: BorderRadius.circular(18),
-                          border: Border.all(color: p.border),
-                        ),
-                        child: Row(
-                          children: [
-                            Stack(
-                              clipBehavior: Clip.none,
-                              children: [
-                                SizedBox(
-                                  width: 32,
-                                  height: 32,
-                                  child: ClipOval(
-                                    child: hasUrl
-                                        ? Image.network(
-                                            m.avatarUrl!,
-                                            width: 32,
-                                            height: 32,
-                                            fit: BoxFit.cover,
-                                            errorBuilder: (_, _, _) =>
-                                                ColoredBox(
-                                                  color: p.accent.withValues(
-                                                    alpha: 0.2,
-                                                  ),
-                                                  child: Center(
-                                                    child: Text(
-                                                      m.displayName.isEmpty
-                                                          ? '?'
-                                                          : m.displayName[0]
-                                                                .toUpperCase(),
-                                                      style: TextStyle(
-                                                        fontSize: 14,
-                                                        fontWeight:
-                                                            FontWeight.w700,
-                                                        color: p.accent,
-                                                      ),
-                                                    ),
-                                                  ),
-                                                ),
-                                            cacheWidth: 128,
-                                          )
-                                        : ColoredBox(
-                                            color: p.accent.withValues(
-                                              alpha: 0.2,
-                                            ),
-                                            child: Center(
-                                              child: Text(
-                                                m.displayName.isEmpty
-                                                    ? '?'
-                                                    : m.displayName[0]
-                                                          .toUpperCase(),
-                                                style: TextStyle(
-                                                  fontSize: 14,
-                                                  fontWeight: FontWeight.w700,
-                                                  color: p.accent,
-                                                ),
-                                              ),
-                                            ),
-                                          ),
-                                  ),
-                                ),
-                                Positioned(
-                                  right: -1,
-                                  bottom: -1,
-                                  child: Container(
-                                    width: 10,
-                                    height: 10,
-                                    decoration: BoxDecoration(
-                                      color: m.isOnline
-                                          ? const Color(0xFF10B981)
-                                          : const Color(0xFF6B7280),
-                                      shape: BoxShape.circle,
-                                      border: Border.all(
-                                        color: p.dialogSurface,
-                                        width: 1.5,
-                                      ),
-                                    ),
-                                  ),
-                                ),
-                              ],
-                            ),
-                            const SizedBox(width: 10),
-                            Expanded(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Text(
-                                    m.displayName,
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: TextStyle(
-                                      fontSize: 14,
-                                      fontWeight: FontWeight.w700,
-                                      color: p.textPrimary,
-                                    ),
-                                  ),
-                                  Text(
-                                    '@${m.username} · ${m.isOnline ? 'Trực tuyến' : 'Ngoại tuyến'}',
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: TextStyle(
-                                      fontSize: 13,
-                                      color: p.textMuted,
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
-                            OutlinedButton(
-                              onPressed: done
-                                  ? null
-                                  : () async {
-                                      setState(() => _invited.add(m.id));
-                                      await c.sendVoiceInviteToMember(
-                                        m,
-                                        isVoice: widget.isVoice,
-                                        channelName: widget.channelName,
-                                      );
-                                      if (!context.mounted) return;
-                                      ScaffoldMessenger.maybeOf(
-                                        context,
-                                      )?.showSnackBar(
-                                        SnackBar(
-                                          content: Text(
-                                            'Đã gửi lời mời tới ${m.displayName}.',
-                                            style: const TextStyle(
-                                              fontSize: 14,
-                                            ),
-                                          ),
-                                          duration: const Duration(seconds: 2),
-                                        ),
-                                      );
-                                    },
-                              style: OutlinedButton.styleFrom(
-                                foregroundColor: done
-                                    ? p.accent
-                                    : p.textPrimary,
-                                side: BorderSide(
-                                  color: done ? p.accent : p.border,
-                                ),
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 12,
-                                  vertical: 6,
-                                ),
-                                minimumSize: Size.zero,
-                              ),
-                              child: Text(
-                                done ? 'Đã mời' : 'Mời',
-                                style: const TextStyle(fontSize: 13),
-                              ),
-                            ),
-                          ],
-                        ),
-                      );
-                    },
-                  ),
-                ),
-            ],
-          ),
+    return SpyDialog(
+      palette: palette,
+      title: isVoice ? 'Mời vào phòng nghe' : 'Mời vào kênh',
+      subtitle: channelName,
+      width: 500,
+      body: SpyInvitePanel(
+        palette: palette,
+        link: c.buildRealInviteLink(
+          serverId: c.activeServerId ?? 'srv_spytify_official',
+          channelId: c.activeChannelId ?? channelName,
+          isVoice: isVoice,
+        ),
+        people: members,
+        emptyText: 'Máy chủ này chưa có thành viên nào khác. Sao chép link ở trên để gửi cho bạn bè.',
+        onInvite: (m) => c.sendVoiceInviteToMember(
+          m,
+          isVoice: isVoice,
+          channelName: channelName,
         ),
       ),
     );
