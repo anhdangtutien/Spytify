@@ -238,7 +238,7 @@ let sq=false;addEventListener('scroll',()=>{if(!motion&&!sq){sq=true;requestAnim
 let last=0;(function loop(now=0){requestAnimationFrame(loop);if(!motion||document.hidden||now-last<48)return;time+=min(.1,(now-last)/1000)*.4;last=now;wave()})();
 
 /* /privacy dùng chung file này (vercel.json), nên nhảy thẳng tới phần riêng tư */
-if(/^\/privacy\/?$/.test(location.pathname)&&!location.hash)$('#privacy').scrollIntoView();
+if(/^\/privacy\/?$/.test(location.pathname)&&!location.hash)$('#privacy').scrollIntoView({behavior:'instant'});
 }
 </script>
 </body>
