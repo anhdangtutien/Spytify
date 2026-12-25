@@ -260,7 +260,7 @@ footer span{margin-right:auto}
     <a class="btn" data-os="linux" href="https://github.com/anhdangtutien/Spytify/releases"><span class="pre" data-en="Download for">Tải cho</span> Linux</a>
     <a class="btn" data-os="phone" href="#cai-dien-thoai"><span class="pre" data-en="Install on">Cài trên</span> iPhone, Android</a>
    </div>
-   <div class="facts"><strong><span data-en="Version">Bản</span> <span id="ver">0.0.1 beta</span></strong>, <span data-en="free, for Windows 10, macOS 10.15">miễn phí, cho Windows 10, macOS 10.15</span><span data-for="linux">, Ubuntu 22.04, Mint 21</span> <span data-en="and later.">trở lên.</span>
+   <div class="facts"><strong id="verb" hidden><span data-en="Version">Bản</span> <span id="ver"></span>.</strong> <span data-en="Free, for Windows 10, macOS 10.15">Miễn phí, cho Windows 10, macOS 10.15</span><span data-for="linux">, Ubuntu 22.04, Mint 21</span> <span data-en="and later.">trở lên.</span> <span id="soon" hidden data-en="Version 0.0.1 beta, with the new look below, is coming soon.">Bản 0.0.1 beta với giao diện mới bên dưới sắp phát hành.</span>
     <details class="lin" data-for="linux"><summary data-en="How to install on Linux">Cách cài trên Linux</summary><span data-en="Portable: extract the .tar.gz and run <code>Spytify.sh</code>, nothing to install. AppImage needs <code>sudo apt install libfuse2</code>, or run it with <code>--appimage-extract-and-run</code>. The .deb needs <code>sudo apt install libwebkit2gtk-4.1-0</code>.">Bản portable: giải nén file .tar.gz rồi chạy <code>Spytify.sh</code>, không cần cài. Bản AppImage cần <code>sudo apt install libfuse2</code>, hoặc chạy kèm <code>--appimage-extract-and-run</code>. Bản .deb cần <code>sudo apt install libwebkit2gtk-4.1-0</code>.</span></details>
    </div>
   </div>
@@ -333,7 +333,7 @@ footer span{margin-right:auto}
   <div data-pane="home"><img class="d" width="1440" height="900" src="assets/landing-home-d.webp" alt="Trang chủ của Spytify, nền đen"><img class="l" width="1440" height="900" src="assets/landing-home-l.webp" alt="Trang chủ của Spytify, nền sáng"></div>
   <div data-pane="jam" hidden><img class="d" width="1440" height="900" src="assets/landing-jam-d.webp" alt="Máy chủ Cộng đồng Spytify trong Spy Jam, nền đen"><img class="l" width="1440" height="900" src="assets/landing-jam-l.webp" alt="Máy chủ Cộng đồng Spytify trong Spy Jam, nền sáng"></div>
   <div data-pane="kar" hidden><img class="d" width="1440" height="900" src="assets/landing-kar-d.webp" alt="Màn hình karaoke của Spytify, nền đen"><img class="l" width="1440" height="900" src="assets/landing-kar-l.webp" alt="Màn hình karaoke của Spytify, nền sáng"></div>
-  <p data-en="Shown with sample data.">Ảnh dùng dữ liệu mẫu.</p>
+  <p data-en="The 0.0.1 beta interface, shown with sample data.">Giao diện bản 0.0.1 beta, ảnh dùng dữ liệu mẫu.</p>
  </div>
 </div></section>
 
@@ -357,7 +357,8 @@ footer span{margin-right:auto}
  <div class="guide">
   <ol class="steps" id="steps"></ol>
   <aside class="note glass"><h3 data-en="Before you start">Cần biết trước</h3><ul id="pnote"></ul>
-   <a class="btn fill" id="file"></a></aside>
+   <a class="btn fill" id="file"></a>
+   <p id="web" data-en="Until the file is ready, use <a href=&quot;app/&quot;>Spy Jam Web</a> in your phone’s browser.">Trong lúc chờ, bạn dùng <a href="app/">Spy Jam Web</a> trên trình duyệt điện thoại.</p></aside>
  </div>
 </div></section>
 
@@ -588,7 +589,7 @@ const FILE=['',''];
 const ua=navigator.userAgent,ipad=/iPad/.test(ua)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1),andr=/Android/.test(ua),ios=/iPhone|iPod/.test(ua)||ipad;let pw=andr?1:0;
 function guide(){const e=+(lang==='en'),P=PH[pw],f=$('#file');$('#steps').innerHTML=P.s.map(s=>`<li><span>${s[e]}</span></li>`).join('');$('#pnote').innerHTML=P.n.map(s=>`<li>${s[e]}</li>`).join('');
  if(FILE[pw]){f.href=FILE[pw];f.textContent=L('Tải file ','Download the ')+P.ext}else{f.removeAttribute('href');f.textContent=L(`File ${P.ext} sắp có`,`${P.ext} file coming soon`)}
- $$('#ph button').forEach((b,i)=>b.setAttribute('aria-pressed',i===pw))}
+ $('#web').hidden=!!FILE[pw];$$('#ph button').forEach((b,i)=>b.setAttribute('aria-pressed',i===pw))}
 $$('#ph button').forEach((b,i)=>b.addEventListener('click',()=>{pw=i;guide()}));
 const os=ios||andr?'phone':/Mac/.test(ua)?'mac':/Linux/.test(ua)?'linux':'win';$(`[data-os=${os}]`).classList.add('fill');
 
@@ -598,16 +599,22 @@ function setLang(l,save){lang=l==='en'?'en':'vi';root.lang=lang;$$('[data-en]').
  $$('[data-lang]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.lang===lang));$$('#party b').forEach((e,i)=>e.textContent=WHO[i][+(lang==='en')]);if(save)store.set('spytify_landing_lang',lang);wpUi();guide();ui()}
 $$('[data-lang]').forEach(b=>b.addEventListener('click',()=>setLang(b.dataset.lang,true)));
 
+/* Gỡ service worker của bản web cũ từng đăng ký ở trang chủ */
+navigator.serviceWorker?.getRegistrations().then(a=>a.forEach(x=>{if(x.scope===location.origin+'/')x.unregister()})).catch(()=>{});
+
 /* Chỉ lấy file từ bản phát hành mới nhất, để không lẫn sang bản cũ. Hệ máy nào bản đó không có file thì ẩn nút.
-   Số phiên bản hiện cho khách ghi sẵn ở #ver, không lấy từ GitHub vì số nội bộ có thể khác. */
-(async()=>{try{const r=await fetch('https://api.github.com/repos/anhdangtutien/Spytify/releases?per_page=10');if(!r.ok)return;const A=(await r.json()).find(x=>!x.draft)?.assets||[];if(!A.length)return;
+   Bản 1.x là app cũ nên ghi đúng số của file tải về. Từ 2.0.0 (số nội bộ) thì khách thấy 0.0.1 beta. */
+(async()=>{try{const r=await fetch('https://api.github.com/repos/anhdangtutien/Spytify/releases?per_page=10');if(!r.ok)return;const R=(await r.json()).find(x=>!x.draft),A=R?.assets||[];if(!A.length)return;
+ const old=/^v?(1\.[\d.]+)/.exec(R.tag_name||'');$('#ver').textContent=old?old[1]:'0.0.1 beta';$('#verb').hidden=false;$('#soon').hidden=!old;
  const find=x=>A.find(a=>x.test(a.name)),put=(k,a)=>{const b=$(`[data-os=${k}]`);if(a&&/^https:\/\/github\.com\//.test(a.browser_download_url)){b.href=a.browser_download_url;return}b.hidden=true;$$(`[data-for=${k}]`).forEach(e=>e.hidden=true);if(b.classList.contains('fill')){b.classList.remove('fill');$('[data-os=phone]').classList.add('fill')}};
  ['ipa','apk'].forEach((x,i)=>{const a=A.find(a=>a.name.endsWith('.'+x));if(a&&/^https:\/\/github\.com\//.test(a.browser_download_url))FILE[i]=a.browser_download_url});guide();
  const w=find(/\.exe$/);put('win',w);if(w)$('#size').textContent=(w.size/1048576).toFixed(1)+' MB';put('mac',find(/\.dmg$/));put('linux',find(/linux-x64-portable\.tar\.gz$/)||find(/\.AppImage$/)||find(/\.deb$/))}catch{}})();
 
 root.dataset.mode=store.get('spytify_mode')||(root.dataset.theme==='light'?'light':'dark');
 const sa=store.get('spytify_accent');if(sa&&/^(ink|#[0-9a-f]{6})$/i.test(sa))accent=sa;
-setLang(store.get('spytify_landing_lang')||'vi');look();size();requestAnimationFrame(loop);
+setLang((/[?&]lang=(vi|en)\b/.exec(location.search)||[])[1]||store.get('spytify_landing_lang')||(/^vi/i.test(navigator.language||'vi')?'vi':'en'));look();size();requestAnimationFrame(loop);
+/* App 1.5.9 gắn link /#download trên Discord */
+if(location.hash==='#download')$('#tai').scrollIntoView();
 }
 </script>
 </body>
