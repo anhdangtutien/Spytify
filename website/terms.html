@@ -1,10 +1,10 @@
 <!DOCTYPE html>
-<html lang="vi" class="scroll-smooth">
+<html lang="en" class="scroll-smooth">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
-  <title>Điều khoản sử dụng &amp; Chính sách tài khoản — Spytify</title>
-  <meta name="description" id="meta-description" content="Điều khoản sử dụng, quy tắc cộng đồng Spy Jam và chính sách quyền riêng tư tài khoản Spytify.">
+  <title>Terms of Use &amp; Account Policy — Spytify</title>
+  <meta name="description" id="meta-description" content="Terms of use, Spy Jam community rules and the Spytify account privacy policy.">
   <link rel="icon" type="image/x-icon" href="assets/favicon.ico">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -46,11 +46,11 @@
 
       <div class="flex items-center gap-2.5">
         <div class="inline-flex items-center p-0.5 rounded-lg bg-[#111114] border border-white/[0.08] text-[11px] font-mono" role="group" aria-label="Language switcher">
-          <button type="button" data-lang-btn="vi" onclick="setTermsLang('vi')" class="lang-btn lang-btn-active px-2 py-1 rounded-md cursor-pointer">VI</button>
-          <button type="button" data-lang-btn="en" onclick="setTermsLang('en')" class="lang-btn px-2 py-1 rounded-md cursor-pointer">EN</button>
+          <button type="button" data-lang-btn="en" onclick="setTermsLang('en', true)" class="lang-btn lang-btn-active px-2 py-1 rounded-md cursor-pointer">EN</button>
+          <button type="button" data-lang-btn="vi" onclick="setTermsLang('vi', true)" class="lang-btn px-2 py-1 rounded-md cursor-pointer">VI</button>
         </div>
         <a href="./" id="back-home" class="px-3 py-1.5 rounded-lg bg-[#111114] hover:bg-[#19191e] border border-white/[0.1] text-white text-xs font-medium transition-colors">
-          Trang chủ
+          Home
         </a>
       </div>
     </div>
@@ -58,13 +58,13 @@
 
   <main class="max-w-3xl mx-auto px-5 py-12 sm:py-16">
     <h1 id="policy-title" class="text-2xl sm:text-4xl font-extrabold text-white tracking-tight">
-      Điều khoản sử dụng &amp; Chính sách tài khoản
+      Terms of Use &amp; Account Policy
     </h1>
     <p id="policy-updated" class="mt-2 text-xs font-mono text-zinc-500">
-      Cập nhật lần cuối: 09/12/2026
+      Last updated: Dec 9, 2026
     </p>
     <p id="policy-intro" class="mt-5 text-sm sm:text-base text-zinc-300 leading-relaxed">
-      Khi tạo và sử dụng tài khoản Spytify (bao gồm ứng dụng Desktop và Spy Jam Web tại spytify.stream), bạn xác nhận đã đọc và đồng ý với các quy định dưới đây.
+      By creating or using a Spytify account (Desktop app and Spy Jam Web at spytify.stream), you confirm that you have read and agree to the following terms.
     </p>
 
     <div id="policy-sections" class="mt-10 space-y-8 border-t border-white/[0.08] pt-8"></div>
@@ -74,7 +74,7 @@
     <div class="max-w-3xl mx-auto px-5 flex flex-col sm:flex-row items-center justify-between gap-4 text-xs text-zinc-500">
       <span>Spytify · by <a href="https://github.com/anhdangtutien" target="_blank" rel="noopener noreferrer" class="text-zinc-300 hover:text-white transition-colors">anhdangtutien</a></span>
       <div class="flex items-center gap-5">
-        <a href="./" id="footer-home" class="hover:text-zinc-200 transition-colors">Trang chủ</a>
+        <a href="./" id="footer-home" class="hover:text-zinc-200 transition-colors">Home</a>
         <a href="app/" class="hover:text-zinc-200 transition-colors">Spy Jam Web</a>
         <a href="https://github.com/anhdangtutien/Spytify" target="_blank" rel="noopener noreferrer" class="hover:text-zinc-200 transition-colors">GitHub</a>
       </div>
@@ -185,8 +185,8 @@
     }
   };
 
-  function setTermsLang(lang) {
-    var normalized = lang === 'en' ? 'en' : 'vi';
+  function setTermsLang(lang, save) {
+    var normalized = lang === 'vi' ? 'vi' : 'en';
     var copy = POLICY_CONTENT[normalized];
     document.documentElement.lang = normalized;
     document.title = copy.metaTitle;
@@ -218,17 +218,16 @@
     document.querySelectorAll('[data-lang-btn]').forEach(function (btn) {
       btn.classList.toggle('lang-btn-active', btn.getAttribute('data-lang-btn') === normalized);
     });
-    try { localStorage.setItem('spytify_landing_lang', normalized); } catch (e) {}
+    if (save) { try { localStorage.setItem('spytify_lang', normalized); } catch (e) {} }
   }
 
   (function () {
-    var initial = 'vi';
+    var initial = 'en';
     try {
       var qp = new URLSearchParams(window.location.search).get('lang');
-      var saved = localStorage.getItem('spytify_landing_lang');
+      var saved = localStorage.getItem('spytify_lang');
       if (qp === 'en' || qp === 'vi') initial = qp;
       else if (saved === 'en' || saved === 'vi') initial = saved;
-      else initial = (navigator.language || '').toLowerCase().startsWith('vi') ? 'vi' : 'en';
     } catch (e) {}
     setTermsLang(initial);
   })();
