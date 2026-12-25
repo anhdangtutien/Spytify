@@ -25,6 +25,9 @@ jobs:
     name: Build unsigned IPA
     runs-on: macos-26
     timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash # enables pipefail for the tee below
 
     steps:
       - name: Checkout repository
@@ -49,18 +52,18 @@ jobs:
 
       - name: Test iOS container migration
         working-directory: ferrum-core
-        run: cargo test --locked --lib ios_support
+        run: cargo test --locked --lib ios_support 2>&1 | tee -a "$RUNNER_TEMP/build.log"
 
       - name: Analyze and test Flutter code
         working-directory: ferrum-flutter
         run: |
           flutter pub get
-          flutter analyze
-          flutter test
+          flutter analyze 2>&1 | tee -a "$RUNNER_TEMP/build.log"
+          flutter test 2>&1 | tee -a "$RUNNER_TEMP/build.log"
 
       - name: Build iOS app (no code signing)
         working-directory: ferrum-flutter
-        run: flutter build ios --release --no-codesign
+        run: flutter build ios --release --no-codesign 2>&1 | tee -a "$RUNNER_TEMP/build.log"
 
       - name: Verify app bundle
         run: |
@@ -89,3 +92,14 @@ jobs:
           name: Spytify-Ferrum-iOS-unsigned
           path: dist-ios/*.ipa
           if-no-files-found: error
+
+      - name: Summarize failure
+        if: failure()
+        run: |
+          log="$RUNNER_TEMP/build.log"
+          [ -f "$log" ] || exit 0
+          annotate() {
+            python3 -c 'import sys; t=sys.stdin.read()[-3500:]; print("::error title="+sys.argv[1]+"::"+t.replace("%","%25").replace("\r","").replace("\n","%0A"))' "$1"
+          }
+          grep -iE -A6 'error(:|\[)|undefined symbol|panicked' "$log" | head -60 | annotate "First errors" || true
+          tail -40 "$log" | annotate "End of log"
