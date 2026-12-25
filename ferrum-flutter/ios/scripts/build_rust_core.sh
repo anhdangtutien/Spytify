@@ -11,11 +11,18 @@ case "$PLATFORM_NAME" in
   *) echo "error: unsupported platform $PLATFORM_NAME" >&2; exit 1 ;;
 esac
 
+# rustup may come from rustup.rs or from Homebrew (keg-only).
+CARGO_PATH="$HOME/.cargo/bin:/opt/homebrew/opt/rustup/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin:$PATH"
+if ! PATH="$CARGO_PATH" command -v cargo >/dev/null; then
+  echo "error: cargo not found; install Rust from https://rustup.rs" >&2
+  exit 1
+fi
+
 # Xcode exports SDKROOT & co. for iOS, which breaks Cargo's host build scripts,
 # so run Cargo with a clean environment.
 env -i \
   HOME="$HOME" \
-  PATH="$HOME/.cargo/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin" \
+  PATH="$CARGO_PATH" \
   DEVELOPER_DIR="${DEVELOPER_DIR:-$(xcode-select -p)}" \
   IPHONEOS_DEPLOYMENT_TARGET="$IPHONEOS_DEPLOYMENT_TARGET" \
   cargo rustc --manifest-path "$CORE_DIR/Cargo.toml" \

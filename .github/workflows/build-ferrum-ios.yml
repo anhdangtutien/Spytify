@@ -50,6 +50,10 @@ jobs:
         with:
           workspaces: './ferrum-core -> target'
 
+      - name: Show Rust location
+        run: |
+          echo "::notice title=Rust::$(command -v cargo) $(rustc --version) / $(xcodebuild -version | tr '\n' ' ')"
+
       - name: Test iOS container migration
         working-directory: ferrum-core
         run: cargo test --locked --lib ios_support 2>&1 | tee -a "$RUNNER_TEMP/build.log"
@@ -102,5 +106,5 @@ jobs:
           annotate() {
             python3 -c 'import sys; t=sys.stdin.read()[-3500:]; print("::error title="+sys.argv[1]+"::"+t.replace("%","%25").replace("\r","").replace("\n","%0A"))' "$1"
           }
-          grep -iE -A6 'error(:|\[)|undefined symbol|panicked' "$log" | grep -v 'IDETestOperations\|warning:' | head -45 | cut -c1-400 | annotate "First errors" || true
+          grep -iE -A6 'error(:|\[)|undefined symbol|panicked|no such file|not found|nonzero|BUILD FAILED|command failed' "$log" | grep -v 'IDETestOperations\|warning:' | head -45 | cut -c1-400 | annotate "First errors" || true
           grep -v "^\[.*\] *$" "$log" | tail -40 | cut -c1-300 | annotate "End of log"
