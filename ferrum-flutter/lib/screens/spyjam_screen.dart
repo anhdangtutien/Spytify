@@ -1,11 +1,13 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:spytify_ferrum/platform/win32_bridge.dart';
+import 'package:spytify_ferrum/services/realtime_presence_service.dart';
 import 'package:spytify_ferrum/services/youtube_embed_server.dart';
 import 'package:spytify_ferrum/services/youtube_video_resolver.dart';
 import 'package:spytify_ferrum/src/rust/api.dart' as rust;
@@ -16,6 +18,9 @@ import 'package:spytify_ferrum/theme/spytify_theme.dart';
 import 'package:spytify_ferrum/widgets/animated_popover.dart';
 import 'package:spytify_ferrum/widgets/auth_modal.dart';
 import 'package:spytify_ferrum/widgets/hover_impact.dart';
+import 'package:spytify_ferrum/widgets/spy_controls.dart';
+import 'package:spytify_ferrum/widgets/spy_glass.dart';
+import 'package:spytify_ferrum/widgets/spy_grain.dart';
 import 'package:spytify_ferrum/widgets/spy_icon.dart';
 import 'package:spytify_ferrum/widgets/spyjam_dialogs.dart';
 import 'package:webview_windows/webview_windows.dart';
@@ -30,9 +35,16 @@ part 'spyjam/spyjam_side_panel.dart';
 part 'spyjam/spyjam_voice.dart';
 
 class SpyJamScreen extends StatefulWidget {
-  const SpyJamScreen({super.key, required this.controller});
+  const SpyJamScreen({
+    super.key,
+    required this.controller,
+    this.compact = false,
+  });
 
   final FerrumController controller;
+
+  /// Bố cục một cột cho điện thoại.
+  final bool compact;
 
   @override
   State<SpyJamScreen> createState() => _SpyJamScreenState();
@@ -126,17 +138,19 @@ class _SpyJamScreenState extends State<SpyJamScreen> {
   final TextEditingController _msgCtrl = TextEditingController();
   SpyJamMessageDto? _replyingTo;
   bool _showFriends = false;
-  bool _showMembers = true;
+  bool? _showMembers;
   bool _viewingVoiceStage = false;
   bool _watchPartyOpen = false;
   bool _screenSharing = false;
   bool _deafened = false;
   bool _cameraOn = false;
+  late final _DirectMessages _directMessages;
 
   @override
   void initState() {
     super.initState();
     final c = widget.controller;
+    _directMessages = _DirectMessages(c);
     if ((!c.rustReady || c.authSession.authenticated) &&
         !c.spyJamLoaded &&
         !c.spyJamLoading) {
@@ -154,6 +168,7 @@ class _SpyJamScreenState extends State<SpyJamScreen> {
   @override
   void dispose() {
     _msgCtrl.dispose();
+    _directMessages.dispose();
     super.dispose();
   }
 
@@ -184,83 +199,53 @@ class _SpyJamScreenState extends State<SpyJamScreen> {
     FerrumController c,
     SpyPalette p,
   ) {
-    return ColoredBox(
-      color: p.background,
-      child: Center(
+    return Center(
+      child: SingleChildScrollView(
+        padding: EdgeInsets.fromLTRB(
+          24,
+          24,
+          24,
+          24 + MediaQuery.paddingOf(context).bottom,
+        ),
         child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 420),
-          child: Padding(
-            padding: const EdgeInsets.all(24),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Container(
-                  width: 68,
-                  height: 68,
-                  decoration: BoxDecoration(
-                    color: p.accent.withValues(alpha: 0.12),
-                    borderRadius: BorderRadius.circular(18),
-                    border: Border.all(
-                      color: p.accent.withValues(alpha: 0.42),
-                    ),
-                    boxShadow: [
-                      BoxShadow(
-                        color: p.accent.withValues(alpha: 0.22),
-                        blurRadius: 28,
-                      ),
-                    ],
-                  ),
-                  alignment: Alignment.center,
-                  child: SpyIcon('spytify_mark', size: 34, color: p.accent),
+          constraints: const BoxConstraints(maxWidth: 460),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              SpyGrainLogo(controller: c, width: 220),
+              const SizedBox(height: 12),
+              Text(
+                'Đăng nhập để sử dụng Spy Jam',
+                textAlign: TextAlign.center,
+                style: spyDisplayStyle(p, size: 32),
+              ),
+              const SizedBox(height: 8),
+              Text(
+                'Nghe nhạc cùng bạn bè, trò chuyện và vào phòng thoại bằng tài khoản Spytify của bạn.',
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  fontSize: 16,
+                  height: 1.5,
+                  color: p.textSecondary,
                 ),
-                const SizedBox(height: 18),
-                Text(
-                  'Đăng nhập để sử dụng Spy Jam',
-                  textAlign: TextAlign.center,
-                  style: TextStyle(
-                    fontSize: 18,
-                    fontWeight: FontWeight.w800,
-                    color: p.textPrimary,
-                  ),
-                ),
-                const SizedBox(height: 8),
-                Text(
-                  'Kết nối cộng đồng nghe nhạc, trò chuyện, kết bạn và tham gia phòng thoại thời gian thực bằng tài khoản Spytify của bạn.',
-                  textAlign: TextAlign.center,
-                  style: TextStyle(
-                    fontSize: 12.5,
-                    height: 1.55,
-                    color: p.textSecondary,
-                  ),
-                ),
-                const SizedBox(height: 20),
-                FilledButton.icon(
-                  onPressed: () async {
-                    await showAuthModal(context, c);
-                    if (mounted &&
-                        c.authSession.authenticated &&
-                        !c.spyJamLoaded &&
-                        !c.spyJamLoading) {
-                      unawaited(c.loadSpyJam());
-                    }
-                  },
-                  style: FilledButton.styleFrom(
-                    backgroundColor: p.accent,
-                    foregroundColor: p.onAccent,
-                    shape: const StadiumBorder(),
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 22,
-                      vertical: 12,
-                    ),
-                  ),
-                  icon: const Icon(Icons.login_rounded, size: 17),
-                  label: const Text(
-                    'Đăng nhập / Đăng ký',
-                    style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700),
-                  ),
-                ),
-              ],
-            ),
+              ),
+              const SizedBox(height: 20),
+              SpyPillButton(
+                palette: p,
+                label: 'Đăng nhập / Đăng ký',
+                icon: Icons.login_rounded,
+                primary: true,
+                onTap: () async {
+                  await showAuthModal(context, c);
+                  if (mounted &&
+                      c.authSession.authenticated &&
+                      !c.spyJamLoaded &&
+                      !c.spyJamLoading) {
+                    unawaited(c.loadSpyJam());
+                  }
+                },
+              ),
+            ],
           ),
         ),
       ),
@@ -290,220 +275,258 @@ class _SpyJamScreenState extends State<SpyJamScreen> {
             orElse: () => c.spyChannels.first,
           );
 
-    final effectiveShowFriends = _showFriends || server == null;
+    final showFriends = _showFriends || server == null;
+    final serverRow = _ServerRow(
+      controller: c,
+      palette: p,
+      showFriends: showFriends,
+      onShowFriends: () => setState(() => _showFriends = true),
+      onSelectServer: (id) {
+        setState(() {
+          _showFriends = false;
+          _viewingVoiceStage = false;
+        });
+        c.selectServer(id);
+      },
+    );
 
-    return Stack(
-      children: [
-        Column(
+    return ListenableBuilder(
+      listenable: _directMessages,
+      builder: (context, _) => widget.compact
+          ? _buildCompact(
+              context,
+              c,
+              p,
+              serverRow,
+              server,
+              channel,
+              showFriends,
+            )
+          : _buildWide(context, c, p, serverRow, server, channel, showFriends),
+    );
+  }
+
+  Widget _buildWide(
+    BuildContext context,
+    FerrumController c,
+    SpyPalette p,
+    Widget serverRow,
+    SpyJamServerDto? server,
+    SpyJamChannelDto? channel,
+    bool showFriends,
+  ) {
+    return LayoutBuilder(
+      builder: (context, box) {
+        // Cửa sổ hẹp thì nhường chỗ cho đoạn chat, bấm nút mới hiện thành viên.
+        final showMembers = _showMembers ?? box.maxWidth >= 1040;
+        return Row(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Container(
-              height: 28,
-              alignment: Alignment.center,
-              child: effectiveShowFriends
-                  ? Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        SpyIcon(
-                          'spytify_mark',
-                          size: 14,
-                          color: p.textSecondary,
-                        ),
-                        const SizedBox(width: 6),
-                        Text(
-                          'Bạn bè',
-                          style: TextStyle(
-                            fontSize: 11,
-                            fontWeight: FontWeight.w600,
-                            color: p.textSecondary,
-                          ),
-                        ),
-                      ],
+            _SidePanel(
+              controller: c,
+              palette: p,
+              serverRow: serverRow,
+              onOpenVoiceRoom: _openVoiceRoom,
+              body: showFriends || server == null
+                  ? _DmList(
+                      controller: c,
+                      palette: p,
+                      messages: _directMessages,
                     )
-                  : Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        if (server.iconUrl != null &&
-                            (server.iconUrl!.trim().startsWith('http://') ||
-                                server.iconUrl!.trim().startsWith('https://') ||
-                                server.iconUrl!
-                                    .trim()
-                                    .startsWith('data:image/')))
-                          ClipRRect(
-                            borderRadius: BorderRadius.circular(4),
-                            child: _buildSpyJamAvatarImage(
-                              server.iconUrl,
-                              size: 16,
-                              fallback: Text(
-                                server.iconText,
-                                style: const TextStyle(fontSize: 11),
-                              ),
-                            ),
-                          )
-                        else if (server.iconText.trim().toLowerCase() ==
-                                'spy_logo' ||
-                            server.iconText.trim().toLowerCase() ==
-                                'spytify_mark')
-                          SpyIcon(
-                            'spytify_mark',
-                            size: 15,
-                            color: p.textPrimary,
-                          )
-                        else
-                          Text(
-                            server.iconText,
-                            style: const TextStyle(fontSize: 11),
-                          ),
-                        const SizedBox(width: 6),
-                        Flexible(
-                          child: Text(
-                            server.name,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              fontSize: 11,
-                              fontWeight: FontWeight.w600,
-                              color: p.textSecondary,
-                            ),
-                          ),
-                        ),
-                        const SizedBox(width: 6),
-                        Text(
-                          '·',
-                          style: TextStyle(fontSize: 11, color: p.textMuted),
-                        ),
-                        const SizedBox(width: 6),
-                        Flexible(
-                          child: Text(
-                            '#${(c.inVoiceCall && _viewingVoiceStage) ? c.voiceRoomName : (channel?.name ?? 'general')}',
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              fontSize: 11,
-                              fontWeight: FontWeight.w500,
-                              color: p.textMuted,
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-            ),
-            Expanded(
-              child: Row(
-                children: [
-                  _ServerRail(
-                    controller: c,
-                    palette: p,
-                    showFriends: effectiveShowFriends,
-                    onToggleFriends: () => setState(() {
-                      _showFriends = c.spyServers.isEmpty
-                          ? true
-                          : !_showFriends;
-                    }),
-                    onSelectServer: (id) {
-                      setState(() {
-                        _showFriends = false;
-                        _viewingVoiceStage = false;
-                      });
-                      c.selectServer(id);
-                    },
-                  ),
-                  if (effectiveShowFriends)
-                    Expanded(
-                      child: _FriendsView(controller: c, palette: p),
-                    )
-                  else ...[
-                    _ChannelSidebar(
+                  : _ChannelList(
                       controller: c,
                       palette: p,
                       server: server,
                       screenSharing: _screenSharing,
-                      onSelectTextChannel: (id) {
-                        setState(() => _viewingVoiceStage = false);
-                        c.selectChannel(id);
-                      },
-                      onSelectVoiceChannel: (name) {
-                        c.joinVoiceRoom(name);
-                        setState(() => _viewingVoiceStage = true);
-                      },
-                      onUnavailable: (msg) => _notAvailable(context, msg),
-                      onOpenSettings: () {
-                        showSpyJamServerSettingsDialog(
-                          context,
-                          c,
-                          p,
-                          serverId: server.id,
-                        );
-                      },
-                    ),
-                    Expanded(
-                      child: _ChatPane(
-                        controller: c,
-                        palette: p,
-                        serverName: server.name,
-                        channel: channel,
-                        msgCtrl: _msgCtrl,
-                        replyingTo: _replyingTo,
-                        showMembers: _showMembers,
-                        viewingVoiceStage: c.inVoiceCall && _viewingVoiceStage,
-                        watchPartyOpen: _watchPartyOpen,
-                        screenSharing: _screenSharing,
-                        deafened: _deafened,
-                        cameraOn: _cameraOn,
-                        onReply: (m) => setState(() => _replyingTo = m),
-                        onCancelReply: () => setState(() => _replyingTo = null),
-                        onSend: _send,
-                        onToggleMembers: () =>
-                            setState(() => _showMembers = !_showMembers),
-                        onToggleWatchParty: () =>
-                            setState(() => _watchPartyOpen = !_watchPartyOpen),
-                        onToggleScreenShare: () async {
-                          if (_screenSharing) {
-                            setState(() => _screenSharing = false);
-                            return;
-                          }
-                          final started = await showScreenSharePickerDialog(
-                            context,
-                            c,
-                            p,
-                          );
-                          if (started && mounted) {
-                            setState(() => _screenSharing = true);
-                          }
-                        },
-                        onToggleDeafen: () {
-                          final next = !_deafened;
-                          setState(() => _deafened = next);
-                          c.setRadioBotMuted(next);
-                        },
-                        onToggleCamera: () =>
-                            setState(() => _cameraOn = !_cameraOn),
-                        onOpenVoiceStage: () =>
-                            setState(() => _viewingVoiceStage = true),
-                        onMinimizeVoiceStage: () =>
-                            setState(() => _viewingVoiceStage = false),
-                        onUnavailable: (msg) => _notAvailable(context, msg),
+                      onSelectTextChannel: _openTextChannel,
+                      onSelectVoiceChannel: _openVoiceRoom,
+                      onOpenSettings: () => showSpyJamServerSettingsDialog(
+                        context,
+                        c,
+                        p,
+                        serverId: server.id,
                       ),
                     ),
-                    if (_showMembers)
-                      _MemberSidebar(
-                        controller: c,
-                        palette: p,
-                        serverName: server.name,
-                        onClose: () => setState(() => _showMembers = false),
-                        onMessageMember: (name) =>
-                            setState(() => _showFriends = true),
-                      ),
-                  ],
-                ],
+            ),
+            if (showFriends || server == null)
+              Expanded(
+                child: _FriendsView(
+                  controller: c,
+                  palette: p,
+                  messages: _directMessages,
+                ),
+              )
+            else ...[
+              Expanded(
+                child: _buildChatPane(
+                  context,
+                  c,
+                  p,
+                  server,
+                  channel,
+                  showMembers,
+                ),
+              ),
+              if (showMembers) ...[
+                const SizedBox(width: 12),
+                VerticalDivider(width: 1, color: p.borderStrong),
+                _buildMembers(c, p),
+              ],
+            ],
+          ],
+        );
+      },
+    );
+  }
+
+  /// Bản điện thoại: mọi thứ trong bảng bên trái chuyển thành các hàng ngang.
+  Widget _buildCompact(
+    BuildContext context,
+    FerrumController c,
+    SpyPalette p,
+    Widget serverRow,
+    SpyJamServerDto? server,
+    SpyJamChannelDto? channel,
+    bool showFriends,
+  ) {
+    final onStage = c.inVoiceCall && _viewingVoiceStage;
+    final chatting = showFriends && _directMessages.activeFriend != null;
+    return Column(
+      children: [
+        if (!chatting)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
+            child: serverRow,
+          ),
+        if (c.inVoiceCall && !(onStage && !showFriends))
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+            child: _ConnectedVoiceCard(
+              controller: c,
+              palette: p,
+              onOpen: _openVoiceRoom,
+            ),
+          ),
+        if (showFriends || server == null)
+          Expanded(
+            child: _FriendsView(
+              controller: c,
+              palette: p,
+              messages: _directMessages,
+              compact: true,
+            ),
+          )
+        else ...[
+          if (!onStage)
+            _CompactServerHeader(
+              controller: c,
+              palette: p,
+              server: server,
+              onSelectTextChannel: _openTextChannel,
+              onSelectVoiceChannel: _openVoiceRoom,
+              onShowMembers: () => showModalBottomSheet<void>(
+                context: context,
+                backgroundColor: p.dialogSurface,
+                showDragHandle: true,
+                builder: (sheet) => ListenableBuilder(
+                  listenable: c,
+                  builder: (_, _) => Center(
+                    child: _buildMembers(
+                      c,
+                      p,
+                      beforeMessage: () => Navigator.pop(sheet),
+                    ),
+                  ),
+                ),
               ),
             ),
-          ],
-        ),
-        Positioned(
-          left: 8,
-          bottom: 8,
-          width: 272,
-          child: _VoiceProfileCard(controller: c, palette: p),
-        ),
+          Expanded(
+            child: _buildChatPane(context, c, p, server, channel, false),
+          ),
+        ],
       ],
+    );
+  }
+
+  void _openTextChannel(String id) {
+    setState(() => _viewingVoiceStage = false);
+    widget.controller.selectChannel(id);
+  }
+
+  void _openVoiceRoom(String name) {
+    widget.controller.joinVoiceRoom(name);
+    setState(() {
+      // Cuộc gọi riêng nằm trong đoạn chat với người đó.
+      final friend = name.startsWith('DM · ') ? name.substring(5) : null;
+      _showFriends = friend != null;
+      _viewingVoiceStage = friend == null;
+      if (friend != null) _directMessages.open(friend);
+    });
+  }
+
+  Widget _buildMembers(
+    FerrumController c,
+    SpyPalette p, {
+    VoidCallback? beforeMessage,
+  }) {
+    return _MemberSidebar(
+      controller: c,
+      palette: p,
+      onMessageMember: (name) {
+        beforeMessage?.call();
+        setState(() => _showFriends = true);
+        _directMessages.open(name);
+      },
+    );
+  }
+
+  Widget _buildChatPane(
+    BuildContext context,
+    FerrumController c,
+    SpyPalette p,
+    SpyJamServerDto server,
+    SpyJamChannelDto? channel,
+    bool showMembers,
+  ) {
+    return _ChatPane(
+      controller: c,
+      palette: p,
+      serverName: server.name,
+      channel: channel,
+      msgCtrl: _msgCtrl,
+      replyingTo: _replyingTo,
+      showMembers: showMembers,
+      viewingVoiceStage: c.inVoiceCall && _viewingVoiceStage,
+      watchPartyOpen: _watchPartyOpen,
+      screenSharing: _screenSharing,
+      deafened: _deafened,
+      cameraOn: _cameraOn,
+      onReply: (m) => setState(() => _replyingTo = m),
+      onCancelReply: () => setState(() => _replyingTo = null),
+      onSend: _send,
+      onToggleMembers: () => setState(() => _showMembers = !showMembers),
+      compact: widget.compact,
+      onToggleWatchParty: () =>
+          setState(() => _watchPartyOpen = !_watchPartyOpen),
+      onToggleScreenShare: () async {
+        if (_screenSharing) {
+          setState(() => _screenSharing = false);
+          return;
+        }
+        final started = await showScreenSharePickerDialog(context, c, p);
+        if (started && mounted) {
+          setState(() => _screenSharing = true);
+        }
+      },
+      onToggleDeafen: () {
+        final next = !_deafened;
+        setState(() => _deafened = next);
+        c.setRadioBotMuted(next);
+      },
+      onToggleCamera: () => setState(() => _cameraOn = !_cameraOn),
+      onOpenVoiceStage: () => setState(() => _viewingVoiceStage = true),
+      onMinimizeVoiceStage: () => setState(() => _viewingVoiceStage = false),
+      onUnavailable: (msg) => _notAvailable(context, msg),
     );
   }
 }

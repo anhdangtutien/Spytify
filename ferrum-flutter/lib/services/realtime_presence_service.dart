@@ -40,6 +40,7 @@ class PeerPresenceState {
     required this.status,
     required this.lastSeen,
     this.listening,
+    this.listeningCover,
     this.thought,
     this.bio,
     this.avatarUrl,
@@ -50,6 +51,9 @@ class PeerPresenceState {
   final String displayName;
   final String status; // 'online' | 'idle' | 'dnd' | 'offline'
   final String? listening;
+
+  /// Bìa bài đang nghe, chỉ nhận đường dẫn web.
+  final String? listeningCover;
   final String? thought;
   final String? bio;
   final String? avatarUrl;
@@ -75,6 +79,7 @@ class PeerPresenceState {
       displayName: displayName ?? this.displayName,
       status: status ?? this.status,
       listening: clearListening ? null : (listening ?? this.listening),
+      listeningCover: clearListening ? null : listeningCover,
       thought: thought ?? this.thought,
       bio: bio ?? this.bio,
       avatarUrl: avatarUrl ?? this.avatarUrl,
@@ -686,6 +691,16 @@ class RealtimePresenceService {
     final nextListening = (rawListening == null || rawListening.isEmpty)
         ? null
         : rawListening;
+    final rawTrack = data['listeningTrack'];
+    final rawCover = rawTrack is Map
+        ? rawTrack['coverArt']?.toString().trim() ?? ''
+        : '';
+    final nextCover =
+        rawCover.startsWith('https://') || rawCover.startsWith('http://')
+        ? rawCover
+        : (nextListening != null && nextListening == prev?.listening
+              ? prev?.listeningCover
+              : null);
     final rawThought = data.containsKey('thought')
         ? data['thought']?.toString().trim()
         : (data.containsKey('custom_status')
@@ -709,6 +724,7 @@ class RealtimePresenceService {
           : (prev?.displayName ?? username),
       status: status,
       listening: nextListening,
+      listeningCover: nextCover,
       thought: (rawThought != null && rawThought.isEmpty) ? null : rawThought,
       bio: (rawBio != null && rawBio.isEmpty) ? null : rawBio,
       avatarUrl: nextAvatar,

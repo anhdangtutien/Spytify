@@ -280,6 +280,12 @@ class _FerrumShell extends StatelessWidget {
     final showPlayerBar =
         (controller.snapshot.hasTrack || controller.playerBarOpen) &&
         !controller.playerBarHidden;
+    // Spy Jam có bài đang phát ngay trong bảng bên trái.
+    final playerInPanel =
+        !showPlayerBar &&
+        controller.section == NavSection.spyjam &&
+        (!controller.rustReady ||
+            (controller.authSession.authenticated && controller.spyJamLoaded));
     final playerBarHeight = ShellMetrics.playerInset(open: showPlayerBar);
     return Focus(
       autofocus: true,
@@ -391,9 +397,9 @@ class _FerrumShell extends StatelessWidget {
                                   ),
                                 ),
                                 Padding(
-                                  padding: const EdgeInsets.fromLTRB(
+                                  padding: EdgeInsets.fromLTRB(
                                     0,
-                                    12,
+                                    playerInPanel ? 0 : 12,
                                     ShellMetrics.margin,
                                     ShellMetrics.margin,
                                   ),
@@ -430,6 +436,10 @@ class _FerrumShell extends StatelessWidget {
                                                 onOpenLocalPrompt: () =>
                                                     _promptLocalFile(context),
                                               ),
+                                            )
+                                          : playerInPanel
+                                          ? const SizedBox(
+                                              width: double.infinity,
                                             )
                                           : KeyedSubtree(
                                               key: const ValueKey(

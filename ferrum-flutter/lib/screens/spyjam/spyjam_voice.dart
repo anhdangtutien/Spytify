@@ -93,11 +93,7 @@ class _VoiceDockCircle extends StatelessWidget {
   }
 }
 
-Widget _buildSelfVoiceCard(
-  SpyPalette p,
-  FerrumController c,
-  String selfName,
-) {
+Widget _buildSelfVoiceCard(SpyPalette p, FerrumController c, String selfName) {
   return AspectRatio(
     aspectRatio: 16 / 9,
     child: Container(
@@ -139,10 +135,7 @@ Widget _buildSelfVoiceCard(
             left: 12,
             bottom: 12,
             child: Container(
-              padding: const EdgeInsets.symmetric(
-                horizontal: 10,
-                vertical: 4,
-              ),
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
               decoration: BoxDecoration(
                 color: Colors.black.withValues(alpha: 0.65),
                 borderRadius: BorderRadius.circular(8),
@@ -202,184 +195,187 @@ class _RadioBotVoiceCard extends StatelessWidget {
       ),
       child: AspectRatio(
         aspectRatio: 16 / 9,
-      child: Container(
-        decoration: BoxDecoration(
-          color: p.isLight ? p.surface : const Color(0xFF171A24),
-          borderRadius: BorderRadius.circular(16),
-          border: Border.all(
-            color: c.radioBotMuted
-                ? p.border
-                : const Color(0xFF10B981).withValues(alpha: 0.55),
-            width: 1.5,
+        child: Container(
+          decoration: BoxDecoration(
+            color: p.isLight ? p.surface : const Color(0xFF171A24),
+            borderRadius: BorderRadius.circular(16),
+            border: Border.all(
+              color: c.radioBotMuted
+                  ? p.border
+                  : const Color(0xFF10B981).withValues(alpha: 0.55),
+              width: 1.5,
+            ),
           ),
-        ),
-        child: Stack(
-          children: [
-            Center(
-              child: Padding(
-                padding: const EdgeInsets.only(bottom: 18),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Container(
-                      width: 70,
-                      height: 70,
-                      padding: const EdgeInsets.all(3),
-                      decoration: BoxDecoration(
-                        shape: BoxShape.circle,
-                        border: Border.all(
-                          color: c.radioBotMuted
-                              ? p.borderStrong
-                              : const Color(0xFF10B981),
-                          width: 2.2,
+          child: Stack(
+            children: [
+              Center(
+                child: Padding(
+                  padding: const EdgeInsets.only(bottom: 18),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Container(
+                        width: 70,
+                        height: 70,
+                        padding: const EdgeInsets.all(3),
+                        decoration: BoxDecoration(
+                          shape: BoxShape.circle,
+                          border: Border.all(
+                            color: c.radioBotMuted
+                                ? p.borderStrong
+                                : const Color(0xFF10B981),
+                            width: 2.2,
+                          ),
                         ),
-                      ),
-                      child: ClipOval(
-                        child: _buildSpyJamAvatarImage(
-                          avatar,
-                          size: 64,
-                          fallback: ColoredBox(
-                            color: const Color(0xFF10B981).withValues(
-                              alpha: 0.18,
-                            ),
-                            child: const Icon(
-                              Icons.graphic_eq_rounded,
-                              size: 28,
-                              color: Color(0xFF10B981),
+                        child: ClipOval(
+                          child: _buildSpyJamAvatarImage(
+                            avatar,
+                            size: 64,
+                            fallback: ColoredBox(
+                              color: const Color(0xFF10B981)
+                                  .withValues(alpha: 0.18),
+                              child: const Icon(
+                                Icons.graphic_eq_rounded,
+                                size: 28,
+                                color: Color(0xFF10B981),
+                              ),
                             ),
                           ),
                         ),
                       ),
-                    ),
-                    const SizedBox(height: 8),
-                    Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 14),
-                      child: Text(
-                        streamTitle,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          fontSize: 11.5,
-                          fontWeight: FontWeight.w600,
-                          color: p.textSecondary,
+                      const SizedBox(height: 8),
+                      Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 14),
+                        child: Text(
+                          streamTitle,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w600,
+                            color: p.textSecondary,
+                          ),
                         ),
                       ),
-                    ),
-                  ],
+                    ],
+                  ),
                 ),
               ),
-            ),
-            Positioned(
-              left: 10,
-              right: 10,
-              bottom: 10,
-              child: Container(
-                padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
-                decoration: BoxDecoration(
-                  color: Colors.black.withValues(alpha: 0.68),
-                  borderRadius: BorderRadius.circular(10),
-                ),
-                child: Row(
-                  children: [
-                    Flexible(
-                      child: Text(
-                        botName,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
-                          fontSize: 11,
-                          fontWeight: FontWeight.w700,
-                          color: Colors.white,
+              Positioned(
+                left: 10,
+                right: 10,
+                bottom: 10,
+                child: Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 9,
+                    vertical: 4,
+                  ),
+                  decoration: BoxDecoration(
+                    color: Colors.black.withValues(alpha: 0.68),
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  child: Row(
+                    children: [
+                      Flexible(
+                        child: Text(
+                          botName,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            fontSize: 11,
+                            fontWeight: FontWeight.w700,
+                            color: Colors.white,
+                          ),
                         ),
                       ),
-                    ),
-                    const SizedBox(width: 6),
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 5,
-                        vertical: 1.5,
-                      ),
-                      decoration: BoxDecoration(
-                        color: const Color(0xFF10B981).withValues(alpha: 0.22),
-                        borderRadius: BorderRadius.circular(4),
-                      ),
-                      child: const Text(
-                        'DJ',
-                        style: TextStyle(
-                          fontSize: 9,
-                          fontWeight: FontWeight.w800,
-                          color: Color(0xFF34D399),
+                      const SizedBox(width: 6),
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 5,
+                          vertical: 1.5,
+                        ),
+                        decoration: BoxDecoration(
+                          color: const Color(0xFF10B981)
+                              .withValues(alpha: 0.22),
+                          borderRadius: BorderRadius.circular(4),
+                        ),
+                        child: const Text(
+                          'DJ',
+                          style: TextStyle(
+                            fontSize: 9,
+                            fontWeight: FontWeight.w800,
+                            color: Color(0xFF34D399),
+                          ),
                         ),
                       ),
-                    ),
-                    const Spacer(),
-                    Tooltip(
-                      message: c.radioBotScreenSharing
-                          ? 'Tắt chia sẻ màn hình Bot'
-                          : 'Yêu cầu Bot chia sẻ màn hình',
-                      child: InkWell(
-                        onTap: c.toggleRadioBotScreenShare,
+                      const Spacer(),
+                      Tooltip(
+                        message: c.radioBotScreenSharing
+                            ? 'Tắt chia sẻ màn hình Bot'
+                            : 'Yêu cầu Bot chia sẻ màn hình',
+                        child: InkWell(
+                          onTap: c.toggleRadioBotScreenShare,
+                          borderRadius: BorderRadius.circular(6),
+                          child: Padding(
+                            padding: const EdgeInsets.all(2),
+                            child: Icon(
+                              c.radioBotScreenSharing
+                                  ? Icons.stop_screen_share_outlined
+                                  : Icons.screen_share_outlined,
+                              size: 14,
+                              color: c.radioBotScreenSharing
+                                  ? const Color(0xFFF87171)
+                                  : Colors.white70,
+                            ),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 4),
+                      InkWell(
+                        onTap: c.toggleRadioBotMute,
                         borderRadius: BorderRadius.circular(6),
                         child: Padding(
                           padding: const EdgeInsets.all(2),
                           child: Icon(
-                            c.radioBotScreenSharing
-                                ? Icons.stop_screen_share_outlined
-                                : Icons.screen_share_outlined,
+                            c.radioBotMuted
+                                ? Icons.volume_off_rounded
+                                : Icons.volume_up_rounded,
                             size: 14,
-                            color: c.radioBotScreenSharing
-                                ? const Color(0xFFF87171)
-                                : Colors.white70,
+                            color: c.radioBotMuted
+                                ? p.danger
+                                : const Color(0xFF34D399),
                           ),
                         ),
                       ),
-                    ),
-                    const SizedBox(width: 4),
-                    InkWell(
-                      onTap: c.toggleRadioBotMute,
-                      borderRadius: BorderRadius.circular(6),
-                      child: Padding(
-                        padding: const EdgeInsets.all(2),
-                        child: Icon(
-                          c.radioBotMuted
-                              ? Icons.volume_off_rounded
-                              : Icons.volume_up_rounded,
-                          size: 14,
-                          color: c.radioBotMuted
-                              ? p.danger
-                              : const Color(0xFF34D399),
-                        ),
-                      ),
-                    ),
-                    SizedBox(
-                      width: 66,
-                      child: SliderTheme(
-                        data: SliderTheme.of(context).copyWith(
-                          trackHeight: 2.5,
-                          thumbShape: const RoundSliderThumbShape(
-                            enabledThumbRadius: 5,
+                      SizedBox(
+                        width: 66,
+                        child: SliderTheme(
+                          data: SliderTheme.of(context).copyWith(
+                            trackHeight: 2.5,
+                            thumbShape: const RoundSliderThumbShape(
+                              enabledThumbRadius: 5,
+                            ),
+                            overlayShape: const RoundSliderOverlayShape(
+                              overlayRadius: 9,
+                            ),
                           ),
-                          overlayShape: const RoundSliderOverlayShape(
-                            overlayRadius: 9,
+                          child: Slider(
+                            value: vol,
+                            min: 0,
+                            max: 1,
+                            activeColor: const Color(0xFF10B981),
+                            inactiveColor: Colors.white24,
+                            onChanged: c.setRadioBotVolume,
                           ),
                         ),
-                        child: Slider(
-                          value: vol,
-                          min: 0,
-                          max: 1,
-                          activeColor: const Color(0xFF10B981),
-                          inactiveColor: Colors.white24,
-                          onChanged: c.setRadioBotVolume,
-                        ),
                       ),
-                    ),
-                  ],
+                    ],
+                  ),
                 ),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
-      ),
       ),
     );
   }
@@ -477,10 +473,7 @@ Widget _buildAudienceStrip(
                         else
                           Text(
                             'Đang xem',
-                            style: TextStyle(
-                              fontSize: 9.5,
-                              color: p.textMuted,
-                            ),
+                            style: TextStyle(fontSize: 9.5, color: p.textMuted),
                           ),
                       ],
                     ),
@@ -492,7 +485,10 @@ Widget _buildAudienceStrip(
               const SizedBox(width: 10),
               Container(
                 width: 184,
-                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 10,
+                  vertical: 8,
+                ),
                 decoration: BoxDecoration(
                   color: p.isLight ? p.surface : const Color(0xFF171A24),
                   borderRadius: BorderRadius.circular(12),
@@ -514,9 +510,8 @@ Widget _buildAudienceStrip(
                           c.activeRadioBotAvatar,
                           size: 36,
                           fallback: ColoredBox(
-                            color: const Color(
-                              0xFF10B981,
-                            ).withValues(alpha: 0.18),
+                            color: const Color(0xFF10B981)
+                                .withValues(alpha: 0.18),
                             child: const Icon(
                               Icons.graphic_eq_rounded,
                               size: 16,
@@ -683,7 +678,9 @@ class _BotLiveScreenShareViewState extends State<_BotLiveScreenShareView> {
     _loadedVideoId = vid;
     if (vid == null) {
       if (mounted) {
-        setState(() => _errorMsg = 'Nguồn phát hiện tại không phải YouTube Live.');
+        setState(
+          () => _errorMsg = 'Nguồn phát hiện tại không phải YouTube Live.',
+        );
       }
       return;
     }
@@ -773,9 +770,8 @@ class _BotLiveScreenShareViewState extends State<_BotLiveScreenShareView> {
                             c.activeRadioBotAvatar,
                             size: 66,
                             fallback: ColoredBox(
-                              color: const Color(0xFF10B981).withValues(
-                                alpha: 0.16,
-                              ),
+                              color: const Color(0xFF10B981)
+                                  .withValues(alpha: 0.16),
                               child: const Icon(
                                 Icons.graphic_eq_rounded,
                                 size: 30,
@@ -816,11 +812,7 @@ class _BotLiveScreenShareViewState extends State<_BotLiveScreenShareView> {
                       child: const Row(
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                          Icon(
-                            Icons.circle,
-                            size: 7,
-                            color: Colors.white,
-                          ),
+                          Icon(Icons.circle, size: 7, color: Colors.white),
                           SizedBox(width: 5),
                           Text(
                             'LIVE',
@@ -1029,170 +1021,163 @@ class _LiveScreenShareViewState extends State<_LiveScreenShareView> {
           ),
           clipBehavior: Clip.antiAlias,
           child: Stack(
-              children: [
-                if (_frameBytes != null)
-                  Positioned.fill(
-                    child: Image.memory(
-                      _frameBytes!,
-                      fit: BoxFit.contain,
-                      gaplessPlayback: true,
-                    ),
-                  )
-                else if (_errorMessage != null)
-                  Center(
-                    child: Padding(
-                      padding: const EdgeInsets.all(24),
-                      child: Column(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Icon(
-                            Icons.desktop_access_disabled_rounded,
-                            size: 36,
-                            color: p.danger,
-                          ),
-                          const SizedBox(height: 10),
-                          Text(
-                            _errorMessage!,
-                            textAlign: TextAlign.center,
-                            style: TextStyle(
-                              fontSize: 12.5,
-                              color: p.textSecondary,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  )
-                else
-                  Center(
+            children: [
+              if (_frameBytes != null)
+                Positioned.fill(
+                  child: Image.memory(
+                    _frameBytes!,
+                    fit: BoxFit.contain,
+                    gaplessPlayback: true,
+                  ),
+                )
+              else if (_errorMessage != null)
+                Center(
+                  child: Padding(
+                    padding: const EdgeInsets.all(24),
                     child: Column(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        SizedBox(
-                          width: 24,
-                          height: 24,
-                          child: CircularProgressIndicator(
-                            strokeWidth: 2.2,
-                            color: p.accent,
-                          ),
+                        Icon(
+                          Icons.desktop_access_disabled_rounded,
+                          size: 36,
+                          color: p.danger,
                         ),
                         const SizedBox(height: 10),
                         Text(
-                          'Đang khởi tạo chia sẻ màn hình...',
+                          _errorMessage!,
+                          textAlign: TextAlign.center,
                           style: TextStyle(
-                            fontSize: 12,
+                            fontSize: 12.5,
                             color: p.textSecondary,
                           ),
                         ),
                       ],
                     ),
                   ),
-                Positioned(
-                  left: 12,
-                  top: 12,
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 9,
-                      vertical: 4,
-                    ),
-                    decoration: BoxDecoration(
-                      color: const Color(0xFFDC2626),
-                      borderRadius: BorderRadius.circular(999),
-                    ),
-                    child: const Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Icon(
-                          Icons.fiber_manual_record,
-                          size: 9,
+                )
+              else
+                Center(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      SizedBox(
+                        width: 24,
+                        height: 24,
+                        child: CircularProgressIndicator(
+                          strokeWidth: 2.2,
+                          color: p.accent,
+                        ),
+                      ),
+                      const SizedBox(height: 10),
+                      Text(
+                        'Đang khởi tạo chia sẻ màn hình...',
+                        style: TextStyle(fontSize: 12, color: p.textSecondary),
+                      ),
+                    ],
+                  ),
+                ),
+              Positioned(
+                left: 12,
+                top: 12,
+                child: Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 9,
+                    vertical: 4,
+                  ),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFDC2626),
+                    borderRadius: BorderRadius.circular(999),
+                  ),
+                  child: const Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(
+                        Icons.fiber_manual_record,
+                        size: 9,
+                        color: Colors.white,
+                      ),
+                      SizedBox(width: 5),
+                      Text(
+                        'LIVE · Đang chia sẻ màn hình',
+                        style: TextStyle(
+                          fontSize: 10.5,
+                          fontWeight: FontWeight.w700,
                           color: Colors.white,
                         ),
-                        SizedBox(width: 5),
-                        Text(
-                          'LIVE · Đang chia sẻ màn hình',
-                          style: TextStyle(
-                            fontSize: 10.5,
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+              Positioned(
+                right: 12,
+                top: 12,
+                child: FilledButton.icon(
+                  onPressed: widget.onStopShare,
+                  style: FilledButton.styleFrom(
+                    backgroundColor: Colors.black.withValues(alpha: 0.72),
+                    foregroundColor: Colors.white,
+                    side: BorderSide(
+                      color: Colors.white.withValues(alpha: 0.2),
+                    ),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 11,
+                      vertical: 7,
+                    ),
+                    minimumSize: Size.zero,
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                  ),
+                  icon: const Icon(Icons.stop_screen_share_rounded, size: 14),
+                  label: const Text(
+                    'Dừng chia sẻ',
+                    style: TextStyle(
+                      fontSize: 11.5,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ),
+              ),
+              Positioned(
+                left: 12,
+                bottom: 12,
+                child: Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 4,
+                  ),
+                  decoration: BoxDecoration(
+                    color: Colors.black.withValues(alpha: 0.65),
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Flexible(
+                        child: Text(
+                          '${c.screenShareSourceTitle} · ${c.screenShareResolution} · ${c.screenShareFps}fps',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            fontSize: 11.5,
                             fontWeight: FontWeight.w700,
                             color: Colors.white,
                           ),
                         ),
+                      ),
+                      if (c.micMuted) ...[
+                        const SizedBox(width: 6),
+                        Icon(Icons.mic_off_rounded, size: 12, color: p.danger),
                       ],
-                    ),
+                    ],
                   ),
                 ),
-                Positioned(
-                  right: 12,
-                  top: 12,
-                  child: FilledButton.icon(
-                    onPressed: widget.onStopShare,
-                    style: FilledButton.styleFrom(
-                      backgroundColor: Colors.black.withValues(alpha: 0.72),
-                      foregroundColor: Colors.white,
-                      side: BorderSide(
-                        color: Colors.white.withValues(alpha: 0.2),
-                      ),
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 11,
-                        vertical: 7,
-                      ),
-                      minimumSize: Size.zero,
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(10),
-                      ),
-                    ),
-                    icon: const Icon(Icons.stop_screen_share_rounded, size: 14),
-                    label: const Text(
-                      'Dừng chia sẻ',
-                      style: TextStyle(
-                        fontSize: 11.5,
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
-                  ),
-                ),
-                Positioned(
-                  left: 12,
-                  bottom: 12,
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 10,
-                      vertical: 4,
-                    ),
-                    decoration: BoxDecoration(
-                      color: Colors.black.withValues(alpha: 0.65),
-                      borderRadius: BorderRadius.circular(8),
-                    ),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Flexible(
-                          child: Text(
-                            '${c.screenShareSourceTitle} · ${c.screenShareResolution} · ${c.screenShareFps}fps',
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(
-                              fontSize: 11.5,
-                              fontWeight: FontWeight.w700,
-                              color: Colors.white,
-                            ),
-                          ),
-                        ),
-                        if (c.micMuted) ...[
-                          const SizedBox(width: 6),
-                          Icon(
-                            Icons.mic_off_rounded,
-                            size: 12,
-                            color: p.danger,
-                          ),
-                        ],
-                      ],
-                    ),
-                  ),
-                ),
-              ],
-            ),
+              ),
+            ],
           ),
         ),
+      ),
     );
   }
 }

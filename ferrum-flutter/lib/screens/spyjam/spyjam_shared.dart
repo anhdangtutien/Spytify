@@ -69,10 +69,7 @@ Color? _parseSpyJamHexColor(String? raw) {
   return null;
 }
 
-Widget _buildSpyJamBannerImage(
-  String? raw, {
-  required Widget fallback,
-}) {
+Widget _buildSpyJamBannerImage(String? raw, {required Widget fallback}) {
   final src = raw?.trim() ?? '';
   if (src.isEmpty) return fallback;
   if (src.startsWith('http://') || src.startsWith('https://')) {
@@ -586,4 +583,221 @@ void _showDiscordEntityContextMenu(
       );
     },
   );
+}
+
+const Color _onlineColor = Color(0xFF10B981);
+
+Color _presenceDotColor(String status) => switch (status) {
+  'idle' => const Color(0xFFF59E0B),
+  'dnd' => const Color(0xFFEF4444),
+  'invisible' => const Color(0xFF6B7280),
+  _ => _onlineColor,
+};
+
+/// Ảnh đại diện tròn, kèm chấm trạng thái khi có [status].
+class _SpyAvatar extends StatelessWidget {
+  const _SpyAvatar({
+    required this.palette,
+    required this.name,
+    this.url,
+    this.size = 44,
+    this.status,
+    this.icon,
+    this.dimmed = false,
+    this.ringColor,
+  });
+
+  final SpyPalette palette;
+  final String name;
+  final String? url;
+  final double size;
+  final String? status;
+  final IconData? icon;
+
+  /// Người ngoại tuyến hiện mờ hơn.
+  final bool dimmed;
+  final Color? ringColor;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = palette;
+    final clean = name.trim().replaceFirst('@', '');
+    final fallback = Center(
+      child: icon != null
+          ? Icon(icon, size: size * 0.5, color: p.textPrimary)
+          : Text(
+              clean.isEmpty ? '?' : clean.characters.first.toUpperCase(),
+              style: TextStyle(
+                fontSize: size * 0.4,
+                height: 1.1,
+                fontWeight: FontWeight.w700,
+                color: p.textPrimary,
+              ),
+            ),
+    );
+    final ring = ringColor;
+    return SizedBox.square(
+      dimension: size,
+      child: Stack(
+        clipBehavior: Clip.none,
+        children: [
+          Positioned.fill(
+            child: Container(
+              padding: EdgeInsets.all(ring == null ? 0 : 3),
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                border: ring == null
+                    ? null
+                    : Border.all(color: ring, width: 2.5),
+              ),
+              child: Opacity(
+                opacity: dimmed ? 0.55 : 1,
+                child: ClipOval(
+                  child: ColoredBox(
+                    color: Color.lerp(p.canvas, p.textPrimary, 0.16)!,
+                    child: _buildSpyJamAvatarImage(
+                      url,
+                      size: size,
+                      fallback: fallback,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+          if (status != null)
+            Positioned(
+              right: -1,
+              bottom: -1,
+              child: Container(
+                width: math.max(10, size * 0.3),
+                height: math.max(10, size * 0.3),
+                decoration: BoxDecoration(
+                  color: _presenceDotColor(status!),
+                  shape: BoxShape.circle,
+                  border: Border.all(color: p.canvas, width: 2),
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Nút biểu tượng tròn dùng chung trong Spy Jam.
+class _RoundButton extends StatelessWidget {
+  const _RoundButton({
+    required this.palette,
+    required this.icon,
+    required this.tooltip,
+    required this.onTap,
+    this.selected = false,
+    this.filled = true,
+    this.accent = false,
+    this.color,
+  });
+
+  static const double size = 44;
+
+  final SpyPalette palette;
+  final IconData icon;
+  final String tooltip;
+  final VoidCallback? onTap;
+  final bool selected;
+  final bool filled;
+  final bool accent;
+  final Color? color;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = palette;
+    final background = accent
+        ? p.accent
+        : selected
+        ? p.textPrimary
+        : (filled ? p.surfaceElevated : Colors.transparent);
+    final foreground =
+        color ??
+        (accent
+            ? p.onAccent
+            : selected
+            ? p.canvas
+            : p.textPrimary);
+    return IconButton(
+      tooltip: tooltip,
+      onPressed: onTap,
+      padding: EdgeInsets.zero,
+      iconSize: size * 0.48,
+      constraints: const BoxConstraints.tightFor(width: size, height: size),
+      style: IconButton.styleFrom(
+        backgroundColor: background,
+        foregroundColor: foreground,
+        shape: const CircleBorder(),
+        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+      ),
+      icon: Icon(icon, color: foreground),
+    );
+  }
+}
+
+/// Khung kính quanh ô nhập, dùng cho tin nhắn và tìm bạn.
+class _GlassField extends StatelessWidget {
+  const _GlassField({
+    required this.controller,
+    required this.palette,
+    required this.child,
+    this.height = 60,
+  });
+
+  final FerrumController controller;
+  final SpyPalette palette;
+  final Widget child;
+  final double height;
+
+  @override
+  Widget build(BuildContext context) {
+    return SizedBox(
+      height: height,
+      child: SpyGlass(
+        palette: palette,
+        blurEnabled: !controller.profile.lowPowerEffects,
+        radius: height / 2,
+        rim: 5,
+        child: Material(type: MaterialType.transparency, child: child),
+      ),
+    );
+  }
+}
+
+InputDecoration _bareInput(SpyPalette p, String hint) => InputDecoration(
+  hintText: hint,
+  hintMaxLines: 1,
+  hintStyle: TextStyle(fontSize: 16, color: p.textMuted),
+  border: InputBorder.none,
+  enabledBorder: InputBorder.none,
+  focusedBorder: InputBorder.none,
+  filled: false,
+  isDense: true,
+  contentPadding: EdgeInsets.zero,
+);
+
+/// Tìm bài một người đang nghe rồi phát ngay. Không đồng bộ vị trí phát.
+Future<void> _listenAlong(
+  BuildContext context,
+  FerrumController c,
+  String listening,
+) async {
+  final messenger = ScaffoldMessenger.of(context);
+  final previousFilter = c.searchFilter;
+  await c.search(listening, filter: 'all');
+  final results = c.searchResults;
+  c.searchFilter = previousFilter;
+  if (results.isEmpty) {
+    messenger.showSnackBar(
+      SnackBar(content: Text('Không tìm thấy bài "$listening".')),
+    );
+    return;
+  }
+  await c.playTrackFromSearch(results.first, searchPool: results);
 }

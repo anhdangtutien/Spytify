@@ -1,36 +1,198 @@
 part of '../spyjam_screen.dart';
 
-class _FriendsView extends StatefulWidget {
-  const _FriendsView({required this.controller, required this.palette});
+typedef _DmLine = ({String sender, String text, String time});
+
+/// Các đoạn tin nhắn riêng, dùng chung cho danh sách bên trái và khung chat.
+class _DirectMessages extends ChangeNotifier {
+  _DirectMessages(this.controller);
+
+  final FerrumController controller;
+  final Map<String, List<_DmLine>> threads = {};
+  String? activeFriend;
+  bool _disposed = false;
+
+  @override
+  void dispose() {
+    _disposed = true;
+    super.dispose();
+  }
+
+  SpyJamMember? memberFor(String friend) {
+    final clean = friend.trim().toLowerCase();
+    return controller.spyMembers
+        .where(
+          (m) =>
+              m.displayName.trim().toLowerCase() == clean ||
+              m.username.trim().toLowerCase() == clean,
+        )
+        .firstOrNull;
+  }
+
+  void open(String friend) {
+    activeFriend = friend;
+    notifyListeners();
+    final c = controller;
+    final target = memberFor(friend);
+    if (target == null || !c.authSession.authenticated || !c.rustReady) return;
+    unawaited(
+      c.fetchDmMessages(target.id).then((messages) {
+        if (_disposed || messages.isEmpty) return;
+        final self = c.authSession.displayName.trim().toLowerCase();
+        threads[friend] = [
+          for (final m in messages)
+            (
+              sender: m.senderName.trim().toLowerCase() == self
+                  ? 'Bạn'
+                  : m.senderName,
+              text: m.body,
+              time: m.createdAt,
+            ),
+        ];
+        notifyListeners();
+      }),
+    );
+  }
+
+  void close() {
+    if (activeFriend == null) return;
+    activeFriend = null;
+    notifyListeners();
+  }
+
+  void clear(String friend) {
+    threads[friend]?.clear();
+    notifyListeners();
+  }
+
+  void send(String friend, String text) {
+    final now = TimeOfDay.now();
+    final stamp =
+        '${now.hour.toString().padLeft(2, '0')}:${now.minute.toString().padLeft(2, '0')}';
+    threads.putIfAbsent(friend, () => []).add((
+      sender: 'Bạn',
+      text: text,
+      time: stamp,
+    ));
+    notifyListeners();
+    final target = memberFor(friend);
+    if (target != null &&
+        controller.authSession.authenticated &&
+        controller.rustReady) {
+      unawaited(controller.sendDmMessage(target.id, text));
+    }
+  }
+}
+
+/// Danh sách tin nhắn riêng trong bảng bên trái.
+class _DmList extends StatelessWidget {
+  const _DmList({
+    required this.controller,
+    required this.palette,
+    required this.messages,
+  });
 
   final FerrumController controller;
   final SpyPalette palette;
+  final _DirectMessages messages;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = palette;
+    final names = {
+      ...messages.threads.keys,
+      ?messages.activeFriend,
+      for (final m in controller.spyMembers)
+        if (controller.spyFriendUsernames.contains(m.username.toLowerCase()))
+          m.displayName,
+    };
+    return ListView(
+      padding: EdgeInsets.zero,
+      children: [
+        Text('Tin nhắn', style: spyDisplayStyle(p, size: 24)),
+        const SizedBox(height: 8),
+        if (names.isEmpty)
+          Text(
+            'Kết bạn để bắt đầu nhắn tin.',
+            style: TextStyle(fontSize: 15, color: p.textSecondary),
+          ),
+        for (final name in names) _buildRow(p, name),
+      ],
+    );
+  }
+
+  Widget _buildRow(SpyPalette p, String name) {
+    final member = messages.memberFor(name);
+    final online = member?.isOnline ?? false;
+    final selected = messages.activeFriend == name;
+    return Material(
+      color: selected ? p.surfaceElevated : Colors.transparent,
+      borderRadius: BorderRadius.circular(20),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: () => messages.open(name),
+        child: Padding(
+          padding: const EdgeInsets.all(8),
+          child: Row(
+            children: [
+              _SpyAvatar(
+                palette: p,
+                name: name,
+                url: member?.avatarUrl,
+                size: 40,
+                dimmed: !online,
+                status: online
+                    ? controller.memberStatusFor(
+                        member!.id,
+                        username: member.username,
+                      )
+                    : null,
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Text(
+                  name,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 16,
+                    fontWeight: FontWeight.w600,
+                    color: online ? p.textPrimary : p.textSecondary,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+enum _FriendTab { online, all, requests, community }
+
+/// Trang bạn bè: ai đang nghe gì, danh sách bạn và đoạn chat đang mở.
+class _FriendsView extends StatefulWidget {
+  const _FriendsView({
+    required this.controller,
+    required this.palette,
+    required this.messages,
+    this.compact = false,
+  });
+
+  final FerrumController controller;
+  final SpyPalette palette;
+  final _DirectMessages messages;
+  final bool compact;
 
   @override
   State<_FriendsView> createState() => _FriendsViewState();
 }
 
 class _FriendsViewState extends State<_FriendsView> {
-  int _filter = 0;
-  String _tab = 'Trực tuyến';
-  String? _activeDmFriend;
-  bool _dmCameraOn = false;
-  String _autoDeleteMode = 'Tắt (Giữ vĩnh viễn)';
-  final TextEditingController _dmCtrl = TextEditingController();
+  _FriendTab _tab = _FriendTab.online;
   final TextEditingController _addFriendCtrl = TextEditingController();
-  final TextEditingController _searchFriendsCtrl = TextEditingController();
   String _addFriendQuery = '';
-  String _searchQuery = '';
   String? _addFriendNotice;
-  final Map<String, List<({String sender, String text, String time})>>
-  _dmThreads = {};
-
-  static const _tabs = [
-    'Trực tuyến',
-    'Tất cả',
-    'Đang theo dõi & Lời mời',
-    'Thêm bạn',
-  ];
 
   @override
   void initState() {
@@ -43,27 +205,8 @@ class _FriendsViewState extends State<_FriendsView> {
 
   @override
   void dispose() {
-    _dmCtrl.dispose();
     _addFriendCtrl.dispose();
-    _searchFriendsCtrl.dispose();
     super.dispose();
-  }
-
-  void _selectTabIndex(int idx) {
-    setState(() {
-      _activeDmFriend = null;
-      _filter = idx.clamp(0, _tabs.length - 1);
-      _tab = _tabs[_filter];
-    });
-  }
-
-  void _selectTabName(String tab) {
-    final idx = _tabs.indexOf(tab);
-    setState(() {
-      _activeDmFriend = null;
-      _tab = tab;
-      if (idx >= 0) _filter = idx;
-    });
   }
 
   void _submitFriendRequest(FerrumController c, [String? explicitUsername]) {
@@ -71,7 +214,7 @@ class _FriendsViewState extends State<_FriendsView> {
     final clean = raw.replaceFirst(RegExp(r'^@+'), '').toLowerCase();
     if (clean.isEmpty) {
       setState(
-        () => _addFriendNotice = 'Vui lòng nhập @username hoặc tên hiển thị.',
+        () => _addFriendNotice = 'Nhập @tên của người bạn muốn kết bạn.',
       );
       return;
     }
@@ -117,2096 +260,1030 @@ class _FriendsViewState extends State<_FriendsView> {
     });
   }
 
-  void _openDm(String friendName) {
-    setState(() => _activeDmFriend = friendName);
-    final c = widget.controller;
-    final target = c.spyMembers
-        .where(
-          (m) =>
-              m.displayName.trim().toLowerCase() ==
-                  friendName.trim().toLowerCase() ||
-              m.username.trim().toLowerCase() ==
-                  friendName.trim().toLowerCase(),
-        )
-        .firstOrNull;
-    if (target != null && c.authSession.authenticated && c.rustReady) {
-      unawaited(
-        c.fetchDmMessages(target.id).then((msgs) {
-          if (!mounted || msgs.isEmpty) return;
-          final selfName = c.authSession.displayName.trim().toLowerCase();
-          setState(() {
-            _dmThreads[friendName] = [
-              for (final m in msgs)
-                (
-                  sender: m.senderName.trim().toLowerCase() == selfName
-                      ? 'Bạn'
-                      : m.senderName,
-                  text: m.body,
-                  time: m.createdAt,
-                ),
-            ];
-          });
-        }),
-      );
-    }
-  }
-
-  void _sendDm() {
-    final friend = _activeDmFriend;
-    final text = _dmCtrl.text.trim();
-    if (friend == null || text.isEmpty) return;
-    _dmCtrl.clear();
-    final now = TimeOfDay.now();
-    final stamp =
-        '${now.hour.toString().padLeft(2, '0')}:${now.minute.toString().padLeft(2, '0')}';
-    setState(() {
-      _dmThreads.putIfAbsent(friend, () => []);
-      _dmThreads[friend]!.add((sender: 'Bạn', text: text, time: stamp));
-    });
-    final target = widget.controller.spyMembers
-        .where(
-          (m) =>
-              m.displayName.trim().toLowerCase() ==
-                  friend.trim().toLowerCase() ||
-              m.username.trim().toLowerCase() == friend.trim().toLowerCase(),
-        )
-        .firstOrNull;
-    if (target != null &&
-        widget.controller.authSession.authenticated &&
-        widget.controller.rustReady) {
-      unawaited(widget.controller.sendDmMessage(target.id, text));
-    }
-  }
-
-  Widget _buildAddFriendTab(
-    FerrumController c,
-    SpyPalette p,
-    List<SpyJamMember> others,
-  ) {
-    final q = _addFriendQuery.trim().replaceFirst(RegExp(r'^@+'), '').toLowerCase();
-    final candidates = others.where((m) {
-      if (q.isEmpty) return true;
-      return m.username.toLowerCase().contains(q) ||
-          m.displayName.toLowerCase().contains(q);
-    }).toList();
-
-    return ListView(
-      padding: const EdgeInsets.fromLTRB(16, 4, 16, 20),
-      children: [
-        Container(
-          padding: const EdgeInsets.all(14),
-          decoration: BoxDecoration(
-            color: p.surfaceElevated.withValues(alpha: 0.42),
-            borderRadius: BorderRadius.circular(14),
-            border: Border.all(color: p.border),
-          ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                'Kết bạn bằng tên người dùng Spytify',
-                style: TextStyle(
-                  fontSize: 13,
-                  fontWeight: FontWeight.w700,
-                  color: p.textPrimary,
-                ),
-              ),
-              const SizedBox(height: 4),
-              Text(
-                'Tìm và gửi lời mời kết bạn tới thành viên cộng đồng Spy Jam.',
-                style: TextStyle(fontSize: 11.5, color: p.textMuted),
-              ),
-              const SizedBox(height: 10),
-              Row(
-                children: [
-                  Expanded(
-                    child: SizedBox(
-                      height: 38,
-                      child: TextField(
-                        controller: _addFriendCtrl,
-                        onChanged: (v) => setState(() {
-                          _addFriendQuery = v;
-                          _addFriendNotice = null;
-                        }),
-                        onSubmitted: (_) => _submitFriendRequest(c),
-                        style: TextStyle(fontSize: 12.5, color: p.textPrimary),
-                        decoration: InputDecoration(
-                          hintText: 'Nhập @username hoặc tên hiển thị...',
-                          hintStyle: TextStyle(
-                            fontSize: 12,
-                            color: p.textMuted,
-                          ),
-                          prefixIcon: Icon(
-                            Icons.alternate_email_rounded,
-                            size: 16,
-                            color: p.textMuted,
-                          ),
-                          filled: true,
-                          fillColor: p.background.withValues(alpha: 0.65),
-                          contentPadding: const EdgeInsets.symmetric(
-                            horizontal: 12,
-                            vertical: 8,
-                          ),
-                          enabledBorder: OutlineInputBorder(
-                            borderRadius: BorderRadius.circular(10),
-                            borderSide: BorderSide(color: p.border),
-                          ),
-                          focusedBorder: OutlineInputBorder(
-                            borderRadius: BorderRadius.circular(10),
-                            borderSide: BorderSide(color: p.accent),
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  SizedBox(
-                    height: 38,
-                    child: FilledButton.icon(
-                      onPressed: () => _submitFriendRequest(c),
-                      style: FilledButton.styleFrom(
-                        backgroundColor: p.accent,
-                        foregroundColor: p.onAccent,
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(10),
-                        ),
-                        padding: const EdgeInsets.symmetric(horizontal: 14),
-                      ),
-                      icon: const Icon(Icons.person_add_rounded, size: 15),
-                      label: const Text(
-                        'Gửi lời mời',
-                        style: TextStyle(
-                          fontSize: 12,
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-              if (_addFriendNotice != null) ...[
-                const SizedBox(height: 8),
-                Text(
-                  _addFriendNotice!,
-                  style: TextStyle(
-                    fontSize: 11.5,
-                    fontWeight: FontWeight.w600,
-                    color: p.accent,
-                  ),
-                ),
-              ],
-            ],
-          ),
-        ),
-        const SizedBox(height: 16),
-        Text(
-          'THÀNH VIÊN SPYTIFY (${candidates.length})',
-          style: TextStyle(
-            fontSize: 10,
-            fontWeight: FontWeight.w700,
-            letterSpacing: 0.7,
-            color: p.textMuted,
-          ),
-        ),
-        const SizedBox(height: 8),
-        if (candidates.isEmpty)
-          Padding(
-            padding: const EdgeInsets.symmetric(vertical: 20),
-            child: Text(
-              'Không tìm thấy người dùng khớp từ khóa.',
-              textAlign: TextAlign.center,
-              style: TextStyle(fontSize: 12, color: p.textMuted),
-            ),
-          )
-        else
-          for (final m in candidates) ...[
-            _buildMemberFriendCard(c, p, m),
-            const SizedBox(height: 8),
-          ],
-      ],
-    );
-  }
-
-  Widget _buildMemberFriendCard(
-    FerrumController c,
-    SpyPalette p,
-    SpyJamMember m,
-  ) {
-    final handle = m.username.toLowerCase();
-    final isFriend = c.spyFriendUsernames.contains(handle);
-    final isPending = c.spyPendingRequestUsernames.contains(handle);
-    final fallback = Text(
-      m.displayName.isEmpty ? '?' : m.displayName[0].toUpperCase(),
-      style: TextStyle(
-        fontSize: 12,
-        fontWeight: FontWeight.w700,
-        color: m.isOnline ? p.accent : p.textSecondary,
-      ),
-    );
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
-      decoration: BoxDecoration(
-        color: p.surfaceElevated.withValues(alpha: 0.35),
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: p.border),
-      ),
-      child: Row(
-        children: [
-          Stack(
-            clipBehavior: Clip.none,
-            children: [
-              Container(
-                width: 34,
-                height: 34,
-                decoration: BoxDecoration(
-                  shape: BoxShape.circle,
-                  color: p.surfaceElevated,
-                  border: Border.all(color: p.border),
-                ),
-                clipBehavior: Clip.antiAlias,
-                alignment: Alignment.center,
-                child: _buildSpyJamAvatarImage(
-                  m.avatarUrl,
-                  size: 34,
-                  fallback: fallback,
-                ),
-              ),
-              if (m.isOnline)
-                Positioned(
-                  right: -1,
-                  bottom: -1,
-                  child: Container(
-                    width: 10,
-                    height: 10,
-                    decoration: BoxDecoration(
-                      color: switch (c.memberStatusFor(
-                        m.id,
-                        username: m.username,
-                      )) {
-                        'idle' => const Color(0xFFF59E0B),
-                        'dnd' => const Color(0xFFEF4444),
-                        _ => const Color(0xFF10B981),
-                      },
-                      shape: BoxShape.circle,
-                      border: Border.all(color: p.background, width: 1.5),
-                    ),
-                  ),
-                ),
-            ],
-          ),
-          const SizedBox(width: 10),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  m.displayName,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontSize: 12.5,
-                    fontWeight: FontWeight.w700,
-                    color: p.textPrimary,
-                  ),
-                ),
-                Text(
-                  '@${m.username}${m.isOnline ? ' · Trực tuyến' : ''}',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(fontSize: 11, color: p.textMuted),
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(width: 8),
-          if (isFriend)
-            OutlinedButton.icon(
-              onPressed: () => _openDm(m.displayName),
-              style: OutlinedButton.styleFrom(
-                minimumSize: const Size(0, 30),
-                padding: const EdgeInsets.symmetric(horizontal: 10),
-                side: BorderSide(color: p.borderStrong),
-              ),
-              icon: const Icon(Icons.chat_bubble_outline_rounded, size: 13),
-              label: const Text('Nhắn tin', style: TextStyle(fontSize: 11)),
-            )
-          else if (isPending)
-            Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                OutlinedButton(
-                  onPressed: () {
-                    c.acceptFriendRequest(handle);
-                    setState(() {});
-                  },
-                  style: OutlinedButton.styleFrom(
-                    minimumSize: const Size(0, 30),
-                    padding: const EdgeInsets.symmetric(horizontal: 10),
-                    side: BorderSide(color: p.accent.withValues(alpha: 0.5)),
-                  ),
-                  child: Text(
-                    'Chấp nhận',
-                    style: TextStyle(
-                      fontSize: 11,
-                      fontWeight: FontWeight.w600,
-                      color: p.accent,
-                    ),
-                  ),
-                ),
-                const SizedBox(width: 6),
-                IconButton(
-                  tooltip: 'Hủy lời mời',
-                  onPressed: () {
-                    c.removeFriendOrRequest(handle);
-                    setState(() {});
-                  },
-                  style: IconButton.styleFrom(
-                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                    minimumSize: const Size(28, 28),
-                    padding: EdgeInsets.zero,
-                  ),
-                  icon: Icon(Icons.close_rounded, size: 15, color: p.textMuted),
-                ),
-              ],
-            )
-          else
-            FilledButton.tonalIcon(
-              onPressed: () => _submitFriendRequest(c, m.username),
-              style: FilledButton.styleFrom(
-                backgroundColor: p.accent.withValues(alpha: 0.14),
-                foregroundColor: p.accent,
-                minimumSize: const Size(0, 30),
-                padding: const EdgeInsets.symmetric(horizontal: 10),
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(8),
-                ),
-              ),
-              icon: const Icon(Icons.person_add_alt_1_rounded, size: 13),
-              label: const Text(
-                'Kết bạn',
-                style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700),
-              ),
-            ),
-        ],
-      ),
-    );
-  }
-
   @override
   Widget build(BuildContext context) {
+    final active = widget.messages.activeFriend;
+    return LayoutBuilder(
+      builder: (context, box) {
+        final chat = active == null
+            ? null
+            : _DmConversation(
+                key: ValueKey('dm-$active'),
+                controller: widget.controller,
+                palette: widget.palette,
+                messages: widget.messages,
+                friend: active,
+              );
+        // Không đủ chỗ cho hai cột thì đoạn chat thay chỗ danh sách.
+        if (chat != null && (widget.compact || box.maxWidth < 860)) {
+          return Padding(
+            padding: widget.compact
+                ? const EdgeInsets.symmetric(horizontal: 12)
+                : const EdgeInsets.only(left: 16),
+            child: chat,
+          );
+        }
+        return Row(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Expanded(child: _buildMain(context)),
+            if (chat != null) SizedBox(width: 340, child: chat),
+          ],
+        );
+      },
+    );
+  }
+
+  Widget _buildMain(BuildContext context) {
     final c = widget.controller;
     final p = widget.palette;
     final selfId = c.authSession.authenticated
         ? c.authSession.userId.trim()
         : '';
-    final selfNameLower = c.authSession.authenticated
+    final selfName = c.authSession.authenticated
         ? c.authSession.displayName.trim().toLowerCase()
         : '';
-    final others = c.spyMembers.where((m) {
-      if (selfId.isNotEmpty && m.id == selfId) return false;
-      if (selfNameLower.isNotEmpty &&
-          (m.displayName.toLowerCase() == selfNameLower ||
-              m.username.toLowerCase() == selfNameLower)) {
-        return false;
-      }
-      return true;
-    }).toList();
-
-    final allFriends = others
-        .where((m) => c.spyFriendUsernames.contains(m.username.toLowerCase()))
-        .toList();
-    final onlineFriends = allFriends.where((m) => m.isOnline).toList();
-    final pendingMembers = <SpyJamMember>[
+    final others = [
+      for (final m in c.spyMembers)
+        if (!(selfId.isNotEmpty && m.id == selfId) &&
+            !(selfName.isNotEmpty &&
+                (m.displayName.toLowerCase() == selfName ||
+                    m.username.toLowerCase() == selfName)))
+          m,
+    ];
+    final friends = [
+      for (final m in others)
+        if (c.spyFriendUsernames.contains(m.username.toLowerCase())) m,
+    ];
+    final online = [
+      for (final m in friends)
+        if (m.isOnline) m,
+    ];
+    final pending = [
       for (final handle in c.spyPendingRequestUsernames)
         others.where((m) => m.username.toLowerCase() == handle).firstOrNull ??
             SpyJamMember(
               id: 'pending_$handle',
               username: handle,
               displayName: '@$handle',
-              isOnline: false,
             ),
     ];
+    final query = _addFriendQuery
+        .trim()
+        .replaceFirst(RegExp(r'^@+'), '')
+        .toLowerCase();
+    final searching = query.isNotEmpty;
+    final shown = searching
+        ? [
+            for (final m in others)
+              if (m.username.toLowerCase().contains(query) ||
+                  m.displayName.toLowerCase().contains(query))
+                m,
+          ]
+        : switch (_tab) {
+            _FriendTab.online => online,
+            _FriendTab.all => friends,
+            _FriendTab.requests => pending,
+            _FriendTab.community => others,
+          };
+    final emptyText = searching
+        ? 'Không thấy ai tên này trong cộng đồng. Bấm Kết bạn để gửi lời mời tới @$query.'
+        : switch (_tab) {
+            _FriendTab.online =>
+              'Chưa có bạn bè nào trực tuyến. Nhập @tên ở trên để kết bạn.',
+            _FriendTab.all =>
+              'Bạn chưa có bạn bè nào. Nhập @tên ở trên để kết bạn.',
+            _FriendTab.requests => 'Chưa có lời mời kết bạn nào.',
+            _FriendTab.community => 'Chưa tải được thành viên cộng đồng.',
+          };
+    final listening = c.listeningFriends;
+    final side = widget.compact ? 16.0 : 20.0;
 
-    final sq = _searchQuery.trim().toLowerCase();
-    bool matchesSearch(SpyJamMember m) =>
-        sq.isEmpty ||
-        m.displayName.toLowerCase().contains(sq) ||
-        m.username.toLowerCase().contains(sq);
-
-    final shownList = switch (_tab) {
-      'Tất cả' => allFriends.where(matchesSearch).toList(),
-      'Đang theo dõi & Lời mời' => pendingMembers.where(matchesSearch).toList(),
-      _ => onlineFriends.where(matchesSearch).toList(),
-    };
-
-    final sectionLabel = switch (_tab) {
-      'Thêm bạn' => 'THÊM BẠN BÈ',
-      'Tất cả' => 'TẤT CẢ BẠN BÈ — ${shownList.length}',
-      'Đang theo dõi & Lời mời' =>
-        'ĐANG THEO DÕI & LỜI MỜI — ${shownList.length}',
-      _ => 'BẠN BÈ TRỰC TUYẾN — ${shownList.length}',
-    };
-
-    final filters = [
-      ('Trực tuyến', Icons.circle, onlineFriends.length),
-      ('Tất cả bạn bè', Icons.people_outline_rounded, allFriends.length),
-      (
-        'Đang theo dõi',
-        Icons.person_add_alt_rounded,
-        pendingMembers.length,
+    return ListView(
+      padding: EdgeInsets.fromLTRB(
+        side,
+        widget.compact ? 4 : 0,
+        side,
+        16 + MediaQuery.paddingOf(context).bottom,
       ),
-      ('Thêm bạn mới', Icons.person_add_alt_1_rounded, 0),
-    ];
-    return Row(
       children: [
-        ClipRRect(
-          borderRadius: const BorderRadius.only(topLeft: Radius.circular(16)),
-          child: Container(
-            width: 224,
-            decoration: BoxDecoration(
-              color: p.isGlass
-                  ? p.surface.withValues(alpha: 0.55)
-                  : (p.isLight
-                        ? p.surface.withValues(alpha: 0.55)
-                        : const Color(0xFF080808)),
-              borderRadius: const BorderRadius.only(
-                topLeft: Radius.circular(16),
-              ),
-              border: Border(
-                top: BorderSide(color: p.border),
-                left: BorderSide(color: p.border),
-                right: BorderSide(color: p.border),
+        Align(
+          alignment: Alignment.centerLeft,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 460),
+            child: _buildAddField(c, p),
+          ),
+        ),
+        if (_addFriendNotice != null)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+            child: Text(
+              _addFriendNotice!,
+              style: TextStyle(
+                fontSize: 15,
+                fontWeight: FontWeight.w600,
+                color: p.textPrimary,
               ),
             ),
-            child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
+          ),
+        if (!searching) ...[
+          const SizedBox(height: 20),
+          Text(
+            'Bạn bè đang nghe',
+            style: spyDisplayStyle(p, size: widget.compact ? 28 : 38),
+          ),
+          const SizedBox(height: 12),
+          if (listening.isEmpty)
+            Text(
+              'Chưa có ai mở nhạc. Khi bạn bè nghe bài nào, bài đó hiện ở đây.',
+              style: TextStyle(
+                fontSize: 16,
+                height: 1.45,
+                color: p.textSecondary,
+              ),
+            )
+          else
+            SizedBox(
+              height: widget.compact ? 152 : 190,
+              child: ListView.separated(
+                scrollDirection: Axis.horizontal,
+                clipBehavior: Clip.none,
+                itemCount: listening.length,
+                separatorBuilder: (_, _) =>
+                    SizedBox(width: widget.compact ? 14 : 24),
+                itemBuilder: (context, idx) => _ListeningCover(
+                  palette: p,
+                  peer: listening[idx],
+                  size: widget.compact ? 92 : 128,
+                  selected:
+                      widget.messages.activeFriend == _peerName(listening[idx]),
+                  onTap: () => widget.messages.open(_peerName(listening[idx])),
+                ),
+              ),
+            ),
+          const SizedBox(height: 16),
+          SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                color: p.surfaceElevated,
+                borderRadius: BorderRadius.circular(26),
+              ),
+              child: Padding(
+                padding: const EdgeInsets.all(3),
+                child: Row(
+                  children: [
+                    for (final (tab, label) in [
+                      (_FriendTab.online, 'Trực tuyến ${online.length}'),
+                      (_FriendTab.all, 'Tất cả ${friends.length}'),
+                      (_FriendTab.requests, 'Lời mời ${pending.length}'),
+                      (_FriendTab.community, 'Cộng đồng'),
+                    ])
+                      SpyChoicePill(
+                        palette: p,
+                        label: label,
+                        selected: _tab == tab,
+                        onTap: () => setState(() => _tab = tab),
+                      ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ],
+        const SizedBox(height: 12),
+        if (shown.isEmpty)
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 12),
+            child: Text(
+              emptyText,
+              style: TextStyle(
+                fontSize: 16,
+                height: 1.45,
+                color: p.textSecondary,
+              ),
+            ),
+          ),
+        for (final m in shown) _buildRow(c, p, m),
+      ],
+    );
+  }
+
+  Widget _buildAddField(FerrumController c, SpyPalette p) {
+    return _GlassField(
+      controller: c,
+      palette: p,
+      height: 56,
+      child: Row(
+        children: [
+          const SizedBox(width: 18),
+          Expanded(
+            child: TextField(
+              controller: _addFriendCtrl,
+              onChanged: (v) => setState(() {
+                _addFriendQuery = v;
+                _addFriendNotice = null;
+              }),
+              onSubmitted: (_) => _submitFriendRequest(c),
+              style: TextStyle(fontSize: 16, color: p.textPrimary),
+              decoration: _bareInput(
+                p,
+                widget.compact
+                    ? 'Thêm bạn @tên'
+                    : 'Tìm hoặc thêm bạn bằng @tên',
+              ),
+            ),
+          ),
+          if (_addFriendQuery.isNotEmpty)
+            _RoundButton(
+              palette: p,
+              icon: Icons.close_rounded,
+              tooltip: 'Xóa',
+              onTap: () => setState(() {
+                _addFriendCtrl.clear();
+                _addFriendQuery = '';
+              }),
+              filled: false,
+            ),
+          const SizedBox(width: 6),
+          FilledButton(
+            onPressed: () => _submitFriendRequest(c),
+            style: FilledButton.styleFrom(
+              backgroundColor: p.textPrimary,
+              foregroundColor: p.canvas,
+              minimumSize: const Size(0, 44),
+              padding: const EdgeInsets.symmetric(horizontal: 18),
+              shape: const StadiumBorder(),
+            ),
+            child: const Text(
+              'Kết bạn',
+              style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
+            ),
+          ),
+          const SizedBox(width: 1),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildRow(FerrumController c, SpyPalette p, SpyJamMember m) {
+    final handle = m.username.toLowerCase();
+    final isFriend = c.spyFriendUsernames.contains(handle);
+    final isPending = c.spyPendingRequestUsernames.contains(handle);
+    final listening = c
+        .peerPresenceFor(m.id, username: m.username)
+        ?.listening
+        ?.trim();
+    final thought = m.thought?.trim() ?? '';
+    final subtitle = (listening != null && listening.isNotEmpty)
+        ? 'Đang nghe $listening'
+        : thought.isNotEmpty
+        ? thought
+        : (m.isOnline ? 'Trực tuyến' : 'Ngoại tuyến');
+    final selected = widget.messages.activeFriend == m.displayName;
+    return Material(
+      color: selected ? p.surfaceElevated : Colors.transparent,
+      borderRadius: BorderRadius.circular(22),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: isFriend ? () => widget.messages.open(m.displayName) : null,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+          child: Row(
             children: [
-              Padding(
-                padding: const EdgeInsets.fromLTRB(14, 14, 14, 10),
-                child: Text(
-                  'Bạn bè',
-                  style: TextStyle(
-                    fontSize: 14,
-                    fontWeight: FontWeight.w700,
-                    color: p.textPrimary,
-                  ),
-                ),
+              _SpyAvatar(
+                palette: p,
+                name: m.displayName,
+                url: m.avatarUrl,
+                dimmed: !m.isOnline,
+                status: m.isOnline
+                    ? c.memberStatusFor(m.id, username: m.username)
+                    : null,
               ),
-              for (var i = 0; i < filters.length; i++)
-                Padding(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 8,
-                    vertical: 2,
-                  ),
-                  child: SpyHoverImpact(
-                    scale: 1.015,
-                    glowColor: p.accent,
-                    glowAlpha: 0.08,
-                    glowBlur: 7,
-                    borderRadius: BorderRadius.circular(8),
-                    child: InkWell(
-                      onTap: () => _selectTabIndex(i),
-                      borderRadius: BorderRadius.circular(8),
-                      child: Container(
-                        height: 38,
-                        padding: const EdgeInsets.symmetric(horizontal: 10),
-                        decoration: BoxDecoration(
-                          color: _filter == i
-                              ? (p.isLight
-                                    ? p.surfaceElevated
-                                    : const Color(0xFF151520))
-                              : Colors.transparent,
-                          borderRadius: BorderRadius.circular(8),
-                        ),
-                        child: Row(
-                          children: [
-                            if (i == 0)
-                              Container(
-                                width: 8,
-                                height: 8,
-                                decoration: const BoxDecoration(
-                                  color: Color(0xFF10B981),
-                                  shape: BoxShape.circle,
-                                ),
-                              )
-                            else
-                              Icon(filters[i].$2, size: 15, color: p.textMuted),
-                            const SizedBox(width: 10),
-                            Expanded(
-                              child: Text(
-                                filters[i].$1,
-                                style: TextStyle(
-                                  fontSize: 12.5,
-                                  fontWeight: _filter == i
-                                      ? FontWeight.w600
-                                      : FontWeight.w500,
-                                  color: _filter == i
-                                      ? p.textPrimary
-                                      : p.textSecondary,
-                                ),
-                              ),
-                            ),
-                            Text(
-                              '${filters[i].$3}',
-                              style: TextStyle(
-                                fontSize: 10,
-                                color: p.textMuted,
-                              ),
-                            ),
-                          ],
-                        ),
+              const SizedBox(width: 14),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      m.displayName,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 16,
+                        fontWeight: FontWeight.w700,
+                        color: p.textPrimary,
                       ),
                     ),
-                  ),
-                ),
-              const SizedBox(height: 14),
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 16),
-                child: Text(
-                  'TIN NHẮN TRỰC TIẾP',
-                  style: TextStyle(
-                    fontSize: 10,
-                    fontWeight: FontWeight.w700,
-                    letterSpacing: 0.8,
-                    color: p.textMuted,
-                  ),
+                    Text(
+                      subtitle,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(fontSize: 14, color: p.textSecondary),
+                    ),
+                  ],
                 ),
               ),
-              if (_dmThreads.isNotEmpty) ...[
-                const SizedBox(height: 6),
-                for (final friendName in _dmThreads.keys)
-                  Padding(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 8,
-                      vertical: 2,
-                    ),
-                    child: InkWell(
-                      onTap: () => _openDm(friendName),
-                      borderRadius: BorderRadius.circular(8),
-                      child: Container(
-                        height: 34,
-                        padding: const EdgeInsets.symmetric(horizontal: 10),
-                        decoration: BoxDecoration(
-                          color: _activeDmFriend == friendName
-                              ? p.surfaceElevated
-                              : Colors.transparent,
-                          borderRadius: BorderRadius.circular(8),
-                        ),
-                        child: Row(
-                          children: [
-                            CircleAvatar(
-                              radius: 10,
-                              backgroundColor:
-                                  p.accent.withValues(alpha: 0.2),
-                              child: Text(
-                                friendName.isEmpty
-                                    ? '?'
-                                    : friendName[0].toUpperCase(),
-                                style: TextStyle(
-                                  fontSize: 9.5,
-                                  fontWeight: FontWeight.w700,
-                                  color: p.accent,
-                                ),
-                              ),
-                            ),
-                            const SizedBox(width: 8),
-                            Expanded(
-                              child: Text(
-                                friendName,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: TextStyle(
-                                  fontSize: 12,
-                                  color: p.textPrimary,
-                                ),
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
+              const SizedBox(width: 10),
+              if (isFriend) ...[
+                if (!widget.compact)
+                  Text(
+                    '@${m.username}',
+                    style: TextStyle(fontSize: 14, color: p.textMuted),
                   ),
-              ],
+              ] else if (isPending) ...[
+                SpyPillButton(
+                  palette: p,
+                  label: 'Chấp nhận',
+                  height: 44,
+                  onTap: () => setState(() => c.acceptFriendRequest(handle)),
+                ),
+                _RoundButton(
+                  palette: p,
+                  icon: Icons.close_rounded,
+                  tooltip: 'Hủy lời mời',
+                  onTap: () => setState(() => c.removeFriendOrRequest(handle)),
+                  filled: false,
+                ),
+              ] else
+                SpyPillButton(
+                  palette: p,
+                  label: 'Kết bạn',
+                  height: 44,
+                  onTap: () => _submitFriendRequest(c, m.username),
+                ),
             ],
           ),
         ),
-        ),
-        Expanded(
-          child: Container(
-            decoration: BoxDecoration(
-              color: p.isGlass
-                  ? p.background
-                  : (p.isLight ? p.background : const Color(0xFF0A0A0F)),
-              border: Border(top: BorderSide(color: p.border)),
-            ),
-            child: Column(
-              children: [
-                Container(
-                  height: 48,
-                  padding: const EdgeInsets.symmetric(horizontal: 14),
-                  decoration: BoxDecoration(
-                    border: Border(bottom: BorderSide(color: p.border)),
-                  ),
-                  child: Row(
-                    children: [
-                      Icon(
-                        Icons.people_alt_rounded,
-                        size: 16,
-                        color: p.accent,
-                      ),
-                      const SizedBox(width: 8),
-                      Text(
-                        'Bạn bè',
-                        style: TextStyle(
-                          fontSize: 13.5,
-                          fontWeight: FontWeight.w800,
-                          color: p.textPrimary,
-                        ),
-                      ),
-                      const SizedBox(width: 12),
-                      Container(
-                        height: 16,
-                        width: 1,
-                        color: p.borderStrong,
-                      ),
-                      const SizedBox(width: 12),
-                      Expanded(
-                        child: SingleChildScrollView(
-                          scrollDirection: Axis.horizontal,
-                          child: Row(
-                            children: [
-                              for (final tab in [
-                                'Trực tuyến',
-                                'Tất cả',
-                                'Đang theo dõi & Lời mời',
-                              ]) ...[
-                                SpyHoverImpact(
-                                  scale: 1.02,
-                                  glowColor: p.accent,
-                                  glowAlpha: 0.08,
-                                  glowBlur: 7,
-                                  borderRadius: BorderRadius.circular(999),
-                                  child: InkWell(
-                                    onTap: () => _selectTabName(tab),
-                                    borderRadius: BorderRadius.circular(999),
-                                    child: AnimatedContainer(
-                                      duration: const Duration(
-                                        milliseconds: 140,
-                                      ),
-                                      padding: const EdgeInsets.symmetric(
-                                        horizontal: 12,
-                                        vertical: 5,
-                                      ),
-                                      decoration: BoxDecoration(
-                                        color: _tab == tab
-                                            ? (p.isLight
-                                                  ? p.surfaceElevated
-                                                  : const Color(0xFF23232E))
-                                            : Colors.transparent,
-                                        borderRadius: BorderRadius.circular(
-                                          999,
-                                        ),
-                                        border: Border.all(
-                                          color: _tab == tab
-                                              ? p.borderStrong
-                                              : Colors.transparent,
-                                        ),
-                                      ),
-                                      child: Text(
-                                        tab,
-                                        style: TextStyle(
-                                          fontSize: 12,
-                                          fontWeight: _tab == tab
-                                              ? FontWeight.w700
-                                              : FontWeight.w500,
-                                          color: _tab == tab
-                                              ? p.textPrimary
-                                              : p.textSecondary,
-                                        ),
-                                      ),
-                                    ),
-                                  ),
-                                ),
-                                const SizedBox(width: 6),
-                              ],
-                              SpyHoverImpact(
-                                scale: 1.02,
-                                glowColor: p.accent,
-                                glowAlpha: 0.1,
-                                glowBlur: 8,
-                                borderRadius: BorderRadius.circular(999),
-                                child: InkWell(
-                                  onTap: () => _selectTabName('Thêm bạn'),
-                                  borderRadius: BorderRadius.circular(999),
-                                  child: AnimatedContainer(
-                                    duration: const Duration(milliseconds: 140),
-                                    padding: const EdgeInsets.symmetric(
-                                      horizontal: 12,
-                                      vertical: 5,
-                                    ),
-                                    decoration: BoxDecoration(
-                                      color: _tab == 'Thêm bạn'
-                                          ? p.accent
-                                          : p.accent.withValues(alpha: 0.14),
-                                      borderRadius: BorderRadius.circular(999),
-                                      border: Border.all(
-                                        color: p.accent.withValues(alpha: 0.45),
-                                      ),
-                                    ),
-                                    child: Text(
-                                      'Thêm bạn',
-                                      style: TextStyle(
-                                        fontSize: 12,
-                                        fontWeight: FontWeight.w700,
-                                        color: _tab == 'Thêm bạn'
-                                            ? p.onAccent
-                                            : p.accent,
-                                      ),
-                                    ),
-                                  ),
-                                ),
-                              ),
-                            ],
+      ),
+    );
+  }
+}
+
+String _peerName(PeerPresenceState peer) =>
+    peer.displayName.trim().isEmpty ? peer.username : peer.displayName.trim();
+
+/// Bìa bài một người đang nghe, kèm ảnh đại diện ở góc.
+class _ListeningCover extends StatelessWidget {
+  const _ListeningCover({
+    required this.palette,
+    required this.peer,
+    required this.size,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final SpyPalette palette;
+  final PeerPresenceState peer;
+  final double size;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = palette;
+    final name = _peerName(peer);
+    final song = peer.listening?.split(' — ').first.trim() ?? '';
+    return Semantics(
+      button: true,
+      selected: selected,
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(size / 2),
+        child: SizedBox(
+          width: size + 8,
+          child: Column(
+            children: [
+              SizedBox.square(
+                dimension: size,
+                child: Stack(
+                  clipBehavior: Clip.none,
+                  children: [
+                    Positioned.fill(
+                      child: Container(
+                        padding: const EdgeInsets.all(3),
+                        decoration: BoxDecoration(
+                          shape: BoxShape.circle,
+                          border: Border.all(
+                            width: 3,
+                            color: selected ? p.accent : p.borderStrong,
                           ),
                         ),
-                      ),
-                      const SizedBox(width: 10),
-                      Container(
-                        width: 190,
-                        height: 30,
-                        padding: const EdgeInsets.symmetric(horizontal: 8),
-                        decoration: BoxDecoration(
-                          color: p.surface,
-                          borderRadius: BorderRadius.circular(8),
-                          border: Border.all(color: p.border),
-                        ),
-                        child: Row(
-                          children: [
-                            Icon(
-                              Icons.search_rounded,
-                              size: 14,
-                              color: p.textMuted,
-                            ),
-                            const SizedBox(width: 6),
-                            Expanded(
-                              child: TextField(
-                                controller: _searchFriendsCtrl,
-                                onChanged: (v) =>
-                                    setState(() => _searchQuery = v),
-                                style: TextStyle(
-                                  fontSize: 11.5,
-                                  color: p.textPrimary,
-                                ),
-                                decoration: InputDecoration(
-                                  isCollapsed: true,
-                                  border: InputBorder.none,
-                                  hintText: 'Tìm bạn bè...',
-                                  hintStyle: TextStyle(
-                                    fontSize: 11.5,
-                                    color: p.textMuted,
-                                  ),
-                                ),
-                              ),
-                            ),
-                            if (_searchQuery.isNotEmpty)
-                              InkWell(
-                                onTap: () {
-                                  _searchFriendsCtrl.clear();
-                                  setState(() => _searchQuery = '');
-                                },
-                                child: Icon(
-                                  Icons.close_rounded,
-                                  size: 13,
-                                  color: p.textMuted,
-                                ),
-                              ),
-                          ],
+                        child: SpyArt(
+                          palette: p,
+                          url: peer.listeningCover,
+                          label: song,
+                          radius: size / 2,
                         ),
                       ),
-                    ],
-                  ),
+                    ),
+                    Positioned(
+                      right: 0,
+                      bottom: 0,
+                      child: _SpyAvatar(
+                        palette: p,
+                        name: name,
+                        url: peer.avatarUrl,
+                        size: size * 0.3,
+                        ringColor: p.canvas,
+                      ),
+                    ),
+                  ],
                 ),
-                Expanded(
-                  child: Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Expanded(
-                        child: _activeDmFriend != null
-                            ? _buildDmConversation(p, _activeDmFriend!)
-                            : Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Padding(
-                                    padding: const EdgeInsets.fromLTRB(
-                                      16,
-                                      14,
-                                      16,
-                                      10,
-                                    ),
-                                    child: Text(
-                                      sectionLabel,
-                                      style: TextStyle(
-                                        fontSize: 10.5,
-                                        fontWeight: FontWeight.w700,
-                                        letterSpacing: 0.7,
-                                        color: p.textMuted,
-                                      ),
-                                    ),
-                                  ),
-                                  Expanded(
-                                    child: _tab == 'Thêm bạn'
-                                        ? _buildAddFriendTab(c, p, others)
-                                        : shownList.isEmpty
-                                        ? Center(
-                                            child: Padding(
-                                              padding: const EdgeInsets.all(24),
-                                              child: Column(
-                                                mainAxisSize: MainAxisSize.min,
-                                                children: [
-                                                  Container(
-                                                    width: 56,
-                                                    height: 56,
-                                                    decoration: BoxDecoration(
-                                                      color: p.accent
-                                                          .withValues(
-                                                            alpha: 0.12,
-                                                          ),
-                                                      shape: BoxShape.circle,
-                                                      border: Border.all(
-                                                        color: p.accent
-                                                            .withValues(
-                                                              alpha: 0.35,
-                                                            ),
-                                                      ),
-                                                    ),
-                                                    alignment: Alignment.center,
-                                                    child: Icon(
-                                                      Icons
-                                                          .people_outline_rounded,
-                                                      size: 26,
-                                                      color: p.accent,
-                                                    ),
-                                                  ),
-                                                  const SizedBox(height: 14),
-                                                  Text(
-                                                    _tab ==
-                                                            'Đang theo dõi & Lời mời'
-                                                        ? 'Chưa có lời mời kết bạn nào'
-                                                        : 'Chưa có bạn bè nào trực tuyến',
-                                                    style: TextStyle(
-                                                      fontSize: 14,
-                                                      fontWeight:
-                                                          FontWeight.w700,
-                                                      color: p.textPrimary,
-                                                    ),
-                                                  ),
-                                                  const SizedBox(height: 5),
-                                                  Text(
-                                                    'Kết nối với bạn bè để cùng nghe nhạc và trò chuyện trong Spy Jam.',
-                                                    textAlign: TextAlign.center,
-                                                    style: TextStyle(
-                                                      fontSize: 12,
-                                                      color: p.textMuted,
-                                                    ),
-                                                  ),
-                                                  const SizedBox(height: 16),
-                                                  FilledButton.icon(
-                                                    onPressed: () =>
-                                                        _selectTabName(
-                                                          'Thêm bạn',
-                                                        ),
-                                                    style: FilledButton.styleFrom(
-                                                      backgroundColor: p.accent,
-                                                      foregroundColor:
-                                                          p.onAccent,
-                                                      shape:
-                                                          const StadiumBorder(),
-                                                      padding:
-                                                          const EdgeInsets.symmetric(
-                                                            horizontal: 18,
-                                                            vertical: 10,
-                                                          ),
-                                                    ),
-                                                    icon: const Icon(
-                                                      Icons.person_add_rounded,
-                                                      size: 16,
-                                                    ),
-                                                    label: const Text(
-                                                      'Thêm bạn mới',
-                                                      style: TextStyle(
-                                                        fontSize: 12,
-                                                        fontWeight:
-                                                            FontWeight.w700,
-                                                      ),
-                                                    ),
-                                                  ),
-                                                ],
-                                              ),
-                                            ),
-                                          )
-                                        : ListView.separated(
-                                            padding: const EdgeInsets.fromLTRB(
-                                              16,
-                                              4,
-                                              16,
-                                              16,
-                                            ),
-                                            itemCount: shownList.length,
-                                            separatorBuilder: (_, _) =>
-                                                const SizedBox(height: 8),
-                                            itemBuilder: (context, idx) =>
-                                                _buildMemberFriendCard(
-                                                  c,
-                                                  p,
-                                                  shownList[idx],
-                                                ),
-                                          ),
-                                  ),
-                                ],
-                              ),
-                      ),
-                      Container(
-                        width: 224,
-                        padding: const EdgeInsets.fromLTRB(14, 14, 14, 14),
-                        decoration: BoxDecoration(
-                          border: Border(left: BorderSide(color: p.border)),
-                        ),
-                        child: Builder(
-                          builder: (context) {
-                            final selfId = c.effectivePresenceUserId;
-                            final seenActiveIds = <String>{};
-                            final activeItems =
-                                <
-                                  ({
-                                    String name,
-                                    String? avatar,
-                                    String status,
-                                    String activity,
-                                  })
-                                >[];
-                            for (final m in c.spyMembers) {
-                              if (!m.isOnline) continue;
-                              if (selfId.isNotEmpty && m.id == selfId) continue;
-                              if (!seenActiveIds.add(m.id)) continue;
-                              final peer = c.peerPresenceFor(
-                                m.id,
-                                username: m.username,
-                              );
-                              final activity =
-                                  (peer?.listening?.isNotEmpty == true)
-                                  ? '🎵 Đang nghe: ${peer!.listening}'
-                                  : ((m.thought?.isNotEmpty == true)
-                                        ? m.thought!
-                                        : 'Đang trực tuyến trên Spytify');
-                              activeItems.add((
-                                name: m.displayName,
-                                avatar: m.avatarUrl ?? peer?.avatarUrl,
-                                status: c.memberStatusFor(
-                                  m.id,
-                                  username: m.username,
-                                ),
-                                activity: activity,
-                              ));
-                            }
-                            for (final peer in c.onlinePeers) {
-                              if (selfId.isNotEmpty && peer.id == selfId) {
-                                continue;
-                              }
-                              if (!seenActiveIds.add(peer.id)) continue;
-                              final label = peer.displayName.isNotEmpty
-                                  ? peer.displayName
-                                  : (peer.username.isNotEmpty
-                                        ? peer.username
-                                        : 'Spytify User');
-                              final activity =
-                                  (peer.listening?.isNotEmpty == true)
-                                  ? '🎵 Đang nghe: ${peer.listening}'
-                                  : ((peer.thought?.isNotEmpty == true)
-                                        ? peer.thought!
-                                        : 'Đang trực tuyến trên Spytify');
-                              activeItems.add((
-                                name: label,
-                                avatar: peer.avatarUrl,
-                                status: peer.status,
-                                activity: activity,
-                              ));
-                            }
+              ),
+              const SizedBox(height: 8),
+              Text(
+                name,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: 16,
+                  height: 1.3,
+                  fontWeight: FontWeight.w600,
+                  color: p.textPrimary,
+                ),
+              ),
+              Text(
+                song,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: 14,
+                  height: 1.3,
+                  color: p.textSecondary,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
 
-                            return Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  'ĐANG HOẠT ĐỘNG',
-                                  style: TextStyle(
-                                    fontSize: 10.5,
-                                    fontWeight: FontWeight.w700,
-                                    letterSpacing: 0.8,
-                                    color: p.textSecondary,
-                                  ),
-                                ),
-                                const SizedBox(height: 10),
-                                if (activeItems.isEmpty)
-                                  Container(
-                                    width: double.infinity,
-                                    padding: const EdgeInsets.all(14),
-                                    decoration: BoxDecoration(
-                                      color: p.surface,
-                                      borderRadius: BorderRadius.circular(12),
-                                      border: Border.all(color: p.border),
-                                    ),
-                                    child: Column(
-                                      children: [
-                                        Text(
-                                          'Chưa có ai đang hoạt động',
-                                          textAlign: TextAlign.center,
-                                          style: TextStyle(
-                                            fontSize: 12,
-                                            fontWeight: FontWeight.w600,
-                                            color: p.textPrimary,
-                                          ),
-                                        ),
-                                        const SizedBox(height: 6),
-                                        Text(
-                                          'Khi bạn bè nghe nhạc, cập nhật suy nghĩ hoặc tham gia phòng thoại, hoạt động của họ sẽ hiển thị tại đây.',
-                                          textAlign: TextAlign.center,
-                                          style: TextStyle(
-                                            fontSize: 10.5,
-                                            height: 1.45,
-                                            color: p.textMuted,
-                                          ),
-                                        ),
-                                      ],
-                                    ),
-                                  )
-                                else
-                                  Expanded(
-                                    child: ListView.separated(
-                                      itemCount: activeItems.length,
-                                      separatorBuilder: (_, _) =>
-                                          const SizedBox(height: 8),
-                                      itemBuilder: (_, idx) {
-                                        final item = activeItems[idx];
-                                        final dotColor = switch (item.status) {
-                                          'idle' => const Color(0xFFF59E0B),
-                                          'dnd' => const Color(0xFFEF4444),
-                                          _ => const Color(0xFF10B981),
-                                        };
-                                        return InkWell(
-                                          onTap: () => _openDm(item.name),
-                                          borderRadius: BorderRadius.circular(
-                                            12,
-                                          ),
-                                          child: Container(
-                                            width: double.infinity,
-                                            padding: const EdgeInsets.all(10),
-                                            decoration: BoxDecoration(
-                                              color: p.surface,
-                                              borderRadius:
-                                                  BorderRadius.circular(12),
-                                              border: Border.all(
-                                                color: p.border,
-                                              ),
-                                            ),
-                                            child: Row(
-                                              children: [
-                                                Stack(
-                                                  clipBehavior: Clip.none,
-                                                  children: [
-                                                    Container(
-                                                      width: 30,
-                                                      height: 30,
-                                                      decoration: BoxDecoration(
-                                                        shape: BoxShape.circle,
-                                                        color:
-                                                            p.surfaceElevated,
-                                                        border: Border.all(
-                                                          color: p.border,
-                                                        ),
-                                                      ),
-                                                      clipBehavior:
-                                                          Clip.antiAlias,
-                                                      alignment:
-                                                          Alignment.center,
-                                                      child:
-                                                          _buildSpyJamAvatarImage(
-                                                            item.avatar,
-                                                            size: 30,
-                                                            fallback: Text(
-                                                              item.name.isEmpty
-                                                                  ? '?'
-                                                                  : item.name[0]
-                                                                        .toUpperCase(),
-                                                              style: TextStyle(
-                                                                fontSize: 11,
-                                                                fontWeight:
-                                                                    FontWeight
-                                                                        .w700,
-                                                                color: p.accent,
-                                                              ),
-                                                            ),
-                                                          ),
-                                                    ),
-                                                    Positioned(
-                                                      right: -1,
-                                                      bottom: -1,
-                                                      child: Container(
-                                                        width: 9,
-                                                        height: 9,
-                                                        decoration:
-                                                            BoxDecoration(
-                                                              color: dotColor,
-                                                              shape: BoxShape
-                                                                  .circle,
-                                                              border: Border.all(
-                                                                color:
-                                                                    p.surface,
-                                                                width: 1.5,
-                                                              ),
-                                                            ),
-                                                      ),
-                                                    ),
-                                                  ],
-                                                ),
-                                                const SizedBox(width: 9),
-                                                Expanded(
-                                                  child: Column(
-                                                    crossAxisAlignment:
-                                                        CrossAxisAlignment
-                                                            .start,
-                                                    children: [
-                                                      Text(
-                                                        item.name,
-                                                        maxLines: 1,
-                                                        overflow: TextOverflow
-                                                            .ellipsis,
-                                                        style: TextStyle(
-                                                          fontSize: 12,
-                                                          fontWeight:
-                                                              FontWeight.w700,
-                                                          color: p.textPrimary,
-                                                        ),
-                                                      ),
-                                                      const SizedBox(height: 1),
-                                                      Text(
-                                                        item.activity,
-                                                        maxLines: 2,
-                                                        overflow: TextOverflow
-                                                            .ellipsis,
-                                                        style: TextStyle(
-                                                          fontSize: 10.5,
-                                                          color:
-                                                              p.textSecondary,
-                                                        ),
-                                                      ),
-                                                    ],
-                                                  ),
-                                                ),
-                                              ],
-                                            ),
-                                          ),
-                                        );
-                                      },
-                                    ),
-                                  ),
-                              ],
-                            );
-                          },
-                        ),
-                      ),
-                    ],
+/// Đoạn chat riêng với một người bạn.
+class _DmConversation extends StatefulWidget {
+  const _DmConversation({
+    super.key,
+    required this.controller,
+    required this.palette,
+    required this.messages,
+    required this.friend,
+  });
+
+  final FerrumController controller;
+  final SpyPalette palette;
+  final _DirectMessages messages;
+  final String friend;
+
+  @override
+  State<_DmConversation> createState() => _DmConversationState();
+}
+
+class _DmConversationState extends State<_DmConversation> {
+  final TextEditingController _input = TextEditingController();
+  String _autoDeleteMode = 'Tắt (Giữ vĩnh viễn)';
+  bool _cameraOn = false;
+
+  _DirectMessages get _dm => widget.messages;
+
+  @override
+  void dispose() {
+    _input.dispose();
+    super.dispose();
+  }
+
+  void _send() {
+    final text = _input.text.trim();
+    if (text.isEmpty) return;
+    _input.clear();
+    _dm.send(widget.friend, text);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final c = widget.controller;
+    final p = widget.palette;
+    final friend = widget.friend;
+    final member = _dm.memberFor(friend);
+    final peer =
+        c.peerPresenceFor(member?.id ?? '', username: member?.username) ??
+        c.listeningFriends.where((f) => _peerName(f) == friend).firstOrNull;
+    final listening = peer?.listening?.trim() ?? '';
+    final calling = c.inVoiceCall && c.voiceRoomName == 'DM · $friend';
+    final lines = _dm.threads[friend] ?? const <_DmLine>[];
+    final online =
+        peer != null ||
+        (member != null &&
+            (member.isOnline ||
+                c.isUserOnline(member.id, username: member.username)));
+    return Padding(
+      padding: EdgeInsets.only(bottom: MediaQuery.paddingOf(context).bottom),
+      child: SpyGlass(
+        palette: p,
+        blurEnabled: !c.profile.lowPowerEffects,
+        radius: 36,
+        child: Material(
+          type: MaterialType.transparency,
+          child: Padding(
+            padding: const EdgeInsets.all(10),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                _buildHeader(c, p, member, listening, online, calling),
+                if (listening.isNotEmpty) ...[
+                  const SizedBox(height: 10),
+                  Tooltip(
+                    message: 'Phát bài $listening',
+                    child: SpyPillButton(
+                      palette: p,
+                      label: 'Nghe cùng',
+                      icon: Icons.graphic_eq_rounded,
+                      primary: true,
+                      onTap: () =>
+                          unawaited(_listenAlong(context, c, listening)),
+                    ),
                   ),
-                ),
+                ],
+                if (calling) _buildCall(c, p, member),
+                Expanded(child: _buildLines(p, lines)),
+                for (final log in c.dmCallHistoryFor(friend).reversed.take(3))
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(8, 0, 8, 6),
+                    child: Text(
+                      '${log.text}, ${log.time}',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(fontSize: 14, color: p.textSecondary),
+                    ),
+                  ),
+                _buildComposer(c, p),
               ],
             ),
           ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildHeader(
+    FerrumController c,
+    SpyPalette p,
+    SpyJamMember? member,
+    String listening,
+    bool online,
+    bool calling,
+  ) {
+    final friend = widget.friend;
+    return Row(
+      children: [
+        _RoundButton(
+          palette: p,
+          icon: Icons.arrow_back_rounded,
+          tooltip: 'Đóng đoạn chat',
+          onTap: _dm.close,
+          filled: false,
+        ),
+        const SizedBox(width: 2),
+        _SpyAvatar(
+          palette: p,
+          name: friend,
+          url: member?.avatarUrl,
+          size: 48,
+          ringColor: listening.isEmpty ? null : p.accent,
+        ),
+        const SizedBox(width: 10),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                friend,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: spyDisplayStyle(p, size: 22),
+              ),
+              Text(
+                listening.isNotEmpty
+                    ? listening
+                    : (online ? 'Trực tuyến' : 'Ngoại tuyến'),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(fontSize: 14, color: p.textSecondary),
+              ),
+            ],
+          ),
+        ),
+        if (!calling)
+          _RoundButton(
+            palette: p,
+            icon: Icons.call_outlined,
+            tooltip: 'Gọi thoại',
+            onTap: () =>
+                c.startDmPrivateCall(friendName: friend, member: member),
+            filled: false,
+          ),
+        PopupMenuButton<String>(
+          tooltip: 'Cài đặt đoạn chat',
+          color: p.dialogSurface,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(20),
+            side: BorderSide(color: p.borderStrong),
+          ),
+          icon: Icon(Icons.settings_outlined, size: 21, color: p.textPrimary),
+          padding: EdgeInsets.zero,
+          constraints: const BoxConstraints(minWidth: 44, minHeight: 44),
+          onSelected: (value) {
+            if (value == 'clear') {
+              _dm.clear(friend);
+            } else if (value != '_hdr') {
+              setState(() => _autoDeleteMode = value);
+            }
+          },
+          itemBuilder: (_) => [
+            PopupMenuItem(
+              enabled: false,
+              height: 40,
+              child: Text(
+                'Cài đặt đoạn chat',
+                style: TextStyle(
+                  fontSize: 15,
+                  fontWeight: FontWeight.w800,
+                  color: p.textPrimary,
+                ),
+              ),
+            ),
+            const PopupMenuDivider(height: 6),
+            PopupMenuItem(
+              enabled: false,
+              height: 32,
+              child: Text(
+                'Tự động hủy tin nhắn',
+                style: TextStyle(fontSize: 14, color: p.textMuted),
+              ),
+            ),
+            for (final opt in const [
+              'Tắt (Giữ vĩnh viễn)',
+              'Tự hủy tức thì (30 giây)',
+              'Tự hủy sau 6 tiếng',
+              'Tự hủy sau 12 tiếng',
+              'Tự hủy sau 24 tiếng (1 ngày)',
+            ])
+              PopupMenuItem(
+                value: opt,
+                height: 44,
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        opt,
+                        style: TextStyle(
+                          fontSize: 15,
+                          fontWeight: _autoDeleteMode == opt
+                              ? FontWeight.w700
+                              : FontWeight.w500,
+                          color: p.textPrimary,
+                        ),
+                      ),
+                    ),
+                    if (_autoDeleteMode == opt)
+                      Icon(Icons.check_rounded, size: 20, color: p.accent),
+                  ],
+                ),
+              ),
+            const PopupMenuDivider(height: 8),
+            PopupMenuItem(
+              value: 'clear',
+              height: 44,
+              child: Row(
+                children: [
+                  Icon(Icons.delete_outline_rounded, size: 20, color: p.danger),
+                  const SizedBox(width: 8),
+                  Text(
+                    'Xóa toàn bộ tin nhắn',
+                    style: TextStyle(
+                      fontSize: 15,
+                      fontWeight: FontWeight.w600,
+                      color: p.danger,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
         ),
       ],
     );
   }
 
-  Widget _buildDmConversation(SpyPalette p, String friend) {
-    final c = widget.controller;
-    final messages = _dmThreads[friend] ?? const [];
-    SpyJamMember? matchedMember;
-    final fLower = friend.trim().toLowerCase();
-    for (final m in c.spyMembers) {
-      if (m.displayName.trim().toLowerCase() == fLower ||
-          m.username.trim().toLowerCase() == fLower) {
-        matchedMember = m;
-        break;
-      }
-    }
-    final handle = (matchedMember?.username.trim().isNotEmpty ?? false)
-        ? matchedMember!.username.trim().replaceFirst('@', '')
-        : friend.toLowerCase().replaceAll(RegExp(r'\s+'), '');
-    final friendOnline = matchedMember != null
-        ? (matchedMember.isOnline ||
-              c.isUserOnline(
-                matchedMember.id,
-                username: matchedMember.username,
-              ))
-        : c.isUserOnline('', username: handle);
-    final isCallingDm = c.inVoiceCall && c.voiceRoomName == 'DM · $friend';
-    final opaqueMenuBg = p.isLight ? Colors.white : const Color(0xFF14161F);
-    final selfName = c.authSession.displayName.trim().isNotEmpty
-        ? c.authSession.displayName.trim()
-        : 'Bạn';
-
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
+  Widget _buildCall(FerrumController c, SpyPalette p, SpyJamMember? member) {
+    final selfName = c.authSession.displayName.trim().isEmpty
+        ? 'Bạn'
+        : c.authSession.displayName.trim();
+    Widget person(String name, String? url, {bool camera = false}) => Column(
       children: [
-        Container(
-          height: 54,
-          padding: const EdgeInsets.symmetric(horizontal: 14),
-          decoration: BoxDecoration(
-            color: p.isLight ? p.surface : const Color(0xFF0E0F15),
-            border: Border(bottom: BorderSide(color: p.border)),
-          ),
-          child: Row(
-            children: [
-              InkWell(
-                onTap: () => setState(() => _activeDmFriend = null),
-                borderRadius: BorderRadius.circular(8),
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 6,
-                    vertical: 5,
-                  ),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Icon(
-                        Icons.arrow_back_rounded,
-                        size: 14,
-                        color: p.textSecondary,
-                      ),
-                      const SizedBox(width: 5),
-                      Text(
-                        'Bạn bè',
-                        style: TextStyle(
-                          fontSize: 12,
-                          fontWeight: FontWeight.w600,
-                          color: p.textSecondary,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-              const SizedBox(width: 8),
-              Container(
-                width: 34,
-                height: 34,
-                decoration: const BoxDecoration(shape: BoxShape.circle),
-                clipBehavior: Clip.antiAlias,
-                child: _buildSpyJamAvatarImage(
-                  matchedMember?.avatarUrl,
-                  size: 34,
-                  fallback: ColoredBox(
-                    color: p.accent.withValues(alpha: 0.2),
-                    child: Center(
-                      child: Text(
-                        friend.isEmpty ? '?' : friend[0].toUpperCase(),
-                        style: TextStyle(
-                          fontSize: 13,
-                          fontWeight: FontWeight.w800,
-                          color: p.accent,
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: Column(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      children: [
-                        Flexible(
-                          child: Text(
-                            friend,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              fontSize: 13,
-                              fontWeight: FontWeight.w800,
-                              color: p.textPrimary,
-                            ),
-                          ),
-                        ),
-                        const SizedBox(width: 6),
-                        Flexible(
-                          child: Text(
-                            '@$handle',
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              fontSize: 11,
-                              color: p.textMuted,
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 1),
-                    Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Container(
-                          width: 6,
-                          height: 6,
-                          decoration: BoxDecoration(
-                            color: friendOnline
-                                ? const Color(0xFF10B981)
-                                : p.textMuted,
-                            shape: BoxShape.circle,
-                          ),
-                        ),
-                        const SizedBox(width: 5),
-                        Text(
-                          friendOnline ? 'Trực tuyến' : 'Ngoại tuyến',
-                          style: TextStyle(
-                            fontSize: 10.5,
-                            color: friendOnline
-                                ? const Color(0xFF34D399)
-                                : p.textMuted,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ],
-                ),
-              ),
-              if (!isCallingDm)
-                IconButton(
-                  tooltip: 'Gọi thoại',
-                  onPressed: () => c.startDmPrivateCall(
-                    friendName: friend,
-                    member: matchedMember,
-                  ),
-                  padding: EdgeInsets.zero,
-                  constraints: const BoxConstraints(
-                    minWidth: 32,
-                    minHeight: 32,
-                  ),
-                  icon: Icon(
-                    Icons.call_outlined,
-                    size: 17,
-                    color: p.textSecondary,
-                  ),
-                ),
-              const SizedBox(width: 2),
-              IconButton(
-                tooltip: 'Thành viên',
-                onPressed: () {},
-                padding: EdgeInsets.zero,
-                constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
-                icon: Icon(
-                  Icons.people_outline_rounded,
-                  size: 17,
-                  color: p.textSecondary,
-                ),
-              ),
-              IconButton(
-                tooltip: 'Tin nhắn đã ghim',
-                onPressed: () => _showPinnedMessagesDialog(context, c, p),
-                padding: EdgeInsets.zero,
-                constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
-                icon: Icon(
-                  Icons.push_pin_outlined,
-                  size: 17,
-                  color: p.textSecondary,
-                ),
-              ),
-              PopupMenuButton<String>(
-                tooltip: 'Cài đặt đoạn chat',
-                color: opaqueMenuBg,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(12),
-                  side: BorderSide(color: p.borderStrong),
-                ),
-                icon: Icon(
-                  Icons.settings_outlined,
-                  size: 17,
-                  color: p.textSecondary,
-                ),
-                padding: EdgeInsets.zero,
-                constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
-                onSelected: (value) {
-                  if (value == 'clear') {
-                    setState(() => _dmThreads[friend]?.clear());
-                  } else if (value != '_hdr') {
-                    setState(() => _autoDeleteMode = value);
-                  }
-                },
-                itemBuilder: (_) => [
-                  PopupMenuItem(
-                    enabled: false,
-                    height: 30,
-                    child: Text(
-                      'Cài đặt đoạn chat',
-                      style: TextStyle(
-                        fontSize: 12,
-                        fontWeight: FontWeight.w800,
-                        color: p.textPrimary,
-                      ),
-                    ),
-                  ),
-                  const PopupMenuDivider(height: 6),
-                  PopupMenuItem(
-                    enabled: false,
-                    height: 24,
-                    child: Text(
-                      'Tự động hủy tin nhắn',
-                      style: TextStyle(fontSize: 10.5, color: p.textMuted),
-                    ),
-                  ),
-                  for (final opt in const [
-                    'Tắt (Giữ vĩnh viễn)',
-                    'Tự hủy tức thì (30 giây)',
-                    'Tự hủy sau 6 tiếng',
-                    'Tự hủy sau 12 tiếng',
-                    'Tự hủy sau 24 tiếng (1 ngày)',
-                  ])
-                    PopupMenuItem(
-                      value: opt,
-                      height: 34,
-                      child: Row(
-                        children: [
-                          Expanded(
-                            child: Text(
-                              opt,
-                              style: TextStyle(
-                                fontSize: 12,
-                                fontWeight: _autoDeleteMode == opt
-                                    ? FontWeight.w700
-                                    : FontWeight.w500,
-                                color: p.textPrimary,
-                              ),
-                            ),
-                          ),
-                          if (_autoDeleteMode == opt)
-                            Icon(
-                              Icons.check_rounded,
-                              size: 14,
-                              color: p.accent,
-                            ),
-                        ],
-                      ),
-                    ),
-                  const PopupMenuDivider(height: 8),
-                  PopupMenuItem(
-                    value: 'clear',
-                    height: 36,
-                    child: Row(
-                      children: [
-                        Icon(
-                          Icons.delete_outline_rounded,
-                          size: 15,
-                          color: p.danger,
-                        ),
-                        const SizedBox(width: 8),
-                        Text(
-                          'Xóa toàn bộ tin nhắn',
-                          style: TextStyle(
-                            fontSize: 12,
-                            fontWeight: FontWeight.w600,
-                            color: p.danger,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
-              ),
-            ],
-          ),
+        _SpyAvatar(
+          palette: p,
+          name: name,
+          url: url,
+          size: 72,
+          ringColor: p.accent,
         ),
-        if (isCallingDm)
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 20),
-            decoration: BoxDecoration(
-              color: p.isLight ? p.surfaceElevated : const Color(0xFF0A0B10),
-              border: Border(bottom: BorderSide(color: p.border)),
-            ),
-            child: Column(
-              children: [
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    Column(
-                      children: [
-                        Container(
-                          width: 72,
-                          height: 72,
-                          padding: const EdgeInsets.all(3),
-                          decoration: BoxDecoration(
-                            shape: BoxShape.circle,
-                            border: Border.all(
-                              color: const Color(0xFF10B981),
-                              width: 2.5,
-                            ),
-                            boxShadow: [
-                              BoxShadow(
-                                color: const Color(
-                                  0xFF10B981,
-                                ).withValues(alpha: 0.28),
-                                blurRadius: 14,
-                              ),
-                            ],
-                          ),
-                          child: ClipOval(
-                            child: _buildSpyJamAvatarImage(
-                              c.profileAvatarPath,
-                              size: 66,
-                              fallback: ColoredBox(
-                                color: p.accent.withValues(alpha: 0.2),
-                                child: Center(
-                                  child: Text(
-                                    selfName.substring(0, 1).toUpperCase(),
-                                    style: TextStyle(
-                                      fontSize: 22,
-                                      fontWeight: FontWeight.w800,
-                                      color: p.accent,
-                                    ),
-                                  ),
-                                ),
-                              ),
-                            ),
-                          ),
-                        ),
-                        if (_dmCameraOn) ...[
-                          const SizedBox(height: 4),
-                          Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 6,
-                              vertical: 1.5,
-                            ),
-                            decoration: BoxDecoration(
-                              color: p.accent.withValues(alpha: 0.18),
-                              borderRadius: BorderRadius.circular(999),
-                              border: Border.all(
-                                color: p.accent.withValues(alpha: 0.55),
-                              ),
-                            ),
-                            child: Text(
-                              'CAM',
-                              style: TextStyle(
-                                fontSize: 9,
-                                fontWeight: FontWeight.w800,
-                                color: p.accent,
-                              ),
-                            ),
-                          ),
-                        ],
-                        const SizedBox(height: 6),
-                        Text(
-                          selfName,
-                          style: TextStyle(
-                            fontSize: 11.5,
-                            fontWeight: FontWeight.w700,
-                            color: p.textPrimary,
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(width: 28),
-                    Column(
-                      children: [
-                        Container(
-                          width: 72,
-                          height: 72,
-                          padding: const EdgeInsets.all(3),
-                          decoration: BoxDecoration(
-                            shape: BoxShape.circle,
-                            border: Border.all(
-                              color: const Color(0xFFF59E0B),
-                              width: 2.5,
-                            ),
-                            boxShadow: [
-                              BoxShadow(
-                                color: const Color(
-                                  0xFFF59E0B,
-                                ).withValues(alpha: 0.28),
-                                blurRadius: 14,
-                              ),
-                            ],
-                          ),
-                          child: ClipOval(
-                            child: _buildSpyJamAvatarImage(
-                              matchedMember?.avatarUrl,
-                              size: 66,
-                              fallback: ColoredBox(
-                                color: const Color(
-                                  0xFFF59E0B,
-                                ).withValues(alpha: 0.2),
-                                child: Center(
-                                  child: Text(
-                                    friend.isEmpty
-                                        ? '?'
-                                        : friend[0].toUpperCase(),
-                                    style: const TextStyle(
-                                      fontSize: 22,
-                                      fontWeight: FontWeight.w800,
-                                      color: Color(0xFFFBBF24),
-                                    ),
-                                  ),
-                                ),
-                              ),
-                            ),
-                          ),
-                        ),
-                        const SizedBox(height: 6),
-                        Text(
-                          friend,
-                          style: TextStyle(
-                            fontSize: 11.5,
-                            fontWeight: FontWeight.w700,
-                            color: p.textPrimary,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 16),
-                Wrap(
-                  spacing: 10,
-                  crossAxisAlignment: WrapCrossAlignment.center,
-                  children: [
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 6,
-                        vertical: 4,
-                      ),
-                      decoration: BoxDecoration(
-                        color: p.isLight
-                            ? p.surface
-                            : const Color(0xFF151722),
-                        borderRadius: BorderRadius.circular(12),
-                        border: Border.all(color: p.border),
-                      ),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          IconButton(
-                            tooltip: c.micMuted ? 'Bật mic' : 'Tắt mic',
-                            onPressed: c.toggleMicMute,
-                            icon: Icon(
-                              c.micMuted
-                                  ? Icons.mic_off_rounded
-                                  : Icons.mic_none_rounded,
-                              size: 17,
-                              color: c.micMuted ? p.danger : p.textPrimary,
-                            ),
-                          ),
-                          IconButton(
-                            tooltip: 'Tai nghe',
-                            onPressed: c.toggleRadioBotMute,
-                            icon: Icon(
-                              c.radioBotMuted
-                                  ? Icons.headset_off_rounded
-                                  : Icons.headphones_outlined,
-                              size: 17,
-                              color: c.radioBotMuted
-                                  ? p.danger
-                                  : p.textPrimary,
-                            ),
-                          ),
-                          IconButton(
-                            tooltip: _dmCameraOn ? 'Tắt Camera' : 'Bật Camera',
-                            onPressed: () =>
-                                setState(() => _dmCameraOn = !_dmCameraOn),
-                            icon: Icon(
-                              _dmCameraOn
-                                  ? Icons.videocam_rounded
-                                  : Icons.videocam_off_outlined,
-                              size: 17,
-                              color: _dmCameraOn ? p.accent : p.textPrimary,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 6,
-                        vertical: 4,
-                      ),
-                      decoration: BoxDecoration(
-                        color: p.isLight
-                            ? p.surface
-                            : const Color(0xFF151722),
-                        borderRadius: BorderRadius.circular(12),
-                        border: Border.all(color: p.border),
-                      ),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          IconButton(
-                            tooltip: 'Chia sẻ màn hình',
-                            onPressed: () =>
-                                showScreenSharePickerDialog(context, c, p),
-                            icon: Icon(
-                              Icons.desktop_windows_outlined,
-                              size: 17,
-                              color: p.textPrimary,
-                            ),
-                          ),
-                          IconButton(
-                            tooltip: 'Cài đặt Thoại & Video',
-                            onPressed: () =>
-                                showVoiceVideoSettingsDialog(context, c, p),
-                            icon: Icon(
-                              Icons.tune_rounded,
-                              size: 17,
-                              color: p.textPrimary,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                    Tooltip(
-                      message: 'Kết thúc gọi',
-                      child: Material(
-                        color: p.danger,
-                        borderRadius: BorderRadius.circular(12),
-                        child: InkWell(
-                          borderRadius: BorderRadius.circular(12),
-                          onTap: () => c.toggleVoiceCall(),
-                          child: const SizedBox(
-                            width: 44,
-                            height: 44,
-                            child: Icon(
-                              Icons.call_end_rounded,
-                              size: 19,
-                              color: Colors.white,
-                            ),
-                          ),
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ],
-            ),
+        const SizedBox(height: 6),
+        SizedBox(
+          width: 110,
+          child: Text(
+            camera ? '$name, camera bật' : name,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            textAlign: TextAlign.center,
+            style: TextStyle(fontSize: 14, color: p.textPrimary),
           ),
-        Expanded(
-          child: messages.isEmpty
-              ? Center(
-                  child: Padding(
-                    padding: const EdgeInsets.all(24),
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Container(
-                          width: 48,
-                          height: 48,
-                          decoration: BoxDecoration(
-                            color: p.isLight
-                                ? p.surfaceElevated
-                                : const Color(0xFF171923),
-                            borderRadius: BorderRadius.circular(14),
-                            border: Border.all(color: p.border),
-                          ),
-                          alignment: Alignment.center,
-                          child: Icon(
-                            Icons.chat_bubble_outline_rounded,
-                            size: 21,
-                            color: p.textSecondary,
-                          ),
-                        ),
-                        const SizedBox(height: 12),
-                        Text(
-                          'Bắt đầu cuộc trò chuyện với $friend!',
-                          textAlign: TextAlign.center,
-                          style: TextStyle(
-                            fontSize: 13.5,
-                            fontWeight: FontWeight.w800,
-                            color: p.textPrimary,
-                          ),
-                        ),
-                        const SizedBox(height: 4),
-                        Text(
-                          'Gửi lời chào hoặc chia sẻ bài hát bạn đang nghe cho @$handle.',
-                          textAlign: TextAlign.center,
-                          style: TextStyle(
-                            fontSize: 11.5,
-                            color: p.textMuted,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                )
-              : ListView.separated(
-            padding: const EdgeInsets.all(14),
-            itemCount: messages.length,
-            separatorBuilder: (_, _) => const SizedBox(height: 10),
-            itemBuilder: (context, idx) {
-              final m = messages[idx];
-              final isMe = m.sender == 'Bạn';
-              return Align(
-                alignment: isMe ? Alignment.centerRight : Alignment.centerLeft,
-                child: ConstrainedBox(
-                  constraints: const BoxConstraints(maxWidth: 380),
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 12,
-                      vertical: 8,
-                    ),
-                    decoration: BoxDecoration(
-                      color: isMe
-                          ? p.accent.withValues(alpha: 0.16)
-                          : p.surfaceElevated,
-                      borderRadius: BorderRadius.circular(12),
-                      border: Border.all(
-                        color: isMe
-                            ? p.accent.withValues(alpha: 0.4)
-                            : p.border,
-                      ),
-                    ),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Text(
-                              m.sender,
-                              style: TextStyle(
-                                fontSize: 10.5,
-                                fontWeight: FontWeight.w700,
-                                color: isMe ? p.accent : p.textSecondary,
-                              ),
-                            ),
-                            const SizedBox(width: 8),
-                            Text(
-                              m.time,
-                              style: TextStyle(
-                                fontSize: 9.5,
-                                color: p.textMuted,
-                              ),
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: 3),
-                        Text(
-                          m.text,
-                          style: TextStyle(fontSize: 12, color: p.textPrimary),
-                        ),
-                        Builder(
-                          builder: (ctx) {
-                            final dmImg = _extractChatImageUrl(m.text);
-                            if (dmImg == null) return const SizedBox.shrink();
-                            return Padding(
-                              padding: const EdgeInsets.only(top: 6),
-                              child: ConstrainedBox(
-                                constraints: const BoxConstraints(
-                                  maxWidth: 320,
-                                  maxHeight: 200,
-                                ),
-                                child: ClipRRect(
-                                  borderRadius: BorderRadius.circular(10),
-                                  child: Image.network(
-                                    dmImg,
-                                    fit: BoxFit.cover,
-                                    errorBuilder: (_, _, _) =>
-                                        const SizedBox.shrink(),
-                                  ),
-                                ),
-                              ),
-                            );
-                          },
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-              );
-            },
-          ),
-        ),
-        if (c.dmCallHistoryFor(friend).isNotEmpty)
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 4, 16, 0),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                for (final log in c.dmCallHistoryFor(friend).reversed.take(3))
-                  Container(
-                    margin: const EdgeInsets.only(bottom: 4),
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 10,
-                      vertical: 5,
-                    ),
-                    decoration: BoxDecoration(
-                      color: p.surfaceElevated.withValues(alpha: 0.45),
-                      borderRadius: BorderRadius.circular(8),
-                      border: Border.all(color: p.border),
-                    ),
-                    child: Row(
-                      children: [
-                        Expanded(
-                          child: Text(
-                            log.text,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              fontSize: 11,
-                              color: p.textSecondary,
-                            ),
-                          ),
-                        ),
-                        Text(
-                          log.time,
-                          style: TextStyle(fontSize: 10, color: p.textMuted),
-                        ),
-                      ],
-                    ),
-                  ),
-              ],
-            ),
-          ),
-        Padding(
-          padding: const EdgeInsets.fromLTRB(16, 8, 16, 14),
-          child: Container(
-            height: 44,
-            padding: const EdgeInsets.symmetric(horizontal: 12),
-            decoration: BoxDecoration(
-              color: p.isLight ? p.surface : const Color(0xFF0D0D12),
-              borderRadius: BorderRadius.circular(12),
-              border: Border.all(color: p.border),
-            ),
-            child: Row(
-              children: [
-              Builder(
-                builder: (btnCtx) => IconButton(
-                  tooltip: 'Đính kèm',
-                  onPressed: () async {
-                    final choice = await showSpyAnchoredPopover<String>(
-                      anchorContext: btnCtx,
-                      palette: p,
-                      openUpward: true,
-                      minWidth: 210,
-                      items: const [
-                        SpyPopoverItem<String>(
-                          value: 'Tải Lên Tệp',
-                          label: 'Tải Lên Tệp',
-                          icon: Icons.upload_file_rounded,
-                        ),
-                        SpyPopoverItem<String>(
-                          value: 'Gửi Ảnh',
-                          label: 'Gửi Ảnh',
-                          icon: Icons.image_outlined,
-                        ),
-                        SpyPopoverItem<String>(
-                          value: 'Chia sẻ Album',
-                          label: 'Chia sẻ Album',
-                          icon: Icons.album_outlined,
-                        ),
-                      ],
-                    );
-                    if (!mounted || choice == null) return;
-                    if (choice == 'Chia sẻ Album') {
-                      await _showShareAlbumPicker(
-                        context,
-                        c,
-                        p,
-                        onPick: (alb) {
-                          _dmCtrl.text =
-                              '💿 Album: ${alb.name} (${alb.trackCount} bài)';
-                          _sendDm();
-                        },
-                      );
-                    } else if (choice == 'Gửi Ảnh') {
-                      final path = await Win32Bridge.pickImageFile();
-                      if (path != null && path.isNotEmpty) {
-                        final fileName = path.split(RegExp(r'[/\\]')).last;
-                        final cdnUrl = await c.uploadImageToR2(
-                          folder: 'chat',
-                          scope: 'dm',
-                          filePath: path,
-                        );
-                        _dmCtrl.text = cdnUrl != null
-                            ? '🖼️ $cdnUrl'
-                            : '🖼️ [Ảnh] $fileName';
-                        _sendDm();
-                      }
-                    } else if (choice == 'Tải Lên Tệp') {
-                      final path = await Win32Bridge.pickAudioFile();
-                      if (path != null && path.isNotEmpty) {
-                        final fileName = path.split(RegExp(r'[/\\]')).last;
-                        final cdnUrl = await c.uploadFileToR2(
-                          scope: 'dm',
-                          filePath: path,
-                        );
-                        _dmCtrl.text = cdnUrl != null
-                            ? '📎 $fileName — $cdnUrl'
-                            : '📎 [Tệp] $fileName';
-                      }
-                    }
-                  },
-                  padding: EdgeInsets.zero,
-                  constraints: const BoxConstraints(
-                    minWidth: 32,
-                    minHeight: 32,
-                  ),
-                  icon: Icon(Icons.add_rounded, size: 18, color: p.textMuted),
-                ),
-              ),
-              const SizedBox(width: 6),
-              Expanded(
-                child: Focus(
-                  onKeyEvent: (node, event) {
-                    if (event is KeyDownEvent &&
-                        event.logicalKey == LogicalKeyboardKey.keyV &&
-                        HardwareKeyboard.instance.isControlPressed) {
-                      unawaited(
-                        _tryPasteClipboardImage(
-                          context,
-                          c,
-                          scope: 'dm',
-                          onUploaded: (url) {
-                            _dmCtrl.text = '🖼️ $url';
-                            _sendDm();
-                          },
-                        ),
-                      );
-                    }
-                    return KeyEventResult.ignored;
-                  },
-                  child: TextField(
-                    controller: _dmCtrl,
-                    onSubmitted: (_) => _sendDm(),
-                    style: TextStyle(fontSize: 13, color: p.textPrimary),
-                    decoration: InputDecoration(
-                      hintText: 'Nhắn @$handle',
-                      hintStyle: TextStyle(fontSize: 12, color: p.textMuted),
-                      border: InputBorder.none,
-                      isDense: true,
-                      contentPadding: EdgeInsets.zero,
-                    ),
-                  ),
-                ),
-              ),
-              IconButton(
-                tooltip: 'Gửi tin nhắn',
-                onPressed: _sendDm,
-                iconSize: 18,
-                color: p.accent,
-                constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
-                padding: EdgeInsets.zero,
-                icon: const Icon(Icons.send_rounded),
-              ),
-            ],
-          ),
-        ),
         ),
       ],
+    );
+    return Container(
+      margin: const EdgeInsets.only(top: 10),
+      padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 6),
+      decoration: BoxDecoration(
+        color: p.surfaceElevated,
+        borderRadius: BorderRadius.circular(24),
+      ),
+      child: Column(
+        children: [
+          Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              person(selfName, c.profileAvatarPath, camera: _cameraOn),
+              const SizedBox(width: 16),
+              person(widget.friend, member?.avatarUrl),
+            ],
+          ),
+          const SizedBox(height: 10),
+          Wrap(
+            alignment: WrapAlignment.center,
+            children: [
+              _RoundButton(
+                palette: p,
+                icon: c.micMuted
+                    ? Icons.mic_off_rounded
+                    : Icons.mic_none_rounded,
+                tooltip: c.micMuted ? 'Bật mic' : 'Tắt mic',
+                onTap: c.toggleMicMute,
+                filled: false,
+                color: c.micMuted ? p.danger : null,
+              ),
+              _RoundButton(
+                palette: p,
+                icon: c.radioBotMuted
+                    ? Icons.headset_off_rounded
+                    : Icons.headphones_outlined,
+                tooltip: 'Tai nghe',
+                onTap: c.toggleRadioBotMute,
+                filled: false,
+                color: c.radioBotMuted ? p.danger : null,
+              ),
+              _RoundButton(
+                palette: p,
+                icon: _cameraOn
+                    ? Icons.videocam_rounded
+                    : Icons.videocam_off_outlined,
+                tooltip: _cameraOn ? 'Tắt Camera' : 'Bật Camera',
+                onTap: () => setState(() => _cameraOn = !_cameraOn),
+                filled: false,
+              ),
+              _RoundButton(
+                palette: p,
+                icon: Icons.desktop_windows_outlined,
+                tooltip: 'Chia sẻ màn hình',
+                onTap: () => showScreenSharePickerDialog(context, c, p),
+                filled: false,
+              ),
+              _RoundButton(
+                palette: p,
+                icon: Icons.tune_rounded,
+                tooltip: 'Cài đặt Thoại & Video',
+                onTap: () => showVoiceVideoSettingsDialog(context, c, p),
+                filled: false,
+              ),
+              _RoundButton(
+                palette: p,
+                icon: Icons.call_end_rounded,
+                tooltip: 'Kết thúc gọi',
+                onTap: () => c.toggleVoiceCall(),
+                filled: false,
+                color: p.danger,
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildLines(SpyPalette p, List<_DmLine> lines) {
+    if (lines.isEmpty) {
+      return Center(
+        child: Padding(
+          padding: const EdgeInsets.all(20),
+          child: Text(
+            'Chưa có tin nhắn. Gửi lời chào ${widget.friend} nhé.',
+            textAlign: TextAlign.center,
+            style: TextStyle(
+              fontSize: 16,
+              height: 1.45,
+              color: p.textSecondary,
+            ),
+          ),
+        ),
+      );
+    }
+    // Danh sách đảo chiều để luôn thấy tin mới nhất.
+    return ListView.builder(
+      reverse: true,
+      padding: const EdgeInsets.symmetric(vertical: 14),
+      itemCount: lines.length,
+      itemBuilder: (context, idx) {
+        final line = lines[lines.length - 1 - idx];
+        final mine = line.sender == 'Bạn';
+        final image = _extractChatImageUrl(line.text);
+        return Align(
+          alignment: mine ? Alignment.centerRight : Alignment.centerLeft,
+          child: Tooltip(
+            message: line.time,
+            child: Container(
+              constraints: const BoxConstraints(maxWidth: 420),
+              margin: EdgeInsets.only(
+                top: 8,
+                left: mine ? 36 : 0,
+                right: mine ? 0 : 36,
+              ),
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+              decoration: BoxDecoration(
+                color: mine ? p.textPrimary : p.surfaceElevated,
+                borderRadius: BorderRadius.circular(20).copyWith(
+                  bottomRight: mine ? const Radius.circular(4) : null,
+                  bottomLeft: mine ? null : const Radius.circular(4),
+                ),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    line.text,
+                    style: TextStyle(
+                      fontSize: 16,
+                      height: 1.4,
+                      color: mine ? p.canvas : p.textPrimary,
+                    ),
+                  ),
+                  if (image != null)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 6),
+                      child: ClipRRect(
+                        borderRadius: BorderRadius.circular(14),
+                        child: ConstrainedBox(
+                          constraints: const BoxConstraints(maxHeight: 200),
+                          child: Image.network(
+                            image,
+                            fit: BoxFit.cover,
+                            errorBuilder: (_, _, _) => const SizedBox.shrink(),
+                          ),
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+          ),
+        );
+      },
+    );
+  }
+
+  Widget _buildComposer(FerrumController c, SpyPalette p) {
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: p.surfaceElevated,
+        borderRadius: BorderRadius.circular(28),
+      ),
+      child: SizedBox(
+        height: 56,
+        child: Row(
+          children: [
+            const SizedBox(width: 6),
+            Builder(
+              builder: (btnCtx) => _RoundButton(
+                palette: p,
+                icon: Icons.add_rounded,
+                tooltip: 'Đính kèm',
+                filled: false,
+                onTap: () async {
+                  final choice = await showSpyAnchoredPopover<String>(
+                    anchorContext: btnCtx,
+                    palette: p,
+                    openUpward: true,
+                    minWidth: 210,
+                    items: const [
+                      SpyPopoverItem<String>(
+                        value: 'Tải Lên Tệp',
+                        label: 'Tải Lên Tệp',
+                        icon: Icons.upload_file_rounded,
+                      ),
+                      SpyPopoverItem<String>(
+                        value: 'Gửi Ảnh',
+                        label: 'Gửi Ảnh',
+                        icon: Icons.image_outlined,
+                      ),
+                      SpyPopoverItem<String>(
+                        value: 'Chia sẻ Album',
+                        label: 'Chia sẻ Album',
+                        icon: Icons.album_outlined,
+                      ),
+                    ],
+                  );
+                  if (!mounted || choice == null) return;
+                  if (choice == 'Chia sẻ Album') {
+                    await _showShareAlbumPicker(
+                      context,
+                      c,
+                      p,
+                      onPick: (alb) {
+                        _input.text =
+                            '💿 Album: ${alb.name} (${alb.trackCount} bài)';
+                        _send();
+                      },
+                    );
+                  } else if (choice == 'Gửi Ảnh') {
+                    final path = await Win32Bridge.pickImageFile();
+                    if (path != null && path.isNotEmpty) {
+                      final fileName = path.split(RegExp(r'[/\\]')).last;
+                      final cdnUrl = await c.uploadImageToR2(
+                        folder: 'chat',
+                        scope: 'dm',
+                        filePath: path,
+                      );
+                      _input.text = cdnUrl != null
+                          ? '🖼️ $cdnUrl'
+                          : '🖼️ [Ảnh] $fileName';
+                      _send();
+                    }
+                  } else if (choice == 'Tải Lên Tệp') {
+                    final path = await Win32Bridge.pickAudioFile();
+                    if (path != null && path.isNotEmpty) {
+                      final fileName = path.split(RegExp(r'[/\\]')).last;
+                      final cdnUrl = await c.uploadFileToR2(
+                        scope: 'dm',
+                        filePath: path,
+                      );
+                      _input.text = cdnUrl != null
+                          ? '📎 $fileName — $cdnUrl'
+                          : '📎 [Tệp] $fileName';
+                    }
+                  }
+                },
+              ),
+            ),
+            const SizedBox(width: 4),
+            Expanded(
+              child: Focus(
+                onKeyEvent: (node, event) {
+                  if (event is KeyDownEvent &&
+                      event.logicalKey == LogicalKeyboardKey.keyV &&
+                      HardwareKeyboard.instance.isControlPressed) {
+                    unawaited(
+                      _tryPasteClipboardImage(
+                        context,
+                        c,
+                        scope: 'dm',
+                        onUploaded: (url) {
+                          _input.text = '🖼️ $url';
+                          _send();
+                        },
+                      ),
+                    );
+                  }
+                  return KeyEventResult.ignored;
+                },
+                child: TextField(
+                  controller: _input,
+                  onSubmitted: (_) => _send(),
+                  style: TextStyle(fontSize: 16, color: p.textPrimary),
+                  decoration: _bareInput(p, 'Nhắn tin'),
+                ),
+              ),
+            ),
+            _RoundButton(
+              palette: p,
+              icon: Icons.arrow_forward_rounded,
+              tooltip: 'Gửi tin nhắn',
+              onTap: _send,
+              accent: true,
+            ),
+            const SizedBox(width: 6),
+          ],
+        ),
+      ),
     );
   }
 }

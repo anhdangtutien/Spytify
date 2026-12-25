@@ -3,6 +3,7 @@ import 'package:spytify_ferrum/app_version.dart';
 import 'package:spytify_ferrum/l10n/app_strings.dart';
 import 'package:spytify_ferrum/screens/home_screen.dart';
 import 'package:spytify_ferrum/screens/search_screen.dart';
+import 'package:spytify_ferrum/screens/spyjam_screen.dart';
 import 'package:spytify_ferrum/src/rust/models.dart';
 import 'package:spytify_ferrum/state/ferrum_controller.dart';
 import 'package:spytify_ferrum/theme/spytify_theme.dart';
@@ -14,7 +15,6 @@ import 'package:spytify_ferrum/widgets/recap_modal.dart';
 import 'package:spytify_ferrum/widgets/remote_modal.dart';
 import 'package:spytify_ferrum/widgets/spy_glass.dart';
 import 'package:spytify_ferrum/widgets/spy_icon.dart';
-import 'package:spytify_ferrum/widgets/spyjam_dialogs.dart';
 import 'package:spytify_ferrum/widgets/theater_modal.dart';
 import 'package:spytify_ferrum/widgets/track_table.dart';
 
@@ -36,7 +36,7 @@ class SpyMobileShell extends StatelessWidget {
       case NavSection.library:
         return _MobileLibraryBody(controller: controller);
       case NavSection.spyjam:
-        return _MobileSpyJamBody(controller: controller);
+        return SpyJamScreen(controller: controller, compact: true);
       case NavSection.settings:
         return _MobileProfileBody(controller: controller);
       case NavSection.catalog:
@@ -420,181 +420,6 @@ class _MobileLibraryBody extends StatelessWidget {
         else
           for (final t in tracks)
             _MobileTrackTile(controller: c, track: t, queue: tracks),
-      ],
-    );
-  }
-}
-
-class _MobileSpyJamBody extends StatefulWidget {
-  const _MobileSpyJamBody({required this.controller});
-
-  final FerrumController controller;
-
-  @override
-  State<_MobileSpyJamBody> createState() => _MobileSpyJamBodyState();
-}
-
-class _MobileSpyJamBodyState extends State<_MobileSpyJamBody> {
-  final TextEditingController _msgCtrl = TextEditingController();
-
-  @override
-  void dispose() {
-    _msgCtrl.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final c = widget.controller;
-    final p = c.palette;
-    final servers = c.spyServers;
-
-    return Column(
-      children: [
-        Padding(
-          padding: const EdgeInsets.fromLTRB(14, 12, 14, 8),
-          child: Row(
-            children: [
-              Expanded(
-                child: Text(
-                  'Spy Jam',
-                  style: TextStyle(
-                    fontSize: 17,
-                    fontWeight: FontWeight.w800,
-                    color: p.textPrimary,
-                  ),
-                ),
-              ),
-              OutlinedButton.icon(
-                onPressed: () => c.toggleVoiceCall(roomName: 'Phòng Chill'),
-                style: OutlinedButton.styleFrom(
-                  foregroundColor: c.inVoiceCall ? p.success : p.textPrimary,
-                  side: BorderSide(color: c.inVoiceCall ? p.success : p.border),
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 10,
-                    vertical: 6,
-                  ),
-                  minimumSize: Size.zero,
-                ),
-                icon: const Icon(Icons.headphones_rounded, size: 14),
-                label: Text(
-                  c.inVoiceCall ? 'Đang thoại' : 'Vào thoại',
-                  style: const TextStyle(fontSize: 11),
-                ),
-              ),
-              const SizedBox(width: 6),
-              IconButton(
-                tooltip: 'Cài đặt Thoại & Video',
-                onPressed: () => showVoiceVideoSettingsDialog(context, c, p),
-                iconSize: 18,
-                padding: EdgeInsets.zero,
-                constraints: const BoxConstraints(minWidth: 30, minHeight: 30),
-                icon: Icon(Icons.tune_rounded, color: p.textSecondary),
-              ),
-            ],
-          ),
-        ),
-        if (servers.isNotEmpty)
-          SizedBox(
-            height: 36,
-            child: ListView(
-              scrollDirection: Axis.horizontal,
-              padding: const EdgeInsets.symmetric(horizontal: 14),
-              children: [
-                for (final s in servers)
-                  Padding(
-                    padding: const EdgeInsets.only(right: 6),
-                    child: ChoiceChip(
-                      label: Text(s.name, style: const TextStyle(fontSize: 11)),
-                      selected: s.id == c.activeServerId,
-                      onSelected: (_) => c.selectServer(s.id),
-                    ),
-                  ),
-              ],
-            ),
-          ),
-        Expanded(
-          child: c.spyMessages.isEmpty
-              ? Center(
-                  child: Text(
-                    'Chưa có tin nhắn trong kênh.',
-                    style: TextStyle(fontSize: 12, color: p.textMuted),
-                  ),
-                )
-              : ListView.separated(
-                  padding: const EdgeInsets.all(14),
-                  itemCount: c.spyMessages.length,
-                  separatorBuilder: (_, _) => const SizedBox(height: 8),
-                  itemBuilder: (_, idx) {
-                    final m = c.spyMessages[idx];
-                    return Container(
-                      padding: const EdgeInsets.all(10),
-                      decoration: BoxDecoration(
-                        color: p.surface,
-                        borderRadius: BorderRadius.circular(10),
-                        border: Border.all(color: p.border),
-                      ),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            m.senderName,
-                            style: TextStyle(
-                              fontSize: 11.5,
-                              fontWeight: FontWeight.w700,
-                              color: p.accent,
-                            ),
-                          ),
-                          const SizedBox(height: 3),
-                          Text(
-                            m.body,
-                            style: TextStyle(
-                              fontSize: 12,
-                              color: p.textPrimary,
-                            ),
-                          ),
-                        ],
-                      ),
-                    );
-                  },
-                ),
-        ),
-        Padding(
-          padding: EdgeInsets.fromLTRB(
-            14,
-            6,
-            14,
-            10 + MediaQuery.paddingOf(context).bottom,
-          ),
-          child: Row(
-            children: [
-              Expanded(
-                child: TextField(
-                  controller: _msgCtrl,
-                  style: TextStyle(fontSize: 12.5, color: p.textPrimary),
-                  decoration: const InputDecoration(
-                    hintText: 'Nhắn tin Spy Jam...',
-                    isDense: true,
-                  ),
-                ),
-              ),
-              const SizedBox(width: 8),
-              FilledButton(
-                onPressed: () {
-                  final text = _msgCtrl.text.trim();
-                  if (text.isEmpty) return;
-                  _msgCtrl.clear();
-                  c.sendSpyJamMessage(text);
-                },
-                style: FilledButton.styleFrom(
-                  backgroundColor: p.accent,
-                  foregroundColor: p.onAccent,
-                ),
-                child: const Text('Gửi', style: TextStyle(fontSize: 12)),
-              ),
-            ],
-          ),
-        ),
       ],
     );
   }

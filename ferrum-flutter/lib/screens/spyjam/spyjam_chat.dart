@@ -25,6 +25,7 @@ class _ChatPane extends StatefulWidget {
     required this.onOpenVoiceStage,
     required this.onMinimizeVoiceStage,
     required this.onUnavailable,
+    this.compact = false,
   });
 
   final FerrumController controller;
@@ -50,6 +51,9 @@ class _ChatPane extends StatefulWidget {
   final VoidCallback onOpenVoiceStage;
   final VoidCallback onMinimizeVoiceStage;
   final ValueChanged<String> onUnavailable;
+
+  /// Trên điện thoại, tên kênh và các nút nằm ở phần đầu trang bên ngoài.
+  final bool compact;
 
   @override
   State<_ChatPane> createState() => _ChatPaneState();
@@ -241,6 +245,8 @@ class _ChatPaneState extends State<_ChatPane> {
 
     if (viewingVoiceStage) {
       return Container(
+        // Chừa chỗ cho menu và trình phát nổi trên điện thoại.
+        padding: EdgeInsets.only(bottom: MediaQuery.paddingOf(context).bottom),
         color: p.isGlass
             ? p.background
             : (p.isLight ? p.background : const Color(0xFF0A0A0D)),
@@ -285,13 +291,14 @@ class _ChatPaneState extends State<_ChatPane> {
                   const SizedBox(width: 6),
                   Icon(Icons.edit_outlined, size: 13, color: p.textMuted),
                   const Spacer(),
-                  _MiniIcon(
-                    palette: p,
-                    icon: Icons.people_alt_rounded,
-                    tooltip: 'Danh sách thành viên (Discord)',
-                    selected: showMembers,
-                    onTap: onToggleMembers,
-                  ),
+                  if (!widget.compact)
+                    _MiniIcon(
+                      palette: p,
+                      icon: Icons.people_alt_rounded,
+                      tooltip: 'Danh sách thành viên (Discord)',
+                      selected: showMembers,
+                      onTap: onToggleMembers,
+                    ),
                 ],
               ),
             ),
@@ -511,465 +518,306 @@ class _ChatPaneState extends State<_ChatPane> {
       );
     }
 
-    return Container(
-      color: p.isGlass
-          ? p.background
-          : (p.isLight ? p.background : const Color(0xFF0A0A0F)),
-      child: Column(
-        children: [
-          Container(
-            height: 48,
-            padding: const EdgeInsets.symmetric(horizontal: 16),
-            decoration: BoxDecoration(
-              color: p.isGlass
-                  ? p.chrome.withValues(alpha: 0.55)
-                  : (p.isLight ? p.surface : const Color(0xF20E0E0E)),
-              border: Border(bottom: BorderSide(color: p.border)),
-            ),
+    return Column(
+      children: [
+        if (!widget.compact)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(20, 4, 0, 10),
             child: Row(
               children: [
-                Text(
-                  '# $name',
-                  style: TextStyle(
-                    fontSize: 14,
-                    fontWeight: FontWeight.w600,
-                    letterSpacing: -0.2,
-                    color: p.textPrimary,
-                  ),
-                ),
-                const SizedBox(width: 8),
-                Text('|', style: TextStyle(color: p.textMuted)),
-                const SizedBox(width: 8),
                 Expanded(
-                  child: Text(
-                    topic,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(fontSize: 12, color: p.textSecondary),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        '# $name',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 22,
+                          fontWeight: FontWeight.w700,
+                          color: p.textPrimary,
+                        ),
+                      ),
+                      Text(
+                        topic,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(fontSize: 15, color: p.textSecondary),
+                      ),
+                    ],
                   ),
                 ),
-                _MiniIcon(
+                const SizedBox(width: 12),
+                SpyPillButton(
                   palette: p,
-                  icon: Icons.push_pin_outlined,
+                  label: 'Mời bạn',
+                  icon: Icons.add_rounded,
+                  height: 44,
+                  onTap: () => showSpyJamInviteDialog(
+                    context,
+                    c,
+                    p,
+                    isVoice: false,
+                    channelName: serverName,
+                  ),
+                ),
+                const SizedBox(width: 8),
+                _RoundButton(
+                  palette: p,
+                  icon: c.pinnedMessageIds.isEmpty
+                      ? Icons.push_pin_outlined
+                      : Icons.push_pin_rounded,
                   tooltip: 'Tin nhắn đã ghim',
-                  selected: c.pinnedMessageIds.isNotEmpty,
                   onTap: () => _showPinnedMessagesDialog(context, c, p),
                 ),
-                const SizedBox(width: 6),
-                _MiniIcon(
+                const SizedBox(width: 8),
+                _RoundButton(
                   palette: p,
-                  icon: Icons.people_alt_rounded,
-                  tooltip: 'Danh sách thành viên (Discord)',
+                  icon: Icons.people_outline_rounded,
+                  tooltip: showMembers ? 'Ẩn thành viên' : 'Hiện thành viên',
                   selected: showMembers,
                   onTap: onToggleMembers,
                 ),
               ],
             ),
           ),
-          Expanded(
-            child: Stack(
-              children: [
-                c.spyMessages.isEmpty
-                    ? Center(
-                        child: c.spyMessagesLoading
-                            ? Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  SizedBox(
-                                    width: 16,
-                                    height: 16,
-                                    child: CircularProgressIndicator(
-                                      strokeWidth: 2,
-                                      color: p.accent,
-                                    ),
-                                  ),
-                                  const SizedBox(width: 10),
-                                  Text(
-                                    'Đang tải tin nhắn...',
-                                    style: TextStyle(
-                                      fontSize: 13,
-                                      color: p.textSecondary,
-                                    ),
-                                  ),
-                                ],
-                              )
-                            : Text(
-                                c.spyServers.isEmpty
-                                    ? 'Chưa có máy chủ Spy Jam nào từ Supabase. Đăng nhập hoặc bấm "+" để tạo máy chủ.'
-                                    : 'Chưa có tin nhắn nào trong kênh này.',
-                                style: TextStyle(
-                                  fontSize: 13,
-                                  color: p.textSecondary,
-                                ),
-                              ),
-                      )
-                    : ListView.builder(
-                        controller: _scrollCtrl,
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 10,
-                          vertical: 12,
-                        ),
-                        itemCount: c.spyMessages.length,
-                        itemBuilder: (context, idx) {
-                          final m = c.spyMessages[idx];
-                          final senderLower = m.senderName.trim().toLowerCase();
-                          final matched = c.spyMembers.where(
-                            (mem) =>
-                                mem.displayName.trim().toLowerCase() ==
-                                    senderLower ||
-                                mem.username.trim().toLowerCase() ==
-                                    senderLower,
-                          ).firstOrNull;
-                          final selfNameLower = c.authSession.authenticated
-                              ? c.authSession.displayName.trim().toLowerCase()
-                              : '';
-                          final isSelf =
-                              selfNameLower.isNotEmpty &&
-                              senderLower == selfNameLower;
-                          final avatarUrl =
-                              (matched?.avatarUrl != null &&
-                                      matched!.avatarUrl!.isNotEmpty)
-                                  ? matched.avatarUrl
-                                  : (isSelf ? c.profileAvatarPath : null);
-                          return _MessageTile(
-                            message: m,
-                            palette: p,
-                            controller: c,
-                            avatarUrl: avatarUrl,
-                            roleBadge: matched?.roleLabel,
-                            pinned: c.pinnedMessageIds.contains(m.id),
-                            onTogglePin: () => c.togglePinSpyJamMessage(m.id),
-                            onReply: () => onReply(m),
-                          );
-                        },
-                      ),
-                if (_showJumpToLatest && c.spyMessages.isNotEmpty)
-                  Positioned(
-                    right: 16,
-                    bottom: 14,
-                    child: AnimatedOpacity(
-                      opacity: _showJumpToLatest ? 1.0 : 0.0,
-                      duration: const Duration(milliseconds: 160),
-                      child: SpyHoverImpact(
-                        scale: 1.05,
-                        glowColor: p.accent,
-                        glowAlpha: 0.28,
-                        glowBlur: 14,
-                        borderRadius: BorderRadius.circular(999),
-                        child: InkWell(
-                          onTap: () => _jumpToLatest(animate: true),
-                          borderRadius: BorderRadius.circular(999),
-                          child: Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 12,
-                              vertical: 7,
-                            ),
-                            decoration: BoxDecoration(
-                              color: p.surfaceElevated.withValues(alpha: 0.96),
-                              borderRadius: BorderRadius.circular(999),
-                              border: Border.all(
-                                color: p.accent.withValues(alpha: 0.45),
-                              ),
-                              boxShadow: [
-                                BoxShadow(
-                                  color: Colors.black.withValues(alpha: 0.4),
-                                  blurRadius: 14,
-                                  offset: const Offset(0, 4),
-                                ),
-                              ],
-                            ),
-                            child: Row(
+        Expanded(
+          child: Stack(
+            children: [
+              c.spyMessages.isEmpty
+                  ? Center(
+                      child: c.spyMessagesLoading
+                          ? Row(
                               mainAxisSize: MainAxisSize.min,
                               children: [
-                                Text(
-                                  'Nhảy đến hiện tại',
-                                  style: TextStyle(
-                                    fontSize: 11.5,
-                                    fontWeight: FontWeight.w700,
-                                    color: p.textPrimary,
+                                SizedBox.square(
+                                  dimension: 20,
+                                  child: CircularProgressIndicator(
+                                    strokeWidth: 2.5,
+                                    color: p.accent,
                                   ),
                                 ),
-                                const SizedBox(width: 5),
-                                Icon(
-                                  Icons.arrow_downward_rounded,
-                                  size: 14,
-                                  color: p.accent,
+                                const SizedBox(width: 12),
+                                Text(
+                                  'Đang tải tin nhắn...',
+                                  style: TextStyle(
+                                    fontSize: 16,
+                                    color: p.textSecondary,
+                                  ),
                                 ),
                               ],
+                            )
+                          : SingleChildScrollView(
+                              child: _ChannelWelcome(
+                                controller: c,
+                                palette: p,
+                                message:
+                                    'Kênh #$name chưa có tin nhắn nào. Gửi lời chào đầu tiên nhé.',
+                              ),
                             ),
-                          ),
-                        ),
+                    )
+                  : ListView.builder(
+                      controller: _scrollCtrl,
+                      padding: EdgeInsets.fromLTRB(
+                        widget.compact ? 8 : 12,
+                        8,
+                        8,
+                        12,
                       ),
+                      itemCount: c.spyMessages.length + 1,
+                      itemBuilder: (context, idx) {
+                        if (idx == 0) {
+                          return _ChannelWelcome(
+                            controller: c,
+                            palette: p,
+                            message: 'Bạn đang ở kênh #$name.',
+                          );
+                        }
+                        final m = c.spyMessages[idx - 1];
+                        final senderLower = m.senderName.trim().toLowerCase();
+                        final matched = c.spyMembers
+                            .where(
+                              (mem) =>
+                                  mem.displayName.trim().toLowerCase() ==
+                                      senderLower ||
+                                  mem.username.trim().toLowerCase() ==
+                                      senderLower,
+                            )
+                            .firstOrNull;
+                        final selfNameLower = c.authSession.authenticated
+                            ? c.authSession.displayName.trim().toLowerCase()
+                            : '';
+                        final isSelf =
+                            selfNameLower.isNotEmpty &&
+                            senderLower == selfNameLower;
+                        final avatarUrl =
+                            (matched?.avatarUrl != null &&
+                                matched!.avatarUrl!.isNotEmpty)
+                            ? matched.avatarUrl
+                            : (isSelf ? c.profileAvatarPath : null);
+                        return _MessageTile(
+                          message: m,
+                          palette: p,
+                          controller: c,
+                          avatarUrl: avatarUrl,
+                          roleBadge: matched?.roleLabel,
+                          pinned: c.pinnedMessageIds.contains(m.id),
+                          onTogglePin: () => c.togglePinSpyJamMessage(m.id),
+                          onReply: () => onReply(m),
+                        );
+                      },
+                    ),
+              if (_showJumpToLatest && c.spyMessages.isNotEmpty)
+                Positioned(
+                  right: 16,
+                  bottom: 14,
+                  child: AnimatedOpacity(
+                    opacity: _showJumpToLatest ? 1.0 : 0.0,
+                    duration: const Duration(milliseconds: 160),
+                    child: _RoundButton(
+                      palette: p,
+                      icon: Icons.arrow_downward_rounded,
+                      tooltip: 'Nhảy đến hiện tại',
+                      selected: true,
+                      onTap: () => _jumpToLatest(animate: true),
                     ),
                   ),
+                ),
+            ],
+          ),
+        ),
+        if (replyingTo != null)
+          Container(
+            margin: const EdgeInsets.fromLTRB(20, 0, 8, 6),
+            padding: const EdgeInsets.only(left: 14),
+            decoration: BoxDecoration(
+              color: p.surfaceElevated,
+              borderRadius: BorderRadius.circular(22),
+            ),
+            child: Row(
+              children: [
+                Icon(Icons.reply_rounded, size: 20, color: p.accent),
+                const SizedBox(width: 6),
+                Expanded(
+                  child: Text(
+                    'Đang trả lời ${replyingTo!.senderName}: ${replyingTo!.body}',
+                    style: TextStyle(fontSize: 14, color: p.textSecondary),
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+                _RoundButton(
+                  palette: p,
+                  icon: Icons.close_rounded,
+                  tooltip: 'Bỏ trả lời',
+                  onTap: onCancelReply,
+                  filled: false,
+                ),
               ],
             ),
           ),
-          if (replyingTo != null)
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 5),
-              color: p.surfaceElevated,
-              child: Row(
-                children: [
-                  Icon(Icons.reply_rounded, size: 15, color: p.accent),
-                  const SizedBox(width: 6),
-                  Expanded(
-                    child: Text(
-                      'Đang trả lời ${replyingTo!.senderName}: ${replyingTo!.body}',
-                      style: TextStyle(fontSize: 11, color: p.textSecondary),
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                  ),
-                  IconButton(
-                    onPressed: onCancelReply,
-                    iconSize: 14,
-                    constraints: const BoxConstraints(
-                      minWidth: 24,
-                      minHeight: 24,
-                    ),
-                    padding: EdgeInsets.zero,
-                    icon: Icon(Icons.close_rounded, color: p.textMuted),
-                  ),
-                ],
-              ),
-            ),
-          ValueListenableBuilder<TextEditingValue>(
-            valueListenable: msgCtrl,
-            builder: (context, value, _) {
-              final raw = value.text.trimLeft();
-              final lower = raw.toLowerCase();
-              final pfx = c.customBotPrefix;
-              String? filter;
-              if (lower == '${pfx}pa' ||
-                  lower == '${pfx}playalbum' ||
-                  lower == '/pa' ||
-                  lower == '/playalbum') {
-                filter = '';
-              } else if (lower.startsWith('${pfx}pa ') ||
-                  lower.startsWith('/pa ')) {
-                filter = raw.substring(4).trim().toLowerCase();
-              } else if (lower.startsWith('${pfx}playalbum ') ||
-                  lower.startsWith('/playalbum ')) {
-                filter = raw.substring(11).trim().toLowerCase();
-              }
-              if (filter == null) {
-                final activePfx = lower.startsWith(pfx)
-                    ? pfx
-                    : (lower.startsWith('/') ? '/' : null);
-                if (activePfx == null) return const SizedBox.shrink();
-                final botCommands = [
-                  (
-                    cmd: '${activePfx}p',
-                    args: '<tên bài / link YouTube>',
-                    desc: 'Phát bài hát trong phòng thoại',
-                    needsArg: true,
-                  ),
-                  (
-                    cmd: '${activePfx}play',
-                    args: '<tên bài / link YouTube>',
-                    desc: 'Phát nhạc trên YouTube trong phòng thoại',
-                    needsArg: true,
-                  ),
-                  (
-                    cmd: '${activePfx}pa',
-                    args: '<tên album>',
-                    desc: 'Mở danh sách & phát album của bạn',
-                    needsArg: true,
-                  ),
-                  (
-                    cmd: '${activePfx}playalbum',
-                    args: '<tên album>',
-                    desc: 'Phát toàn bộ album trong phòng thoại',
-                    needsArg: true,
-                  ),
-                  (
-                    cmd: '${activePfx}skip',
-                    args: '',
-                    desc: 'Chuyển sang bài tiếp theo trong hàng đợi',
-                    needsArg: false,
-                  ),
-                  (
-                    cmd: '${activePfx}queue',
-                    args: '',
-                    desc: 'Xem danh sách bài sắp phát của bot',
-                    needsArg: false,
-                  ),
-                  (
-                    cmd: '${activePfx}np',
-                    args: '',
-                    desc: 'Xem bài hát bot đang phát',
-                    needsArg: false,
-                  ),
-                  (
-                    cmd: '${activePfx}pause',
-                    args: '',
-                    desc: 'Tạm dừng nhạc bot',
-                    needsArg: false,
-                  ),
-                  (
-                    cmd: '${activePfx}resume',
-                    args: '',
-                    desc: 'Tiếp tục phát nhạc bot',
-                    needsArg: false,
-                  ),
-                  (
-                    cmd: '${activePfx}stop',
-                    args: '',
-                    desc: 'Dừng phát nhạc bot',
-                    needsArg: false,
-                  ),
-                  (
-                    cmd: '${activePfx}share',
-                    args: '',
-                    desc: 'Bật/tắt Bot chia sẻ màn hình luồng live',
-                    needsArg: false,
-                  ),
-                ];
-                final cmdQuery = lower.split(RegExp(r'\s+')).first;
-                final matchedCmds = botCommands
-                    .where((item) => item.cmd.startsWith(cmdQuery))
-                    .toList();
-                if (matchedCmds.isEmpty) return const SizedBox.shrink();
-                return Container(
-                  margin: const EdgeInsets.fromLTRB(16, 8, 16, 0),
-                  decoration: BoxDecoration(
-                    color: p.isLight ? p.surface : const Color(0xFF101017),
-                    borderRadius: BorderRadius.circular(12),
-                    border: Border.all(color: p.borderStrong),
-                  ),
-                  clipBehavior: Clip.antiAlias,
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      Padding(
-                        padding: const EdgeInsets.fromLTRB(12, 8, 12, 6),
-                        child: Row(
-                          children: [
-                            Icon(
-                              Icons.terminal_rounded,
-                              size: 14,
-                              color: p.accent,
-                            ),
-                            const SizedBox(width: 6),
-                            Expanded(
-                              child: Text(
-                                'Lệnh Bot phòng thoại',
-                                style: TextStyle(
-                                  fontSize: 11.5,
-                                  fontWeight: FontWeight.w700,
-                                  color: p.textPrimary,
-                                ),
-                              ),
-                            ),
-                            Text(
-                              '${matchedCmds.length} lệnh',
-                              style: TextStyle(
-                                fontSize: 10.5,
-                                color: p.textMuted,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                      Divider(height: 1, color: p.border),
-                      ConstrainedBox(
-                        constraints: const BoxConstraints(maxHeight: 220),
-                        child: ListView.builder(
-                          shrinkWrap: true,
-                          padding: const EdgeInsets.symmetric(vertical: 4),
-                          itemCount: matchedCmds.length,
-                          itemBuilder: (ctx, idx) {
-                            final item = matchedCmds[idx];
-                            return InkWell(
-                              onTap: () {
-                                if (item.needsArg) {
-                                  final next = '${item.cmd} ';
-                                  msgCtrl.text = next;
-                                  msgCtrl.selection = TextSelection.collapsed(
-                                    offset: next.length,
-                                  );
-                                } else {
-                                  msgCtrl.text = item.cmd;
-                                  onSend();
-                                }
-                              },
-                              child: Padding(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 12,
-                                  vertical: 7,
-                                ),
-                                child: Row(
-                                  children: [
-                                    Container(
-                                      padding: const EdgeInsets.symmetric(
-                                        horizontal: 7,
-                                        vertical: 2,
-                                      ),
-                                      decoration: BoxDecoration(
-                                        color: p.accent.withValues(alpha: 0.14),
-                                        borderRadius: BorderRadius.circular(6),
-                                        border: Border.all(
-                                          color: p.accent.withValues(
-                                            alpha: 0.35,
-                                          ),
-                                        ),
-                                      ),
-                                      child: Text(
-                                        item.cmd,
-                                        style: TextStyle(
-                                          fontSize: 11.5,
-                                          fontWeight: FontWeight.w800,
-                                          color: p.accent,
-                                        ),
-                                      ),
-                                    ),
-                                    if (item.args.isNotEmpty) ...[
-                                      const SizedBox(width: 6),
-                                      Text(
-                                        item.args,
-                                        style: TextStyle(
-                                          fontSize: 11,
-                                          color: p.textSecondary,
-                                        ),
-                                      ),
-                                    ],
-                                    const SizedBox(width: 10),
-                                    Expanded(
-                                      child: Text(
-                                        item.desc,
-                                        maxLines: 1,
-                                        overflow: TextOverflow.ellipsis,
-                                        textAlign: TextAlign.right,
-                                        style: TextStyle(
-                                          fontSize: 11,
-                                          color: p.textMuted,
-                                        ),
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                            );
-                          },
-                        ),
-                      ),
-                    ],
-                  ),
-                );
-              }
-
-              final matches = filter.isEmpty
-                  ? c.albums
-                  : c.albums
-                        .where((a) => a.name.toLowerCase().contains(filter!))
-                        .toList();
-
+        ValueListenableBuilder<TextEditingValue>(
+          valueListenable: msgCtrl,
+          builder: (context, value, _) {
+            final raw = value.text.trimLeft();
+            final lower = raw.toLowerCase();
+            final pfx = c.customBotPrefix;
+            String? filter;
+            if (lower == '${pfx}pa' ||
+                lower == '${pfx}playalbum' ||
+                lower == '/pa' ||
+                lower == '/playalbum') {
+              filter = '';
+            } else if (lower.startsWith('${pfx}pa ') ||
+                lower.startsWith('/pa ')) {
+              filter = raw.substring(4).trim().toLowerCase();
+            } else if (lower.startsWith('${pfx}playalbum ') ||
+                lower.startsWith('/playalbum ')) {
+              filter = raw.substring(11).trim().toLowerCase();
+            }
+            if (filter == null) {
+              final activePfx = lower.startsWith(pfx)
+                  ? pfx
+                  : (lower.startsWith('/') ? '/' : null);
+              if (activePfx == null) return const SizedBox.shrink();
+              final botCommands = [
+                (
+                  cmd: '${activePfx}p',
+                  args: '<tên bài / link YouTube>',
+                  desc: 'Phát bài hát trong phòng thoại',
+                  needsArg: true,
+                ),
+                (
+                  cmd: '${activePfx}play',
+                  args: '<tên bài / link YouTube>',
+                  desc: 'Phát nhạc trên YouTube trong phòng thoại',
+                  needsArg: true,
+                ),
+                (
+                  cmd: '${activePfx}pa',
+                  args: '<tên album>',
+                  desc: 'Mở danh sách & phát album của bạn',
+                  needsArg: true,
+                ),
+                (
+                  cmd: '${activePfx}playalbum',
+                  args: '<tên album>',
+                  desc: 'Phát toàn bộ album trong phòng thoại',
+                  needsArg: true,
+                ),
+                (
+                  cmd: '${activePfx}skip',
+                  args: '',
+                  desc: 'Chuyển sang bài tiếp theo trong hàng đợi',
+                  needsArg: false,
+                ),
+                (
+                  cmd: '${activePfx}queue',
+                  args: '',
+                  desc: 'Xem danh sách bài sắp phát của bot',
+                  needsArg: false,
+                ),
+                (
+                  cmd: '${activePfx}np',
+                  args: '',
+                  desc: 'Xem bài hát bot đang phát',
+                  needsArg: false,
+                ),
+                (
+                  cmd: '${activePfx}pause',
+                  args: '',
+                  desc: 'Tạm dừng nhạc bot',
+                  needsArg: false,
+                ),
+                (
+                  cmd: '${activePfx}resume',
+                  args: '',
+                  desc: 'Tiếp tục phát nhạc bot',
+                  needsArg: false,
+                ),
+                (
+                  cmd: '${activePfx}stop',
+                  args: '',
+                  desc: 'Dừng phát nhạc bot',
+                  needsArg: false,
+                ),
+                (
+                  cmd: '${activePfx}share',
+                  args: '',
+                  desc: 'Bật/tắt Bot chia sẻ màn hình luồng live',
+                  needsArg: false,
+                ),
+              ];
+              final cmdQuery = lower.split(RegExp(r'\s+')).first;
+              final matchedCmds = botCommands
+                  .where((item) => item.cmd.startsWith(cmdQuery))
+                  .toList();
+              if (matchedCmds.isEmpty) return const SizedBox.shrink();
               return Container(
-                margin: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+                margin: const EdgeInsets.fromLTRB(20, 8, 8, 0),
                 decoration: BoxDecoration(
-                  color: p.isLight ? p.surface : const Color(0xFF101017),
-                  borderRadius: BorderRadius.circular(12),
+                  color: p.dialogSurface,
+                  borderRadius: BorderRadius.circular(20),
                   border: Border.all(color: p.borderStrong),
                 ),
                 clipBehavior: Clip.antiAlias,
@@ -982,287 +830,439 @@ class _ChatPaneState extends State<_ChatPane> {
                       child: Row(
                         children: [
                           Icon(
-                            Icons.album_rounded,
+                            Icons.terminal_rounded,
                             size: 14,
                             color: p.accent,
                           ),
                           const SizedBox(width: 6),
                           Expanded(
                             child: Text(
-                              'Chọn album để phát trong phòng thoại',
+                              'Lệnh Bot phòng thoại',
                               style: TextStyle(
-                                fontSize: 11.5,
+                                fontSize: 15,
                                 fontWeight: FontWeight.w700,
                                 color: p.textPrimary,
                               ),
                             ),
                           ),
                           Text(
-                            '${matches.length} album',
-                            style: TextStyle(fontSize: 10.5, color: p.textMuted),
+                            '${matchedCmds.length} lệnh',
+                            style: TextStyle(fontSize: 14, color: p.textMuted),
                           ),
                         ],
                       ),
                     ),
                     Divider(height: 1, color: p.border),
-                    if (matches.isEmpty)
-                      Padding(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 12,
-                          vertical: 12,
-                        ),
-                        child: Text(
-                          c.albums.isEmpty
-                              ? 'Chưa có album nào trong thư viện.'
-                              : 'Không tìm thấy album phù hợp.',
-                          style: TextStyle(fontSize: 11.5, color: p.textMuted),
-                        ),
-                      )
-                    else
-                      ConstrainedBox(
-                        constraints: const BoxConstraints(maxHeight: 200),
-                        child: ListView.builder(
-                          shrinkWrap: true,
-                          padding: const EdgeInsets.symmetric(vertical: 4),
-                          itemCount: matches.length,
-                          itemBuilder: (ctx, idx) {
-                            final alb = matches[idx];
-                            return InkWell(
-                              onTap: () {
-                                msgCtrl.clear();
-                                unawaited(
-                                  c.playAlbumInVoiceBot(
-                                    alb,
-                                    channelId: c.activeChannelId,
-                                  ),
+                    ConstrainedBox(
+                      constraints: const BoxConstraints(maxHeight: 220),
+                      child: ListView.builder(
+                        shrinkWrap: true,
+                        padding: const EdgeInsets.symmetric(vertical: 4),
+                        itemCount: matchedCmds.length,
+                        itemBuilder: (ctx, idx) {
+                          final item = matchedCmds[idx];
+                          return InkWell(
+                            onTap: () {
+                              if (item.needsArg) {
+                                final next = '${item.cmd} ';
+                                msgCtrl.text = next;
+                                msgCtrl.selection = TextSelection.collapsed(
+                                  offset: next.length,
                                 );
-                              },
-                              child: Padding(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 12,
-                                  vertical: 7,
-                                ),
-                                child: Row(
-                                  children: [
-                                    Container(
-                                      width: 28,
-                                      height: 28,
-                                      decoration: BoxDecoration(
-                                        color: p.accent.withValues(alpha: 0.14),
-                                        borderRadius: BorderRadius.circular(7),
+                              } else {
+                                msgCtrl.text = item.cmd;
+                                onSend();
+                              }
+                            },
+                            child: Padding(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 12,
+                                vertical: 7,
+                              ),
+                              child: Row(
+                                children: [
+                                  Container(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 7,
+                                      vertical: 2,
+                                    ),
+                                    decoration: BoxDecoration(
+                                      color: p.accent.withValues(alpha: 0.14),
+                                      borderRadius: BorderRadius.circular(6),
+                                      border: Border.all(
+                                        color: p.accent.withValues(alpha: 0.35),
                                       ),
-                                      alignment: Alignment.center,
-                                      child: Icon(
-                                        Icons.library_music_rounded,
-                                        size: 14,
+                                    ),
+                                    child: Text(
+                                      item.cmd,
+                                      style: TextStyle(
+                                        fontSize: 15,
+                                        fontWeight: FontWeight.w800,
                                         color: p.accent,
                                       ),
                                     ),
-                                    const SizedBox(width: 10),
-                                    Expanded(
-                                      child: Column(
-                                        crossAxisAlignment:
-                                            CrossAxisAlignment.start,
-                                        children: [
-                                          Text(
-                                            alb.name,
-                                            maxLines: 1,
-                                            overflow: TextOverflow.ellipsis,
-                                            style: TextStyle(
-                                              fontSize: 12,
-                                              fontWeight: FontWeight.w600,
-                                              color: p.textPrimary,
-                                            ),
-                                          ),
-                                          Text(
-                                            '${alb.trackCount} bài',
-                                            style: TextStyle(
-                                              fontSize: 10.5,
-                                              color: p.textMuted,
-                                            ),
-                                          ),
-                                        ],
+                                  ),
+                                  if (item.args.isNotEmpty) ...[
+                                    const SizedBox(width: 6),
+                                    Text(
+                                      item.args,
+                                      style: TextStyle(
+                                        fontSize: 14,
+                                        color: p.textSecondary,
                                       ),
                                     ),
-                                    Icon(
-                                      Icons.play_arrow_rounded,
-                                      size: 18,
-                                      color: p.accent,
-                                    ),
                                   ],
-                                ),
+                                  const SizedBox(width: 10),
+                                  Expanded(
+                                    child: Text(
+                                      item.desc,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      textAlign: TextAlign.right,
+                                      style: TextStyle(
+                                        fontSize: 14,
+                                        color: p.textMuted,
+                                      ),
+                                    ),
+                                  ),
+                                ],
                               ),
-                            );
-                          },
-                        ),
+                            ),
+                          );
+                        },
                       ),
+                    ),
                   ],
                 ),
               );
-            },
-          ),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 10, 16, 14),
-            child: Container(
-              height: 44,
-              padding: const EdgeInsets.symmetric(horizontal: 14),
+            }
+
+            final matches = filter.isEmpty
+                ? c.albums
+                : c.albums
+                      .where((a) => a.name.toLowerCase().contains(filter!))
+                      .toList();
+
+            return Container(
+              margin: const EdgeInsets.fromLTRB(20, 8, 8, 0),
               decoration: BoxDecoration(
-                color: p.isLight ? p.surface : const Color(0xFF0D0D12),
-                borderRadius: BorderRadius.circular(12),
-                border: Border.all(color: p.border),
+                color: p.dialogSurface,
+                borderRadius: BorderRadius.circular(20),
+                border: Border.all(color: p.borderStrong),
               ),
-              child: Row(
+              clipBehavior: Clip.antiAlias,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  Builder(
-                    builder: (btnCtx) => IconButton(
-                      tooltip: 'Đính kèm & Chia sẻ',
-                      onPressed: () => _showComposerPlusMenu(
-                        btnCtx,
-                        p,
-                        const [
-                          (value: 'file', label: 'Tải Lên Tệp'),
-                          (value: 'image', label: 'Tải Lên Ảnh'),
-                          (value: 'album', label: 'Chia sẻ Album'),
-                          (
-                            value: 'track',
-                            label: 'Đính kèm bài hát bạn đang nghe',
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(12, 8, 12, 6),
+                    child: Row(
+                      children: [
+                        Icon(Icons.album_rounded, size: 14, color: p.accent),
+                        const SizedBox(width: 6),
+                        Expanded(
+                          child: Text(
+                            'Chọn album để phát trong phòng thoại',
+                            style: TextStyle(
+                              fontSize: 15,
+                              fontWeight: FontWeight.w700,
+                              color: p.textPrimary,
+                            ),
                           ),
-                        ],
-                        (choice) async {
-                          if (choice == 'track') {
-                            if (c.snapshot.hasTrack) {
-                              String albumPart = '';
-                              for (final t in c.queue) {
-                                if (t.id == c.snapshot.trackId &&
-                                    t.album.trim().isNotEmpty &&
-                                    t.album.toUpperCase() != 'LOCAL') {
-                                  albumPart = ' · ${t.album.trim()}';
-                                  break;
-                                }
-                              }
-                              msgCtrl.text =
-                                  '🎵 Đang nghe: ${c.snapshot.title} — ${c.snapshot.artist}$albumPart';
-                            } else {
-                              onUnavailable(
-                                'Chưa có bài hát đang phát để đính kèm.',
-                              );
-                            }
-                          } else if (choice == 'album') {
-                            await _showShareAlbumPicker(
-                              context,
-                              c,
-                              p,
-                              onPick: (alb) => c.sendSpyJamMessage(
-                                'Đã chia sẻ album ${alb.name}',
-                                sharedAlbumTitle: alb.name,
-                                sharedAlbumCount: alb.trackCount,
-                              ),
-                            );
-                          } else if (choice == 'image') {
-                            final path = await Win32Bridge.pickImageFile();
-                            if (path != null && path.isNotEmpty) {
-                              final scope = c.activeChannelId ?? 'chat';
-                              final cdnUrl = await c.uploadImageToR2(
-                                folder: 'chat',
-                                scope: scope,
-                                filePath: path,
-                              );
-                              if (cdnUrl != null) {
-                                await c.sendSpyJamMessage('', imageUrl: cdnUrl);
-                              } else {
-                                onUnavailable(
-                                  'Không thể tải ảnh lên Cloud R2.',
-                                );
-                              }
-                            }
-                          } else if (choice == 'file') {
-                            final path = await Win32Bridge.pickAudioFile();
-                            if (path != null && path.isNotEmpty) {
-                              final nameOnly = path
-                                  .split(RegExp(r'[/\\]'))
-                                  .last;
-                              final scope = c.activeChannelId ?? 'chat';
-                              final cdnUrl = await c.uploadFileToR2(
-                                scope: scope,
-                                filePath: path,
-                              );
-                              if (cdnUrl != null) {
-                                await c.sendSpyJamMessage(
-                                  '📎 $nameOnly',
-                                  fileName: nameOnly,
-                                  fileUrl: cdnUrl,
-                                );
-                              } else {
-                                onUnavailable(
-                                  'Không thể tải tệp lên Cloud R2.',
-                                );
-                              }
-                            }
-                          }
-                        },
-                      ),
-                      padding: EdgeInsets.zero,
-                      constraints: const BoxConstraints(
-                        minWidth: 32,
-                        minHeight: 32,
-                      ),
-                      icon: Icon(
-                        Icons.add_rounded,
-                        size: 18,
-                        color: p.textMuted,
-                      ),
+                        ),
+                        Text(
+                          '${matches.length} album',
+                          style: TextStyle(fontSize: 14, color: p.textMuted),
+                        ),
+                      ],
                     ),
                   ),
-                  const SizedBox(width: 6),
-                  Expanded(
-                    child: Focus(
-                      onKeyEvent: (node, event) {
-                        if (event is KeyDownEvent &&
-                            event.logicalKey == LogicalKeyboardKey.keyV &&
-                            HardwareKeyboard.instance.isControlPressed) {
-                          unawaited(
-                            _tryPasteClipboardImage(
-                              context,
-                              c,
-                              scope: c.activeChannelId ?? 'chat',
-                              onUploaded: (url) =>
-                                  c.sendSpyJamMessage('', imageUrl: url),
+                  Divider(height: 1, color: p.border),
+                  if (matches.isEmpty)
+                    Padding(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 12,
+                        vertical: 12,
+                      ),
+                      child: Text(
+                        c.albums.isEmpty
+                            ? 'Chưa có album nào trong thư viện.'
+                            : 'Không tìm thấy album phù hợp.',
+                        style: TextStyle(fontSize: 15, color: p.textMuted),
+                      ),
+                    )
+                  else
+                    ConstrainedBox(
+                      constraints: const BoxConstraints(maxHeight: 200),
+                      child: ListView.builder(
+                        shrinkWrap: true,
+                        padding: const EdgeInsets.symmetric(vertical: 4),
+                        itemCount: matches.length,
+                        itemBuilder: (ctx, idx) {
+                          final alb = matches[idx];
+                          return InkWell(
+                            onTap: () {
+                              msgCtrl.clear();
+                              unawaited(
+                                c.playAlbumInVoiceBot(
+                                  alb,
+                                  channelId: c.activeChannelId,
+                                ),
+                              );
+                            },
+                            child: Padding(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 12,
+                                vertical: 7,
+                              ),
+                              child: Row(
+                                children: [
+                                  Container(
+                                    width: 28,
+                                    height: 28,
+                                    decoration: BoxDecoration(
+                                      color: p.accent.withValues(alpha: 0.14),
+                                      borderRadius: BorderRadius.circular(7),
+                                    ),
+                                    alignment: Alignment.center,
+                                    child: Icon(
+                                      Icons.library_music_rounded,
+                                      size: 14,
+                                      color: p.accent,
+                                    ),
+                                  ),
+                                  const SizedBox(width: 10),
+                                  Expanded(
+                                    child: Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      children: [
+                                        Text(
+                                          alb.name,
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: TextStyle(
+                                            fontSize: 15,
+                                            fontWeight: FontWeight.w600,
+                                            color: p.textPrimary,
+                                          ),
+                                        ),
+                                        Text(
+                                          '${alb.trackCount} bài',
+                                          style: TextStyle(
+                                            fontSize: 14,
+                                            color: p.textMuted,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                  Icon(
+                                    Icons.play_arrow_rounded,
+                                    size: 18,
+                                    color: p.accent,
+                                  ),
+                                ],
+                              ),
                             ),
                           );
-                        }
-                        return KeyEventResult.ignored;
-                      },
-                      child: TextField(
-                        controller: msgCtrl,
-                        onSubmitted: (_) => onSend(),
-                        style: TextStyle(fontSize: 13, color: p.textPrimary),
-                        decoration: InputDecoration(
-                          hintText: 'Nhắn #$name',
-                          hintStyle: TextStyle(fontSize: 12, color: p.textMuted),
-                          border: InputBorder.none,
-                          isDense: true,
-                          contentPadding: EdgeInsets.zero,
+                        },
+                      ),
+                    ),
+                ],
+              ),
+            );
+          },
+        ),
+        Padding(
+          padding: EdgeInsets.fromLTRB(
+            widget.compact ? 12 : 20,
+            8,
+            widget.compact ? 12 : 8,
+            (widget.compact ? 8 : 0) + MediaQuery.paddingOf(context).bottom,
+          ),
+          child: _GlassField(
+            controller: c,
+            palette: p,
+            child: Row(
+              children: [
+                Builder(
+                  builder: (btnCtx) => _RoundButton(
+                    palette: p,
+                    icon: Icons.add_rounded,
+                    filled: false,
+                    tooltip: 'Đính kèm & Chia sẻ',
+                    onTap: () => _showComposerPlusMenu(
+                      btnCtx,
+                      p,
+                      const [
+                        (value: 'file', label: 'Tải Lên Tệp'),
+                        (value: 'image', label: 'Tải Lên Ảnh'),
+                        (value: 'album', label: 'Chia sẻ Album'),
+                        (
+                          value: 'track',
+                          label: 'Đính kèm bài hát bạn đang nghe',
                         ),
+                      ],
+                      (choice) async {
+                        if (choice == 'track') {
+                          if (c.snapshot.hasTrack) {
+                            String albumPart = '';
+                            for (final t in c.queue) {
+                              if (t.id == c.snapshot.trackId &&
+                                  t.album.trim().isNotEmpty &&
+                                  t.album.toUpperCase() != 'LOCAL') {
+                                albumPart = ' · ${t.album.trim()}';
+                                break;
+                              }
+                            }
+                            msgCtrl.text =
+                                '🎵 Đang nghe: ${c.snapshot.title} — ${c.snapshot.artist}$albumPart';
+                          } else {
+                            onUnavailable(
+                              'Chưa có bài hát đang phát để đính kèm.',
+                            );
+                          }
+                        } else if (choice == 'album') {
+                          await _showShareAlbumPicker(
+                            context,
+                            c,
+                            p,
+                            onPick: (alb) => c.sendSpyJamMessage(
+                              'Đã chia sẻ album ${alb.name}',
+                              sharedAlbumTitle: alb.name,
+                              sharedAlbumCount: alb.trackCount,
+                            ),
+                          );
+                        } else if (choice == 'image') {
+                          final path = await Win32Bridge.pickImageFile();
+                          if (path != null && path.isNotEmpty) {
+                            final scope = c.activeChannelId ?? 'chat';
+                            final cdnUrl = await c.uploadImageToR2(
+                              folder: 'chat',
+                              scope: scope,
+                              filePath: path,
+                            );
+                            if (cdnUrl != null) {
+                              await c.sendSpyJamMessage('', imageUrl: cdnUrl);
+                            } else {
+                              onUnavailable('Không thể tải ảnh lên Cloud R2.');
+                            }
+                          }
+                        } else if (choice == 'file') {
+                          final path = await Win32Bridge.pickAudioFile();
+                          if (path != null && path.isNotEmpty) {
+                            final nameOnly = path.split(RegExp(r'[/\\]')).last;
+                            final scope = c.activeChannelId ?? 'chat';
+                            final cdnUrl = await c.uploadFileToR2(
+                              scope: scope,
+                              filePath: path,
+                            );
+                            if (cdnUrl != null) {
+                              await c.sendSpyJamMessage(
+                                '📎 $nameOnly',
+                                fileName: nameOnly,
+                                fileUrl: cdnUrl,
+                              );
+                            } else {
+                              onUnavailable('Không thể tải tệp lên Cloud R2.');
+                            }
+                          }
+                        }
+                      },
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 6),
+                Expanded(
+                  child: Focus(
+                    onKeyEvent: (node, event) {
+                      if (event is KeyDownEvent &&
+                          event.logicalKey == LogicalKeyboardKey.keyV &&
+                          HardwareKeyboard.instance.isControlPressed) {
+                        unawaited(
+                          _tryPasteClipboardImage(
+                            context,
+                            c,
+                            scope: c.activeChannelId ?? 'chat',
+                            onUploaded: (url) =>
+                                c.sendSpyJamMessage('', imageUrl: url),
+                          ),
+                        );
+                      }
+                      return KeyEventResult.ignored;
+                    },
+                    child: TextField(
+                      controller: msgCtrl,
+                      onSubmitted: (_) => onSend(),
+                      style: TextStyle(fontSize: 16, color: p.textPrimary),
+                      decoration: _bareInput(
+                        p,
+                        'Nhắn #$name, hoặc gõ ${c.customBotPrefix} để gọi bot',
                       ),
                     ),
                   ),
-                  IconButton(
-                    tooltip: 'Gửi tin nhắn',
-                    onPressed: onSend,
-                    iconSize: 18,
-                    color: p.accent,
-                    constraints: const BoxConstraints(
-                      minWidth: 32,
-                      minHeight: 32,
-                    ),
-                    padding: EdgeInsets.zero,
-                    icon: const Icon(Icons.send_rounded),
-                  ),
-                ],
-              ),
+                ),
+                _RoundButton(
+                  palette: p,
+                  icon: Icons.arrow_forward_rounded,
+                  tooltip: 'Gửi tin nhắn',
+                  onTap: () => unawaited(onSend()),
+                  accent: true,
+                ),
+                const SizedBox(width: 3),
+              ],
             ),
           ),
-        ],
+        ),
+      ],
+    );
+  }
+}
+
+/// Lời chào ở đầu kênh, có logo ghép từ hạt.
+class _ChannelWelcome extends StatelessWidget {
+  const _ChannelWelcome({
+    required this.controller,
+    required this.palette,
+    required this.message,
+  });
+
+  final FerrumController controller;
+  final SpyPalette palette;
+  final String message;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = palette;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(8, 0, 8, 20),
+      child: LayoutBuilder(
+        builder: (context, box) {
+          final wide = box.maxWidth >= 520;
+          final text = Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                'Chào điệp viên mới',
+                style: spyDisplayStyle(p, size: wide ? 38 : 26),
+              ),
+              const SizedBox(height: 4),
+              Text(
+                message,
+                style: TextStyle(fontSize: 16, color: p.textSecondary),
+              ),
+            ],
+          );
+          return Row(
+            children: [
+              SpyGrainLogo(controller: controller, width: wide ? 220 : 110),
+              SizedBox(width: wide ? 24 : 12),
+              Expanded(child: text),
+            ],
+          );
+        },
       ),
     );
   }

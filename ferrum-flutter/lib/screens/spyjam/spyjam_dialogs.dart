@@ -205,7 +205,10 @@ Future<void> _showEditRadioStationDialog(
                             channel.name,
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
-                            style: TextStyle(fontSize: 11.5, color: p.textMuted),
+                            style: TextStyle(
+                              fontSize: 11.5,
+                              color: p.textMuted,
+                            ),
                           ),
                         ],
                       ),
@@ -248,9 +251,8 @@ Future<void> _showEditRadioStationDialog(
                             currentBotAvatar,
                             size: 52,
                             fallback: ColoredBox(
-                              color: const Color(0xFF10B981).withValues(
-                                alpha: 0.16,
-                              ),
+                              color: const Color(0xFF10B981)
+                                  .withValues(alpha: 0.16),
                               child: const Icon(
                                 Icons.music_note_rounded,
                                 size: 22,
@@ -512,10 +514,8 @@ Future<void> _showCreateChannelDialog(
     context: context,
     useRootNavigator: true,
     barrierColor: Colors.black.withValues(alpha: 0.65),
-    builder: (_) => _CreateVoiceOrRadioDialog(
-      controller: controller,
-      palette: p,
-    ),
+    builder: (_) =>
+        _CreateVoiceOrRadioDialog(controller: controller, palette: p),
   );
 }
 
@@ -580,12 +580,15 @@ class _CreateVoiceOrRadioDialogState extends State<_CreateVoiceOrRadioDialog> {
       kind: 'voice',
       isRadio: _isRadio,
       djBotId: _isRadio ? _selectedBotId : null,
-      customStreamUrl:
-          (_isRadio && _selectedBotId == 'custom') ? _urlCtrl.text.trim() : null,
-      customStreamTitle:
-          (_isRadio && _selectedBotId == 'custom') ? _titleCtrl.text.trim() : null,
-      customBackupStreams:
-          (_isRadio && _selectedBotId == 'custom') ? backups : const [],
+      customStreamUrl: (_isRadio && _selectedBotId == 'custom')
+          ? _urlCtrl.text.trim()
+          : null,
+      customStreamTitle: (_isRadio && _selectedBotId == 'custom')
+          ? _titleCtrl.text.trim()
+          : null,
+      customBackupStreams: (_isRadio && _selectedBotId == 'custom')
+          ? backups
+          : const [],
     );
     Navigator.of(context, rootNavigator: true).pop();
   }
@@ -614,9 +617,7 @@ class _CreateVoiceOrRadioDialogState extends State<_CreateVoiceOrRadioDialog> {
                 children: [
                   Expanded(
                     child: Text(
-                      _isRadio
-                          ? 'Tạo trạm Radio 24/24'
-                          : 'Tạo phòng thoại mới',
+                      _isRadio ? 'Tạo trạm Radio 24/24' : 'Tạo phòng thoại mới',
                       style: TextStyle(
                         fontSize: 14.5,
                         fontWeight: FontWeight.w800,

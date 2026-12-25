@@ -4,15 +4,11 @@ class _MemberSidebar extends StatelessWidget {
   const _MemberSidebar({
     required this.controller,
     required this.palette,
-    required this.serverName,
-    required this.onClose,
     this.onMessageMember,
   });
 
   final FerrumController controller;
   final SpyPalette palette;
-  final String serverName;
-  final VoidCallback onClose;
   final ValueChanged<String>? onMessageMember;
 
   @override
@@ -72,85 +68,33 @@ class _MemberSidebar extends StatelessWidget {
     final others = names
         .where((n) => n.toLowerCase() != selfName.toLowerCase())
         .toList();
-    final total = hasRealMembers
-        ? (onlineMembers.length + offlineMembers.length + 1)
-        : (names.length + 1); // + bot
+    final rhythm = _memberRow(
+      context,
+      p,
+      id: 'bot_rhythm',
+      icon: Icons.graphic_eq_rounded,
+      name: 'Rhythm',
+      subtitle: 'Bot nhạc, gõ ${c.customBotPrefix} để gọi',
+      tags: kRhythmBotTags,
+      online: true,
+      isBot: true,
+    );
 
-    return Container(
-      width: 224,
-      decoration: BoxDecoration(
-        color: p.isGlass
-            ? p.surface.withValues(alpha: 0.42)
-            : (p.isLight
-                  ? p.surface.withValues(alpha: 0.55)
-                  : const Color(0xFF0B0B0B)),
-        border: Border(left: BorderSide(color: p.border)),
-      ),
+    return SizedBox(
+      width: 256,
       child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(14, 14, 8, 8),
-            child: Row(
-              children: [
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        'THÀNH VIÊN — $total',
-                        style: TextStyle(
-                          fontSize: 10.5,
-                          fontWeight: FontWeight.w700,
-                          letterSpacing: 0.8,
-                          color: p.textSecondary,
-                        ),
-                      ),
-                      const SizedBox(height: 3),
-                      Text(
-                        serverName,
-                        style: TextStyle(
-                          fontSize: 10,
-                          fontWeight: FontWeight.w500,
-                          color: p.textMuted,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                SizedBox(
-                  width: 24,
-                  height: 24,
-                  child: IconButton(
-                    tooltip: 'Đóng danh sách thành viên',
-                    onPressed: onClose,
-                    padding: EdgeInsets.zero,
-                    iconSize: 14,
-                    color: p.textMuted,
-                    icon: const Icon(Icons.close_rounded),
-                  ),
-                ),
-              ],
-            ),
-          ),
           Expanded(
             child: ListView(
-              padding: const EdgeInsets.fromLTRB(10, 4, 10, 76),
+              padding: EdgeInsets.fromLTRB(
+                16,
+                4,
+                8,
+                16 + MediaQuery.paddingOf(context).bottom,
+              ),
               children: [
-                _memberSectionTitle(p, 'BOT PHÁT NHẠC — 1'),
-                _memberRow(
-                  context,
-                  p,
-                  id: 'bot_rhythm',
-                  icon: Icons.music_note_rounded,
-                  name: 'Rhythm',
-                  subtitle: 'Sẵn sàng nhận lệ',
-                  tags: kRhythmBotTags,
-                  isBot: true,
-                ),
-                const SizedBox(height: 14),
+                _memberSectionTitle(p, 'Đang online'),
                 if (hasRealMembers) ...[
-                  _memberSectionTitle(p, 'TRỰC TUYẾN — ${onlineMembers.length}'),
                   for (final m in onlineMembers)
                     _memberRow(
                       context,
@@ -177,7 +121,7 @@ class _MemberSidebar extends StatelessWidget {
                         );
                         if (peer?.listening != null &&
                             peer!.listening!.trim().isNotEmpty) {
-                          return '🎵 ${peer.listening!.trim()}';
+                          return 'Nghe ${peer.listening!.trim()}';
                         }
                         if (m.thought != null && m.thought!.trim().isNotEmpty) {
                           return m.thought!.trim();
@@ -190,11 +134,12 @@ class _MemberSidebar extends StatelessWidget {
                               m.id == controller.authSession.userId) ||
                           m.displayName.toLowerCase() == selfName.toLowerCase(),
                     ),
+                  rhythm,
                   if (offlineMembers.isNotEmpty) ...[
                     const SizedBox(height: 14),
                     _memberSectionTitle(
                       p,
-                      'NGOẠI TUYẾN — ${offlineMembers.length}',
+                      'Ngoại tuyến, ${offlineMembers.length}',
                     ),
                     for (final m in offlineMembers)
                       _memberRow(
@@ -219,7 +164,6 @@ class _MemberSidebar extends StatelessWidget {
                       ),
                   ],
                 ] else ...[
-                  _memberSectionTitle(p, 'TRỰC TUYẾN — 1'),
                   _memberRow(
                     context,
                     p,
@@ -233,9 +177,10 @@ class _MemberSidebar extends StatelessWidget {
                     online: true,
                     isSelf: true,
                   ),
+                  rhythm,
                   if (others.isNotEmpty) ...[
                     const SizedBox(height: 14),
-                    _memberSectionTitle(p, 'NGOẠI TUYẾN — ${others.length}'),
+                    _memberSectionTitle(p, 'Ngoại tuyến, ${others.length}'),
                     for (final name in others)
                       _memberRow(
                         context,
@@ -256,16 +201,8 @@ class _MemberSidebar extends StatelessWidget {
 
   Widget _memberSectionTitle(SpyPalette p, String label) {
     return Padding(
-      padding: const EdgeInsets.fromLTRB(6, 2, 6, 6),
-      child: Text(
-        label,
-        style: TextStyle(
-          fontSize: 10,
-          fontWeight: FontWeight.w700,
-          letterSpacing: 0.8,
-          color: p.textMuted,
-        ),
-      ),
+      padding: const EdgeInsets.fromLTRB(4, 0, 4, 6),
+      child: Text(label, style: spyDisplayStyle(p, size: 20)),
     );
   }
 
@@ -289,75 +226,22 @@ class _MemberSidebar extends StatelessWidget {
     bool isBot = false,
     bool isSelf = false,
   }) {
-    final handle =
-        (handleOverride != null && handleOverride.trim().isNotEmpty)
+    final handle = (handleOverride != null && handleOverride.trim().isNotEmpty)
         ? handleOverride.trim()
         : name.toLowerCase().replaceAll(RegExp(r'\s+'), '');
-    final fallbackAvatarText = Text(
-      (initial ?? name).isEmpty
-          ? '?'
-          : (initial ?? name).substring(0, 1).toUpperCase(),
-      style: TextStyle(
-        fontSize: 11,
-        fontWeight: FontWeight.w700,
-        color: online ? p.accent : p.textSecondary,
-      ),
-    );
     final rowBody = Padding(
       padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 5),
       child: Row(
         children: [
-          Stack(
-            clipBehavior: Clip.none,
-            children: [
-              Container(
-                width: 32,
-                height: 32,
-                decoration: BoxDecoration(
-                  shape: BoxShape.circle,
-                  color: isBot
-                      ? p.accent.withValues(alpha: 0.18)
-                      : p.surfaceElevated,
-                  border: Border.all(color: p.border),
-                ),
-                clipBehavior: Clip.antiAlias,
-                alignment: Alignment.center,
-                child: icon != null
-                    ? Icon(icon, size: 15, color: p.accent)
-                    : SizedBox.expand(
-                        child: _buildSpyJamAvatarImage(
-                          avatarUrl,
-                          size: 32,
-                          fallback: Center(child: fallbackAvatarText),
-                        ),
-                      ),
-              ),
-              if (online && !isBot)
-                Positioned(
-                  right: -1,
-                  bottom: -1,
-                  child: Container(
-                    width: 9,
-                    height: 9,
-                    decoration: BoxDecoration(
-                      color: switch (status) {
-                        'idle' => const Color(0xFFF59E0B),
-                        'dnd' => const Color(0xFFEF4444),
-                        _ => const Color(0xFF10B981),
-                      },
-                      shape: BoxShape.circle,
-                      border: Border.all(
-                        color: p.isLight
-                            ? Colors.white
-                            : const Color(0xFF0B0B0B),
-                        width: 1.5,
-                      ),
-                    ),
-                  ),
-                ),
-            ],
+          _SpyAvatar(
+            palette: p,
+            name: initial ?? name,
+            url: avatarUrl,
+            icon: icon,
+            dimmed: !online,
+            status: online && !isBot ? status : null,
           ),
-          const SizedBox(width: 9),
+          const SizedBox(width: 12),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -368,9 +252,9 @@ class _MemberSidebar extends StatelessWidget {
                       child: Text(
                         name,
                         style: TextStyle(
-                          fontSize: 12.5,
+                          fontSize: 16,
                           fontWeight: FontWeight.w600,
-                          color: p.textPrimary,
+                          color: online ? p.textPrimary : p.textMuted,
                         ),
                         overflow: TextOverflow.ellipsis,
                       ),
@@ -383,32 +267,16 @@ class _MemberSidebar extends StatelessWidget {
                           vertical: 1,
                         ),
                         decoration: BoxDecoration(
-                          color: switch (roleLabel) {
-                            'CHỦ' => const Color(0x26F59E0B),
-                            'MOD' => const Color(0x2494A3B8),
-                            _ => p.accent.withValues(alpha: 0.18),
-                          },
-                          borderRadius: BorderRadius.circular(4),
-                          border: Border.all(
-                            color: switch (roleLabel) {
-                              'CHỦ' => const Color(0x66F59E0B),
-                              'MOD' => const Color(0x4D94A3B8),
-                              _ => p.accent.withValues(alpha: 0.4),
-                            },
-                            width: 0.8,
-                          ),
+                          color: p.surfaceElevated,
+                          borderRadius: BorderRadius.circular(6),
                         ),
                         child: Text(
-                          roleLabel,
+                          roleLabel.toUpperCase(),
                           style: TextStyle(
-                            fontSize: 8.5,
+                            fontSize: 12,
                             fontWeight: FontWeight.w800,
                             letterSpacing: 0.4,
-                            color: switch (roleLabel) {
-                              'CHỦ' => const Color(0xFFF59E0B),
-                              'MOD' => const Color(0xFFCBD5E1),
-                              _ => p.accent,
-                            },
+                            color: p.textSecondary,
                           ),
                         ),
                       ),
@@ -420,7 +288,7 @@ class _MemberSidebar extends StatelessWidget {
                     subtitle,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: TextStyle(fontSize: 10.5, color: p.textMuted),
+                    style: TextStyle(fontSize: 14, color: p.textSecondary),
                   ),
               ],
             ),
@@ -432,19 +300,19 @@ class _MemberSidebar extends StatelessWidget {
     final openProfile = isBot
         ? null
         : () => showMemberProfileDialog(
-              context,
-              controller,
-              p,
-              name: name,
-              handle: handle,
-              role: switch (roleLabel) {
-                'CHỦ' => 'Chủ server',
-                'MOD' => 'Mod',
-                'ADMIN' => 'Admin',
-                _ => 'Thành viên',
-              },
-              onMessage: () => onMessageMember?.call(name),
-            );
+            context,
+            controller,
+            p,
+            name: name,
+            handle: handle,
+            role: switch (roleLabel) {
+              'CHỦ' => 'Chủ server',
+              'MOD' => 'Mod',
+              'ADMIN' => 'Admin',
+              _ => 'Thành viên',
+            },
+            onMessage: () => onMessageMember?.call(name),
+          );
     return _MemberHoverRow(
       palette: p,
       name: name,
@@ -593,7 +461,10 @@ class _MemberHoverRowState extends State<_MemberHoverRow> {
                   opacity: t,
                   child: Transform.translate(
                     offset: Offset((1 - t) * 8, 0),
-                    child: Transform.scale(scale: 0.96 + 0.04 * t, child: child),
+                    child: Transform.scale(
+                      scale: 0.96 + 0.04 * t,
+                      child: child,
+                    ),
                   ),
                 ),
                 child: Container(
@@ -940,11 +811,11 @@ class _MemberHoverRowState extends State<_MemberHoverRow> {
                 : InkWell(
                     onTap: () {
                       _removeCard();
-                    widget.onTap?.call();
-                  },
-                  borderRadius: BorderRadius.circular(8),
-                  child: widget.child,
-                ),
+                      widget.onTap?.call();
+                    },
+                    borderRadius: BorderRadius.circular(8),
+                    child: widget.child,
+                  ),
           ),
         ),
       ),

@@ -355,7 +355,8 @@ void main() {
         isTrue,
       );
       expect(find.text('trò-chuyện-chung'), findsWidgets);
-      expect(find.text('THÀNH VIÊN — 2'), findsOneWidget);
+      expect(find.text('Đang online'), findsOneWidget);
+      expect(find.text('Rhythm'), findsOneWidget);
 
       await tester.tap(find.byTooltip('Cài đặt máy chủ & Quản lý thành viên'));
       await tester.pumpAndSettle();
@@ -404,20 +405,20 @@ void main() {
       await tester.tap(find.text('Phòng thoại chung'));
       await tester.pumpAndSettle();
       expect(controller.inVoiceCall, isTrue);
-      expect(find.text('ĐÃ NỐI THOẠI'), findsOneWidget);
+      expect(find.text('Đã nối thoại'), findsOneWidget);
       expect(find.byTooltip('Rời phòng'), findsOneWidget);
       expect(find.textContaining('Phòng thoại chung của'), findsOneWidget);
       await tester.tap(find.byTooltip('Thu nhỏ về kênh chat'));
       await tester.pumpAndSettle();
       expect(find.textContaining('Đang ở phòng thoại:'), findsNothing);
-      expect(find.text('ĐÃ NỐI THOẠI'), findsOneWidget);
-      await tester.tap(find.text('ĐÃ NỐI THOẠI'));
+      expect(find.text('Đã nối thoại'), findsOneWidget);
+      await tester.tap(find.text('Đã nối thoại'));
       await tester.pumpAndSettle();
       expect(find.byTooltip('Rời phòng'), findsOneWidget);
       await tester.tap(find.byKey(const ValueKey('spyjam-toggle-friends')));
       await tester.pumpAndSettle();
-      expect(find.text('ĐANG HOẠT ĐỘNG'), findsOneWidget);
-      expect(find.text('Chưa có ai đang hoạt động'), findsOneWidget);
+      expect(find.text('Bạn bè đang nghe'), findsOneWidget);
+      expect(find.textContaining('Chưa có ai mở nhạc'), findsOneWidget);
       expect(
         find.textContaining('Chưa có bạn bè nào trực tuyến'),
         findsOneWidget,
