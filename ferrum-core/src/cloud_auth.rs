@@ -635,7 +635,7 @@ fn open_system_browser(url: &str) -> Result<(), String> {
     #[cfg(not(target_os = "windows"))]
     {
         let _ = url;
-        Err("Google OAuth trên desktop chỉ hỗ trợ Windows trong bản này.".to_string())
+        Err("Đăng nhập Google chưa hỗ trợ trên thiết bị này. Hãy đăng nhập bằng email.".to_string())
     }
 }
 

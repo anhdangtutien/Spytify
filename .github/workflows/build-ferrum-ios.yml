@@ -1,0 +1,91 @@
+name: Build Spytify Ferrum (iOS, unsigned IPA)
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - claude/project-thread-ikvl3b
+    paths:
+      - 'ferrum-core/**'
+      - 'ferrum-flutter/**'
+      - '.github/workflows/build-ferrum-ios.yml'
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+concurrency:
+  group: ferrum-ios-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-ios:
+    name: Build unsigned IPA
+    runs-on: macos-26
+    timeout-minutes: 60
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.50.3'
+          channel: stable
+          cache: true
+
+      - name: Setup Rust stable
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-ios
+
+      - name: Rust cache
+        uses: swatinem/rust-cache@v2
+        with:
+          workspaces: './ferrum-core -> target'
+
+      - name: Test iOS container migration
+        working-directory: ferrum-core
+        run: cargo test --locked --lib ios_support
+
+      - name: Analyze and test Flutter code
+        working-directory: ferrum-flutter
+        run: |
+          flutter pub get
+          flutter analyze
+          flutter test
+
+      - name: Build iOS app (no code signing)
+        working-directory: ferrum-flutter
+        run: flutter build ios --release --no-codesign
+
+      - name: Verify app bundle
+        run: |
+          app=ferrum-flutter/build/ios/iphoneos/Runner.app
+          core="$app/Frameworks/ferrum_core.framework/ferrum_core"
+          test -f "$core"
+          lipo -info "$core"
+          otool -L "$core"
+          nm -gU "$core" > symbols.txt
+          for symbol in _ferrum_ios_audio_interrupted _ferrum_ios_audio_interruption_ended _frb_get_rust_content_hash; do
+            grep -q " $symbol$" symbols.txt || { echo "missing $symbol"; exit 1; }
+          done
+          /usr/libexec/PlistBuddy -c 'Print :UIBackgroundModes' "$app/Info.plist"
+
+      - name: Package IPA
+        run: |
+          mkdir -p Payload dist-ios
+          cp -R ferrum-flutter/build/ios/iphoneos/Runner.app Payload/
+          version=$(sed -n 's/^version: *//p' ferrum-flutter/pubspec.yaml | tr -d '\r')
+          zip -qry "dist-ios/Spytify-Ferrum-iOS-$version-unsigned.ipa" Payload
+          ls -lh dist-ios
+
+      - name: Upload IPA
+        uses: actions/upload-artifact@v4
+        with:
+          name: Spytify-Ferrum-iOS-unsigned
+          path: dist-ios/*.ipa
+          if-no-files-found: error

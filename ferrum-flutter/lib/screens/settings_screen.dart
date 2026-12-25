@@ -1957,7 +1957,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     onChanged: c.setShowOnboardingOnInstallOrUpdate,
                   ),
                 ),
-                _SettingsRowTile(
+                if (!Platform.isIOS)
+                  _SettingsRowTile(
                   palette: p,
                   title: 'Khởi động cùng Windows',
                   subtitle: c.launchAtStartup
@@ -1970,7 +1971,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     onChanged: (v) => c.setLaunchAtStartup(v),
                   ),
                 ),
-                _SettingsRowTile(
+                if (!Platform.isIOS)
+                  _SettingsRowTile(
                   palette: p,
                   title: 'Chạy ngầm ở khay hệ thống',
                   subtitle: c.minimizeToTray
@@ -1983,7 +1985,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     onChanged: c.setMinimizeToTray,
                   ),
                 ),
-                _SettingsRowTile(
+                if (!Platform.isIOS)
+                  _SettingsRowTile(
                   palette: p,
                   title: 'Discord Rich Presence',
                   subtitle:

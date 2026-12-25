@@ -4,6 +4,18 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
+#[cfg(target_os = "ios")]
+pub fn default_offline_dir() -> PathBuf {
+    // Documents is writable and visible in the Files app; the container root is not.
+    let target = std::env::var("HOME")
+        .map(|home| PathBuf::from(home).join("Documents"))
+        .unwrap_or_else(|_| std::env::temp_dir())
+        .join("Spytify");
+    let _ = fs::create_dir_all(&target);
+    target
+}
+
+#[cfg(not(target_os = "ios"))]
 pub fn default_offline_dir() -> PathBuf {
     let base = std::env::var("USERPROFILE")
         .or_else(|_| std::env::var("HOME"))

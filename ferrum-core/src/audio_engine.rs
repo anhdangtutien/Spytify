@@ -1008,6 +1008,10 @@ impl AudioEngine {
             let mut crossfade_secs: u32 = 0;
             let mut fade: Option<FadeState> = None;
             let mut fade_paused_at: Option<Instant> = None;
+            // iOS only: set while the system holds the audio unit (calls, Siri...).
+            let mut output_stale = false;
+            let mut resume_after_interruption = false;
+            let mut restore_playing: Option<bool> = None;
 
             let init_output = |sink_opt: &mut Option<Sink>,
                                stream_opt: &mut Option<OutputStream>,
@@ -1107,6 +1111,12 @@ impl AudioEngine {
                                 let clean = normalize_local_path(&track.path_or_url);
                                 track.cover_art = crate::library_db::extract_local_cover_path(&clean);
                             }
+                            if output_stale {
+                                sink = None;
+                                _stream = None;
+                                stream_handle = None;
+                                output_stale = false;
+                            }
                             if stream_handle.is_none() {
                                 init_output(&mut sink, &mut _stream, &mut stream_handle, volume);
                             }
@@ -1190,6 +1200,8 @@ impl AudioEngine {
                                         reply: play_tx,
                                     });
                                 }
+                            } else if output_stale && is_paused && active_track.is_some() {
+                                restore_playing = Some(true);
                             } else if let Some(s) = &sink {
                                 if active_track.is_some() && !s.empty() {
                                     if is_paused {
@@ -1351,6 +1363,68 @@ impl AudioEngine {
                         }
                         Err(RecvTimeoutError::Timeout) => {}
                         Err(RecvTimeoutError::Disconnected) => return false,
+                    }
+
+                    match crate::ios_support::take_audio_signal() {
+                        Some(crate::ios_support::AudioSignal::Interrupted) => {
+                            output_stale = true;
+                            if active_track.is_some() && !is_paused {
+                                resume_after_interruption = true;
+                                if let Some(s) = &sink {
+                                    s.pause();
+                                }
+                                if let Some(f) = fade.take() {
+                                    f.old_sink.stop();
+                                }
+                                fade_paused_at = None;
+                                is_paused = true;
+                                if let Some(st) = start_time.take() {
+                                    elapsed_before_pause += st.elapsed().as_secs_f64();
+                                }
+                            }
+                        }
+                        Some(crate::ios_support::AudioSignal::Ended { should_resume }) => {
+                            let was_playing = resume_after_interruption
+                                || (active_track.is_some() && !is_paused);
+                            restore_playing = Some(should_resume && was_playing);
+                        }
+                        None => {}
+                    }
+
+                    if let Some(play) = restore_playing.take() {
+                        // The old audio unit stays stopped after an interruption, so
+                        // open a new output and continue from the same position.
+                        output_stale = false;
+                        resume_after_interruption = false;
+                        if let Some(st) = start_time.take() {
+                            elapsed_before_pause += st.elapsed().as_secs_f64();
+                        }
+                        fade = None;
+                        fade_paused_at = None;
+                        sink = None;
+                        _stream = None;
+                        stream_handle = None;
+                        init_output(&mut sink, &mut _stream, &mut stream_handle, volume);
+                        is_paused = !play;
+                        if let (Some(track), Some(s)) = (active_track.as_ref(), sink.as_ref()) {
+                            match attach_track_to_sink(s, track, &eq_params, &spectrum_24) {
+                                Ok(_) => {
+                                    let target = Duration::from_secs_f64(elapsed_before_pause);
+                                    if s.try_seek(target).is_err() {
+                                        elapsed_before_pause = 0.0;
+                                    }
+                                    if play {
+                                        start_time = Some(Instant::now());
+                                    } else {
+                                        s.pause();
+                                    }
+                                }
+                                Err(err) => {
+                                    is_paused = true;
+                                    last_error = Some(err);
+                                }
+                            }
+                        }
                     }
 
                     let fade_done = fade
