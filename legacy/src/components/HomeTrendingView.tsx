@@ -1,0 +1,1161 @@
+import React, { useEffect, useState, useRef, useMemo } from 'react';
+import { invoke } from '@tauri-apps/api/core';
+import { 
+  AudioLines, Play, Disc, TrendingUp, Music, 
+  Crown, Loader2, RefreshCw, Headphones, Radio,
+  Shuffle, X, Heart, Clock, ChevronDown, ChevronLeft, ChevronRight, ListMusic,
+  FolderPlus, FolderCheck, Library, Check, Calendar, Plus
+} from 'lucide-react';
+import { SearchResult, Track, User, ArtistMix, UserAlbum } from '../types';
+import { YoutubeIcon, SoundCloudIcon, AudiusIcon, ModernHomeIcon, SpyJamIcon } from './Icons';
+import { applyCoverAutoZoom, getContrastTextColor, optimizeThumbnailUrl, handleImageError, sanitizeTrackTitle } from '../utils/trackUtils';
+import { 
+  POPULAR_ARTIST_AVATARS, 
+  DEFAULT_FEATURED_ARTISTS, 
+  RecentArtistItem, 
+  getOrResolveArtistAvatar, 
+  fetchArtistPortraitOnline 
+} from '../utils/artistAvatars';
+import { LanguageCode, getTranslation, pickLang } from '../locales/i18n';
+import { ArtistMixModal } from './ArtistMixModal';
+import { buildDailyMixAlbumsNative, getLocalDayInfo, WeeklyMixAlbum } from '../utils/weeklyMix';
+import { HeroCarousel } from './home/HeroCarousel';
+import { ArtistShelf } from './home/ArtistShelf';
+import { TopMixShelf } from './home/TopMixShelf';
+import { CreatorShelf } from './home/CreatorShelf';
+import { Top10Shelf } from './home/Top10Shelf';
+import { ShelfArrows } from './home/ShelfArrows';
+import { DailyWeeklyMixShelf } from './home/DailyWeeklyMixShelf';
+import { CreatorVideoOverlay } from './home/CreatorVideoOverlay';
+import { buildCombinedArtistMix, filterOutPlaylistCompilations } from '../utils/artistMixBuilder';
+
+
+interface HomeTrendingViewProps {
+  currentUser?: User | null;
+  onPlaySearchResult: (result: SearchResult, allResults?: SearchResult[]) => void;
+  currentTrack: Track | null;
+  isPlaying: boolean;
+  favorites: Set<string>;
+  onToggleFavorite: (trackId: string) => void;
+  accentColor?: string;
+  language?: LanguageCode;
+  albums?: UserAlbum[];
+  onSaveArtistMixAsAlbum?: (mix: ArtistMix) => void;
+  onNavigateToAlbums?: () => void;
+  onPlayArtistMix?: (mix: ArtistMix, startTrackOrIndex?: SearchResult | number) => void;
+  onAddToAlbum?: (track: Track) => void;
+}
+
+import {
+  RADIO_CARD_PALETTES,
+  CATEGORIES,
+  CURATED_BY_CATEGORY,
+  CREATOR_POOL,
+  DEFAULT_CREATOR_SUGGESTIONS,
+  parseYoutubeChannelInput,
+  optimizeCreatorAvatar,
+  formatCreatorPublished,
+} from './home/homeData';
+import type {
+  CategoryFilter,
+  CreatorCategory,
+  CreatorSuggestion,
+  CreatorVideo,
+  CreatorLiveVideo,
+} from './home/homeData';
+
+export const HomeTrendingView: React.FC<HomeTrendingViewProps> = React.memo(({
+  currentUser,
+  onPlaySearchResult,
+  currentTrack,
+  isPlaying,
+  favorites,
+  onToggleFavorite,
+  accentColor = '#ff2a55',
+  language = 'vi',
+  albums = [],
+  onSaveArtistMixAsAlbum,
+  onNavigateToAlbums,
+  onPlayArtistMix,
+  onAddToAlbum,
+}) => {
+  const [trendingTracks, setTrendingTracks] = useState<SearchResult[]>(CURATED_BY_CATEGORY.usuk);
+  const [loading, setLoading] = useState(false);
+  const [activeCategory, setActiveCategory] = useState<string>('usuk');
+  const [isCategoryMenuOpen, setIsCategoryMenuOpen] = useState(false);
+  const categoryDropdownRef = useRef<HTMLDivElement>(null);
+  const [activeCreator, setActiveCreator] = useState<CreatorSuggestion | null>(null);
+  const [creatorVideos, setCreatorVideos] = useState<CreatorVideo[]>([]);
+  const [creatorLoading, setCreatorLoading] = useState(false);
+  const [creatorError, setCreatorError] = useState('');
+  const [creatorLive, setCreatorLive] = useState<CreatorLiveVideo | null>(null);
+  const [creatorLiveLoading, setCreatorLiveLoading] = useState(false);
+  const [creatorAvatars, setCreatorAvatars] = useState<Record<string, string>>(() => {
+    try {
+      return JSON.parse(localStorage.getItem('spytify_creator_avatars_v1') || '{}');
+    } catch {
+      return {};
+    }
+  });
+  const [recentCreatorHandles, setRecentCreatorHandles] = useState<string[]>(() => {
+    try {
+      const parsed = JSON.parse(localStorage.getItem('spytify_recent_creator_handles_v1') || '[]');
+      return Array.isArray(parsed) ? parsed.filter((value): value is string => typeof value === 'string') : [];
+    } catch {
+      return [];
+    }
+  });
+
+  const [userHistory, setUserHistory] = useState<any[]>([]);
+  const [customCreators, setCustomCreators] = useState<CreatorSuggestion[]>(() => {
+    try {
+      const parsed = JSON.parse(localStorage.getItem('spytify_custom_creators_v1') || '[]');
+      return Array.isArray(parsed)
+        ? parsed.filter((c): c is CreatorSuggestion => Boolean(c?.handle && c?.name)).map(c => ({ ...c, custom: true }))
+        : [];
+    } catch {
+      return [];
+    }
+  });
+  const [isAddingCreator, setIsAddingCreator] = useState(false);
+  const [newCreatorInput, setNewCreatorInput] = useState('');
+  const [newCreatorError, setNewCreatorError] = useState('');
+
+  const creatorSuggestionList = useMemo(() => {
+    const byHandle = new Map<string, CreatorSuggestion>([
+      ...CREATOR_POOL.map(creator => [creator.handle.toLowerCase(), creator] as const),
+      ...customCreators.map(creator => [creator.handle.toLowerCase(), creator] as const),
+    ]);
+    const byName = new Map(CREATOR_POOL.map(creator => [creator.name.trim().toLowerCase(), creator]));
+
+    // Extract long-form / live YouTube channels watched in userHistory.
+    const historyCreators: CreatorSuggestion[] = [];
+    const historySeen = new Set<string>();
+    for (const h of userHistory) {
+      if (String(h?.source || '').toLowerCase() !== 'youtube') continue;
+      const dur = Number(h?.duration_secs ?? 0);
+      if (dur > 0 && dur < 480) continue; // skip regular short music tracks (< 8 min)
+      const rawArtist = String(h?.artist || '').trim();
+      const lower = rawArtist.toLowerCase();
+      if (!rawArtist || lower.includes(' - topic') || lower.includes('vevo') || lower === 'unknown artist') continue;
+      const matchedPool = byName.get(lower);
+      if (matchedPool) {
+        const key = matchedPool.handle.toLowerCase();
+        if (!historySeen.has(key)) {
+          historySeen.add(key);
+          historyCreators.push(matchedPool);
+        }
+        continue;
+      }
+      const slug = rawArtist.replace(/[^a-zA-Z0-9._-]/g, '');
+      if (slug.length >= 3) {
+        const handle = `@${slug}`;
+        const key = handle.toLowerCase();
+        if (!historySeen.has(key) && !byHandle.has(key)) {
+          historySeen.add(key);
+          historyCreators.push({
+            name: rawArtist,
+            handle,
+            tag: 'YouTube',
+            color: RADIO_CARD_PALETTES[historyCreators.length % RADIO_CARD_PALETTES.length],
+            category: 'entertainment',
+          });
+        }
+      }
+      if (historyCreators.length >= 4) break;
+    }
+
+    const recent = recentCreatorHandles
+      .map(handle => byHandle.get(handle.toLowerCase()))
+      .filter((creator): creator is CreatorSuggestion => Boolean(creator));
+
+    const out: CreatorSuggestion[] = [];
+    const seen = new Set<string>();
+    const pushUnique = (list: CreatorSuggestion[]) => {
+      for (const c of list) {
+        const key = c.handle.toLowerCase();
+        if (seen.has(key)) continue;
+        seen.add(key);
+        out.push(c);
+      }
+    };
+    pushUnique(customCreators);
+    pushUnique(historyCreators);
+    pushUnique(recent);
+    pushUnique(DEFAULT_CREATOR_SUGGESTIONS);
+    pushUnique(CREATOR_POOL);
+    return out.slice(0, 10);
+  }, [customCreators, userHistory, recentCreatorHandles]);
+
+  const handleAddCustomCreator = (e: React.FormEvent) => {
+    e.preventDefault();
+    const parsed = parseYoutubeChannelInput(newCreatorInput);
+    if (!parsed) {
+      setNewCreatorError(
+        pickLang(language, {
+          vi: 'Nhập @handle hoặc link kênh YouTube hợp lệ.',
+          en: 'Enter a valid YouTube @handle or channel URL.',
+          ja: '有効な @handle またはチャンネルURLを入力してください。',
+          zh: '请输入有效的 YouTube @handle 或频道链接。',
+          ko: '유효한 YouTube @handle 또는 채널 URL을 입력하세요.',
+        })
+      );
+      return;
+    }
+    const nextEntry: CreatorSuggestion = {
+      name: parsed.name,
+      handle: parsed.handle,
+      tag: 'YouTube',
+      color: RADIO_CARD_PALETTES[customCreators.length % RADIO_CARD_PALETTES.length],
+      category: 'entertainment',
+      custom: true,
+    };
+    setCustomCreators(prev => {
+      const next = [
+        nextEntry,
+        ...prev.filter(c => c.handle.toLowerCase() !== parsed.handle.toLowerCase()),
+      ].slice(0, 12);
+      try {
+        localStorage.setItem('spytify_custom_creators_v1', JSON.stringify(next));
+      } catch {}
+      return next;
+    });
+    setNewCreatorInput('');
+    setNewCreatorError('');
+    setIsAddingCreator(false);
+    creatorShelfScrollRef.current?.scrollTo({ left: 0, behavior: 'smooth' });
+  };
+
+  const handleRemoveCustomCreator = (handle: string) => {
+    setCustomCreators(prev => {
+      const next = prev.filter(c => c.handle.toLowerCase() !== handle.toLowerCase());
+      try {
+        localStorage.setItem('spytify_custom_creators_v1', JSON.stringify(next));
+      } catch {}
+      return next;
+    });
+  };
+
+  const creatorHandlesKey = creatorSuggestionList.map(creator => creator.handle).join('|');
+
+  const recordCreatorView = (handle: string) => {
+    setRecentCreatorHandles(prev => {
+      const next = [handle, ...prev.filter(item => item !== handle)].slice(0, 8);
+      try {
+        localStorage.setItem('spytify_recent_creator_handles_v1', JSON.stringify(next));
+      } catch {}
+      return next;
+    });
+  };
+
+  useEffect(() => {
+    let cancelled = false;
+    const missing = creatorSuggestionList.filter(creator => !creatorAvatars[creator.handle]);
+    if (missing.length === 0) return;
+    Promise.all(
+      missing.map(async creator => {
+        try {
+          const avatar = await invoke<string>('fetch_youtube_channel_avatar', { channel: creator.handle });
+          return [creator.handle, avatar] as const;
+        } catch {
+          return null;
+        }
+      })
+    ).then(entries => {
+      if (cancelled) return;
+      setCreatorAvatars(prev => {
+        const next = { ...prev };
+        for (const entry of entries) {
+          if (entry?.[1]) next[entry[0]] = entry[1];
+        }
+        try {
+          localStorage.setItem('spytify_creator_avatars_v1', JSON.stringify(next));
+        } catch {}
+        return next;
+      });
+    });
+    return () => {
+      cancelled = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [creatorHandlesKey]);
+
+  useEffect(() => {
+    if (!activeCreator) return;
+    let cancelled = false;
+    setCreatorLoading(true);
+    setCreatorError('');
+    setCreatorVideos([]);
+    invoke<CreatorVideo[]>('fetch_youtube_channel_videos', { channel: activeCreator.handle })
+      .then(videos => {
+        if (!cancelled) setCreatorVideos(Array.isArray(videos) ? videos : []);
+      })
+      .catch(error => {
+        if (!cancelled) setCreatorError(String(error));
+      })
+      .finally(() => {
+        if (!cancelled) setCreatorLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [activeCreator]);
+
+  // If the channel is broadcasting right now, surface its live stream on top of
+  // the video grid (channels like Lofi Girl are mostly known for the 24/7 live).
+  useEffect(() => {
+    if (!activeCreator) {
+      setCreatorLive(null);
+      setCreatorLiveLoading(false);
+      return;
+    }
+    const isTauriRuntime =
+      typeof window !== 'undefined' &&
+      Boolean((window as any).__TAURI_INTERNALS__) &&
+      !(window as any).__TAURI_WEB_SHIM__;
+    setCreatorLive(null);
+    if (!isTauriRuntime) {
+      setCreatorLiveLoading(false);
+      return;
+    }
+    let cancelled = false;
+    setCreatorLiveLoading(true);
+    invoke<CreatorLiveVideo | null>('fetch_youtube_channel_live', { channel: activeCreator.handle })
+      .then(live => {
+        if (!cancelled) setCreatorLive(live ?? null);
+      })
+      .catch(() => {
+        if (!cancelled) setCreatorLive(null);
+      })
+      .finally(() => {
+        if (!cancelled) setCreatorLiveLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [activeCreator]);
+
+  useEffect(() => {
+    if (!activeCreator) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setActiveCreator(null);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [activeCreator]);
+
+  useEffect(() => {
+    const handleClickOutside = (e: MouseEvent) => {
+      if (categoryDropdownRef.current && !categoryDropdownRef.current.contains(e.target as Node)) {
+        setIsCategoryMenuOpen(false);
+      }
+    };
+    if (isCategoryMenuOpen) {
+      document.addEventListener('mousedown', handleClickOutside);
+    }
+    return () => {
+      document.removeEventListener('mousedown', handleClickOutside);
+    };
+  }, [isCategoryMenuOpen]);
+
+  // Nghệ sĩ hay nghe của tài khoản hiện tại (tối đa 10 thẻ cho Artist Mix & Top Mix)
+  const [recentArtists, setRecentArtists] = useState<RecentArtistItem[]>(() =>
+    DEFAULT_FEATURED_ARTISTS.slice(0, 10)
+  );
+  const [userFavorites, setUserFavorites] = useState<Track[]>([]);
+
+  // Hero Billboard Showcase State (Tự động slideshow & cho phép chọn nghệ sĩ từ danh sách đề xuất)
+  const [heroIndex, setHeroIndex] = useState(0);
+  const [isHeroPaused, setIsHeroPaused] = useState(false);
+
+  const heroArtists = useMemo(() => {
+    return recentArtists;
+  }, [recentArtists]);
+
+  const jsArtistTrackPreviews = useMemo(() => {
+    const map = new Map<string, string[]>();
+    const addTitle = (artistName: string | undefined, rawTitle: string | undefined) => {
+      const key = (artistName || '').trim().toLowerCase();
+      const title = sanitizeTrackTitle(rawTitle || '').trim();
+      if (!key || !title) return;
+      const list = map.get(key) || [];
+      if (list.length < 3 && !list.some(t => t.toLowerCase() === title.toLowerCase())) {
+        list.push(title);
+        map.set(key, list);
+      }
+    };
+    for (const h of userHistory) addTitle(h?.artist, h?.title);
+    for (const f of userFavorites) addTitle(f?.artist, f?.title);
+    for (const alb of albums) {
+      for (const t of alb.tracks || []) addTitle(t?.artist, t?.title);
+    }
+    for (const a of recentArtists) addTitle(a.artist, a.topTrackTitle);
+    return map;
+  }, [userHistory, userFavorites, albums, recentArtists]);
+
+  // Native (Rust) version of the artist previews map; falls back to the JS memo
+  // above on the web build or when the invoke fails.
+  const [nativeArtistPreviews, setNativeArtistPreviews] = useState<Map<string, string[]> | null>(null);
+  useEffect(() => {
+    const canInvoke = typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window;
+    if (!canInvoke) {
+      setNativeArtistPreviews(null);
+      return;
+    }
+    let cancelled = false;
+    invoke<Record<string, string[]>>('build_artist_previews', { history: userHistory, limit: 3 })
+      .then(res => {
+        if (!cancelled) setNativeArtistPreviews(new Map(Object.entries(res || {})));
+      })
+      .catch(() => {
+        if (!cancelled) setNativeArtistPreviews(null);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [userHistory]);
+  const artistTrackPreviews = nativeArtistPreviews ?? jsArtistTrackPreviews;
+
+  // Tự động chuyển slide cross-fade nhanh hơn (tạm dừng khi hover chuột hoặc tương tác)
+
+  // Artist Album Mix (Powered by Rust Backend)
+  const [activeArtistMix, setActiveArtistMix] = useState<ArtistMix | null>(null);
+  const [loadingArtistMix, setLoadingArtistMix] = useState(false);
+  const [loadingArtistName, setLoadingArtistName] = useState<string>('');
+  const mixTracklistRef = useRef<HTMLDivElement | null>(null);
+  const soloArtistsScrollRef = useRef<HTMLDivElement | null>(null);
+  const recentArtistsScrollRef = useRef<HTMLDivElement | null>(null);
+  const top10ScrollRef = useRef<HTMLDivElement | null>(null);
+  const creatorShelfScrollRef = useRef<HTMLDivElement | null>(null);
+
+  const renderHoverShelfArrows = () => <ShelfArrows />;
+
+  const scrollMixTracklist = (direction: 'left' | 'right') => {
+    if (mixTracklistRef.current) {
+      const scrollAmount = 540;
+      mixTracklistRef.current.scrollBy({
+        left: direction === 'left' ? -scrollAmount : scrollAmount,
+        behavior: 'smooth',
+      });
+    }
+  };
+
+  // Đóng modal khi nhấn phím Escape
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && activeArtistMix) {
+        setActiveArtistMix(null);
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [activeArtistMix]);
+
+  useEffect(() => {
+    const userId = currentUser?.id || 'guest_spy';
+    Promise.all([
+      invoke<any[]>('db_get_history', { userId, limit: 300 }).catch(() => []),
+      invoke<Track[]>('db_get_favorites', { userId }).catch(() => [])
+    ]).then(([historyList, favList]) => {
+      setUserHistory(Array.isArray(historyList) ? historyList : []);
+      setUserFavorites(Array.isArray(favList) ? favList : []);
+      const counts: Record<string, { count: number; cover?: string; topTitle?: string; id?: string }> = {};
+
+      for (const t of favList) {
+        if (t.artist && t.artist.trim().length > 1 && !t.artist.toLowerCase().includes('unknown')) {
+          const clean = t.artist.split(',')[0].split('&')[0].split(/ x | ft\.?| feat\.?/i)[0].trim();
+          if (!counts[clean]) {
+            counts[clean] = { count: 0, cover: t.cover_art || (t as any).thumbnail, topTitle: t.title, id: t.path_or_url || t.id };
+          }
+          counts[clean].count += 3;
+        }
+      }
+
+      for (const h of historyList) {
+        if (h.artist && h.artist.trim().length > 1 && !h.artist.toLowerCase().includes('unknown')) {
+          const clean = h.artist.split(',')[0].split('&')[0].split(/ x | ft\.?| feat\.?/i)[0].trim();
+          let cover: string | undefined;
+          if (h.track_json) {
+            try {
+              const parsed = typeof h.track_json === 'string' ? JSON.parse(h.track_json) : h.track_json;
+              cover = parsed.thumbnail || parsed.album_art_url;
+            } catch {}
+          }
+          if (!counts[clean]) {
+            counts[clean] = { count: 0, cover, topTitle: h.track_title, id: h.path_or_url || h.track_id };
+          }
+          counts[clean].count += 1;
+          if (!counts[clean].cover && cover) counts[clean].cover = cover;
+        }
+      }
+
+      const userList = Object.entries(counts)
+        .sort((a, b) => b[1].count - a[1].count)
+        .slice(0, 10)
+        .map(([artist, data]) => {
+          const avatar = getOrResolveArtistAvatar(artist, data.cover);
+          return {
+            artist,
+            count: data.count,
+            avatar,
+            topTrackTitle: data.topTitle,
+            sampleVideoId: data.id,
+          };
+        });
+
+      if (userList.length > 0) {
+        setRecentArtists(userList);
+
+        // Dynamically fetch verified portraits from Deezer for artists without a custom portrait
+        userList.forEach(item => {
+          fetchArtistPortraitOnline(item.artist).then(pic => {
+            if (pic) {
+              setRecentArtists(prev => prev.map(a => a.artist === item.artist ? { ...a, avatar: pic } : a));
+            }
+          });
+        });
+      } else {
+        setRecentArtists(DEFAULT_FEATURED_ARTISTS.slice(0, 10));
+      }
+    });
+  }, [currentUser?.id]);
+
+  const collectLocalArtistFallback = (artistName: string): SearchResult[] => {
+    const norm = artistName.trim().toLowerCase();
+    const out: SearchResult[] = [];
+    const seen = new Set<string>();
+    const addCandidate = (r: SearchResult) => {
+      if (!r.url_or_id || !r.title) return;
+      const key = r.url_or_id.trim().toLowerCase();
+      if (seen.has(key)) return;
+      seen.add(key);
+      out.push(r);
+    };
+
+    for (const f of userFavorites) {
+      if (f.artist?.toLowerCase().includes(norm)) {
+        addCandidate({
+          title: f.title,
+          artist: f.artist,
+          album: f.album || 'Favorites',
+          duration_secs: f.duration_secs || 200,
+          source: f.source,
+          url_or_id: f.path_or_url || f.id,
+          thumbnail: f.cover_art,
+        });
+      }
+    }
+    for (const h of userHistory) {
+      if (h.artist?.toLowerCase().includes(norm) && (h.path_or_url || h.track_id) && h.track_title) {
+        addCandidate({
+          title: h.track_title,
+          artist: h.artist,
+          album: `${artistName} Mix`,
+          duration_secs: h.duration_secs || 200,
+          source: (h.source as any) || 'youtube',
+          url_or_id: h.path_or_url || h.track_id,
+          thumbnail: h.cover_art,
+        });
+      }
+    }
+    for (const item of Object.values(CURATED_BY_CATEGORY).flat()) {
+      if (item.artist?.toLowerCase().includes(norm)) {
+        addCandidate(item);
+      }
+    }
+    return out;
+  };
+
+  const fetchSoloArtistMix = async (
+    artistItem: RecentArtistItem,
+    cardPaletteHex?: string
+  ): Promise<ArtistMix | null> => {
+    const mix = await invoke<ArtistMix>('get_artist_album_mix', {
+      artist: artistItem.artist,
+      userId: currentUser?.id || null,
+    });
+    if (mix && mix.tracks && mix.tracks.length > 0) {
+      const cleanedTracks = filterOutPlaylistCompilations(mix.tracks);
+      return {
+        ...mix,
+        cover_art: artistItem.avatar || mix.cover_art || cleanedTracks[0]?.thumbnail || null,
+        track_count: cleanedTracks.length,
+        tracks: cleanedTracks,
+        ...(cardPaletteHex ? { card_palette_hex: cardPaletteHex } : {}),
+      };
+    }
+    return null;
+  };
+
+  const fetchCombinedArtistMix = async (
+    primary: RecentArtistItem,
+    companions: RecentArtistItem[],
+    cardPaletteHex?: string
+  ): Promise<ArtistMix | null> => {
+    const seen = new Set<string>([primary.artist.trim().toLowerCase()]);
+    const distinctCompanions: RecentArtistItem[] = [];
+    for (const c of companions) {
+      const key = c.artist.trim().toLowerCase();
+      if (!key || seen.has(key)) continue;
+      seen.add(key);
+      distinctCompanions.push(c);
+      if (distinctCompanions.length >= 2) break;
+    }
+
+    const targets = [primary, ...distinctCompanions];
+    const settled = await Promise.allSettled(
+      targets.map(async (item) => {
+        try {
+          const mix = await invoke<ArtistMix>('get_artist_album_mix', {
+            artist: item.artist,
+            userId: currentUser?.id || null,
+          });
+          if (mix?.tracks && mix.tracks.length > 0) {
+            return mix.tracks;
+          }
+        } catch {}
+        return collectLocalArtistFallback(item.artist);
+      })
+    );
+
+    const tracksByArtist = targets.map((item, idx) => {
+      const res = settled[idx];
+      const tracks = res.status === 'fulfilled' && res.value.length > 0
+        ? res.value
+        : collectLocalArtistFallback(item.artist);
+      return { artist: item.artist, tracks };
+    });
+
+    const combined = buildCombinedArtistMix({
+      primaryArtist: primary,
+      companionArtists: distinctCompanions,
+      tracksByArtist,
+      language,
+      maxTracks: 28,
+      cardPaletteHex,
+    });
+
+    return combined.tracks.length > 0 ? combined : null;
+  };
+
+  // Mở Album Mix của nghệ sĩ đơn (Solo Artist)
+  const handleOpenArtistMix = async (
+    artistItem: RecentArtistItem,
+    cardPaletteHex?: string
+  ) => {
+    setLoadingArtistName(artistItem.artist);
+    setLoadingArtistMix(true);
+    try {
+      const mix = await fetchSoloArtistMix(artistItem, cardPaletteHex);
+      if (mix) {
+        setActiveArtistMix(mix);
+      } else {
+        handlePlayArtistDirect(artistItem);
+      }
+    } catch (err) {
+      console.warn('Failed to load artist mix from Rust backend:', err);
+      handlePlayArtistDirect(artistItem);
+    } finally {
+      setLoadingArtistMix(false);
+      setLoadingArtistName('');
+    }
+  };
+
+  // Phát Album Mix của nghệ sĩ đơn trực tiếp
+  const handlePlayArtistMixDirect = async (
+    artistItem: RecentArtistItem,
+    cardPaletteHex?: string
+  ) => {
+    setLoadingArtistName(artistItem.artist);
+    setLoadingArtistMix(true);
+    try {
+      const mix = await fetchSoloArtistMix(artistItem, cardPaletteHex);
+      if (mix) {
+        if (onPlayArtistMix) {
+          onPlayArtistMix(mix, 0);
+        }
+      } else {
+        handlePlayArtistDirect(artistItem);
+      }
+    } catch (err) {
+      console.warn('Failed to direct play artist mix:', err);
+      handlePlayArtistDirect(artistItem);
+    } finally {
+      setLoadingArtistMix(false);
+      setLoadingArtistName('');
+    }
+  };
+
+  // Mở Mix kết hợp nhiều nghệ sĩ (Your top mix — bao gồm cả 2 nghệ sĩ vòng tròn hai bên)
+  const handleOpenCombinedArtistMix = async (
+    artistItem: RecentArtistItem,
+    companions: RecentArtistItem[],
+    cardPaletteHex?: string
+  ) => {
+    setLoadingArtistName(artistItem.artist);
+    setLoadingArtistMix(true);
+    try {
+      const combined = await fetchCombinedArtistMix(artistItem, companions, cardPaletteHex);
+      if (combined) {
+        setActiveArtistMix(combined);
+      } else {
+        await handleOpenArtistMix(artistItem);
+      }
+    } catch (err) {
+      console.warn('Failed to load combined artist mix:', err);
+      await handleOpenArtistMix(artistItem);
+    } finally {
+      setLoadingArtistMix(false);
+      setLoadingArtistName('');
+    }
+  };
+
+  // Phát trực tiếp Mix kết hợp nhiều nghệ sĩ (Your top mix)
+  const handlePlayCombinedArtistMixDirect = async (
+    artistItem: RecentArtistItem,
+    companions: RecentArtistItem[],
+    cardPaletteHex?: string
+  ) => {
+    setLoadingArtistName(artistItem.artist);
+    setLoadingArtistMix(true);
+    try {
+      const combined = await fetchCombinedArtistMix(artistItem, companions, cardPaletteHex);
+      if (combined) {
+        if (onPlayArtistMix) {
+          onPlayArtistMix(combined, 0);
+        } else if (combined.tracks.length > 0) {
+          onPlaySearchResult(combined.tracks[0], combined.tracks);
+        }
+      } else {
+        await handlePlayArtistMixDirect(artistItem);
+      }
+    } catch (err) {
+      console.warn('Failed to direct play combined artist mix:', err);
+      await handlePlayArtistMixDirect(artistItem);
+    } finally {
+      setLoadingArtistMix(false);
+      setLoadingArtistName('');
+    }
+  };
+
+  const handlePlayArtistDirect = async (artistItem: RecentArtistItem) => {
+    // 1. Kiểm tra nếu có bài mẫu từ lịch sử
+    if (artistItem.sampleVideoId && artistItem.topTrackTitle) {
+      onPlaySearchResult({
+        url_or_id: artistItem.sampleVideoId,
+        title: artistItem.topTrackTitle,
+        artist: artistItem.artist,
+        album: artistItem.topTrackTitle || 'Top Hits',
+        duration_secs: 180,
+        source: 'youtube',
+        thumbnail: artistItem.avatar,
+      });
+      return;
+    }
+    // 2. Tìm bài trong curated hoặc tìm kiếm online
+    const curatedMatches = Object.values(CURATED_BY_CATEGORY)
+      .flat()
+      .filter(t => t.artist?.toLowerCase().includes(artistItem.artist.toLowerCase()));
+    if (curatedMatches.length > 0) {
+      onPlaySearchResult(curatedMatches[0], curatedMatches);
+      return;
+    }
+    try {
+      const results = await invoke<SearchResult[]>('search_online', {
+        query: `${artistItem.artist} bài hát hay nhất official audio`,
+        source: 'youtube',
+      });
+      if (results && results.length > 0) {
+        onPlaySearchResult(results[0], results);
+      }
+    } catch (e) {
+      console.error(e);
+    }
+  };
+
+  const GENRE_SEARCH_FALLBACK: Record<string, string> = {
+    rnb: 'top r&b soul songs playlist official audio',
+    classical: 'classical music study piano masterpiece',
+    jazz: 'relaxing jazz music coffee shop cafe chill',
+    phonk: 'drift phonk playlist bass boosted gym aggressive',
+  };
+
+  const fetchTrending = async (category: string, forceRefresh = false) => {
+    setLoading(true);
+    setTrendingTracks([]);
+
+    try {
+      let results: SearchResult[] = [];
+      try {
+        results = await invoke<SearchResult[]>('get_trending_hits', { category, forceRefresh });
+      } catch {
+        results = [];
+      }
+
+      if ((!results || results.length === 0) && GENRE_SEARCH_FALLBACK[category]) {
+        results = await invoke<SearchResult[]>('search_youtube_stream', { query: GENRE_SEARCH_FALLBACK[category] });
+      }
+
+      const curated = CURATED_BY_CATEGORY[category] || [];
+      const pool = results && results.length > 0 ? [...results, ...curated] : curated;
+
+      const unique: SearchResult[] = [];
+      for (const item of pool) {
+        const itemTitleNorm = item.title.trim().toLowerCase();
+        const exists = unique.some(
+          u => u.url_or_id === item.url_or_id ||
+               u.title.trim().toLowerCase() === itemTitleNorm ||
+               (u.title.trim().toLowerCase().startsWith(itemTitleNorm.slice(0, 18)) &&
+                u.artist.trim().toLowerCase() === item.artist.trim().toLowerCase())
+        );
+        if (!exists) {
+          unique.push(item);
+        }
+      }
+      setTrendingTracks(unique.length > 0 ? unique : (CURATED_BY_CATEGORY[category] || CURATED_BY_CATEGORY.usuk));
+    } catch (err) {
+      console.error('Failed to fetch trending hits:', err);
+      setTrendingTracks(CURATED_BY_CATEGORY[category] || CURATED_BY_CATEGORY.usuk);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    fetchTrending(activeCategory);
+  }, [activeCategory]);
+
+  const formatTime = (secs: number) => {
+    if (!secs || isNaN(secs) || secs < 0 || secs > 86400) return '--:--';
+    const m = Math.floor(secs / 60);
+    const s = Math.floor(secs % 60);
+    return `${m}:${s < 10 ? '0' : ''}${s}`;
+  };
+
+  const getSourceBadge = (source: string) => {
+    switch (source) {
+      case 'youtube':
+        return (
+          <span 
+            className="text-[9px] font-bold px-1.5 py-0.5 rounded bg-[#16161c] border flex items-center gap-1 font-mono"
+            style={{ color: accentColor, borderColor: `${accentColor}50` }}
+          >
+            <YoutubeIcon className="w-2.5 h-2.5" />YT HI-FI
+          </span>
+        );
+      case 'soundcloud':
+        return (
+          <span className="text-[9px] font-bold px-1.5 py-0.5 rounded bg-[#16161c] text-orange-400 border border-orange-500/30 flex items-center gap-1 font-mono">
+            <SoundCloudIcon className="w-2.5 h-2.5" />SC
+          </span>
+        );
+      case 'audius':
+        return (
+          <span className="text-[9px] font-bold px-1.5 py-0.5 rounded bg-[#16161c] text-white border border-white/20 flex items-center gap-1 font-mono">
+            <AudiusIcon className="w-2.5 h-2.5" style={{ color: accentColor }} />AUDIUS
+          </span>
+        );
+      default:
+        return (
+          <span className="text-[9px] font-bold px-1.5 py-0.5 rounded bg-[#16161c] text-white border border-white/20 font-mono">
+            LOSSLESS
+          </span>
+        );
+    }
+  };
+
+  const featured = trendingTracks[0] || CURATED_BY_CATEGORY.usuk[0];
+  const top10 = useMemo(() => trendingTracks.slice(0, 10), [trendingTracks]);
+
+  // Stable handler wrappers so the memoized shelves/hero do not re-render on
+  // every Home state change (handlers are recreated each render otherwise).
+  const homeHandlersRef = useRef({
+    handleOpenArtistMix,
+    handlePlayArtistMixDirect,
+    handleOpenCombinedArtistMix,
+    handlePlayCombinedArtistMixDirect,
+    renderHoverShelfArrows,
+    handleAddCustomCreator,
+    recordCreatorView,
+  });
+  homeHandlersRef.current = {
+    handleOpenArtistMix,
+    handlePlayArtistMixDirect,
+    handleOpenCombinedArtistMix,
+    handlePlayCombinedArtistMixDirect,
+    renderHoverShelfArrows,
+    handleAddCustomCreator,
+    recordCreatorView,
+  };
+  const stableShelfHandlers = useMemo(() => ({
+    onOpenArtistMix: (artist: RecentArtistItem, palette: string) => homeHandlersRef.current.handleOpenArtistMix(artist, palette),
+    onPlayArtistMixDirect: (artist: RecentArtistItem, palette: string) => homeHandlersRef.current.handlePlayArtistMixDirect(artist, palette),
+    onOpenCombinedMix: (artist: RecentArtistItem, companions: RecentArtistItem[], palette: string) => homeHandlersRef.current.handleOpenCombinedArtistMix(artist, companions, palette),
+    onPlayCombinedMixDirect: (artist: RecentArtistItem, companions: RecentArtistItem[], palette: string) => homeHandlersRef.current.handlePlayCombinedArtistMixDirect(artist, companions, palette),
+    renderHoverArrows: () => homeHandlersRef.current.renderHoverShelfArrows(),
+    handleAddCustomCreator: (e: React.FormEvent) => homeHandlersRef.current.handleAddCustomCreator(e),
+    recordCreatorView: (handle: string) => homeHandlersRef.current.recordCreatorView(handle),
+  }), []);
+
+  // Real-time local calendar day watcher so Daily Mix auto-rotates at 00:00
+  const [liveDayKey, setLiveDayKey] = useState<string>(() => getLocalDayInfo().dayKey);
+  useEffect(() => {
+    const timer = window.setInterval(() => {
+      const nextKey = getLocalDayInfo().dayKey;
+      setLiveDayKey((prev) => (prev === nextKey ? prev : nextKey));
+    }, 60_000);
+    return () => window.clearInterval(timer);
+  }, []);
+
+  const [dailyMixAlbums, setDailyMixAlbums] = useState<WeeklyMixAlbum[]>([]);
+  useEffect(() => {
+    let cancelled = false;
+    buildDailyMixAlbumsNative({
+      history: userHistory,
+      favorites: userFavorites,
+      recentArtists,
+      curatedByCategory: CURATED_BY_CATEGORY,
+      language,
+      now: new Date(),
+    }).then(result => {
+      if (!cancelled) setDailyMixAlbums(result);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [userHistory, userFavorites, recentArtists, language, liveDayKey]);
+
+  const renderEditorialMixShelf = (mixes: WeeklyMixAlbum[], seriesLabel: string) => (
+    <DailyWeeklyMixShelf
+      mixes={mixes}
+      seriesLabel={seriesLabel}
+      language={language}
+      accentColor={accentColor || '#ff2a55'}
+      currentUser={currentUser}
+      loading={loading}
+      onPlayArtistMix={onPlayArtistMix}
+      onPlaySearchResult={onPlaySearchResult}
+      setActiveArtistMix={setActiveArtistMix}
+      renderHoverArrows={stableShelfHandlers.renderHoverArrows}
+    />
+  );
+  const chartsGroup = pickLang(language, {
+    vi: 'Bảng xếp hạng & Xu hướng',
+    en: 'Charts & Trends',
+    ja: 'チャート＆トレンド',
+    zh: '排行榜与热门趋势',
+    ko: '차트 & 트렌드',
+  });
+  const moodsGroup = pickLang(language, {
+    vi: 'Tâm trạng & Tập trung',
+    en: 'Moods & Focus',
+    ja: 'ムード＆集中',
+    zh: '心情与专注',
+    ko: '무드 & 집중',
+  });
+  const genresGroup = pickLang(language, {
+    vi: 'Thể loại âm nhạc',
+    en: 'Genres & Styles',
+    ja: 'ジャンル＆スタイル',
+    zh: '音乐流派与风格',
+    ko: '장르 & 스타일',
+  });
+  const platformsGroup = pickLang(language, {
+    vi: 'Nền tảng âm nhạc',
+    en: 'Streaming Platforms',
+    ja: '音楽プラットフォーム',
+    zh: '流媒体平台',
+    ko: '스트리밍 플랫폼',
+  });
+
+  const categories: CategoryFilter[] = [
+    // Phổ biến & Bảng xếp hạng
+    { id: 'all', label: getTranslation(language, 'trending.tagAll') || 'Tất cả Top Hits', icon: '🔥', group: chartsGroup },
+    { id: 'usuk', label: getTranslation(language, 'trending.tagUsuk') || 'Billboard Hot 100', icon: '🇺🇸', group: chartsGroup },
+    { id: 'vpop', label: getTranslation(language, 'trending.tagVpop') || 'V-Pop Thịnh Hành', icon: '🇻🇳', group: chartsGroup },
+    { id: 'kpop', label: getTranslation(language, 'trending.tagKpop') || 'K-Pop Viral Hits', icon: '🇰🇷', group: chartsGroup },
+    { id: 'jpop', label: getTranslation(language, 'trending.tagJpop') || 'J-Pop & Anime', icon: '🇯🇵', group: chartsGroup },
+
+    // Tâm trạng & Không gian nghe nhạc
+    { id: 'lofi', label: getTranslation(language, 'trending.tagLofi') || 'Lo-Fi Chillout & Study', icon: '☕', group: moodsGroup },
+    { id: 'cortisol', label: pickLang(language, { vi: 'Low Cortisol & Thư giãn', en: 'Low Cortisol & Relax', ja: 'リラックス＆癒し', zh: '低压力与舒缓放松', ko: '릴랙스 & 힐링' }), icon: '🌿', group: moodsGroup },
+    { id: 'working', label: pickLang(language, { vi: 'Deep Focus & Coding', en: 'Deep Focus & Coding', ja: '集中＆コーディング', zh: '深度专注与编程', ko: '딥 포커스 & 코딩' }), icon: '💻', group: moodsGroup },
+    { id: 'lockin', label: pickLang(language, { vi: 'Lock In & Tập trung cao độ', en: 'Lock In & Grind', ja: '没頭＆ハイフォーカス', zh: '高能进入专注状态', ko: '몰입 & 집중 모드' }), icon: '🎯', group: moodsGroup },
+    { id: 'gym', label: pickLang(language, { vi: 'Gym & Tập luyện năng lượng', en: 'Gym & Beast Mode', ja: 'ジム＆ワークアウト', zh: '健身与高能训练', ko: '헬스 & 워크아웃' }), icon: '🏋️', group: moodsGroup },
+    { id: 'nightdrive', label: pickLang(language, { vi: 'Late Night Drive', en: 'Late Night Drive', ja: '深夜ドライブ', zh: '深夜驾驶律动', ko: '심야 드라이브' }), icon: '🌃', group: moodsGroup },
+
+    // Thể loại âm nhạc đa dạng
+    { id: 'edm', label: getTranslation(language, 'trending.tagEdm') || 'EDM & Cyber Bass', icon: '⚡', group: genresGroup },
+    { id: 'hiphop', label: getTranslation(language, 'trending.tagHiphop') || 'Hip-Hop & Trap', icon: '🎤', group: genresGroup },
+    { id: 'rock', label: getTranslation(language, 'trending.tagRock') || 'Rock & Alternative', icon: '🎸', group: genresGroup },
+    { id: 'rnb', label: 'R&B & Neo-Soul', icon: '🎷', group: genresGroup },
+    { id: 'jazz', label: pickLang(language, { vi: 'Coffee Jazz & Relax', en: 'Coffee Jazz & Relax', ja: 'コーヒージャズ＆チル', zh: '咖啡馆爵士与舒缓', ko: '커피 재즈 & 릴랙스' }), icon: '🎺', group: genresGroup },
+    { id: 'classical', label: pickLang(language, { vi: 'Cổ điển & Piano êm dịu', en: 'Classical & Piano', ja: 'クラシック＆ピアノ', zh: '古典与轻柔钢琴', ko: '클래식 & 피아노' }), icon: '🎹', group: genresGroup },
+    { id: 'phonk', label: 'Drift Phonk & Bass', icon: '🏎️', group: genresGroup },
+    { id: 'acoustic', label: getTranslation(language, 'trending.tagAcoustic') || 'Acoustic & Indie Folk', icon: '🌱', group: genresGroup },
+
+    // Nguồn trực tuyến
+    { id: 'soundcloud', label: getTranslation(language, 'trending.tagSoundcloud') || 'Top SoundCloud Remix', icon: '☁️', group: platformsGroup },
+    { id: 'audius', label: getTranslation(language, 'trending.tagAudius') || 'Audius Charts', icon: '🟣', group: platformsGroup },
+  ];
+
+  const currentCategory = categories.find(c => c.id === activeCategory);
+  const currentCategoryLabel = currentCategory ? currentCategory.label : 'Top Hits';
+
+  return (
+    <div data-tour="home-smartdj" className="spytify-home-cv flex-1 w-full pb-0 space-y-7 select-none">
+      {/* ─── HOME & SMART DJ HEADER (UNIFIED) ───────────────────────────────── */}
+      <div className="flex items-center justify-between pb-1">
+        <div>
+          <div className="flex items-center gap-2 mb-1">
+            <span 
+              className="text-[11px] font-medium font-mono px-2.5 py-0.5 rounded-full border flex items-center gap-1.5"
+              style={{
+                color: accentColor,
+                backgroundColor: `${accentColor}15`,
+                borderColor: `${accentColor}30`,
+              }}
+            >
+              <AudioLines className="w-3.5 h-3.5" />
+              <span>{pickLang(language, {
+                vi: 'Trang chủ & Smart DJ',
+                en: 'Home & Smart DJ',
+                ja: 'ホーム＆スマートDJ',
+                zh: '主页与 Smart DJ',
+                ko: '홈 & 스마트 DJ',
+              })}</span>
+            </span>
+            {currentUser?.username && (
+              <span className="text-[11px] text-zinc-400 font-mono">
+                {getTranslation(language, 'home.curatedFor')} <strong className="text-white">@{currentUser.username}</strong>
+              </span>
+            )}
+          </div>
+          <h1 className="text-xl sm:text-2xl font-bold text-white tracking-tight">
+            {pickLang(language, {
+              vi: 'Khám phá âm nhạc cùng Smart DJ',
+              en: 'Discover Music & Smart DJ',
+              ja: '音楽とスマートDJを見つけよう',
+              zh: '与 Smart DJ 一起发现音乐',
+              ko: 'Smart DJ와 함께 음악 발견하기',
+            })}
+          </h1>
+        </div>
+      </div>
+
+      {/* ─── HERO SHOWCASE BILLBOARD: ĐỒNG BỘ DESIGN ARTIST MIX POSTER ──── */}
+        <HeroCarousel
+          heroArtists={heroArtists}
+          loadingArtistMix={loadingArtistMix}
+          loadingArtistName={loadingArtistName}
+          language={language}
+          accentColor={accentColor}
+          focusIndex={heroIndex}
+          handlePlayArtistMixDirect={stableShelfHandlers.onPlayArtistMixDirect}
+          handleOpenArtistMix={stableShelfHandlers.onOpenArtistMix}
+        />
+
+      <ArtistShelf
+        recentArtists={recentArtists}
+        heroIndex={heroIndex}
+        onSelectIndex={setHeroIndex}
+        scrollRef={soloArtistsScrollRef}
+        renderHoverArrows={stableShelfHandlers.renderHoverArrows}
+        loadingArtistMix={loadingArtistMix}
+        loadingArtistName={loadingArtistName}
+        artistTrackPreviews={artistTrackPreviews}
+        language={language}
+        accentColor={accentColor || "#ff2a55"}
+        currentUser={currentUser}
+        onOpenArtistMix={stableShelfHandlers.onOpenArtistMix}
+        onPlayArtistMixDirect={stableShelfHandlers.onPlayArtistMixDirect}
+      />
+
+      {/* ─── VÙNG 2: YOUR TOP MIX (MIX CHUNG NHIỀU NGHỆ SĨ) ───────────────── */}
+      <TopMixShelf
+        recentArtists={recentArtists}
+        scrollRef={recentArtistsScrollRef}
+        renderHoverArrows={stableShelfHandlers.renderHoverArrows}
+        loadingArtistMix={loadingArtistMix}
+        loadingArtistName={loadingArtistName}
+        language={language}
+        accentColor={accentColor || "#ff2a55"}
+        onOpenCombinedMix={stableShelfHandlers.onOpenCombinedMix}
+        onPlayCombinedMixDirect={stableShelfHandlers.onPlayCombinedMixDirect}
+      />
+
+      {/* ─── REDESIGNED TRENDING TOP 10 SHOWCASE ─────────────────────────── */}
+      <Top10Shelf
+        accentColor={accentColor || "#ff2a55"}
+        language={language}
+        loading={loading}
+        top10={top10}
+        categories={categories}
+        activeCategory={activeCategory}
+        setActiveCategory={setActiveCategory}
+        currentCategoryLabel={currentCategoryLabel}
+        isCategoryMenuOpen={isCategoryMenuOpen}
+        setIsCategoryMenuOpen={setIsCategoryMenuOpen}
+        dropdownRef={categoryDropdownRef}
+        scrollRef={top10ScrollRef}
+        renderHoverArrows={stableShelfHandlers.renderHoverArrows}
+        fetchTrending={fetchTrending}
+        formatTime={formatTime}
+        currentTrack={currentTrack}
+        isPlaying={isPlaying}
+        favorites={favorites}
+        onToggleFavorite={onToggleFavorite}
+        onPlaySearchResult={onPlaySearchResult}
+        onAddToAlbum={onAddToAlbum}
+      />
+
+      {/* ─── DAILY MIX 01..05 (REAL-TIME PERSONALIZED MIXES) ── */}
+      {renderEditorialMixShelf(dailyMixAlbums, 'Daily Mix')}
+
+      {/* ─── FAMOUS YOUTUBERS & STREAMERS ────── */}
+      <CreatorShelf
+        currentUser={currentUser}
+        accentColor={accentColor || "#ff2a55"}
+        language={language}
+        creatorAvatars={creatorAvatars}
+        creatorSuggestionList={creatorSuggestionList}
+        scrollRef={creatorShelfScrollRef}
+        renderHoverArrows={stableShelfHandlers.renderHoverArrows}
+        isAddingCreator={isAddingCreator}
+        setIsAddingCreator={setIsAddingCreator}
+        newCreatorInput={newCreatorInput}
+        setNewCreatorInput={setNewCreatorInput}
+        newCreatorError={newCreatorError}
+        setNewCreatorError={setNewCreatorError}
+        setActiveCreator={setActiveCreator}
+        handleAddCustomCreator={stableShelfHandlers.handleAddCustomCreator}
+        handleRemoveCustomCreator={handleRemoveCustomCreator}
+        recordCreatorView={stableShelfHandlers.recordCreatorView}
+        creatorVideos={creatorVideos}
+        creatorLive={creatorLive}
+      />
+      {/* ─── ARTIST ALBUM MIX MODAL (POWERED BY RUST BACKEND) ──────────────── */}
+      {activeArtistMix && (
+        <ArtistMixModal
+          mix={activeArtistMix}
+          onClose={() => setActiveArtistMix(null)}
+          language={language}
+          accentColor={accentColor}
+          currentTrack={currentTrack}
+          isPlaying={isPlaying}
+          favorites={favorites}
+          albums={albums}
+          onPlayArtistMix={onPlayArtistMix}
+          onPlaySearchResult={onPlaySearchResult}
+          onSaveArtistMixAsAlbum={onSaveArtistMixAsAlbum}
+          onNavigateToAlbums={onNavigateToAlbums}
+          onAddToAlbum={onAddToAlbum}
+          onToggleFavorite={onToggleFavorite}
+        />
+      )}
+
+      {/* ─── CREATOR VIDEO GRID (SPYTIFY OBSIDIAN GLASS) ─────────────────── */}
+      <CreatorVideoOverlay         activeCreator={activeCreator}         creatorVideos={creatorVideos}         creatorLive={creatorLive}         creatorLoading={creatorLoading}         creatorError={creatorError}         loading={loading}         creatorAvatars={creatorAvatars}         setActiveCreator={setActiveCreator}         language={language}         accentColor={accentColor || "#ff2a55"}         onPlaySearchResult={onPlaySearchResult}         recordCreatorView={recordCreatorView}       />
+    </div>
+  );
+});

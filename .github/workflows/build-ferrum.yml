@@ -4,12 +4,12 @@ on:
   workflow_dispatch:
   push:
     branches:
-      - ferrum
+      - main
     tags:
       - 'v*'
     paths:
-      - 'ferrum-core/**'
-      - 'ferrum-flutter/**'
+      - 'core/**'
+      - 'app/**'
       - 'README.md'
       - '.github/workflows/build-ferrum.yml'
 
@@ -48,7 +48,7 @@ jobs:
       - name: Rust cache
         uses: swatinem/rust-cache@v2
         with:
-          workspaces: './ferrum-core -> target'
+          workspaces: './core -> target'
           cache-targets: true
 
       - name: Show toolchain versions
@@ -58,16 +58,16 @@ jobs:
           cargo --version
 
       - name: Get Flutter dependencies
-        working-directory: ferrum-flutter
+        working-directory: app
         run: flutter pub get
 
       - name: Build Spytify (Windows Release)
-        working-directory: ferrum-flutter
+        working-directory: app
         run: flutter build windows --release
 
       - name: Verify build output
         run: |
-          $release = 'ferrum-flutter/build/windows/x64/runner/Release'
+          $release = 'app/build/windows/x64/runner/Release'
           $exe = Join-Path $release 'Spytify.exe'
           $dll = Join-Path $release 'spytify_core.dll'
           foreach ($file in @($exe, $dll)) {
@@ -79,15 +79,15 @@ jobs:
 
       - name: Package Windows release
         run: |
-          $release = (Resolve-Path 'ferrum-flutter/build/windows/x64/runner/Release').Path
-          $version = (Select-String -Path 'ferrum-flutter/pubspec.yaml' -Pattern '^version:\s*([^+\s]+)').Matches[0].Groups[1].Value
-          $label = (Select-String -Path 'ferrum-flutter/lib/app_version.dart' -Pattern "kSpytifyVersionLabel = '([^']+)'").Matches[0].Groups[1].Value
+          $release = (Resolve-Path 'app/build/windows/x64/runner/Release').Path
+          $version = (Select-String -Path 'app/pubspec.yaml' -Pattern '^version:\s*([^+\s]+)').Matches[0].Groups[1].Value
+          $label = (Select-String -Path 'app/lib/app_version.dart' -Pattern "kSpytifyVersionLabel = '([^']+)'").Matches[0].Groups[1].Value
           $dist = (New-Item -ItemType Directory -Force -Path 'dist').FullName
 
           $nsis = "${env:ProgramFiles(x86)}\NSIS\makensis.exe"
           if (-not (Test-Path -LiteralPath $nsis)) { choco install nsis -y --no-progress }
           $setup = Join-Path $dist "Spytify_${version}_x64-setup.exe"
-          & $nsis /INPUTCHARSET UTF8 "/DVERSION=$version" "/DLABEL=$label" "/DSOURCE=$release" "/DOUTPUT=$setup" 'ferrum-flutter/windows/installer/spytify.nsi'
+          & $nsis /INPUTCHARSET UTF8 "/DVERSION=$version" "/DLABEL=$label" "/DSOURCE=$release" "/DOUTPUT=$setup" 'app/windows/installer/spytify.nsi'
           if ($LASTEXITCODE -ne 0) { throw 'makensis failed' }
 
           Compress-Archive -Path "$release/*" -DestinationPath (Join-Path $dist "Spytify_${version}_x64-portable.zip") -CompressionLevel Optimal
@@ -129,7 +129,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: Spytify-Windows-x64-unpacked
-          path: ferrum-flutter/build/windows/x64/runner/Release/
+          path: app/build/windows/x64/runner/Release/
           if-no-files-found: error
 
       - name: Resolve release metadata

@@ -1,0 +1,72 @@
+name: Release Checksums (SHA256SUMS)
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release tag (e.g. v1.4.8)'
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  checksums:
+    name: Generate SHA256SUMS for release assets
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download assets and upload SHA256SUMS
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const { owner, repo } = context.repo;
+            const tag = String(context.payload.inputs?.tag || '').trim();
+            if (!tag) throw new Error('Missing tag input');
+            const crypto = require('crypto');
+
+            const release = (
+              await github.rest.repos.getReleaseByTag({ owner, repo, tag })
+            ).data;
+
+            const groups = {
+              'SHA256SUMS-windows.txt': /\.(exe|msi)$/i,
+              'SHA256SUMS-macos.txt': /\.dmg$/i,
+              'SHA256SUMS-linux.txt': /\.(AppImage|deb|tar\.gz)$/i,
+            };
+
+            for (const [sumsName, pattern] of Object.entries(groups)) {
+              const assets = (release.assets || []).filter((a) => pattern.test(a.name));
+              if (assets.length === 0) {
+                core.info(`No assets for ${sumsName}; skipping.`);
+                continue;
+              }
+              const lines = [];
+              for (const asset of assets) {
+                const resp = await fetch(asset.browser_download_url, {
+                  headers: { 'User-Agent': 'spytify-checksums' },
+                });
+                if (!resp.ok) throw new Error(`Download failed for ${asset.name}: ${resp.status}`);
+                const bytes = Buffer.from(await resp.arrayBuffer());
+                const hash = crypto.createHash('sha256').update(bytes).digest('hex');
+                lines.push(`${hash}  ${asset.name}`);
+                core.info(`${asset.name}: ${hash}`);
+              }
+
+              const existing = (release.assets || []).find((a) => a.name === sumsName);
+              if (existing) {
+                await github.rest.repos.deleteReleaseAsset({
+                  owner,
+                  repo,
+                  asset_id: existing.id,
+                });
+              }
+              await github.rest.repos.uploadReleaseAsset({
+                owner,
+                repo,
+                release_id: release.id,
+                name: sumsName,
+                data: Buffer.from(lines.join('\n') + '\n'),
+              });
+              core.info(`Uploaded ${sumsName} (${lines.length} entries)`);
+            }

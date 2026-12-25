@@ -1,4 +1,13 @@
 // Vercel Serverless Function: High-speed YouTube search and unblocked video resolver
+import {
+  applyCors,
+  authenticateApiCaller,
+  checkDistributedRateLimit,
+  isAllowedReferer,
+  sendJson,
+  verifyClientAttestation,
+} from './_security.js';
+
 function parseDurationSecs(durationStr) {
   if (!durationStr || typeof durationStr !== 'string') return 200;
   const parts = durationStr.split(':').map(Number);
@@ -37,27 +46,64 @@ function extractVideoRenderers(sections, items) {
 }
 
 export default async function handler(req, res) {
-  res.setHeader('Access-Control-Allow-Origin', '*');
-  res.setHeader('Access-Control-Allow-Methods', 'GET, OPTIONS');
-  res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
+  const cors = applyCors(req, res, {
+    methods: 'GET, OPTIONS',
+    allowHeaders: 'Content-Type, Authorization, x-spytify-client-ts, x-spytify-client-sig',
+  });
+  if (cors.handled) return;
 
-  if (req.method === 'OPTIONS') {
-    res.statusCode = 204;
-    res.end();
+  if (req.method !== 'GET') {
+    return sendJson(res, 405, { ok: false, error: 'Method Not Allowed', items: [] });
+  }
+
+  const attest = verifyClientAttestation(req, '/api/yt-search');
+  if (!attest.ok) {
+    return sendJson(res, attest.status || 403, { ok: false, error: attest.error, items: [] });
+  }
+
+  if (!isAllowedReferer(req)) {
+    return sendJson(res, 403, { ok: false, error: 'Hotlinking not allowed', items: [] });
+  }
+
+  let isAuthenticated = false;
+  const rawAuth = req?.headers?.authorization || req?.headers?.Authorization;
+  if (typeof rawAuth === 'string' && /^Bearer\s+.+/i.test(rawAuth.trim())) {
+    try {
+      const auth = await authenticateApiCaller(req);
+      isAuthenticated = Boolean(auth.ok);
+    } catch {}
+  }
+
+  if (String(process.env.REQUIRE_YT_AUTH || '').trim() === '1' && !isAuthenticated) {
+    return sendJson(res, 401, { ok: false, error: 'Authentication required', items: [] });
+  }
+
+  if (
+    !(await checkDistributedRateLimit(req, res, {
+      bucket: isAuthenticated ? 'yt_search_auth' : 'yt_search_anon',
+      limit: isAuthenticated ? 60 : 25,
+      windowMs: 60_000,
+    }))
+  ) {
     return;
   }
 
   const { searchParams } = new URL(req.url, 'http://localhost');
   const query = searchParams.get('q') || searchParams.get('query') || '';
+  const cleanQuery = query.trim();
 
-  if (!query || query.trim().length === 0) {
+  if (!cleanQuery || cleanQuery.length > 200) {
     res.statusCode = 400;
     res.setHeader('Content-Type', 'application/json');
-    res.end(JSON.stringify({ error: 'Query parameter q is required', items: [] }));
+    res.end(
+      JSON.stringify({
+        error: !cleanQuery ? 'Query parameter q is required' : 'Query parameter q exceeds 200 chars',
+        items: [],
+      })
+    );
     return;
   }
 
-  const cleanQuery = query.trim();
   const items = [];
 
   try {
@@ -146,6 +192,6 @@ export default async function handler(req, res) {
   } catch (err) {
     res.statusCode = 500;
     res.setHeader('Content-Type', 'application/json');
-    res.end(JSON.stringify({ error: String(err), items: [] }));
+    res.end(JSON.stringify({ error: 'Search lookup failed', items: [] }));
   }
 }
