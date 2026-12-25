@@ -332,7 +332,9 @@ class _FerrumShell extends StatelessWidget {
                                   key: OnboardingTourTargets.topBar,
                                   child: SpyTopBar(controller: controller),
                                 ),
-                                if (controller.section != NavSection.spyjam &&
+                                if (controller.section != NavSection.home &&
+                                    controller.section != NavSection.search &&
+                                    controller.section != NavSection.spyjam &&
                                     !(controller.section ==
                                             NavSection.catalog &&
                                         controller.catalogLoading &&

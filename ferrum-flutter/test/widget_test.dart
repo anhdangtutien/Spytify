@@ -52,25 +52,21 @@ void main() {
       // Idle footer instead of a permanently expanded player bar.
       expect(find.text('Chưa phát bài hát'), findsOneWidget);
       expect(find.text('Mở thanh phát nhạc'), findsOneWidget);
-      // v1.5.8 visualizer style cycles (bars -> dots -> ribbon -> bars).
-      expect(controller.visualizerStyle, 'bars');
-      await tester.tap(find.byTooltip('Đổi kiểu sóng âm'));
-      await tester.pumpAndSettle();
-      expect(controller.visualizerStyle, 'dots');
-      await tester.tap(find.byTooltip('Đổi kiểu sóng âm'));
-      await tester.pumpAndSettle();
-      expect(controller.visualizerStyle, 'ribbon');
-      await tester.tap(find.byTooltip('Đổi kiểu sóng âm'));
-      await tester.pumpAndSettle();
-      expect(controller.visualizerStyle, 'bars');
 
       // Open & verify idle Home first (empty history hides personalized recommendations).
-      expect(find.text('Khám phá âm nhạc cùng Smart DJ'), findsOneWidget);
-      expect(find.text('Bắt đầu hành trình âm nhạc của bạn'), findsOneWidget);
-      expect(find.text('Your Top Artists'), findsNothing);
-      expect(find.text('Your top mix'), findsNothing);
-      expect(find.text('Top Trending'), findsOneWidget);
-      expect(find.text('Daily Mix'), findsNothing);
+      expect(find.text('Tần số\ncủa bạn'), findsOneWidget);
+      expect(
+        find.text('Nghe bài đầu tiên, Spytify sẽ dò ra gu của bạn.'),
+        findsOneWidget,
+      );
+      expect(find.text('Nghệ sĩ nghe nhiều'), findsNothing);
+      expect(find.text('Mix nhiều nghệ sĩ'), findsNothing);
+      expect(find.text('Hồ sơ nhạc hôm nay'), findsNothing);
+      expect(find.text('Đang thịnh hành'), findsOneWidget);
+      expect(
+        find.text('Đăng nhập để thấy bạn bè đang nghe bài gì.'),
+        findsOneWidget,
+      );
 
       // Seed 12 artists into listening history -> Hero, Top Artists (<= 10), Top Mix (<= 10), Daily Mix appear.
       controller.history = [
@@ -88,27 +84,44 @@ void main() {
       await controller.loadSmartDj(controller.selectedMood);
       await tester.pumpAndSettle();
 
-      expect(find.text('Your Top Artists'), findsOneWidget);
-      expect(find.text('Artist 01'), findsWidgets);
+      final homeScroll = find
+          .descendant(
+            of: find.byType(HomeScreen),
+            matching: find.byType(Scrollable),
+          )
+          .first;
+      expect(find.text('Hồ sơ nhạc hôm nay'), findsOneWidget);
+      await tester.scrollUntilVisible(
+        find.text('Mix nhiều nghệ sĩ'),
+        300.0,
+        scrollable: homeScroll,
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Nghệ sĩ nghe nhiều'), findsOneWidget);
       expect(find.text('Artist 11'), findsNothing);
       expect(find.text('Artist 12'), findsNothing);
-      expect(find.text('Phát Album Mix'), findsWidgets);
-      expect(find.text('Xem Mix'), findsOneWidget);
 
-      await tester.tap(find.text('Xem Mix'));
+      await tester.tap(find.text('Artist 01').first);
       await tester.pumpAndSettle();
       expect(find.text('ALBUM MIX'), findsOneWidget);
       expect(find.text('Thêm vào Album'), findsOneWidget);
       await tester.tap(find.byTooltip('Đóng').last);
       await tester.pumpAndSettle();
 
-      final artistShelf = find.byType(SpyShelf).first;
+      final artistShelf = find.ancestor(
+        of: find.text('1 lượt nghe').first,
+        matching: find.byType(SpyShelf),
+      );
       final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
       await mouse.addPointer(location: tester.getCenter(artistShelf));
       addTearDown(mouse.removePointer);
       await mouse.moveTo(tester.getCenter(artistShelf));
       await tester.pumpAndSettle();
       expect(find.byIcon(Icons.chevron_right_rounded), findsWidgets);
+      final nextArtists = find.descendant(
+        of: artistShelf,
+        matching: find.byIcon(Icons.chevron_right_rounded),
+      );
       final shelfScrollable = find
           .descendant(of: artistShelf, matching: find.byType(Scrollable))
           .first;
@@ -116,7 +129,7 @@ void main() {
           .state<ScrollableState>(shelfScrollable)
           .position
           .pixels;
-      await tester.tap(find.byIcon(Icons.chevron_right_rounded).first);
+      await tester.tap(nextArtists);
       await tester.pumpAndSettle();
       final after = tester
           .state<ScrollableState>(shelfScrollable)
@@ -124,25 +137,12 @@ void main() {
           .pixels;
       expect(after, greaterThan(before));
 
-      final homeScroll = find
-          .descendant(
-            of: find.byType(HomeScreen),
-            matching: find.byType(Scrollable),
-          )
-          .first;
       await tester.scrollUntilVisible(
-        find.text('Top Trending'),
+        find.text('Đang thịnh hành'),
         300.0,
         scrollable: homeScroll,
       );
-      expect(find.text('Your top mix'), findsOneWidget);
-      expect(find.text('Top Trending'), findsOneWidget);
-      await tester.scrollUntilVisible(
-        find.text('Dành riêng cho'),
-        300.0,
-        scrollable: homeScroll,
-      );
-      expect(find.text('Daily Mix'), findsWidgets);
+      expect(find.text('Đang thịnh hành'), findsOneWidget);
 
       // Remote modal from the top bar.
       await tester.tap(find.text('Remote'));
@@ -195,6 +195,17 @@ void main() {
       await tester.tap(find.text('Yêu thích'));
       await tester.pumpAndSettle();
       expect(find.text('Bài hát yêu thích'), findsOneWidget);
+      // v1.5.8 visualizer style cycles (bars -> dots -> ribbon -> bars).
+      expect(controller.visualizerStyle, 'bars');
+      await tester.tap(find.byTooltip('Đổi kiểu sóng âm'));
+      await tester.pumpAndSettle();
+      expect(controller.visualizerStyle, 'dots');
+      await tester.tap(find.byTooltip('Đổi kiểu sóng âm'));
+      await tester.pumpAndSettle();
+      expect(controller.visualizerStyle, 'ribbon');
+      await tester.tap(find.byTooltip('Đổi kiểu sóng âm'));
+      await tester.pumpAndSettle();
+      expect(controller.visualizerStyle, 'bars');
       await tester.tap(find.byTooltip('Mở rộng menu'));
       await tester.pumpAndSettle();
 
@@ -227,11 +238,10 @@ void main() {
       // Search from the top bar search pill.
       await tester.tap(find.text('Tìm kiếm'));
       await tester.pumpAndSettle();
-      expect(find.text('Duyệt theo thể loại'), findsOneWidget);
+      expect(find.text('Hôm nay dò kênh nào'), findsOneWidget);
       expect(find.text('Tất cả'), findsOneWidget);
-      expect(find.text('YouTube Stream'), findsOneWidget);
-      expect(find.text('Bộ nhớ máy'), findsOneWidget);
-      await tester.tap(find.text('Bộ nhớ máy'));
+      expect(find.text('Trên máy'), findsOneWidget);
+      await tester.tap(find.text('Trên máy'));
       await tester.pumpAndSettle();
       expect(find.textContaining('Chưa có bài hát trên máy'), findsOneWidget);
       await tester.tap(find.text('Tất cả'));
@@ -240,10 +250,11 @@ void main() {
       await tester.testTextInput.receiveAction(TextInputAction.done);
       await tester.pumpAndSettle();
       expect(find.text('Nightcall (Official Audio)'), findsOneWidget);
-      expect(find.text('AUDIUS'), findsOneWidget);
+      expect(find.text('Các bài khác'), findsOneWidget);
+      expect(find.text('Nightcall (320K Lossless Mix)'), findsOneWidget);
 
       // Tap track to play so Queue gets populated and the PlayerBar appears.
-      await tester.tap(find.text('Nightcall (Official Audio)'));
+      await tester.tap(find.text('Phát'));
       await tester.pumpAndSettle();
       expect(controller.snapshot.hasTrack, isTrue);
 
@@ -551,7 +562,7 @@ void main() {
       controller.setSection(NavSection.search);
       await tester.pumpAndSettle();
       expect(controller.palette.isLight, isTrue);
-      expect(find.text('YouTube Stream'), findsOneWidget);
+      expect(find.text('Trên máy'), findsOneWidget);
 
       controller.setThemeMode(SpyThemeMode.dark);
       await tester.pump();

@@ -1,13 +1,13 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:spytify_ferrum/app_version.dart';
 import 'package:spytify_ferrum/l10n/app_strings.dart';
+import 'package:spytify_ferrum/screens/home_screen.dart';
+import 'package:spytify_ferrum/screens/search_screen.dart';
 import 'package:spytify_ferrum/src/rust/models.dart';
 import 'package:spytify_ferrum/state/ferrum_controller.dart';
-import 'package:spytify_ferrum/theme/ref_art.dart';
 import 'package:spytify_ferrum/theme/spytify_theme.dart';
 import 'package:spytify_ferrum/widgets/appearance_picker.dart';
 import 'package:spytify_ferrum/widgets/auth_modal.dart';
-import 'package:spytify_ferrum/widgets/cover_image.dart';
 import 'package:spytify_ferrum/widgets/onboarding_modal.dart';
 import 'package:spytify_ferrum/widgets/queue_modal.dart';
 import 'package:spytify_ferrum/widgets/recap_modal.dart';
@@ -30,9 +30,9 @@ class SpyMobileShell extends StatelessWidget {
   Widget _buildBody() {
     switch (controller.section) {
       case NavSection.home:
-        return _MobileHomeBody(controller: controller);
+        return HomeScreen(controller: controller, compact: true);
       case NavSection.search:
-        return _MobileSearchBody(controller: controller);
+        return SearchScreen(controller: controller, compact: true);
       case NavSection.library:
         return _MobileLibraryBody(controller: controller);
       case NavSection.spyjam:
@@ -316,257 +316,6 @@ class _MobilePlayer extends StatelessWidget {
           ),
         ),
       ),
-    );
-  }
-}
-
-class _MobileHomeBody extends StatelessWidget {
-  const _MobileHomeBody({required this.controller});
-
-  final FerrumController controller;
-
-  @override
-  Widget build(BuildContext context) {
-    final c = controller;
-    final p = c.palette;
-    final tracks = c.smartDjTracks;
-    final artists = const [
-      'Sơn Tùng M-TP',
-      'Bruno Mars',
-      'Billie Eilish',
-      'Vũ.',
-      'Taylor Swift',
-    ];
-
-    return ListView(
-      padding: _bodyPadding(context),
-      children: [
-        Text(
-          'Trang chủ & Smart DJ',
-          style: TextStyle(
-            fontSize: 18,
-            fontWeight: FontWeight.w800,
-            color: p.textPrimary,
-          ),
-        ),
-        const SizedBox(height: 12),
-        Container(
-          padding: const EdgeInsets.all(16),
-          decoration: BoxDecoration(
-            color: p.surface,
-            borderRadius: BorderRadius.circular(16),
-            border: Border.all(color: p.border),
-          ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                decoration: BoxDecoration(
-                  color: p.accent.withValues(alpha: 0.16),
-                  borderRadius: BorderRadius.circular(999),
-                ),
-                child: Text(
-                  'ARTIST MIX · SMART DJ',
-                  style: TextStyle(
-                    fontSize: 9.5,
-                    fontWeight: FontWeight.w800,
-                    color: p.accent,
-                  ),
-                ),
-              ),
-              const SizedBox(height: 10),
-              Text(
-                'Sơn Tùng M-TP',
-                style: TextStyle(
-                  fontSize: 20,
-                  fontWeight: FontWeight.w800,
-                  color: p.textPrimary,
-                ),
-              ),
-              const SizedBox(height: 4),
-              Text(
-                'Tuyển tập giai điệu thịnh hành dành riêng cho bạn',
-                style: TextStyle(fontSize: 11.5, color: p.textMuted),
-              ),
-              const SizedBox(height: 12),
-              FilledButton.icon(
-                onPressed: tracks.isNotEmpty
-                    ? () => c.playTrack(tracks.first, queue: tracks)
-                    : () => c.loadSmartDj(c.selectedMood),
-                style: FilledButton.styleFrom(
-                  backgroundColor: p.accent,
-                  foregroundColor: p.onAccent,
-                ),
-                icon: const Icon(Icons.play_arrow_rounded, size: 17),
-                label: const Text(
-                  'Phát Album Mix',
-                  style: TextStyle(fontSize: 12),
-                ),
-              ),
-            ],
-          ),
-        ),
-        const SizedBox(height: 18),
-        Text(
-          'Your Top Artists',
-          style: TextStyle(
-            fontSize: 14,
-            fontWeight: FontWeight.w800,
-            color: p.textPrimary,
-          ),
-        ),
-        const SizedBox(height: 10),
-        SizedBox(
-          height: 128,
-          child: ListView.separated(
-            scrollDirection: Axis.horizontal,
-            itemCount: artists.length,
-            separatorBuilder: (_, _) => const SizedBox(width: 10),
-            itemBuilder: (context, idx) {
-              final name = artists[idx];
-              return Container(
-                width: 104,
-                padding: const EdgeInsets.all(8),
-                decoration: BoxDecoration(
-                  color: p.surface,
-                  borderRadius: BorderRadius.circular(12),
-                  border: Border.all(color: p.border),
-                ),
-                child: Column(
-                  children: [
-                    SizedBox(
-                      width: 68,
-                      height: 68,
-                      child: ClipRRect(
-                        borderRadius: BorderRadius.circular(10),
-                        child: SpyCoverImage(
-                          assetPath: refArtFor(name),
-                          fit: BoxFit.cover,
-                          fallback: Container(
-                            color: p.surfaceElevated,
-                            alignment: Alignment.center,
-                            child: Icon(Icons.person_rounded, color: p.accent),
-                          ),
-                        ),
-                      ),
-                    ),
-                    const SizedBox(height: 8),
-                    Text(
-                      name,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        fontSize: 11,
-                        fontWeight: FontWeight.w700,
-                        color: p.textPrimary,
-                      ),
-                    ),
-                  ],
-                ),
-              );
-            },
-          ),
-        ),
-        if (tracks.isNotEmpty) ...[
-          const SizedBox(height: 18),
-          Text(
-            'Gợi ý Smart DJ',
-            style: TextStyle(
-              fontSize: 14,
-              fontWeight: FontWeight.w800,
-              color: p.textPrimary,
-            ),
-          ),
-          const SizedBox(height: 8),
-          for (final t in tracks.take(8))
-            _MobileTrackTile(controller: c, track: t, queue: tracks),
-        ],
-      ],
-    );
-  }
-}
-
-class _MobileSearchBody extends StatefulWidget {
-  const _MobileSearchBody({required this.controller});
-
-  final FerrumController controller;
-
-  @override
-  State<_MobileSearchBody> createState() => _MobileSearchBodyState();
-}
-
-class _MobileSearchBodyState extends State<_MobileSearchBody> {
-  final TextEditingController _ctrl = TextEditingController();
-
-  @override
-  void dispose() {
-    _ctrl.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final c = widget.controller;
-    final p = c.palette;
-    final list = c.searchFilter == 'local' ? c.localTracks : c.searchResults;
-
-    return ListView(
-      padding: _bodyPadding(context),
-      children: [
-        TextField(
-          controller: _ctrl,
-          onSubmitted: (q) => c.search(q),
-          style: TextStyle(fontSize: 13, color: p.textPrimary),
-          decoration: InputDecoration(
-            hintText: 'Tìm bài hát, nghệ sĩ...',
-            hintStyle: TextStyle(fontSize: 12.5, color: p.textMuted),
-            prefixIcon: Icon(
-              Icons.search_rounded,
-              size: 18,
-              color: p.textMuted,
-            ),
-            isDense: true,
-          ),
-        ),
-        const SizedBox(height: 10),
-        SingleChildScrollView(
-          scrollDirection: Axis.horizontal,
-          child: Row(
-            children: [
-              for (final f in const [
-                ('all', 'Tất cả'),
-                ('youtube', 'YouTube'),
-                ('soundcloud', 'SoundCloud'),
-                ('audius', 'Audius'),
-                ('local', 'Bộ nhớ máy'),
-              ])
-                Padding(
-                  padding: const EdgeInsets.only(right: 6),
-                  child: ChoiceChip(
-                    label: Text(f.$2, style: const TextStyle(fontSize: 11)),
-                    selected: c.searchFilter == f.$1,
-                    onSelected: (_) => c.setSearchFilter(f.$1),
-                  ),
-                ),
-            ],
-          ),
-        ),
-        const SizedBox(height: 12),
-        if (list.isEmpty)
-          Padding(
-            padding: const EdgeInsets.symmetric(vertical: 28),
-            child: Center(
-              child: Text(
-                'Nhập từ khóa để tìm nhạc đa nguồn.',
-                style: TextStyle(fontSize: 12, color: p.textMuted),
-              ),
-            ),
-          )
-        else
-          for (final t in list)
-            _MobileTrackTile(controller: c, track: t, queue: list),
-      ],
     );
   }
 }

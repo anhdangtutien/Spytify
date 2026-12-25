@@ -36,9 +36,23 @@ class _SpyTopBarState extends State<SpyTopBar> {
   int _highlightedSuggestIdx = -1;
   bool _maximized = false;
 
+  late String _syncedQuery;
+
+  /// Tìm từ trang khác, như chọn một thể loại, thì ô nhập hiện đúng từ khóa.
+  @override
+  void didUpdateWidget(covariant SpyTopBar oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    final query = widget.controller.searchQuery;
+    if (query == _syncedQuery) return;
+    _syncedQuery = query;
+    if (_searchCtrl.text.trim() != query) _searchCtrl.text = query;
+  }
+
   @override
   void initState() {
     super.initState();
+    _syncedQuery = widget.controller.searchQuery;
+    _searchCtrl.text = _syncedQuery;
     HardwareKeyboard.instance.addHandler(_handleShortcut);
     _searchFocus.addListener(_onFocusChanged);
     _searchFocus.onKeyEvent = _handleSearchKeyEvent;

@@ -5406,6 +5406,14 @@ class FerrumController extends ChangeNotifier {
 
   List<PeerPresenceState> get onlinePeers => _presenceService.onlinePeers;
 
+  /// Bạn bè đang trực tuyến và đang phát nhạc.
+  List<PeerPresenceState> get listeningFriends => [
+    for (final peer in onlinePeers)
+      if ((peer.listening ?? '').trim().isNotEmpty &&
+          spyFriendUsernames.contains(peer.username.trim().toLowerCase()))
+        peer,
+  ];
+
   String memberStatusFor(String userId, {String? username}) {
     final selfId = effectivePresenceUserId;
     if (authSession.authenticated &&

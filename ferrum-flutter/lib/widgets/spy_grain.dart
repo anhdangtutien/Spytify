@@ -254,7 +254,7 @@ class _WavePainter extends CustomPainter {
         frequency: 1.15,
         speed: 0.55,
         phase: 0.6,
-        alpha: (isLight ? 0.2 : 0.28) * (phone ? 0.6 : 1),
+        alpha: (isLight ? 0.3 : 0.42) * (phone ? 0.5 : 1),
         leftFade: phone ? 0.4 : 0.07,
       ),
       _Ribbon(
@@ -400,16 +400,24 @@ class SpyGrainLogo extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final grid = width < 300 ? _LogoGrid.small : _LogoGrid.large;
+    // Mỗi ô phải khớp trọn điểm ảnh, nếu lẻ thì có chỗ hạt dính thành mảng.
+    final ratio = MediaQuery.devicePixelRatioOf(context);
+    final cell = math.max(1, (width / grid.fullColumns * ratio).floor());
+    final size = Size(
+      grid.fullColumns * cell / ratio,
+      grid.fullRows * cell / ratio,
+    );
     return Semantics(
       label: 'Spytify',
       image: true,
       child: _GrainPaint(
         controller: controller,
-        size: Size(width, width * grid.fullRows / grid.fullColumns),
+        size: size,
         painter: (clock) => _LogoPainter(
           clock: clock,
           color: controller.palette.accent,
           grid: grid,
+          pixel: 1 / ratio,
         ),
       ),
     );
@@ -417,12 +425,19 @@ class SpyGrainLogo extends StatelessWidget {
 }
 
 class _LogoPainter extends CustomPainter {
-  _LogoPainter({required this.clock, required this.color, required this.grid})
-    : super(repaint: clock);
+  _LogoPainter({
+    required this.clock,
+    required this.color,
+    required this.grid,
+    required this.pixel,
+  }) : super(repaint: clock);
 
   final SpyGrainClock clock;
   final Color color;
   final _LogoGrid grid;
+
+  /// Bề rộng một điểm ảnh của màn hình.
+  final double pixel;
   final List<_GrainBatch> _batches = List.generate(5, (_) => _GrainBatch());
 
   @override
@@ -461,7 +476,13 @@ class _LogoPainter extends CustomPainter {
       }
     }
     for (var i = 0; i < _batches.length; i++) {
-      _batches[i].flush(canvas, color, pitch * (0.26 + i * 0.145));
+      // Chừa ít nhất một điểm ảnh giữa hai hạt để chúng không dính nhau.
+      final grain = (pitch * (0.26 + i * 0.145) / pixel).round() * pixel;
+      _batches[i].flush(
+        canvas,
+        color,
+        math.max(pixel, math.min(grain, pitch - pixel)),
+      );
     }
   }
 
@@ -469,5 +490,6 @@ class _LogoPainter extends CustomPainter {
   bool shouldRepaint(covariant _LogoPainter oldDelegate) =>
       oldDelegate.clock != clock ||
       oldDelegate.color != color ||
-      oldDelegate.grid != grid;
+      oldDelegate.grid != grid ||
+      oldDelegate.pixel != pixel;
 }
