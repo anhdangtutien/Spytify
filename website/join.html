@@ -1,0 +1,126 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>You're invited to Spy Jam</title>
+<meta name="robots" content="noindex">
+<meta name="description" content="Open Spytify to join this Spy Jam server: talk, listen and watch together.">
+<link rel="icon" href="/assets/favicon.ico?v=2">
+<link rel="apple-touch-icon" href="/assets/apple-touch-icon.png?v=2">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Phudu:wght@700;800&family=Be+Vietnam+Pro:wght@400;500;600;700&display=swap">
+<style>
+:root{color-scheme:dark;--bg:#000;--ink:#fff;--dim:#b4b4b4;--line:rgba(255,255,255,.2);--rim:rgba(255,255,255,.34);--glass:rgba(18,18,18,.66);--well:rgba(255,255,255,.08);--shade:0 18px 44px rgba(0,0,0,.5);--acc:#ff4163;--on:#000;--head:Phudu,"Be Vietnam Pro",Impact,sans-serif}
+:root[data-mode=light]{color-scheme:light;--bg:#fff;--ink:#000;--dim:#555;--line:rgba(0,0,0,.18);--rim:rgba(0,0,0,.13);--glass:rgba(255,255,255,.72);--well:rgba(0,0,0,.06);--shade:0 18px 44px rgba(0,0,0,.13)}
+*{box-sizing:border-box;min-width:0}
+html{scroll-behavior:smooth;scroll-padding-top:104px;-webkit-text-size-adjust:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:500 17px/1.6 "Be Vietnam Pro",system-ui,sans-serif;overflow-x:clip}
+p{margin:0;max-width:62ch;text-wrap:pretty}
+a{color:inherit;text-underline-offset:4px}
+button,input{font:inherit;color:inherit}
+button{background:none;border:0;padding:0;cursor:pointer}
+canvas,img,svg{display:block}
+img{max-width:100%}
+:focus-visible{outline:3px solid var(--acc);outline-offset:3px}
+[hidden]{display:none!important}
+.dim{color:var(--dim)}
+.wrap{width:min(1240px,100% - 40px);margin-inline:auto;position:relative}
+#wave{position:fixed;inset:0;width:100%;height:100%;z-index:-1}
+
+.glass{background:var(--glass);border:1px solid var(--rim);box-shadow:inset 0 0 0 5px var(--well),var(--shade);backdrop-filter:blur(20px) saturate(1.3);-webkit-backdrop-filter:blur(20px) saturate(1.3)}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:12px;min-height:56px;padding:8px 26px;border-radius:28px;font-weight:700;text-decoration:none;white-space:nowrap}
+.btn.fill{background:var(--acc);color:var(--on)}
+.btn.inv{background:var(--ink);color:var(--bg)}
+.btn:not(.fill,.inv):hover{background:var(--well)}
+.btn.fill:hover,.btn.inv:hover{filter:brightness(1.1)}
+
+header.wrap{position:sticky;top:14px;z-index:20;margin-top:14px}
+.bar{display:flex;align-items:center;gap:6px;border-radius:34px;padding:8px 10px 8px 20px}
+.brand{display:flex;align-items:center;gap:10px;font:800 25px/1 var(--head);text-decoration:none;margin-right:auto;min-height:48px}
+.lang button{width:42px;height:44px;border-radius:22px;font-size:15px;font-weight:700;color:var(--dim)}
+.lang button[aria-pressed=true]{color:var(--ink);background:var(--well)}
+body{min-height:100svh;display:flex;flex-direction:column}
+h1{font:800 clamp(38px,7vw,60px)/1.05 var(--head);margin:0;text-wrap:balance;overflow-wrap:anywhere}
+main{flex:1;display:grid;place-items:center;padding:28px 20px 48px}
+.card{width:min(520px,100%);border-radius:40px;padding:clamp(24px,6vw,40px);display:grid;gap:22px}
+.icon{width:88px;height:88px;border-radius:28px;background:var(--ink);color:var(--bg);display:grid;place-items:center;font:800 40px/1 var(--head);overflow:hidden}
+.icon img{width:100%;height:100%;object-fit:cover}
+.acts{display:grid;gap:10px}
+.acts .btn{white-space:normal;text-align:center;border:1px solid var(--line)}
+.acts .fill{border-color:transparent}
+.help{border-top:1px solid var(--line);padding-top:20px;display:grid;gap:6px;font-size:16px}
+</style>
+</head>
+<body>
+<canvas id="wave" aria-hidden="true"></canvas>
+<header class="wrap"><div class="bar glass">
+ <a class="brand" href="/"><canvas id="mark" style="width:40px;height:43px" aria-hidden="true"></canvas>Spytify</a>
+ <div class="lang" role="group" aria-label="Language / Ngôn ngữ"><button data-lang="en">EN</button><button data-lang="vi">VI</button></div>
+</div></header>
+<main><section class="card glass">
+ <div class="icon" id="icon" aria-hidden="true">S</div>
+ <div><h1 id="name"></h1><p class="dim" id="info" style="margin-top:10px" role="status"></p></div>
+ <div class="acts" id="acts">
+  <a class="btn fill" id="open"></a>
+  <button class="btn" id="copy"></button>
+ </div>
+ <div class="help" id="help"><p id="helpText"></p><p><a id="get" href="/#tai"></a></p></div>
+</section></main>
+<script>
+{
+const $=s=>document.querySelector(s),$$=s=>[...document.querySelectorAll(s)],root=document.documentElement;
+const store={get(k){try{return localStorage.getItem(k)}catch{return null}},set(k,v){try{localStorage.setItem(k,v)}catch{}}};
+const q=new URLSearchParams(location.search),pick=(k,n)=>(q.get(k)||'').trim().slice(0,n);
+const id=pick('join',160),ch=pick('ch',160),voice=q.get('voice')==='1';
+const phone=/Android|iPhone|iPad|iPod/i.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);
+const link=new URL('/',location.origin);if(id)link.searchParams.set('join',id);if(ch)link.searchParams.set('ch',ch);if(voice)link.searchParams.set('voice','1');
+const app='spytify://join?'+new URLSearchParams({server:id,...(ch&&{ch}),...(voice&&{voice:'1'})});
+let lang='en',server,state=id?'loading':'bad',copied=false,tried=false;
+const L=(vi,en)=>lang==='en'?en:vi;
+
+function show(){
+ const ok=state!=='bad',n=server?.member_count;
+ $('#name').textContent=server?.name||(ok?L('Bạn được mời vào Spy Jam',"You're invited to Spy Jam"):L('Link mời này không dùng được',"This invite doesn't work"));
+ $('#info').textContent=!ok?L('Máy chủ đã bị xóa hoặc link thiếu ký tự. Nhờ người mời gửi lại link mới.','The server was deleted or the link is incomplete. Ask your friend for a new one.')
+  :state==='loading'?L('Đang mở lời mời...','Loading the invite...')
+  :server?.is_full?L('Máy chủ này đã đủ người.','This server is full.')
+  :server?[voice?L('Mời bạn vào phòng nghe.','You are invited to a listening room.'):L('Mời bạn vào máy chủ.','You are invited to this server.'),n>0?L(`${n} thành viên.`,n===1?'1 member.':`${n} members.`):'',server.needs_approval?L('Chủ máy chủ cần duyệt trước khi bạn vào.','The owner approves new members first.'):''].filter(Boolean).join(' ')
+  :L('Mở Spytify để vào cùng bạn bè.','Open Spytify to join your friends.');
+ $('#acts').hidden=!ok;$('#open').hidden=phone;$('#open').href=app;$('#open').textContent=L('Mở trong Spytify','Open in Spytify');
+ $('#copy').className=phone?'btn fill':'btn';$('#copy').textContent=copied?L('Đã sao chép','Copied'):L('Sao chép link mời','Copy invite link');
+ $('#helpText').textContent=!ok?L('Chưa có Spytify?',"Don't have Spytify?")
+  :phone?L('Mở Spytify trên điện thoại, vào Spy Jam, bấm dấu + rồi dán link.','Open Spytify on your phone, go to Spy Jam, tap + and paste the link.')
+  :tried?L('App chưa mở? Sao chép link, vào Spy Jam trong Spytify, bấm dấu + rồi dán.','App not opening? Copy the link, go to Spy Jam in Spytify, click + and paste it.')
+  :L('Chưa có Spytify trên máy này?',"Don't have Spytify on this computer?");
+ $('#get').href=phone?'/#cai-dien-thoai':'/#tai';$('#get').textContent=phone?L('Xem cách cài trên điện thoại','How to install it on your phone'):L('Tải Spytify miễn phí','Download Spytify for free');
+ document.title=server?.name?`${server.name} · Spytify`:L('Lời mời vào Spy Jam','Spy Jam invite');
+}
+function icon(){const e=$('#icon'),v=server?.icon||'';e.textContent='';
+ if(/^(https:|data:image\/)/.test(v)){const i=new Image;i.alt='';i.onerror=()=>{e.textContent=[...(server.name||'S')][0].toUpperCase()};i.src=v;e.append(i)}
+ else e.textContent=v&&v.length<=4?v:[...(server?.name||'S')][0].toUpperCase()}
+function setLang(l,save){lang=l==='vi'?'vi':'en';root.lang=lang;$$('[data-lang]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.lang===lang));if(save)store.set('spytify_lang',lang);show()}
+$$('[data-lang]').forEach(b=>b.addEventListener('click',()=>setLang(b.dataset.lang,true)));
+$('#open').addEventListener('click',()=>setTimeout(()=>{tried=true;show()},1500));
+$('#copy').addEventListener('click',async()=>{try{await navigator.clipboard.writeText(link.href);copied=true;show();setTimeout(()=>{copied=false;show()},2000)}catch{prompt(L('Sao chép link này:','Copy this link:'),link.href)}});
+if(id)fetch('/api/community?invite='+encodeURIComponent(id)).then(async r=>{const j=await r.json();if(r.status===404)state='bad';else{state='ready';if(j.ok)server=j.server}}).catch(()=>{state='ready'}).finally(()=>{icon();show()});
+
+/* Logo và sóng hạt, cùng kiểu với trang chủ */
+const BAY=[0,8,2,10,12,4,14,6,3,11,1,9,15,7,13,5],{sin,exp,floor,ceil,max,min,PI}=Math;
+const light=matchMedia('(prefers-color-scheme:light)');
+const mode=store.get('spytify_mode');
+const R='0000000000000000000000169b910000000000000000 0000000000026764100003effff80000000000000000 00000000008ffffffc518efffffe1000000000000000 0000000006fffffeb68effffffff4000000000000000 000000000dfffffeefffffffffff8000000000000000 000000001fffffffffffffffffffc000000000000000 000000000effffffffffffffffffe100000000000000 000000000cfffffffffffffffffff500000000000000 000000000afffffffffffffffffff900000000000000 0000000008fffffffffffffffffffe00000000000000 0000000008ffffffffffffffffffff20000000000000 0000000008ffffffffffffffffffff50000000000000 000000000bffffffffffffffffffff80000000000000 000000001fffffffffffffffffffffc5531000000000 000000005ffffffffffffffffffffffffffb50000000 00000001dfffffffffffffffffffec97644461000000 0000001bfffffffffffffffffe940000000000000000 000003bfffffffffffffffd840000000000000000000 0135555bffffffffffffd60000000000001110000000 8ffffffffffffffffd9400000000000018cffdb84000 05cfffffffffffd940000000000000000003bffffd30 0002478998864200000587200000000000005ffffff8 000000000000000001cfffe2000000000003fffffe71 000000000463000008fffffd10000000000bffff9200 00000000bfff90000dffffff50000000006ffff60000 0000000afffff8677fffffff8000000002efff600000 0000003fffffffffffffffff8000000008fff9000000 0000007fffffff713effffff600000001effe2000000 0000007fffffff400affffff200000006fff50000000 0000006fffffff2003efffe600000001dffb00000000 0000002ffffffc00001aed400000001dfff400000000 00000007fffff50000000000000003cfffb000000000 000000004ac93000000000000004affffe1000000000 00015200000000000000000027dffffff80000000000 0000bfecb9876554445678bdffffffffc10000000000 00006ffffffffffffffffffffffffffb100000000000 00001effffffffffffffffffffffea40000000000000 000007ffffffffffffffffffffc71000000000000000 000001dffffabbccccbba97631000000000000000000 0000008fffd000000000000000000000000000000000 0000003fffc000000000000000000000000000000000 0000000bffa000000000000000000000000000000000 00000003ff8000000000000000000000000000000000 00000000bf6000000000000000000000000000000000 000000006f4000000000000000000000000000000000 000000001e2000000000000000000000000000000000 00000000061000000000000000000000000000000000'.split(' ');
+let ink='#fff';
+function look(){root.dataset.mode=mode==='light'||(mode!=='dark'&&light.matches)?'light':'dark';ink=getComputedStyle(root).getPropertyValue('--ink').trim();
+ const c=$('#mark'),d=2;c.width=R[0].length*d;c.height=R.length*d;const g=c.getContext('2d');g.fillStyle=ink;R.forEach((s,y)=>{for(let x=0;x<s.length;x++){g.globalAlpha=parseInt(s[x],16)/15;g.fillRect(x*d,y*d,d,d)}});wave(0)}
+function wave(t){const c=$('#wave'),W=innerWidth,H=innerHeight,d=min(2,devicePixelRatio||1),P=6;c.width=W*d;c.height=H*d;const g=c.getContext('2d');g.scale(d,d);g.fillStyle=ink;
+ for(const[y0,a,w,f,s,p,al]of[[.3,.08,.1,1.1,.5,.6,.26],[.9,.05,.09,1.3,-.4,3,.16]]){g.globalAlpha=al;for(let x=0;x<W/P;x++){const th=PI*2*x*P/W*f,mid=y0+a*(.7*sin(th+p+t*s)+.3*sin(th*2.6-p+t*s*1.7)),b=min(H/P,(mid+w*2)*H/P);
+  for(let y=max(0,floor((mid-w*2)*H/P));y<b;y++){const e=(y*P/H-mid)/w,v=exp(-e*e*1.5)*1.1;if(v<.06+BAY[(y&3)*4+(x&3)]/30)continue;const z=v>.86?5:v>.62?4:v>.36?3:2;g.fillRect(x*P,y*P,z,z)}}}}
+let last=0;function loop(ms){if(ms-last>40){last=ms;wave(ms/1000)}requestAnimationFrame(loop)}
+setLang((/[?&]lang=(vi|en)\b/.exec(location.search)||[])[1]||store.get('spytify_lang'));look();light.addEventListener('change',look);
+if(matchMedia('(prefers-reduced-motion:reduce)').matches)addEventListener('resize',()=>wave(0));else requestAnimationFrame(loop);
+}
+</script>
+</body>
+</html>

@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import handler, {
   toCommunityListing,
+  toInvitePreview,
   validateJoinRequest,
   validateServerMutation,
 } from '../website/api/community.js';
@@ -65,3 +66,17 @@ test('không xin vào được khi đầy, bị cấm, đã là thành viên ho�
 });
 
 test('hàm API vẫn được xuất mặc định', () => assert.equal(typeof handler, 'function'));
+
+test('trang mời chỉ thấy tên, ảnh và số người', () => {
+  const card = toInvitePreview(server({ is_public: false }));
+  assert.deepEqual(Object.keys(card), ['name', 'icon', 'member_count', 'is_full', 'needs_approval']);
+  assert.equal(card.needs_approval, false);
+  assert.equal(toInvitePreview(server({ deleted: true })), null);
+  assert.equal(toInvitePreview(null), null);
+});
+
+test('link mời sai định dạng trả 404, không cần đăng nhập', async () => {
+  const res = { headers: {}, setHeader() {}, end(body) { this.body = body; } };
+  await handler({ method: 'GET', url: '/api/community?invite=a%20b', headers: {} }, res);
+  assert.equal(res.statusCode, 404);
+});

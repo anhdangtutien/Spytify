@@ -510,6 +510,34 @@ export function toCommunityListing(server, userId, requestedIds = new Set()) {
   };
 }
 
+/** What the invite page may show to anyone who has the link, before sign-in. */
+export function toInvitePreview(server) {
+  if (!server?.id || server.deleted) return null;
+  return {
+    name: String(server.name || 'Spy Jam').slice(0, 100),
+    icon: sanitizeServerIcon(server.icon, ''),
+    member_count: memberCount(server),
+    is_full: isServerFull(server),
+    needs_approval: server.is_public === true && server.id !== OFFICIAL_SERVER_ID,
+  };
+}
+
+async function handleInvitePreview(req, res) {
+  const id = (new URL(req.url, 'http://localhost').searchParams.get('invite') || '').trim();
+  if (!/^[\w.-]{1,160}$/.test(id)) return sendJson(res, 404, { ok: false, error: 'Invite not found' });
+  if (!process.env.SUPABASE_SERVICE_ROLE_KEY?.trim()) {
+    return sendJson(res, 503, { ok: false, error: 'Community service is not configured' });
+  }
+  if (!(await checkDistributedRateLimit(req, res, { bucket: 'invite_ip', limit: 30, windowMs: 60_000 }))) return;
+  try {
+    const server = toInvitePreview(await fetchServerByIdService(id));
+    if (!server) return sendJson(res, 404, { ok: false, error: 'Invite not found' });
+    return sendJson(res, 200, { ok: true, server });
+  } catch {
+    return sendJson(res, 502, { ok: false, error: 'Unable to load the invite' });
+  }
+}
+
 /** Decides whether `userId` may ask to join `server`. */
 export function validateJoinRequest(server, userId) {
   if (!server || server.deleted || server.is_public !== true) {
@@ -804,10 +832,12 @@ function isUserServerManager(server, userId, isOfficialAdmin = false) {
 
 export default async function handler(req, res) {
   const cors = applyCors(req, res, {
-    methods: 'POST, OPTIONS',
+    methods: 'GET, POST, OPTIONS',
     allowHeaders: 'Content-Type, Authorization, x-spytify-client-ts, x-spytify-client-sig',
   });
   if (cors.handled) return;
+
+  if (req.method === 'GET') return handleInvitePreview(req, res);
 
   if (req.method !== 'POST') {
     return sendJson(res, 405, { ok: false, error: 'Method Not Allowed' });
