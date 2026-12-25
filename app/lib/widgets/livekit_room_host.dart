@@ -3,12 +3,34 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart' show kIsWeb;
-import 'package:material_ui/material_ui.dart';
-import 'package:spytify_ferrum/services/youtube_embed_server.dart';
+import 'package:spytify_ferrum/services/voice_room_server.dart';
+import 'package:spytify_ferrum/src/rust/api.dart' as rust;
 import 'package:spytify_ferrum/state/ferrum_controller.dart';
+import 'package:spytify_ferrum/state/voice_room.dart';
+import 'package:spytify_ferrum/widgets/spy_material.dart';
 import 'package:webview_windows/webview_windows.dart';
 
-/// Off-stage WebView2 LiveKit WebRTC audio/video bridge for SpyJam voice rooms.
+/// Trang thoại đang mở. Phòng nghe lấy nó để hiện camera và màn hình; những lúc
+/// khác [LiveKitRoomHost] giữ nó chạy ngầm để vẫn nghe được tiếng.
+final ValueNotifier<WebviewController?> _roomView = ValueNotifier(null);
+final ValueNotifier<int> _stageCount = ValueNotifier(0);
+
+/// Micro và camera chỉ cấp cho trang thoại chạy trong chính app này.
+WebviewPermissionDecision _allowRoomDevices(
+  String url,
+  WebviewPermissionKind kind,
+  bool _,
+) {
+  final local = Uri.tryParse(url)?.host == 'localhost';
+  final device =
+      kind == WebviewPermissionKind.microphone ||
+      kind == WebviewPermissionKind.camera;
+  return local && device
+      ? WebviewPermissionDecision.allow
+      : WebviewPermissionDecision.deny;
+}
+
+/// Nối phòng thoại và giữ kết nối khi người dùng chuyển sang trang khác.
 class LiveKitRoomHost extends StatefulWidget {
   const LiveKitRoomHost({super.key, required this.controller});
 
@@ -19,158 +41,197 @@ class LiveKitRoomHost extends StatefulWidget {
 }
 
 class _LiveKitRoomHostState extends State<LiveKitRoomHost> {
+  late final VoiceRoomServer _server = VoiceRoomServer(
+    captureFrame: () => rust.captureScreenFrame(
+      maxWidth: c.screenShareResolution == '720p' ? 1280 : 1920,
+      sourceId: c.screenShareSourceId,
+    ),
+  );
   WebviewController? _webview;
-  StreamSubscription<dynamic>? _webMsgSub;
-  bool _ready = false;
-  bool _initializing = false;
-  String? _activeToken;
-  bool? _lastMicMuted;
-  bool? _lastDeafened;
-  bool? _lastCameraEnabled;
+  StreamSubscription<dynamic>? _messages;
+  String? _token;
+
+  /// Giá trị đã gửi cho trang, để chỉ gửi lại khi đổi.
+  final Map<String, String> _sent = {};
+
+  FerrumController get c => widget.controller;
 
   @override
   void initState() {
     super.initState();
-    widget.controller.addListener(_onControllerChanged);
-    if (!kIsWeb && Platform.isWindows && widget.controller.rustReady) {
-      unawaited(_initWebview());
-    }
-  }
-
-  @override
-  void didUpdateWidget(covariant LiveKitRoomHost oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (oldWidget.controller != widget.controller) {
-      oldWidget.controller.removeListener(_onControllerChanged);
-      widget.controller.addListener(_onControllerChanged);
-      _onControllerChanged();
-    }
+    c.addListener(_sync);
+    c.voiceRoom.addListener(_sync);
+    if (!kIsWeb && Platform.isWindows && c.rustReady) unawaited(_open());
   }
 
   @override
   void dispose() {
-    widget.controller.removeListener(_onControllerChanged);
-    _webMsgSub?.cancel();
-    final wv = _webview;
+    c.removeListener(_sync);
+    c.voiceRoom.removeListener(_sync);
+    unawaited(_messages?.cancel());
+    final view = _webview;
     _webview = null;
-    if (wv != null) {
-      unawaited(wv.dispose());
+    if (view != null) {
+      // Đang trong lúc gỡ cây widget nên chưa được báo cho phòng nghe ngay.
+      scheduleMicrotask(() {
+        if (_roomView.value == view) _roomView.value = null;
+        unawaited(view.dispose());
+      });
     }
+    unawaited(_server.close());
     super.dispose();
   }
 
-  Future<void> _initWebview() async {
-    if (_initializing || _ready || !mounted) return;
-    _initializing = true;
+  Future<void> _open() async {
+    final view = WebviewController();
     try {
-      final wv = WebviewController();
-      await wv.initialize();
-      await wv.setBackgroundColor(Colors.transparent);
-      if (!mounted) {
-        await wv.dispose();
-        return;
-      }
-      _webMsgSub = wv.webMessage.listen((msg) {
-        try {
-          Map<String, dynamic>? data;
-          if (msg is String) {
-            final decoded = jsonDecode(msg);
-            if (decoded is Map) data = Map<String, dynamic>.from(decoded);
-          } else if (msg is Map) {
-            data = Map<String, dynamic>.from(msg);
-          }
-          if (data?['type'] == 'lkVideoCount') {
-            final count = (data?['count'] as num?)?.toInt() ?? 0;
-            widget.controller.setRemoteLivekitVideoActive(count > 0);
-          }
-        } catch (_) {}
-      });
-      setState(() {
-        _webview = wv;
-        _ready = true;
-      });
-      await _syncRoom();
+      await view.initialize();
+      await view.setBackgroundColor(Colors.black);
+      await view.setPopupWindowPolicy(WebviewPopupWindowPolicy.deny);
     } catch (_) {
-    } finally {
-      _initializing = false;
+      c.voiceRoomFailed('Máy chưa có WebView2 nên chưa vào được phòng thoại.');
+      return;
+    }
+    if (!mounted) {
+      await view.dispose();
+      return;
+    }
+    _messages = view.webMessage.listen(_onMessage);
+    setState(() => _webview = view);
+    _roomView.value = view;
+    _sync();
+  }
+
+  void _onMessage(dynamic raw) {
+    final data = raw is String ? jsonDecode(raw) : raw;
+    if (data is! Map) return;
+    switch (data['type']) {
+      case 'state':
+        c.voiceRoom.value = VoiceRoomState.fromJson(
+          Map<String, dynamic>.from(data),
+        );
+      case 'error':
+        c.voiceDeviceFailed('${data['kind']}', '${data['message']}');
     }
   }
 
-  void _onControllerChanged() {
-    if (!_ready || _webview == null) return;
-    unawaited(_syncRoom());
-  }
-
-  Future<void> _syncRoom() async {
-    final c = widget.controller;
-    final wv = _webview;
-    if (!_ready || wv == null) return;
-
-    final serverUrl = c.livekitServerUrl;
+  void _sync() {
+    final view = _webview;
+    final url = c.livekitServerUrl;
     final token = c.livekitRoomToken;
-    if (!c.inVoiceCall ||
-        serverUrl == null ||
-        serverUrl.isEmpty ||
-        token == null ||
-        token.isEmpty) {
+    if (view == null || url == null || token == null || !c.inVoiceCall) return;
+    if (_token != token) {
+      _token = token;
+      _sent.clear();
+      unawaited(_load(view, url, token));
       return;
     }
+    // Trang chỉ nhận lệnh sau khi đã vào phòng.
+    if (!c.voiceRoom.value.connected) return;
+    _server.fps = c.screenShareFps;
+    _send('setMic', '${!c.micMuted}');
+    _send('setDeafened', '${c.voiceDeafened}');
+    _send('setCamera', '${c.cameraEnabled}');
+    _send(
+      'setShare',
+      c.screenSharing
+          ? jsonEncode({
+              'fps': c.screenShareFps,
+              'height': c.screenShareResolution == '720p' ? 720 : 1080,
+            })
+          : 'null',
+    );
+    _send(
+      'setPeers',
+      jsonEncode({
+        for (final id in {...c.peerVoiceVolumes.keys, ...c.mutedPeerIds})
+          id: {'volume': c.peerVoiceVolumeFor(id), 'muted': c.isPeerMuted(id)},
+      }),
+    );
+  }
 
-    if (_activeToken != token) {
-      _activeToken = token;
-      _lastMicMuted = c.micMuted;
-      _lastDeafened = c.radioBotMuted;
-      _lastCameraEnabled = c.cameraEnabled;
-      try {
-        final url = await YoutubeEmbedServer.instance.livekitRoomUrl(
-          serverUrl: serverUrl,
-          token: token,
-          muted: c.micMuted,
-        );
-        if (!mounted || _activeToken != token) return;
-        await wv.loadUrl(url);
-      } catch (_) {}
-      return;
-    }
+  Future<void> _load(WebviewController view, String url, String token) async {
+    c.voiceRoom.value = const VoiceRoomState();
+    _sent
+      ..['setMic'] = '${!c.micMuted}'
+      ..['setDeafened'] = '${c.voiceDeafened}'
+      ..['setCamera'] = 'false'
+      ..['setShare'] = 'null'
+      ..['setPeers'] = '{}';
+    final page = await _server.open(
+      url: url,
+      token: token,
+      mic: !c.micMuted,
+      deafened: c.voiceDeafened,
+    );
+    if (!mounted || _token != token) return;
+    await view.loadUrl(page);
+  }
 
-    if (_lastMicMuted != c.micMuted) {
-      _lastMicMuted = c.micMuted;
-      try {
-        await wv.executeScript(
-          'window.__ferrumLkSetMic && window.__ferrumLkSetMic(${c.micMuted ? 'true' : 'false'});',
-        );
-      } catch (_) {}
-    }
-
-    if (_lastDeafened != c.radioBotMuted) {
-      _lastDeafened = c.radioBotMuted;
-      try {
-        await wv.executeScript(
-          'window.__ferrumLkSetDeafen && window.__ferrumLkSetDeafen(${c.radioBotMuted ? 'true' : 'false'});',
-        );
-      } catch (_) {}
-    }
-
-    if (_lastCameraEnabled != c.cameraEnabled) {
-      _lastCameraEnabled = c.cameraEnabled;
-      try {
-        await wv.executeScript(
-          'window.__ferrumLkSetCamera && window.__ferrumLkSetCamera(${c.cameraEnabled ? 'true' : 'false'});',
-        );
-      } catch (_) {}
-    }
+  void _send(String name, String argument) {
+    if (_sent[name] == argument) return;
+    _sent[name] = argument;
+    unawaited(_webview?.executeScript('spyRoom.$name($argument); null'));
   }
 
   @override
   Widget build(BuildContext context) {
-    final wv = _webview;
-    if (!_ready || wv == null) return const SizedBox.shrink();
+    final view = _webview;
+    if (view == null) return const SizedBox.shrink();
     return Positioned(
       left: 0,
       bottom: 0,
       width: 1,
       height: 1,
-      child: IgnorePointer(child: Opacity(opacity: 0.0, child: Webview(wv))),
+      child: IgnorePointer(
+        child: ValueListenableBuilder(
+          valueListenable: _stageCount,
+          builder: (_, stages, _) => stages > 0
+              ? const SizedBox.shrink()
+              : Opacity(
+                  opacity: 0,
+                  child: Webview(view, permissionRequested: _allowRoomDevices),
+                ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Camera và màn hình của mọi người trong phòng.
+class VoiceRoomStage extends StatefulWidget {
+  const VoiceRoomStage({super.key});
+
+  @override
+  State<VoiceRoomStage> createState() => _VoiceRoomStageState();
+}
+
+class _VoiceRoomStageState extends State<VoiceRoomStage> {
+  @override
+  void initState() {
+    super.initState();
+    scheduleMicrotask(() => _stageCount.value++);
+  }
+
+  @override
+  void dispose() {
+    scheduleMicrotask(() => _stageCount.value--);
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(28),
+      child: ColoredBox(
+        color: Colors.black,
+        child: ValueListenableBuilder(
+          valueListenable: _roomView,
+          builder: (_, view, _) => view == null
+              ? const SizedBox.expand()
+              : Webview(view, permissionRequested: _allowRoomDevices),
+        ),
+      ),
     );
   }
 }

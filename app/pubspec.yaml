@@ -63,6 +63,7 @@ flutter:
     - assets/ref/
     - assets/icons/
     - assets/sounds/
+    - assets/voice/
 
   fonts:
     - family: SpyIconsSolid

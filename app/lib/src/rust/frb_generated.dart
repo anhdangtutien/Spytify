@@ -83,12 +83,12 @@ class RustLib extends BaseEntrypoint<RustLibApi, RustLibApiImpl, RustLibWire> {
   String get codegenVersion => '2.13.0';
 
   @override
-  int get rustContentHash => -211073346;
+  int get rustContentHash => 800134609;
 
   static const kDefaultExternalLibraryLoaderConfig =
       ExternalLibraryLoaderConfig(
         stem: 'ferrum_core',
-        ioDirectory: '../ferrum-core/target/release/',
+        ioDirectory: '../core/target/release/',
         webPrefix: 'pkg/',
         wasmBindgenName: 'wasm_bindgen',
       );
@@ -416,6 +416,10 @@ abstract class RustLibApi extends BaseApi {
   });
 
   Future<ReleaseInfoDto> crateApiUpdaterCheckForUpdate();
+
+  Future<String> crateApiUpdaterDownloadInstaller({
+    required String installerUrl,
+  });
 
   Future<ReleaseInfoDto> crateApiUpdaterRepairApp();
 
@@ -3237,6 +3241,39 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       const TaskConstMeta(debugName: "updater_check_for_update", argNames: []);
 
   @override
+  Future<String> crateApiUpdaterDownloadInstaller({
+    required String installerUrl,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_String(installerUrl, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 88,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_String,
+          decodeErrorData: sse_decode_String,
+        ),
+        constMeta: kCrateApiUpdaterDownloadInstallerConstMeta,
+        argValues: [installerUrl],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiUpdaterDownloadInstallerConstMeta =>
+      const TaskConstMeta(
+        debugName: "updater_download_installer",
+        argNames: ["installerUrl"],
+      );
+
+  @override
   Future<ReleaseInfoDto> crateApiUpdaterRepairApp() {
     return handler.executeNormal(
       NormalTask(
@@ -3245,7 +3282,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 88,
+            funcId: 89,
             port: port_,
           );
         },
@@ -3277,7 +3314,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 89,
+            funcId: 90,
             port: port_,
           );
         },
@@ -3821,16 +3858,17 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   ReleaseInfoDto dco_decode_release_info_dto(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 7)
-      throw Exception('unexpected arr length: expect 7 but see ${arr.length}');
+    if (arr.length != 8)
+      throw Exception('unexpected arr length: expect 8 but see ${arr.length}');
     return ReleaseInfoDto(
       tagName: dco_decode_String(arr[0]),
       latestVersion: dco_decode_String(arr[1]),
       currentVersion: dco_decode_String(arr[2]),
       hasUpdate: dco_decode_bool(arr[3]),
-      notes: dco_decode_String(arr[4]),
-      installerUrl: dco_decode_opt_String(arr[5]),
-      releaseUrl: dco_decode_String(arr[6]),
+      mandatory: dco_decode_bool(arr[4]),
+      notes: dco_decode_String(arr[5]),
+      installerUrl: dco_decode_opt_String(arr[6]),
+      releaseUrl: dco_decode_String(arr[7]),
     );
   }
 
@@ -4698,6 +4736,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     var var_latestVersion = sse_decode_String(deserializer);
     var var_currentVersion = sse_decode_String(deserializer);
     var var_hasUpdate = sse_decode_bool(deserializer);
+    var var_mandatory = sse_decode_bool(deserializer);
     var var_notes = sse_decode_String(deserializer);
     var var_installerUrl = sse_decode_opt_String(deserializer);
     var var_releaseUrl = sse_decode_String(deserializer);
@@ -4706,6 +4745,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       latestVersion: var_latestVersion,
       currentVersion: var_currentVersion,
       hasUpdate: var_hasUpdate,
+      mandatory: var_mandatory,
       notes: var_notes,
       installerUrl: var_installerUrl,
       releaseUrl: var_releaseUrl,
@@ -5477,6 +5517,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_String(self.latestVersion, serializer);
     sse_encode_String(self.currentVersion, serializer);
     sse_encode_bool(self.hasUpdate, serializer);
+    sse_encode_bool(self.mandatory, serializer);
     sse_encode_String(self.notes, serializer);
     sse_encode_opt_String(self.installerUrl, serializer);
     sse_encode_String(self.releaseUrl, serializer);

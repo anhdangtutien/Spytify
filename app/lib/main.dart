@@ -28,6 +28,7 @@ import 'package:spytify_ferrum/widgets/livekit_room_host.dart';
 import 'package:spytify_ferrum/widgets/mini_theatre_overlay.dart';
 import 'package:spytify_ferrum/widgets/mobile_shell.dart';
 import 'package:spytify_ferrum/widgets/onboarding_modal.dart';
+import 'package:spytify_ferrum/widgets/update_prompt.dart';
 import 'package:spytify_ferrum/widgets/player_bar.dart';
 import 'package:spytify_ferrum/widgets/shell_metrics.dart';
 import 'package:spytify_ferrum/widgets/radio_bot_audio_host.dart';
@@ -75,6 +76,7 @@ Future<void> main(List<String> args) async {
   await controller.bootstrap();
   final link = args.map((arg) => arg.trim()).where(isSpytifyLink).firstOrNull;
   if (link != null) unawaited(controller.openExternalLink(link));
+  controller.startUpdateChecks();
   runApp(SpytifyFerrumApp(controller: controller));
 }
 
@@ -89,7 +91,9 @@ Future<void> _limitWebviewMemory() async {
           '--js-flags=--max-old-space-size=128 '
           '--disk-cache-size=33554432 '
           '--disable-extensions '
-          '--disable-background-networking',
+          '--disable-background-networking '
+          // Tiếng trong phòng thoại phải phát được khi chưa bấm vào trang.
+          '--autoplay-policy=no-user-gesture-required',
     );
   } catch (_) {
     // Máy chưa có WebView2, các màn video tự báo khi mở.
@@ -504,6 +508,8 @@ class _FerrumShell extends StatelessWidget {
                     child: ChristmasSnowOverlay(controller: controller),
                   ),
                 ),
+                if (controller.updatePromptVisible)
+                  UpdatePrompt(controller: controller),
                 SplashScreen(controller: controller),
                 if (!kIsWeb && Platform.isWindows && !isMobile)
                   const _WindowResizeBorders(),

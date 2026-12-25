@@ -296,6 +296,10 @@ pub async fn updater_check_for_update() -> Result<ReleaseInfoDto, String> {
     updater::check_for_update(env!("CARGO_PKG_VERSION"), false).await
 }
 
+/// Tải bộ cài và kiểm tra mã SHA-256, trả về đường dẫn file đã tải.
+pub async fn updater_download_installer(installer_url: String) -> Result<String, String> {
+    updater::download_installer(&installer_url).await
+}
 pub async fn updater_repair_app() -> Result<ReleaseInfoDto, String> {
     updater::check_for_update(env!("CARGO_PKG_VERSION"), true).await
 }

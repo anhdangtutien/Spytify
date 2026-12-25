@@ -25,6 +25,7 @@ import 'package:spytify_ferrum/src/rust/playback_extras.dart';
 import 'package:spytify_ferrum/src/rust/settings_store.dart';
 import 'package:spytify_ferrum/src/rust/spyjam.dart';
 import 'package:spytify_ferrum/src/rust/updater.dart';
+import 'package:spytify_ferrum/state/voice_room.dart';
 import 'package:spytify_ferrum/theme/spytify_theme.dart';
 import 'package:spytify_ferrum/widgets/spy_material.dart' show SpyIconSet;
 
@@ -365,6 +366,19 @@ class FerrumController extends ChangeNotifier {
   List<TrackItem> selectedAlbumTracks = [];
   final Map<String, List<TrackItem>> _mockAlbumTracks = {};
   ReleaseInfoDto? updateInfo;
+  bool updateInstalling = false;
+  String? updateError;
+  bool _updateDismissed = false;
+  Timer? _updateTimer;
+
+  /// Chỉ khóa trên Windows, nơi app tự cài được bản mới.
+  bool get updateRequired =>
+      Platform.isWindows &&
+      (updateInfo?.mandatory ?? false) &&
+      updateInfo?.installerUrl != null;
+
+  bool get updatePromptVisible =>
+      (updateInfo?.hasUpdate ?? false) && (updateRequired || !_updateDismissed);
   bool updateChecking = false;
 
   // Chặng 5: Cloud Auth (DPAPI), SpyJam & Christmas snow
@@ -517,8 +531,18 @@ class FerrumController extends ChangeNotifier {
   bool radioBotMuted = false;
   bool radioBotScreenSharing = false;
   bool cameraEnabled = false;
+  int _voiceAttempt = 0;
   bool _listeningRoomOpen = false;
-  bool remoteLivekitVideoActive = false;
+  bool voiceDeafened = false;
+  bool screenSharing = false;
+
+  /// Kênh của phòng thoại đang ở, khác với kênh chat đang xem.
+  String? voiceChannelId;
+
+  /// Người và hình trong phòng thoại, do trang thoại báo về.
+  final ValueNotifier<VoiceRoomState> voiceRoom = ValueNotifier(
+    const VoiceRoomState(),
+  );
   final List<TrackItem> radioBotQueue = [];
   int radioBotQueueIndex = 0;
   Timer? _botShareIdleTimer;
@@ -3145,7 +3169,57 @@ class FerrumController extends ChangeNotifier {
     }
   }
 
+  /// Hỏi bản mới khi mở app, rồi vài giờ một lần cho máy để app chạy cả ngày.
+  void startUpdateChecks() {
+    if (!rustReady) return;
+    unawaited(_checkForUpdateQuietly());
+    _updateTimer ??= Timer.periodic(
+      const Duration(hours: 4),
+      (_) => _checkForUpdateQuietly(),
+    );
+  }
+
+  /// Không có mạng thì im lặng, lần sau hỏi lại.
+  Future<void> _checkForUpdateQuietly() async {
+    if (updateInstalling) return;
+    try {
+      final info = await rust.updaterCheckForUpdate();
+      if (info.latestVersion != updateInfo?.latestVersion) {
+        _updateDismissed = false;
+      }
+      updateInfo = info;
+      notifyListeners();
+    } catch (_) {}
+  }
+
+  void dismissUpdate() {
+    _updateDismissed = true;
+    updateError = null;
+    notifyListeners();
+  }
+
+  /// Tải bộ cài đã đối chiếu mã, mở nó rồi thoát để bộ cài thay được file.
+  Future<void> installUpdate() async {
+    final url = updateInfo?.installerUrl;
+    if (url == null || updateInstalling) return;
+    updateInstalling = true;
+    updateError = null;
+    notifyListeners();
+    try {
+      final path = await rust.updaterDownloadInstaller(installerUrl: url);
+      await Process.start(path, const [], mode: ProcessStartMode.detached);
+      // Bỏ chế độ ẩn xuống khay để nút đóng thật sự thoát app.
+      await Win32Bridge.setMinimizeToTray(false);
+      await Win32Bridge.closeWindow();
+    } catch (e) {
+      updateError = '$e';
+      updateInstalling = false;
+      notifyListeners();
+    }
+  }
+
   Future<void> checkForUpdate({bool forceRepair = false}) async {
+    _updateDismissed = false;
     updateChecking = true;
     notifyListeners();
     if (!rustReady) {
@@ -3154,6 +3228,7 @@ class FerrumController extends ChangeNotifier {
         latestVersion: kSpytifyBuildVersion,
         currentVersion: coreInfo?.version ?? kSpytifyBuildVersion,
         hasUpdate: false,
+        mandatory: false,
         notes: '',
         releaseUrl: 'https://github.com/anhdangtutien/Spytify/releases',
       );
@@ -4593,31 +4668,8 @@ class FerrumController extends ChangeNotifier {
       if (rustReady) {
         unawaited(VoiceSoundService.stopRingtone());
         unawaited(VoiceSoundService.playJoin());
-        final rawRoom = 'spytify_srv_${ch.serverId}_${ch.id}';
-        final participant = authSession.displayName.isNotEmpty
-            ? authSession.displayName
-            : 'Spytify Listener';
-        unawaited(
-          rust
-              .livekitFetchRoomToken(
-                roomName: rawRoom,
-                serverId: ch.serverId,
-                participantName: participant,
-              )
-              .then((info) {
-                if (!inVoiceCall) return;
-                livekitServerUrl = info.serverUrl;
-                livekitRoomToken = info.token;
-                livekitStatus =
-                    'Đã cấp LiveKit JWT (${info.source}) · ${info.serverUrl}';
-                notifyListeners();
-              })
-              .catchError((Object e) {
-                if (!inVoiceCall) return;
-                livekitStatus = 'Chưa nối LiveKit SFU: $e';
-                notifyListeners();
-              }),
-        );
+        voiceChannelId = ch.id;
+        _connectVoiceRoom('spytify_srv_${ch.serverId}_${ch.id}', ch.serverId);
       }
     }
     final meta = channelMetaFor(ch.serverId, ch);
@@ -4756,9 +4808,45 @@ class FerrumController extends ChangeNotifier {
     notifyListeners();
   }
 
-  void setRemoteLivekitVideoActive(bool active) {
-    if (remoteLivekitVideoActive == active) return;
-    remoteLivekitVideoActive = active;
+  void toggleVoiceDeafened() {
+    voiceDeafened = !voiceDeafened;
+    radioBotMuted = voiceDeafened;
+    notifyListeners();
+  }
+
+  /// Bắt đầu hoặc dừng gửi màn hình. Trả về `false` khi chưa vào được phòng.
+  bool setScreenSharing(bool on) {
+    if (on && rustReady && !voiceRoom.value.connected) {
+      statusNotice = 'Chưa kết nối được phòng nên chưa chia sẻ được màn hình.';
+      notifyListeners();
+      return false;
+    }
+    screenSharing = on;
+    notifyListeners();
+    return true;
+  }
+
+  void voiceRoomFailed(String message) {
+    statusNotice = message;
+    notifyListeners();
+  }
+
+  /// Trang thoại không mở được micro, camera hoặc màn hình.
+  void voiceDeviceFailed(String kind, String message) {
+    switch (kind) {
+      case 'mic':
+        micMuted = true;
+        statusNotice = 'Không mở được micro. Kiểm tra micro và quyền Windows.';
+      case 'camera':
+        cameraEnabled = false;
+        statusNotice =
+            'Không mở được camera. Kiểm tra camera có đang bận không.';
+      case 'screen':
+        screenSharing = false;
+        statusNotice = 'Đã dừng chia sẻ màn hình: $message';
+      default:
+        statusNotice = 'Không vào được phòng thoại. Rời phòng rồi vào lại nhé.';
+    }
     notifyListeners();
   }
 
@@ -5263,7 +5351,7 @@ class FerrumController extends ChangeNotifier {
           data['channels'] = list;
         }),
       );
-      toggleVoiceCall(roomName: clean);
+      toggleVoiceCall(roomName: clean, channelId: channelId);
       statusNotice = 'Đã tạo phòng thoại "$clean".';
     } else {
       unawaited(
@@ -5309,7 +5397,10 @@ class FerrumController extends ChangeNotifier {
     setSection(NavSection.spyjam);
     if (invite.isDmCall) {
       if (!inVoiceCall || voiceRoomName != 'DM · ${invite.fromName}') {
-        toggleVoiceCall(roomName: 'DM · ${invite.fromName}');
+        toggleVoiceCall(
+          roomName: 'DM · ${invite.fromName}',
+          dmUserId: invite.fromUserId,
+        );
       }
       notifyListeners();
       return;
@@ -5386,7 +5477,10 @@ class FerrumController extends ChangeNotifier {
       serverName:
           spyServers.where((s) => s.id == serverId).firstOrNull?.name ??
           'Spy Jam',
-      channelId: channelId ?? activeChannelId ?? channelName,
+      channelId:
+          channelId ??
+          (isVoice ? voiceChannelId : activeChannelId) ??
+          channelName,
       channelName: channelName,
       isVoice: isVoice,
     );
@@ -5436,7 +5530,7 @@ class FerrumController extends ChangeNotifier {
     if (inVoiceCall) {
       toggleVoiceCall();
     }
-    toggleVoiceCall(roomName: roomName);
+    toggleVoiceCall(roomName: roomName, dmUserId: member?.id);
     _activeDmCallFriend = friendName;
     _activeDmCallStartedAt = DateTime.now();
     if (member != null && member.id.trim().isNotEmpty) {
@@ -5604,9 +5698,13 @@ class FerrumController extends ChangeNotifier {
 
     setSection(NavSection.spyjam);
     if (isVoice) {
-      final targetName = channelId.isNotEmpty ? channelId : 'Phòng thoại';
+      final target =
+          spyChannels.where((ch) => ch.id == channelId).firstOrNull ??
+          spyChannels.where((ch) => ch.kind == 'voice').firstOrNull;
+      if (target == null) return 'Máy chủ này không có phòng thoại đó.';
+      final targetName = target.name;
       if (!inVoiceCall || voiceRoomName != targetName) {
-        toggleVoiceCall(roomName: targetName);
+        joinVoiceRoom(targetName);
       }
     } else if (channelId.isNotEmpty) {
       await selectChannel(channelId);
@@ -6609,7 +6707,47 @@ class FerrumController extends ChangeNotifier {
     toggleVoiceCall(roomName: target);
   }
 
-  void toggleVoiceCall({String roomName = 'Phòng thoại Jam'}) {
+  /// Xin vé vào phòng. Vé về trễ, khi người dùng đã sang phòng khác, bị bỏ qua.
+  void _connectVoiceRoom(String room, String? serverId) {
+    final attempt = ++_voiceAttempt;
+    livekitServerUrl = null;
+    livekitRoomToken = null;
+    final name = authSession.displayName.trim();
+    unawaited(
+      rust
+          .livekitFetchRoomToken(
+            roomName: room,
+            serverId: serverId,
+            participantName: name.isEmpty ? 'Spytify Listener' : name,
+          )
+          .then((info) {
+            if (!inVoiceCall || attempt != _voiceAttempt) return;
+            livekitServerUrl = info.serverUrl;
+            livekitRoomToken = info.token;
+            livekitStatus = '';
+            notifyListeners();
+          })
+          .catchError((Object e) {
+            if (!inVoiceCall || attempt != _voiceAttempt) return;
+            livekitStatus = 'Chưa vào được phòng thoại: $e';
+            statusNotice = livekitStatus;
+            notifyListeners();
+          }),
+    );
+  }
+
+  /// Kênh thoại có tên [name] trong máy chủ đang mở.
+  String? _voiceChannelIdFor(String name) => spyChannels
+      .where((ch) => ch.kind != 'text' && ch.name == name)
+      .firstOrNull
+      ?.id;
+
+  /// [dmUserId] là người ở đầu bên kia khi đây là cuộc gọi riêng.
+  void toggleVoiceCall({
+    String roomName = 'Phòng thoại Jam',
+    String? channelId,
+    String? dmUserId,
+  }) {
     if (inVoiceCall) {
       _outgoingRingTimer?.cancel();
       _outgoingRingTimer = null;
@@ -6640,6 +6778,11 @@ class FerrumController extends ChangeNotifier {
       inVoiceCall = false;
       voiceRoomName = '';
       micMuted = false;
+      cameraEnabled = false;
+      screenSharing = false;
+      voiceDeafened = false;
+      voiceChannelId = null;
+      voiceRoom.value = const VoiceRoomState();
       livekitServerUrl = null;
       livekitRoomToken = null;
       livekitStatus = '';
@@ -6664,6 +6807,9 @@ class FerrumController extends ChangeNotifier {
       _botShareIdleTimer = null;
       inVoiceCall = true;
       voiceRoomName = roomName;
+      voiceChannelId = dmUserId == null
+          ? channelId ?? _voiceChannelIdFor(roomName)
+          : null;
       if (activeRadioIsStation ||
           (activeRadioVoiceRoomName != null &&
               activeRadioVoiceRoomName != roomName)) {
@@ -6675,32 +6821,18 @@ class FerrumController extends ChangeNotifier {
         unawaited(VoiceSoundService.playJoin());
       }
       if (rustReady) {
-        final rawRoom =
-            'spytify_srv_${activeServerId ?? 'custom'}_${activeChannelId ?? roomName}';
-        final participant = authSession.displayName.isNotEmpty
-            ? authSession.displayName
-            : 'Spytify Listener';
-        unawaited(
-          rust
-              .livekitFetchRoomToken(
-                roomName: rawRoom,
-                serverId: activeServerId,
-                participantName: participant,
-              )
-              .then((info) {
-                if (!inVoiceCall) return;
-                livekitServerUrl = info.serverUrl;
-                livekitRoomToken = info.token;
-                livekitStatus =
-                    'Đã cấp LiveKit JWT (${info.source}) · ${info.serverUrl}';
-                notifyListeners();
-              })
-              .catchError((Object e) {
-                if (!inVoiceCall) return;
-                livekitStatus = 'Chưa nối LiveKit SFU: $e';
-                notifyListeners();
-              }),
-        );
+        if (dmUserId != null && dmUserId.trim().isNotEmpty) {
+          final ids = [authSession.userId.trim(), dmUserId.trim()]..sort();
+          _connectVoiceRoom('spytify_dm_dm_voice_dm_${ids.join('_')}', null);
+        } else if (activeServerId != null && voiceChannelId != null) {
+          _connectVoiceRoom(
+            'spytify_srv_${activeServerId}_$voiceChannelId',
+            activeServerId,
+          );
+        } else {
+          livekitStatus = '';
+          statusNotice = 'Không tìm thấy phòng thoại "$roomName".';
+        }
       }
     }
     notifyListeners();
@@ -8107,6 +8239,8 @@ class FerrumController extends ChangeNotifier {
     _outgoingRingTimer?.cancel();
     _botShareIdleTimer?.cancel();
     _presenceService.dispose();
+    voiceRoom.dispose();
+    _updateTimer?.cancel();
     if (rustReady) {
       unawaited(VoiceSoundService.stopRingtone());
     }

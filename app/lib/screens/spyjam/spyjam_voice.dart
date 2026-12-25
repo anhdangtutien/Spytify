@@ -136,127 +136,17 @@ class _BotLiveScreenShareViewState extends State<_BotLiveScreenShareView> {
   }
 }
 
-class _LiveScreenShareView extends StatefulWidget {
-  const _LiveScreenShareView({
-    required this.controller,
-    required this.palette,
-    required this.onStopShare,
-  });
-
-  final FerrumController controller;
-  final SpyPalette palette;
-  final VoidCallback onStopShare;
-
-  @override
-  State<_LiveScreenShareView> createState() => _LiveScreenShareViewState();
-}
-
-class _LiveScreenShareViewState extends State<_LiveScreenShareView> {
-  Timer? _timer;
-  Uint8List? _frameBytes;
-  String? _errorMessage;
-  bool _inFlight = false;
-  int _activeFps = 30;
-  String _activeSourceId = 'screen:0';
-  String _activeResolution = '1080p';
-
-  @override
-  void initState() {
-    super.initState();
-    _syncConfigAndRestart();
+Future<void> _toggleScreenShare(
+  BuildContext context,
+  FerrumController c,
+  SpyPalette p,
+) async {
+  if (c.screenSharing) {
+    c.setScreenSharing(false);
+    return;
   }
-
-  @override
-  void didUpdateWidget(covariant _LiveScreenShareView oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    final c = widget.controller;
-    if (c.screenShareFps != _activeFps ||
-        c.screenShareSourceId != _activeSourceId ||
-        c.screenShareResolution != _activeResolution) {
-      _syncConfigAndRestart();
-    }
-  }
-
-  void _syncConfigAndRestart() {
-    _timer?.cancel();
-    _timer = null;
-    final c = widget.controller;
-    _activeFps = c.screenShareFps;
-    _activeSourceId = c.screenShareSourceId;
-    _activeResolution = c.screenShareResolution;
-    if (!c.rustReady || kIsWeb || !Platform.isWindows) {
-      _errorMessage =
-          'Chia sẻ màn hình chỉ hỗ trợ trên Windows (cần nạp lõi Rust).';
-      return;
-    }
-    final intervalMs = (1000 / _activeFps).round().clamp(16, 120);
-    _captureOnce();
-    _timer = Timer.periodic(
-      Duration(milliseconds: intervalMs),
-      (_) => _captureOnce(),
-    );
-  }
-
-  @override
-  void dispose() {
-    _timer?.cancel();
-    _timer = null;
-    super.dispose();
-  }
-
-  Future<void> _captureOnce() async {
-    if (_inFlight || !mounted || !widget.controller.rustReady) return;
-    final c = widget.controller;
-    if (c.screenShareFps != _activeFps ||
-        c.screenShareSourceId != _activeSourceId ||
-        c.screenShareResolution != _activeResolution) {
-      _syncConfigAndRestart();
-      return;
-    }
-    _inFlight = true;
-    try {
-      final maxWidth = _activeResolution == '720p' ? 1280 : 1920;
-      final bytes = await rust.captureScreenFrame(
-        maxWidth: maxWidth,
-        sourceId: _activeSourceId,
-      );
-      if (!mounted) return;
-      setState(() {
-        _frameBytes = bytes;
-        _errorMessage = null;
-      });
-    } catch (e) {
-      if (!mounted) return;
-      setState(() {
-        _errorMessage = e.toString().replaceFirst('Exception: ', '');
-      });
-    } finally {
-      _inFlight = false;
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final p = widget.palette;
-    final c = widget.controller;
-    final frame = _frameBytes;
-    final error = _errorMessage;
-    return _LiveFrame(
-      palette: p,
-      label: 'Bạn đang chia sẻ',
-      stopLabel: 'Dừng chia sẻ',
-      onStop: widget.onStopShare,
-      caption:
-          '${c.screenShareSourceTitle}, ${c.screenShareResolution}, ${c.screenShareFps} fps',
-      child: frame != null
-          ? Image.memory(frame, fit: BoxFit.contain, gaplessPlayback: true)
-          : _LiveNotice(
-              icon: error == null
-                  ? null
-                  : Icons.desktop_access_disabled_rounded,
-              message: error ?? 'Đang khởi tạo chia sẻ màn hình...',
-            ),
-    );
+  if (await showScreenSharePickerDialog(context, c, p)) {
+    c.setScreenSharing(true);
   }
 }
 
@@ -547,7 +437,6 @@ class _LiveFrame extends StatelessWidget {
     required this.stopLabel,
     required this.onStop,
     required this.child,
-    this.caption,
   });
 
   final SpyPalette palette;
@@ -555,7 +444,6 @@ class _LiveFrame extends StatelessWidget {
   final String stopLabel;
   final VoidCallback onStop;
   final Widget child;
-  final String? caption;
 
   Widget _tag(String text, {Widget? leading}) => DecoratedBox(
     decoration: const ShapeDecoration(
@@ -588,7 +476,6 @@ class _LiveFrame extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final p = palette;
-    final note = caption;
     return Center(
       child: AspectRatio(
         aspectRatio: 16 / 9,
@@ -630,16 +517,6 @@ class _LiveFrame extends StatelessWidget {
                     ],
                   ),
                 ),
-                if (note != null)
-                  Positioned(
-                    left: 14,
-                    right: 14,
-                    bottom: 14,
-                    child: Align(
-                      alignment: Alignment.centerLeft,
-                      child: _tag(note),
-                    ),
-                  ),
               ],
             ),
           ),

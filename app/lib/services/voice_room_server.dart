@@ -1,0 +1,112 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+import 'dart:math';
+
+import 'package:flutter/services.dart';
+
+/// Phục vụ trang thoại của phòng nghe cho trình duyệt nhúng, chỉ trong máy này.
+///
+/// Trang nhận từng khung hình màn hình qua `/screen`. Cổng này lộ nội dung màn
+/// hình nên chỉ trang do chính server này tạo ra mới kết nối được.
+class VoiceRoomServer {
+  VoiceRoomServer({required this.captureFrame});
+
+  /// Chụp một khung hình BMP của nguồn đang chia sẻ.
+  final Future<Uint8List> Function() captureFrame;
+
+  final String _key = List.generate(
+    4,
+    (_) => Random.secure().nextInt(1 << 32).toRadixString(36),
+  ).join();
+  HttpServer? _server;
+  int _fps = 30;
+  Map<String, Object?> _config = const {};
+
+  set fps(int value) => _fps = value.clamp(1, 60);
+
+  /// Mở phòng và trả về địa chỉ trang.
+  Future<String> open({
+    required String url,
+    required String token,
+    required bool mic,
+    required bool deafened,
+  }) async {
+    _config = {
+      'url': url,
+      'token': token,
+      'mic': mic,
+      'deafened': deafened,
+      'key': _key,
+    };
+    var server = _server;
+    if (server == null) {
+      server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+      _server = server;
+      server.listen(_handle, onError: (_) {});
+    }
+    return 'http://localhost:${server.port}/room?key=$_key';
+  }
+
+  Future<void> close() async {
+    final server = _server;
+    _server = null;
+    await server?.close(force: true);
+  }
+
+  Future<void> _handle(HttpRequest req) async {
+    try {
+      switch (req.uri.path) {
+        case '/livekit-client.js':
+          final script = await rootBundle.load(
+            'assets/voice/livekit-client.js',
+          );
+          req.response.headers.contentType = ContentType(
+            'text',
+            'javascript',
+            charset: 'utf-8',
+          );
+          req.response.add(Uint8List.sublistView(script));
+        case '/room' when _allowed(req):
+          final page = await rootBundle.loadString('assets/voice/room.html');
+          // "<" trong tên hoặc token không được đóng thẻ script.
+          final config = jsonEncode(_config).replaceAll('<', r'\u003c');
+          req.response.headers
+            ..contentType = ContentType.html
+            ..set(HttpHeaders.cacheControlHeader, 'no-store');
+          req.response.write(page.replaceFirst('__CONFIG__', config));
+        case '/screen' when _allowed(req) && _sameOrigin(req):
+          await _serveFrames(await WebSocketTransformer.upgrade(req));
+          return;
+        default:
+          req.response.statusCode = HttpStatus.notFound;
+      }
+      await req.response.close();
+    } catch (_) {
+      // Trang đóng giữa chừng.
+    }
+  }
+
+  bool _allowed(HttpRequest req) => req.uri.queryParameters['key'] == _key;
+
+  bool _sameOrigin(HttpRequest req) =>
+      req.headers.value('origin') == 'http://localhost:${_server?.port}';
+
+  /// Trang xin từng khung hình, nên máy chậm thì tự giảm tốc độ thay vì dồn ứ.
+  Future<void> _serveFrames(WebSocket socket) async {
+    final clock = Stopwatch()..start();
+    var due = Duration.zero;
+    await for (final _ in socket) {
+      final wait = due - clock.elapsed;
+      if (wait > Duration.zero) await Future<void>.delayed(wait);
+      due = clock.elapsed + Duration(microseconds: 1000000 ~/ _fps);
+      try {
+        socket.add(await captureFrame());
+      } catch (e) {
+        socket.add(e.toString().replaceFirst('Exception: ', ''));
+        await socket.close();
+        return;
+      }
+    }
+  }
+}

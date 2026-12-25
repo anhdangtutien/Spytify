@@ -49,11 +49,18 @@ LangString APP_RUNNING ${LANG_ENGLISH} "Spytify is running. Quit it completely, 
 
 ; File đang chạy thì không xóa được, nên xóa thử là đủ để biết app đã đóng chưa.
 !macro WAIT_FOR_EXIT
+  StrCpy $R9 0
   ${Do}
     ClearErrors
     Delete "$INSTDIR\${EXE}"
     ${IfNot} ${Errors}
       ${ExitDo}
+    ${EndIf}
+    ; App tự cập nhật thì đang trên đường thoát, chờ tối đa 10 giây rồi mới hỏi.
+    ${If} $R9 < 20
+      IntOp $R9 $R9 + 1
+      Sleep 500
+      ${Continue}
     ${EndIf}
     MessageBox MB_RETRYCANCEL|MB_ICONEXCLAMATION "$(APP_RUNNING)" /SD IDCANCEL IDRETRY +2
     Abort

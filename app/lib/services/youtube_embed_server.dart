@@ -143,25 +143,6 @@ class YoutubeEmbedServer {
     ).toString();
   }
 
-  Future<String> livekitRoomUrl({
-    required String serverUrl,
-    required String token,
-    bool muted = false,
-  }) async {
-    final port = await _ensureStarted();
-    return Uri(
-      scheme: 'http',
-      host: 'localhost',
-      port: port,
-      path: '/livekit-room',
-      queryParameters: {
-        'url': serverUrl,
-        'token': token,
-        'muted': muted ? '1' : '0',
-      },
-    ).toString();
-  }
-
   Future<String?> _resolveCachedMp4(String videoId) async {
     final now = DateTime.now();
     final cached = _mp4Cache[videoId];
@@ -186,108 +167,6 @@ class YoutubeEmbedServer {
 
   Future<void> _handleRequest(HttpRequest req) async {
     try {
-      if (req.uri.path == '/livekit-room') {
-        final wsUrl = req.uri.queryParameters['url'] ?? '';
-        final token = req.uri.queryParameters['token'] ?? '';
-        final muted = req.uri.queryParameters['muted'] == '1';
-        final safeUrl = jsonEncode(wsUrl);
-        final safeToken = jsonEncode(token);
-        req.response
-          ..statusCode = HttpStatus.ok
-          ..headers.contentType = ContentType.html
-          ..headers.set('Cache-Control', 'no-store')
-          ..write('''<!DOCTYPE html>
-<html>
-<head>
-  <meta charset="utf-8" />
-  <script src="https://cdn.jsdelivr.net/npm/livekit-client/dist/livekit-client.umd.min.js"></script>
-</head>
-<body style="margin:0;background:transparent">
-<script>
-(async function() {
-  let room = null;
-  let deafened = false;
-  const audioEls = [];
-  const videoEls = new Map();
-  function notifyVideoCount() {
-    try {
-      if (window.chrome && window.chrome.webview) {
-        window.chrome.webview.postMessage(JSON.stringify({
-          type: 'lkVideoCount',
-          count: videoEls.size
-        }));
-      }
-    } catch (_) {}
-  }
-  window.__ferrumLkSetMic = async function(isMuted) {
-    try {
-      if (room && room.localParticipant) {
-        await room.localParticipant.setMicrophoneEnabled(!isMuted);
-      }
-    } catch (_) {}
-  };
-  window.__ferrumLkSetDeafen = function(isDeafened) {
-    deafened = !!isDeafened;
-    audioEls.forEach(el => { el.muted = deafened; });
-  };
-  window.__ferrumLkSetCamera = async function(enabled) {
-    try {
-      if (room && room.localParticipant) {
-        await room.localParticipant.setCameraEnabled(!!enabled);
-      }
-    } catch (_) {}
-  };
-  window.__ferrumLkSetScreenShare = async function(enabled) {
-    try {
-      if (room && room.localParticipant) {
-        await room.localParticipant.setScreenShareEnabled(!!enabled);
-      }
-    } catch (_) {}
-  };
-  try {
-    if (!window.LivekitClient || !$safeUrl || !$safeToken) return;
-    room = new window.LivekitClient.Room();
-    room.on(window.LivekitClient.RoomEvent.TrackSubscribed, (track) => {
-      if (track.kind === 'audio') {
-        const el = track.attach();
-        el.autoplay = true;
-        el.muted = deafened;
-        document.body.appendChild(el);
-        audioEls.push(el);
-      } else if (track.kind === 'video') {
-        const el = track.attach();
-        el.autoplay = true;
-        el.playsInline = true;
-        el.muted = true;
-        document.body.appendChild(el);
-        videoEls.set(track.sid || track, el);
-        notifyVideoCount();
-      }
-    });
-    room.on(window.LivekitClient.RoomEvent.TrackUnsubscribed, (track) => {
-      if (track.kind === 'video') {
-        const key = track.sid || track;
-        const el = videoEls.get(key);
-        if (el) {
-          try { track.detach(el); el.remove(); } catch (_) {}
-          videoEls.delete(key);
-          notifyVideoCount();
-        }
-      }
-    });
-    await room.connect($safeUrl, $safeToken);
-    if (!${muted ? 'true' : 'false'}) {
-      await room.localParticipant.setMicrophoneEnabled(true);
-    }
-  } catch (_) {}
-})();
-</script>
-</body>
-</html>''');
-        await req.response.close();
-        return;
-      }
-
       if (req.uri.path == '/local-video') {
         await _handleLocalVideo(req);
         return;

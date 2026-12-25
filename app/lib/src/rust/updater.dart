@@ -12,6 +12,9 @@ class ReleaseInfoDto {
   final String latestVersion;
   final String currentVersion;
   final bool hasUpdate;
+
+  /// Bản đang chạy đã bị ngừng hỗ trợ, phải cập nhật mới dùng tiếp được.
+  final bool mandatory;
   final String notes;
   final String? installerUrl;
   final String releaseUrl;
@@ -21,6 +24,7 @@ class ReleaseInfoDto {
     required this.latestVersion,
     required this.currentVersion,
     required this.hasUpdate,
+    required this.mandatory,
     required this.notes,
     this.installerUrl,
     required this.releaseUrl,
@@ -32,6 +36,7 @@ class ReleaseInfoDto {
       latestVersion.hashCode ^
       currentVersion.hashCode ^
       hasUpdate.hashCode ^
+      mandatory.hashCode ^
       notes.hashCode ^
       installerUrl.hashCode ^
       releaseUrl.hashCode;
@@ -45,6 +50,7 @@ class ReleaseInfoDto {
           latestVersion == other.latestVersion &&
           currentVersion == other.currentVersion &&
           hasUpdate == other.hasUpdate &&
+          mandatory == other.mandatory &&
           notes == other.notes &&
           installerUrl == other.installerUrl &&
           releaseUrl == other.releaseUrl;

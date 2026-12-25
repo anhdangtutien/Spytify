@@ -270,7 +270,7 @@
 | [`app/`](app) | Giao diện Spytify mới (Flutter), bộ cài Windows |
 | [`core/`](core) | Lõi phát nhạc, tải nhạc, tài khoản và Spy Jam (Rust) |
 | [`website/`](website) | Trang [spytify.stream](https://www.spytify.stream) đang chạy, Spy Jam Web và API |
-| [`website-next/`](website-next) | Trang giới thiệu mới, chưa đưa lên web |
+| [`website-next/`](website-next) | Bản sao trang giới thiệu, giống `website/index.html` |
 | [`supabase/`](supabase) | Các file SQL của cơ sở dữ liệu |
 | [`docs/`](docs) | Ghi chú phiên bản và tài liệu bàn giao |
 | [`legacy/`](legacy) | App 1.5.9 (React + Tauri), Spy Jam Web gốc và bản thử `ferrum-desktop` |
