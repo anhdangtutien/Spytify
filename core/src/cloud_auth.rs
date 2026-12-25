@@ -1,3 +1,5 @@
+use crate::i18n::tr;
+use crate::tr_format;
 use crate::env_config::{api_origin, supabase_anon_key, supabase_url};
 use crate::library_db::LibraryDb;
 use crate::security::{
@@ -183,7 +185,7 @@ pub async fn sign_in_password(
         raw_id.trim_start_matches('@')
     };
     if clean_id.is_empty() || password.is_empty() {
-        return Err("Vui lòng nhập tên đăng nhập/email và mật khẩu.".to_string());
+        return Err(tr("Vui lòng nhập tên đăng nhập/email và mật khẩu.", "Enter your username or email and your password.").to_string());
     }
     let client = reqwest::Client::builder()
         .timeout(Duration::from_secs(10))
@@ -250,14 +252,14 @@ pub async fn sign_in_password(
             } else if matches!(status.as_u16(), 404 | 503) {
                 true
             } else {
-                return Err(format!("Đăng nhập thất bại (HTTP {status})."));
+                return Err(tr_format!("Đăng nhập thất bại (HTTP {status}).", "Couldn't sign in (HTTP {status})."));
             }
         }
         Err(_) => true,
     };
 
     if !should_fallback {
-        return Err("Tên đăng nhập/email hoặc mật khẩu không đúng.".to_string());
+        return Err(tr("Tên đăng nhập/email hoặc mật khẩu không đúng.", "Wrong username, email or password.").to_string());
     }
 
     let base = supabase_url();
@@ -295,12 +297,12 @@ pub async fn sign_in_password(
     let Some(resolved_email) = fallback_email else {
         if account_invalid_creds {
             return Err(
-                "Sai tên đăng nhập hoặc mật khẩu. Nếu tài khoản liên kết Google mới, hãy đăng nhập bằng Google rồi đặt lại mật khẩu trong Cài đặt."
+                tr("Sai tên đăng nhập hoặc mật khẩu. Nếu tài khoản liên kết Google mới, hãy đăng nhập bằng Google rồi đặt lại mật khẩu trong Cài đặt.", "Wrong username or password. If you signed up with Google, sign in with Google and set a password in Settings.")
                     .to_string(),
             );
         }
         return Err(
-            "Không thể kết nối máy chủ tài khoản Spytify. Vui lòng thử lại hoặc đăng nhập bằng Email."
+            tr("Không thể kết nối máy chủ tài khoản Spytify. Vui lòng thử lại hoặc đăng nhập bằng Email.", "Couldn't reach the Spytify account server. Try again or sign in with your email.")
                 .to_string(),
         );
     };
@@ -312,17 +314,17 @@ pub async fn sign_in_password(
         .json(&json!({ "email": resolved_email, "password": password }))
         .send()
         .await
-        .map_err(|e| format!("Không thể kết nối máy chủ xác thực: {e}"))?;
+        .map_err(|e| tr_format!("Không thể kết nối máy chủ xác thực: {e}", "Couldn't reach the sign-in server: {e}"))?;
 
     if !resp.status().is_success() {
         if account_invalid_creds {
             return Err(
-                "Sai tên đăng nhập hoặc mật khẩu. Nếu tài khoản liên kết Google mới, hãy đăng nhập bằng Google rồi đặt lại mật khẩu trong Cài đặt."
+                tr("Sai tên đăng nhập hoặc mật khẩu. Nếu tài khoản liên kết Google mới, hãy đăng nhập bằng Google rồi đặt lại mật khẩu trong Cài đặt.", "Wrong username or password. If you signed up with Google, sign in with Google and set a password in Settings.")
                     .to_string(),
             );
         }
         let txt = resp.text().await.unwrap_or_default();
-        return Err(format!("Đăng nhập thất bại: {}", txt.trim()));
+        return Err(tr_format!("Đăng nhập thất bại: {}", "Couldn't sign in: {}", txt.trim()));
     }
 
     let val: Value = resp.json().await.map_err(|e| e.to_string())?;
@@ -345,16 +347,16 @@ fn parse_account_api_login_response(
     let ok = val.get("ok").and_then(|v| v.as_bool()).unwrap_or(false);
     let profile = val
         .get("profile")
-        .ok_or_else(|| "Tên đăng nhập/email hoặc mật khẩu không đúng.".to_string())?;
+        .ok_or_else(|| tr("Tên đăng nhập/email hoặc mật khẩu không đúng.", "Wrong username, email or password.").to_string())?;
     let user_id = profile
         .get("id")
         .and_then(|v| v.as_str())
         .map(str::trim)
         .filter(|s| !s.is_empty())
-        .ok_or_else(|| "Phản hồi đăng nhập thiếu profile.id.".to_string())?
+        .ok_or_else(|| tr("Phản hồi đăng nhập thiếu profile.id.", "The sign-in response is missing your profile.").to_string())?
         .to_string();
     if !ok {
-        return Err("Tên đăng nhập/email hoặc mật khẩu không đúng.".to_string());
+        return Err(tr("Tên đăng nhập/email hoặc mật khẩu không đúng.", "Wrong username, email or password.").to_string());
     }
 
     let raw_token = val
@@ -403,12 +405,12 @@ pub async fn sign_up_password(
     let clean_name = display_name.trim();
     if !clean_email.contains('@') {
         return Err(
-            "Đăng ký tài khoản Cloud cần nhập đúng định dạng Email (ví dụ: ten@gmail.com)."
+            tr("Đăng ký tài khoản Cloud cần nhập đúng định dạng Email (ví dụ: ten@gmail.com).", "Enter a valid email address to sign up, such as name@gmail.com.")
                 .to_string(),
         );
     }
     if clean_email.is_empty() || password.len() < 6 {
-        return Err("Email không hợp lệ hoặc mật khẩu phải từ 6 ký tự.".to_string());
+        return Err(tr("Email không hợp lệ hoặc mật khẩu phải từ 6 ký tự.", "Enter a valid email and a password of at least 6 characters.").to_string());
     }
     let base = supabase_url();
     let anon = supabase_anon_key();
@@ -428,11 +430,11 @@ pub async fn sign_up_password(
         }))
         .send()
         .await
-        .map_err(|e| format!("Không thể đăng ký tài khoản: {e}"))?;
+        .map_err(|e| tr_format!("Không thể đăng ký tài khoản: {e}", "Couldn't create the account: {e}"))?;
 
     if !resp.status().is_success() {
         let txt = resp.text().await.unwrap_or_default();
-        return Err(format!("Đăng ký thất bại: {}", txt.trim()));
+        return Err(tr_format!("Đăng ký thất bại: {}", "Couldn't create the account: {}", txt.trim()));
     }
 
     let val: Value = resp.json().await.map_err(|e| e.to_string())?;
@@ -462,7 +464,7 @@ fn persist_supabase_session(val: &Value, fallback_email: &str) -> Result<AuthSes
         .unwrap_or("")
         .to_string();
     if access_token.is_empty() {
-        return Err("Phản hồi thiếu access_token.".to_string());
+        return Err(tr("Phản hồi thiếu access_token.", "The sign-in response is missing an access token.").to_string());
     }
     let refresh_token = val
         .get("refresh_token")
@@ -501,7 +503,7 @@ fn persist_supabase_session(val: &Value, fallback_email: &str) -> Result<AuthSes
 
 pub async fn sync_favorites_to_cloud() -> Result<u32, String> {
     let (token, user_id, _) =
-        load_access_token().ok_or_else(|| "Chưa đăng nhập tài khoản Spytify Cloud.".to_string())?;
+        load_access_token().ok_or_else(|| tr("Chưa đăng nhập tài khoản Spytify Cloud.", "You're not signed in to Spytify.").to_string())?;
     let favorites = LibraryDb::open_default()?.get_favorites()?;
     let payload_rows: Vec<Value> = favorites
         .iter()
@@ -534,10 +536,10 @@ pub async fn sync_favorites_to_cloud() -> Result<u32, String> {
         .json(&payload_rows)
         .send()
         .await
-        .map_err(|e| format!("Lỗi đồng bộ yêu thích: {e}"))?;
+        .map_err(|e| tr_format!("Lỗi đồng bộ yêu thích: {e}", "Couldn't sync liked songs: {e}"))?;
 
     if !resp.status().is_success() {
-        return Err(format!("Máy chủ đồng bộ trả về HTTP {}", resp.status()));
+        return Err(tr_format!("Máy chủ đồng bộ trả về HTTP {}", "The sync server returned HTTP {}", resp.status()));
     }
     Ok(favorites.len() as u32)
 }
@@ -557,7 +559,7 @@ fn percent_encode_component(raw: &str) -> String {
 
 pub fn parse_google_oauth_tokens(json_body: &str) -> Result<(String, String), String> {
     let val: Value =
-        serde_json::from_str(json_body).map_err(|_| "Dữ liệu OAuth không hợp lệ.".to_string())?;
+        serde_json::from_str(json_body).map_err(|_| tr("Dữ liệu OAuth không hợp lệ.", "The Google sign-in data is invalid.").to_string())?;
     let access_token = val
         .get("access_token")
         .and_then(|v| v.as_str())
@@ -567,7 +569,7 @@ pub fn parse_google_oauth_tokens(json_body: &str) -> Result<(String, String), St
             val.get("error_description")
                 .or_else(|| val.get("error"))
                 .and_then(|v| v.as_str())
-                .unwrap_or("Không nhận được access_token từ Google.")
+                .unwrap_or(tr("Không nhận được access_token từ Google.", "Google didn't send an access token."))
                 .to_string()
         })?
         .to_string();
@@ -608,7 +610,7 @@ pub fn build_google_session_from_user_json(
         .to_string();
 
     if user_id.is_empty() && email.is_empty() {
-        return Err("Không lấy được thông tin tài khoản từ Google OAuth.".to_string());
+        return Err(tr("Không lấy được thông tin tài khoản từ Google OAuth.", "Couldn't get your account details from Google.").to_string());
     }
 
     let stored = StoredCloudSession {
@@ -629,13 +631,13 @@ fn open_system_browser(url: &str) -> Result<(), String> {
         std::process::Command::new("rundll32")
             .args(["url.dll,FileProtocolHandler", url])
             .spawn()
-            .map_err(|e| format!("Không mở được trình duyệt: {e}"))?;
+            .map_err(|e| tr_format!("Không mở được trình duyệt: {e}", "Couldn't open the browser: {e}"))?;
         return Ok(());
     }
     #[cfg(not(target_os = "windows"))]
     {
         let _ = url;
-        Err("Đăng nhập Google chưa hỗ trợ trên thiết bị này. Hãy đăng nhập bằng email.".to_string())
+        Err(tr("Đăng nhập Google chưa hỗ trợ trên thiết bị này. Hãy đăng nhập bằng email.", "Google sign-in isn't available on this device yet. Sign in with your email.").to_string())
     }
 }
 
@@ -689,7 +691,7 @@ fn wait_for_oauth_loopback(listener: TcpListener) -> Result<(String, String), St
     let deadline = Instant::now() + Duration::from_secs(180);
     loop {
         if Instant::now() >= deadline {
-            return Err("Hết thời gian chờ đăng nhập Google (180 giây).".to_string());
+            return Err(tr("Hết thời gian chờ đăng nhập Google (180 giây).", "Google sign-in timed out after 180 seconds.").to_string());
         }
         match listener.accept() {
             Ok((mut stream, _)) => {
@@ -723,7 +725,7 @@ fn wait_for_oauth_loopback(listener: TcpListener) -> Result<(String, String), St
             Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {
                 std::thread::sleep(Duration::from_millis(80));
             }
-            Err(e) => return Err(format!("Lỗi cổng OAuth cục bộ: {e}")),
+            Err(e) => return Err(tr_format!("Lỗi cổng OAuth cục bộ: {e}", "Google sign-in failed on this device: {e}")),
         }
     }
 }
@@ -773,14 +775,14 @@ pub async fn sign_in_with_google_oauth() -> Result<AuthSessionDto, String> {
     let listener = match TcpListener::bind("127.0.0.1:8989") {
         Ok(l) => l,
         Err(_) => TcpListener::bind("127.0.0.1:0")
-            .map_err(|e| format!("Không mở được cổng OAuth: {e}"))?,
+            .map_err(|e| tr_format!("Không mở được cổng OAuth: {e}", "Couldn't start Google sign-in: {e}"))?,
     };
     listener
         .set_nonblocking(true)
-        .map_err(|e| format!("Không cấu hình nonblocking OAuth: {e}"))?;
+        .map_err(|e| tr_format!("Không cấu hình nonblocking OAuth: {e}", "Couldn't set up Google sign-in: {e}"))?;
     let port = listener
         .local_addr()
-        .map_err(|e| format!("Không đọc được port OAuth: {e}"))?
+        .map_err(|e| tr_format!("Không đọc được port OAuth: {e}", "Couldn't read the Google sign-in port: {e}"))?
         .port();
 
     let redirect_to = format!("http://127.0.0.1:{port}/oauth/callback");
@@ -797,7 +799,7 @@ pub async fn sign_in_with_google_oauth() -> Result<AuthSessionDto, String> {
     let (access_token, refresh_token) =
         tokio::task::spawn_blocking(move || wait_for_oauth_loopback(listener))
             .await
-            .map_err(|e| format!("Lỗi tác vụ Google OAuth: {e}"))??;
+            .map_err(|e| tr_format!("Lỗi tác vụ Google OAuth: {e}", "Google sign-in stopped unexpectedly: {e}"))??;
 
     let base = supabase_url();
     let anon = supabase_anon_key();
@@ -811,11 +813,11 @@ pub async fn sign_in_with_google_oauth() -> Result<AuthSessionDto, String> {
         .bearer_auth(&access_token)
         .send()
         .await
-        .map_err(|e| format!("Không lấy được hồ sơ Google: {e}"))?;
+        .map_err(|e| tr_format!("Không lấy được hồ sơ Google: {e}", "Couldn't get your Google profile: {e}"))?;
 
     if !user_resp.status().is_success() {
-        return Err(format!(
-            "Xác thực Google thất bại (HTTP {}).",
+        return Err(tr_format!(
+            "Xác thực Google thất bại (HTTP {}).", "Google sign-in failed (HTTP {}).",
             user_resp.status().as_u16()
         ));
     }
@@ -917,7 +919,7 @@ pub async fn sign_in_with_google_oauth() -> Result<AuthSessionDto, String> {
 pub async fn send_otp_email(email: &str, create_user: bool) -> Result<(), String> {
     let clean_email = email.trim().to_ascii_lowercase();
     if !clean_email.contains('@') || !clean_email.contains('.') {
-        return Err("Email nhận mã OTP không hợp lệ.".to_string());
+        return Err(tr("Email nhận mã OTP không hợp lệ.", "Enter a valid email to receive the code.").to_string());
     }
     let endpoint = format!("{}/api/otp", api_origin());
     let resp = auth_http_client()
@@ -928,14 +930,14 @@ pub async fn send_otp_email(email: &str, create_user: bool) -> Result<(), String
         }))
         .send()
         .await
-        .map_err(|e| format!("Lỗi gửi yêu cầu OTP: {e}"))?;
+        .map_err(|e| tr_format!("Lỗi gửi yêu cầu OTP: {e}", "Couldn't request a code: {e}"))?;
 
     if !resp.status().is_success() {
         let val: Value = resp.json().await.unwrap_or(Value::Null);
         let msg = val
             .get("error")
             .and_then(|v| v.as_str())
-            .unwrap_or("Không gửi được email OTP.");
+            .unwrap_or(tr("Không gửi được email OTP.", "Couldn't email the code."));
         return Err(msg.to_string());
     }
     Ok(())
@@ -993,7 +995,7 @@ pub fn parse_account_lookup_response(val: &Value) -> AccountLookupDto {
 pub async fn lookup_account(identifier: &str) -> Result<AccountLookupDto, String> {
     let clean = identifier.trim().trim_start_matches('@');
     if clean.is_empty() {
-        return Err("Vui lòng nhập email hoặc username.".to_string());
+        return Err(tr("Vui lòng nhập email hoặc username.", "Enter your email or username.").to_string());
     }
     let endpoint = format!("{}/api/account", api_origin());
     let req = attach_attestation(
@@ -1007,13 +1009,13 @@ pub async fn lookup_account(identifier: &str) -> Result<AccountLookupDto, String
     let resp = req
         .send()
         .await
-        .map_err(|e| format!("Không tra cứu được tài khoản: {e}"))?;
+        .map_err(|e| tr_format!("Không tra cứu được tài khoản: {e}", "Couldn't look up the account: {e}"))?;
     let val: Value = resp.json().await.unwrap_or(Value::Null);
     if val.get("ok").and_then(|v| v.as_bool()) != Some(true) {
         let msg = val
             .get("error")
             .and_then(|v| v.as_str())
-            .unwrap_or("Không tìm thấy tài khoản.");
+            .unwrap_or(tr("Không tìm thấy tài khoản.", "Account not found."));
         return Err(msg.to_string());
     }
     Ok(parse_account_lookup_response(&val))
@@ -1033,7 +1035,7 @@ async fn verify_supabase_otp_token(email: &str, otp_code: &str) -> Result<String
             }))
             .send()
             .await
-            .map_err(|e| format!("Lỗi xác thực mã OTP: {e}"))?;
+            .map_err(|e| tr_format!("Lỗi xác thực mã OTP: {e}", "Couldn't check the code: {e}"))?;
         let status = resp.status();
         let val: Value = resp.json().await.unwrap_or(Value::Null);
         if status.is_success() {
@@ -1052,11 +1054,11 @@ async fn verify_supabase_otp_token(email: &str, otp_code: &str) -> Result<String
                 .or_else(|| val.get("error_description"))
                 .or_else(|| val.get("error"))
                 .and_then(|v| v.as_str())
-                .unwrap_or("Mã OTP không hợp lệ hoặc đã hết hạn.");
+                .unwrap_or(tr("Mã OTP không hợp lệ hoặc đã hết hạn.", "The code is wrong or has expired."));
             return Err(msg.to_string());
         }
     }
-    Err("Mã OTP không hợp lệ hoặc đã hết hạn.".to_string())
+    Err(tr("Mã OTP không hợp lệ hoặc đã hết hạn.", "The code is wrong or has expired.").to_string())
 }
 
 pub async fn reset_password_with_otp(
@@ -1068,13 +1070,13 @@ pub async fn reset_password_with_otp(
     let clean_email = email.trim().to_ascii_lowercase();
     let clean_code = otp_code.trim();
     if !clean_email.contains('@') || !clean_email.contains('.') {
-        return Err("Email không hợp lệ.".to_string());
+        return Err(tr("Email không hợp lệ.", "Enter a valid email address.").to_string());
     }
     if clean_code.len() < 6 || !clean_code.chars().all(|c| c.is_ascii_digit()) {
-        return Err("Vui lòng nhập mã OTP gồm 6 chữ số từ email.".to_string());
+        return Err(tr("Vui lòng nhập mã OTP gồm 6 chữ số từ email.", "Enter the 6-digit code from your email.").to_string());
     }
     if new_password.len() < 6 {
-        return Err("Mật khẩu mới phải có ít nhất 6 ký tự.".to_string());
+        return Err(tr("Mật khẩu mới phải có ít nhất 6 ký tự.", "The new password needs at least 6 characters.").to_string());
     }
 
     // Short-lived OTP access token stays strictly inside Rust.
@@ -1099,14 +1101,14 @@ pub async fn reset_password_with_otp(
     let resp = req
         .send()
         .await
-        .map_err(|e| format!("Lỗi đặt lại mật khẩu: {e}"))?;
+        .map_err(|e| tr_format!("Lỗi đặt lại mật khẩu: {e}", "Couldn't reset the password: {e}"))?;
     let status_ok = resp.status().is_success();
     let val: Value = resp.json().await.unwrap_or(Value::Null);
     if !status_ok || val.get("ok").and_then(|v| v.as_bool()) != Some(true) {
         let msg = val
             .get("error")
             .and_then(|v| v.as_str())
-            .unwrap_or("Không đặt lại được mật khẩu.");
+            .unwrap_or(tr("Không đặt lại được mật khẩu.", "Couldn't reset the password."));
         return Err(msg.to_string());
     }
     Ok(())
@@ -1120,13 +1122,13 @@ pub async fn reset_password_with_2fa(
     let clean_uid = user_id.trim();
     let clean_code = totp_code.trim();
     if clean_uid.is_empty() {
-        return Err("Không xác định được tài khoản.".to_string());
+        return Err(tr("Không xác định được tài khoản.", "Couldn't identify the account.").to_string());
     }
     if clean_code.len() != 6 || !clean_code.chars().all(|c| c.is_ascii_digit()) {
-        return Err("Vui lòng nhập mã xác thực 2FA gồm 6 chữ số.".to_string());
+        return Err(tr("Vui lòng nhập mã xác thực 2FA gồm 6 chữ số.", "Enter your 6-digit 2FA code.").to_string());
     }
     if new_password.len() < 6 {
-        return Err("Mật khẩu mới phải có ít nhất 6 ký tự.".to_string());
+        return Err(tr("Mật khẩu mới phải có ít nhất 6 ký tự.", "The new password needs at least 6 characters.").to_string());
     }
     let endpoint = format!("{}/api/account", api_origin());
     let req = attach_attestation(
@@ -1142,14 +1144,14 @@ pub async fn reset_password_with_2fa(
     let resp = req
         .send()
         .await
-        .map_err(|e| format!("Lỗi đặt lại mật khẩu bằng 2FA: {e}"))?;
+        .map_err(|e| tr_format!("Lỗi đặt lại mật khẩu bằng 2FA: {e}", "Couldn't reset the password with 2FA: {e}"))?;
     let status_ok = resp.status().is_success();
     let val: Value = resp.json().await.unwrap_or(Value::Null);
     if !status_ok || val.get("ok").and_then(|v| v.as_bool()) != Some(true) {
         let msg = val
             .get("error")
             .and_then(|v| v.as_str())
-            .unwrap_or("Mã 2FA không đúng hoặc đã hết hạn.");
+            .unwrap_or(tr("Mã 2FA không đúng hoặc đã hết hạn.", "The 2FA code is wrong or has expired."));
         return Err(msg.to_string());
     }
     Ok(())
@@ -1160,10 +1162,10 @@ pub async fn change_password_cloud(
     new_password: &str,
 ) -> Result<(), String> {
     if new_password.len() < 6 {
-        return Err("Mật khẩu mới phải có ít nhất 6 ký tự.".to_string());
+        return Err(tr("Mật khẩu mới phải có ít nhất 6 ký tự.", "The new password needs at least 6 characters.").to_string());
     }
     let (token, _, _) =
-        load_access_token().ok_or_else(|| "Vui lòng đăng nhập để đổi mật khẩu.".to_string())?;
+        load_access_token().ok_or_else(|| tr("Vui lòng đăng nhập để đổi mật khẩu.", "Sign in to change your password.").to_string())?;
     let is_setup = current_password.trim().is_empty();
     let payload = if is_setup {
         json!({
@@ -1189,14 +1191,14 @@ pub async fn change_password_cloud(
     let resp = req
         .send()
         .await
-        .map_err(|e| format!("Không thể kết nối máy chủ tài khoản: {e}"))?;
+        .map_err(|e| tr_format!("Không thể kết nối máy chủ tài khoản: {e}", "Couldn't reach the account server: {e}"))?;
     let status_ok = resp.status().is_success();
     let val: Value = resp.json().await.unwrap_or(Value::Null);
     if !status_ok || val.get("ok").and_then(|v| v.as_bool()) != Some(true) {
         let msg = val
             .get("error")
             .and_then(|v| v.as_str())
-            .unwrap_or("Đổi mật khẩu thất bại. Vui lòng kiểm tra lại.");
+            .unwrap_or(tr("Đổi mật khẩu thất bại. Vui lòng kiểm tra lại.", "Couldn't change the password. Check it and try again."));
         return Err(msg.to_string());
     }
     Ok(())
@@ -1226,7 +1228,7 @@ pub async fn logout_all_devices_cloud() -> Result<(), String> {
     if remote_ok {
         Ok(())
     } else {
-        Err("Đã đăng xuất thiết bị này (chưa xác nhận thu hồi phiên từ xa).".to_string())
+        Err(tr("Đã đăng xuất thiết bị này (chưa xác nhận thu hồi phiên từ xa).", "Signed out on this device. The server hasn't confirmed ending the session.").to_string())
     }
 }
 

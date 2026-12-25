@@ -7,6 +7,7 @@ pub mod catalog;
 pub mod cloud_auth;
 pub mod discord_rpc;
 pub mod env_config;
+pub mod i18n;
 pub mod ios_support;
 pub mod library_db;
 pub mod livekit_auth;

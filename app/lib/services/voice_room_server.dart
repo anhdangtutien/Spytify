@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
 
+import 'package:spytify_ferrum/l10n/tr.dart';
 import 'package:flutter/services.dart';
 
 /// Phục vụ trang thoại của phòng nghe cho trình duyệt nhúng, chỉ trong máy này.
@@ -82,7 +83,11 @@ class VoiceRoomServer {
         case '/room' when _allowed(req):
           final page = await rootBundle.loadString('assets/voice/room.html');
           // "<" trong tên hoặc token không được đóng thẻ script.
-          final config = jsonEncode(_config).replaceAll('<', r'\u003c');
+          final config = jsonEncode({
+            ..._config,
+            'you': tr('Bạn', 'You'),
+            'sharing': tr('đang chia sẻ màn hình', 'is sharing the screen'),
+          }).replaceAll('<', r'\u003c');
           req.response.headers
             ..contentType = ContentType.html
             ..set(HttpHeaders.cacheControlHeader, 'no-store');

@@ -1,3 +1,5 @@
+use crate::i18n::tr;
+use crate::tr_format;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
@@ -115,12 +117,12 @@ pub async fn download_installer(installer_url: &str) -> Result<String, String> {
     let (base, file_name) = installer_url
         .strip_prefix(RELEASE_DOWNLOAD_PREFIX)
         .and_then(|_| installer_url.rsplit_once('/'))
-        .ok_or("Địa chỉ bộ cài không hợp lệ.")?;
+        .ok_or(tr("Địa chỉ bộ cài không hợp lệ.", "The installer address is invalid."))?;
     let safe_name = file_name
         .chars()
         .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-'));
     if !safe_name || !file_name.ends_with(".exe") {
-        return Err("Tên bộ cài không hợp lệ.".to_string());
+        return Err(tr("Tên bộ cài không hợp lệ.", "The installer name is invalid.").to_string());
     }
     let client = reqwest::Client::builder()
         .user_agent("Spytify")
@@ -136,7 +138,7 @@ pub async fn download_installer(installer_url: &str) -> Result<String, String> {
                 .send()
                 .await
                 .and_then(|r| r.error_for_status())
-                .map_err(|e| format!("Không tải được bản mới: {e}"))
+                .map_err(|e| tr_format!("Không tải được bản mới: {e}", "Couldn't download the update: {e}"))
         }
     };
     let sums = get(format!("{base}/SHA256SUMS-windows.txt"))
@@ -144,17 +146,17 @@ pub async fn download_installer(installer_url: &str) -> Result<String, String> {
         .text()
         .await
         .map_err(|e| e.to_string())?;
-    let expected = checksum_for(&sums, file_name).ok_or("Bản phát hành thiếu mã kiểm tra.")?;
+    let expected = checksum_for(&sums, file_name).ok_or(tr("Bản phát hành thiếu mã kiểm tra.", "This release has no checksum."))?;
     let bytes = get(installer_url.to_string())
         .await?
         .bytes()
         .await
-        .map_err(|e| format!("Tải bản mới bị ngắt giữa chừng: {e}"))?;
+        .map_err(|e| tr_format!("Tải bản mới bị ngắt giữa chừng: {e}", "The update download was interrupted: {e}"))?;
     if format!("{:x}", Sha256::digest(&bytes)) != expected {
-        return Err("File tải về không khớp mã kiểm tra, đã hủy cài đặt.".to_string());
+        return Err(tr("File tải về không khớp mã kiểm tra, đã hủy cài đặt.", "The download doesn't match its checksum, so it wasn't installed.").to_string());
     }
     let path = std::env::temp_dir().join(file_name);
-    std::fs::write(&path, &bytes).map_err(|e| format!("Không lưu được bộ cài: {e}"))?;
+    std::fs::write(&path, &bytes).map_err(|e| tr_format!("Không lưu được bộ cài: {e}", "Couldn't save the installer: {e}"))?;
     Ok(path.to_string_lossy().into_owned())
 }
 
@@ -191,16 +193,16 @@ pub async fn check_for_update(
     let res = req
         .send()
         .await
-        .map_err(|e| format!("Không thể kết nối GitHub Releases: {e}"))?;
+        .map_err(|e| tr_format!("Không thể kết nối GitHub Releases: {e}", "Couldn't reach GitHub: {e}"))?;
 
     if !res.status().is_success() {
-        return Err(format!("GitHub API trả về HTTP {}", res.status()));
+        return Err(tr_format!("GitHub API trả về HTTP {}", "GitHub returned HTTP {}", res.status()));
     }
 
     let data: Value = res
         .json()
         .await
-        .map_err(|e| format!("Lỗi đọc thông tin phát hành: {e}"))?;
+        .map_err(|e| tr_format!("Lỗi đọc thông tin phát hành: {e}", "Couldn't read the release details: {e}"))?;
 
     let tag_name = data
         .get("tag_name")

@@ -134,8 +134,8 @@ function addTile(track, participant, source, local) {
   video.muted = true;
   track.attach(video);
   const label = document.createElement('span');
-  const name = local ? 'Bạn' : participant.name || participant.identity;
-  label.textContent = screen ? name + ' đang chia sẻ màn hình' : name;
+  const name = local ? config.you : participant.name || participant.identity;
+  label.textContent = screen ? name + ' ' + config.sharing : name;
   tile.append(video, label);
   tile.onclick = () => {
     focusedKey = focusedKey === key ? null : key;

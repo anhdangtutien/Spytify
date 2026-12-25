@@ -1,3 +1,5 @@
+use crate::i18n::tr;
+use crate::tr_format;
 use crate::cloud_auth::{load_access_token, load_cloud_session_identity};
 use crate::env_config::{api_origin, supabase_anon_key, supabase_url};
 use crate::security::sign_client_attestation_with_secret;
@@ -863,14 +865,14 @@ pub async fn fetch_spyjam_messages(channel_id: &str) -> Result<Vec<SpyJamMessage
                 let resp = req
                     .send()
                     .await
-                    .map_err(|e| format!("Lỗi tải tin nhắn SpyJam: {e}"))?;
+                    .map_err(|e| tr_format!("Lỗi tải tin nhắn SpyJam: {e}", "Couldn't load messages: {e}"))?;
                 let status = resp.status();
                 last_status = status.as_u16();
                 if status.is_success() {
                     val_opt = Some(
                         resp.json::<Value>()
                             .await
-                            .map_err(|e| format!("Lỗi đọc dữ liệu tin nhắn: {e}"))?,
+                            .map_err(|e| tr_format!("Lỗi đọc dữ liệu tin nhắn: {e}", "Couldn't read messages: {e}"))?,
                     );
                     break;
                 }
@@ -884,7 +886,7 @@ pub async fn fetch_spyjam_messages(channel_id: &str) -> Result<Vec<SpyJamMessage
                 break;
             }
             let Some(val) = val_opt else {
-                return Err(format!("Không tải được tin nhắn (HTTP {last_status})"));
+                return Err(tr_format!("Không tải được tin nhắn (HTTP {last_status})", "Couldn't load messages (HTTP {last_status})"));
             };
             let comm = val
                 .get("communityRows")
@@ -1048,7 +1050,7 @@ pub async fn send_spyjam_message(
         (format!("spytify_srv_chat_{server_id}"), ch, ch)
     };
     let Some((mut token, user_id, display_name)) = load_access_token() else {
-        return Err("Cần đăng nhập tài khoản để gửi tin nhắn Spy Jam.".to_string());
+        return Err(tr("Cần đăng nhập tài khoản để gửi tin nhắn Spy Jam.", "Sign in to send Spy Jam messages.").to_string());
     };
     let receiver_id = if is_dm {
         dm_peer(&room_id, &user_id).unwrap_or("")
@@ -1067,7 +1069,7 @@ pub async fn send_spyjam_message(
         .map(|s| !s.trim().is_empty())
         .unwrap_or(false);
     if body.trim().is_empty() && clean_img.is_none() && clean_file_url.is_none() && !has_album {
-        return Err("Nội dung tin nhắn trống.".to_string());
+        return Err(tr("Nội dung tin nhắn trống.", "The message is empty.").to_string());
     }
 
     let envelope = encode_message_envelope_v2(
@@ -1139,7 +1141,7 @@ pub async fn send_spyjam_message(
         let resp = req
             .send()
             .await
-            .map_err(|e| format!("Lỗi gửi tin nhắn SpyJam: {e}"))?;
+            .map_err(|e| tr_format!("Lỗi gửi tin nhắn SpyJam: {e}", "Couldn't send the message: {e}"))?;
 
         let status = resp.status();
         if status.is_success() {
@@ -1153,9 +1155,9 @@ pub async fn send_spyjam_message(
             }
         }
         let txt = resp.text().await.unwrap_or_default();
-        return Err(format!("SpyJam server trả về HTTP {status}: {}", txt.trim()));
+        return Err(tr_format!("SpyJam server trả về HTTP {status}: {}", "Spy Jam returned HTTP {status}: {}", txt.trim()));
     }
-    Err("Không thể gửi tin nhắn SpyJam.".to_string())
+    Err(tr("Không thể gửi tin nhắn SpyJam.", "Couldn't send the message.").to_string())
 }
 
 #[cfg(test)]

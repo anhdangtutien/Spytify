@@ -1,4 +1,5 @@
 use crate::models::{TrackItem, TrackSource};
+use crate::i18n::tr;
 use crate::security::snutify_appdata_dir;
 use rusqlite::{params, Connection, OpenFlags, OptionalExtension};
 use serde::{Deserialize, Serialize};
@@ -411,7 +412,7 @@ impl LibraryDb {
     pub fn album_create(&self, name: &str) -> Result<AlbumSummary, String> {
         let clean = name.trim();
         if clean.is_empty() {
-            return Err("Tên album không được để trống".to_string());
+            return Err(tr("Tên album không được để trống", "Enter an album name").to_string());
         }
         let ts = now_unix_ms();
         let id = format!("alb_{ts}");
@@ -474,7 +475,7 @@ impl LibraryDb {
             )
             .map_err(|e| e.to_string())?;
         if updated == 0 {
-            return Err("Album không tồn tại".to_string());
+            return Err(tr("Album không tồn tại", "This album no longer exists").to_string());
         }
         self.conn
             .query_row(
@@ -615,7 +616,7 @@ pub fn scan_local_folder(dir_path: &str) -> Result<Vec<TrackItem>, String> {
     let clean = dir_path.trim().trim_matches('"');
     let root = Path::new(clean);
     if !root.exists() || !root.is_dir() {
-        return Err("Thư mục không tồn tại hoặc không hợp lệ".to_string());
+        return Err(tr("Thư mục không tồn tại hoặc không hợp lệ", "This folder doesn't exist or can't be read").to_string());
     }
     let mut tracks = Vec::new();
     collect_audio_files(root, &mut tracks, 0);

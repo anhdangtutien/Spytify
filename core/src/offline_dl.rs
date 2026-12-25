@@ -1,3 +1,5 @@
+use crate::i18n::tr;
+use crate::tr_format;
 use crate::models::{TrackItem, TrackSource};
 use crate::sources;
 use std::fs;
@@ -90,14 +92,14 @@ pub(crate) async fn fetch_yt_chunk(
                 let data = resp
                     .bytes()
                     .await
-                    .map_err(|e| format!("Lỗi đọc dữ liệu tải về: {e}"))?;
+                    .map_err(|e| tr_format!("Lỗi đọc dữ liệu tải về: {e}", "Couldn't read the download: {e}"))?;
                 return Ok(data.to_vec());
             }
             Ok(resp) => {
-                last_err = format!("Máy chủ tải trả về HTTP {}", resp.status());
+                last_err = tr_format!("Máy chủ tải trả về HTTP {}", "The download server returned HTTP {}", resp.status());
             }
             Err(e) => {
-                last_err = format!("Lỗi tải luồng offline: {e}");
+                last_err = tr_format!("Lỗi tải luồng offline: {e}", "Couldn't download the song: {e}");
             }
         }
         if attempt == 0 {
@@ -143,15 +145,15 @@ async fn download_youtube_bytes(
                 .header("Referer", "https://music.youtube.com/")
                 .send()
                 .await
-                .map_err(|e| format!("Lỗi tải luồng offline: {e}"))?;
+                .map_err(|e| tr_format!("Lỗi tải luồng offline: {e}", "Couldn't download the song: {e}"))?;
             if !resp.status().is_success() {
-                return Err(format!("Máy chủ tải trả về HTTP {}", resp.status()));
+                return Err(tr_format!("Máy chủ tải trả về HTTP {}", "The download server returned HTTP {}", resp.status()));
             }
             return resp
                 .bytes()
                 .await
                 .map(|b| b.to_vec())
-                .map_err(|e| format!("Lỗi đọc dữ liệu tải về: {e}"));
+                .map_err(|e| tr_format!("Lỗi đọc dữ liệu tải về: {e}", "Couldn't read the download: {e}"));
         }
     };
 
@@ -219,7 +221,7 @@ async fn download_from_source(
             .await?;
             let url = resolved
                 .stream_url
-                .ok_or_else(|| "Không lấy được URL luồng audio từ YouTube".to_string())?;
+                .ok_or_else(|| tr("Không lấy được URL luồng audio từ YouTube", "Couldn't get the audio stream from YouTube").to_string())?;
             let dur = if resolved.duration_secs > 0 {
                 resolved.duration_secs
             } else {
@@ -256,7 +258,7 @@ async fn download_from_source(
     let dir = match target_dir {
         Some(raw) if !raw.trim().is_empty() => {
             let pb = PathBuf::from(raw.trim().trim_matches('"'));
-            fs::create_dir_all(&pb).map_err(|e| format!("Không tạo được thư mục tải: {e}"))?;
+            fs::create_dir_all(&pb).map_err(|e| tr_format!("Không tạo được thư mục tải: {e}", "Couldn't create the download folder: {e}"))?;
             pb
         }
         _ => default_offline_dir(),
@@ -283,25 +285,25 @@ async fn download_from_source(
             .get(&stream_url)
             .send()
             .await
-            .map_err(|e| format!("Lỗi tải luồng offline: {e}"))?;
+            .map_err(|e| tr_format!("Lỗi tải luồng offline: {e}", "Couldn't download the song: {e}"))?;
 
         if !resp.status().is_success() {
-            return Err(format!("Máy chủ tải trả về HTTP {}", resp.status()));
+            return Err(tr_format!("Máy chủ tải trả về HTTP {}", "The download server returned HTTP {}", resp.status()));
         }
 
         resp.bytes()
             .await
             .map(|b| b.to_vec())
-            .map_err(|e| format!("Lỗi đọc dữ liệu tải về: {e}"))?
+            .map_err(|e| tr_format!("Lỗi đọc dữ liệu tải về: {e}", "Couldn't read the download: {e}"))?
     };
     if bytes.len() < 1024 {
-        return Err("File âm thanh tải về không hợp lệ (quá ngắn)".to_string());
+        return Err(tr("File âm thanh tải về không hợp lệ (quá ngắn)", "The downloaded audio file is too short").to_string());
     }
 
-    fs::write(&tmp_path, &bytes).map_err(|e| format!("Không ghi được file tạm: {e}"))?;
+    fs::write(&tmp_path, &bytes).map_err(|e| tr_format!("Không ghi được file tạm: {e}", "Couldn't write the temporary file: {e}"))?;
     fs::rename(&tmp_path, &final_path).map_err(|e| {
         let _ = fs::remove_file(&tmp_path);
-        format!("Không hoàn tất lưu file offline: {e}")
+        tr_format!("Không hoàn tất lưu file offline: {e}", "Couldn't save the download: {e}")
     })?;
 
     let full_path = final_path.to_string_lossy().to_string();

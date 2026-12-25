@@ -1,3 +1,5 @@
+use crate::i18n::set_locale;
+use crate::tr_format;
 use crate::security::snutify_appdata_dir;
 use serde::{Deserialize, Serialize};
 use std::fs;
@@ -56,22 +58,25 @@ pub fn load_settings_from_path(path: &Path) -> AppSettingsDto {
 
 pub fn save_settings_to_path(path: &Path, settings: &AppSettingsDto) -> Result<(), String> {
     if let Some(parent) = path.parent() {
-        fs::create_dir_all(parent).map_err(|e| format!("Không tạo được thư mục settings: {e}"))?;
+        fs::create_dir_all(parent).map_err(|e| tr_format!("Không tạo được thư mục settings: {e}", "Couldn't create the settings folder: {e}"))?;
     }
     let json = serde_json::to_string_pretty(settings).map_err(|e| e.to_string())?;
     let tmp = path.with_extension("json.tmp");
-    fs::write(&tmp, json.as_bytes()).map_err(|e| format!("Lỗi ghi settings tạm: {e}"))?;
+    fs::write(&tmp, json.as_bytes()).map_err(|e| tr_format!("Lỗi ghi settings tạm: {e}", "Couldn't write the settings: {e}"))?;
     fs::rename(&tmp, path).map_err(|e| {
         let _ = fs::remove_file(&tmp);
-        format!("Lỗi lưu settings: {e}")
+        tr_format!("Lỗi lưu settings: {e}", "Couldn't save the settings: {e}")
     })
 }
 
 pub fn load_settings() -> AppSettingsDto {
-    load_settings_from_path(&snutify_appdata_dir().join("ferrum_settings.json"))
+    let settings = load_settings_from_path(&snutify_appdata_dir().join("ferrum_settings.json"));
+    set_locale(&settings.locale);
+    settings
 }
 
 pub fn save_settings(settings: &AppSettingsDto) -> Result<(), String> {
+    set_locale(&settings.locale);
     save_settings_to_path(
         &snutify_appdata_dir().join("ferrum_settings.json"),
         settings,

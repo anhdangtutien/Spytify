@@ -73,7 +73,8 @@ std::wstring Utf8ToWide(const std::string& utf8) {
   return out;
 }
 
-std::optional<std::string> ShowNativePicker(HWND owner, int kind) {
+std::optional<std::string> ShowNativePicker(HWND owner, int kind,
+                                            bool vietnamese) {
   Microsoft::WRL::ComPtr<IFileOpenDialog> dialog;
   if (FAILED(CoCreateInstance(CLSID_FileOpenDialog, nullptr,
                               CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&dialog)))) {
@@ -92,20 +93,20 @@ std::optional<std::string> ShowNativePicker(HWND owner, int kind) {
   }
   dialog->SetOptions(options);
   if (folder) {
-    dialog->SetTitle(L"Chọn thư mục nhạc");
+    dialog->SetTitle(vietnamese ? L"Chọn thư mục nhạc" : L"Choose a music folder");
   } else if (kind == 2) {
-    dialog->SetTitle(L"Chọn ảnh đại diện");
+    dialog->SetTitle(vietnamese ? L"Chọn ảnh" : L"Choose a picture");
     const COMDLG_FILTERSPEC kImageTypes[] = {
-        {L"File ảnh", L"*.png;*.jpg;*.jpeg;*.webp;*.bmp;*.gif"},
-        {L"Tất cả file", L"*.*"},
+        {vietnamese ? L"File ảnh" : L"Pictures", L"*.png;*.jpg;*.jpeg;*.webp;*.bmp;*.gif"},
+        {vietnamese ? L"Tất cả file" : L"All files", L"*.*"},
     };
     dialog->SetFileTypes(2, kImageTypes);
     dialog->SetFileTypeIndex(1);
   } else {
-    dialog->SetTitle(L"Chọn file nhạc");
+    dialog->SetTitle(vietnamese ? L"Chọn file nhạc" : L"Choose a music file");
     const COMDLG_FILTERSPEC kAudioTypes[] = {
-        {L"File âm thanh", L"*.mp3;*.flac;*.wav;*.ogg;*.m4a;*.aac;*.opus;*.wma;*.mp4"},
-        {L"Tất cả file", L"*.*"},
+        {vietnamese ? L"File âm thanh" : L"Audio files", L"*.mp3;*.flac;*.wav;*.ogg;*.m4a;*.aac;*.opus;*.wma;*.mp4"},
+        {vietnamese ? L"Tất cả file" : L"All files", L"*.*"},
     };
     dialog->SetFileTypes(2, kAudioTypes);
     dialog->SetFileTypeIndex(1);
@@ -226,6 +227,10 @@ bool FlutterWindow::OnCreate() {
             ShowWindow(hwnd, SW_MINIMIZE);
           }
           result->Success();
+        } else if (method == "setLanguage") {
+          const bool* vietnamese = std::get_if<bool>(call.arguments());
+          vietnamese_ = vietnamese != nullptr && *vietnamese;
+          result->Success();
         } else if (method == "windowSetMinimizeToTray") {
           if (const auto* enabled = std::get_if<bool>(call.arguments())) {
             minimize_to_tray_ = *enabled;
@@ -258,8 +263,9 @@ bool FlutterWindow::OnCreate() {
           const int pickerKind = method == "pickFolder" ? 0
                                  : method == "pickImageFile" ? 2
                                                               : 1;
-          const std::optional<std::string> path =
-              ShowNativePicker(hwnd, pickerKind);
+          const bool* vietnamese = std::get_if<bool>(call.arguments());
+          const std::optional<std::string> path = ShowNativePicker(
+              hwnd, pickerKind, vietnamese != nullptr && *vietnamese);
           if (path.has_value()) {
             result->Success(flutter::EncodableValue(path.value()));
           } else {
@@ -429,14 +435,14 @@ void FlutterWindow::RestoreFromTray(HWND hwnd) {
 void FlutterWindow::ShowTrayContextMenu(HWND hwnd) {
   HMENU menu = CreatePopupMenu();
   if (!menu) return;
-  AppendMenuW(menu, MF_STRING, kTrayMenuOpen, L"Hi\u1ec7n Spytify");
+  AppendMenuW(menu, MF_STRING, kTrayMenuOpen, vietnamese_ ? L"Hi\u1ec7n Spytify" : L"Open Spytify");
   AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
   AppendMenuW(menu, MF_STRING, kTrayMenuTogglePause,
-              L"T\u1ea1m d\u1eebng / Ph\u00e1t ti\u1ebfp");
-  AppendMenuW(menu, MF_STRING, kTrayMenuPrev, L"B\u00e0i tr\u01b0\u1edbc \u0111\u00f3");
-  AppendMenuW(menu, MF_STRING, kTrayMenuNext, L"B\u00e0i ti\u1ebfp theo");
+              vietnamese_ ? L"T\u1ea1m d\u1eebng / Ph\u00e1t ti\u1ebfp" : L"Pause / Resume");
+  AppendMenuW(menu, MF_STRING, kTrayMenuPrev, vietnamese_ ? L"B\u00e0i tr\u01b0\u1edbc \u0111\u00f3" : L"Previous song");
+  AppendMenuW(menu, MF_STRING, kTrayMenuNext, vietnamese_ ? L"B\u00e0i ti\u1ebfp theo" : L"Next song");
   AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
-  AppendMenuW(menu, MF_STRING, kTrayMenuExit, L"Tho\u00e1t \u1ee9ng d\u1ee5ng");
+  AppendMenuW(menu, MF_STRING, kTrayMenuExit, vietnamese_ ? L"Tho\u00e1t \u1ee9ng d\u1ee5ng" : L"Quit");
   POINT pt{};
   GetCursorPos(&pt);
   SetForegroundWindow(hwnd);

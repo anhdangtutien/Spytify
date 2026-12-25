@@ -1,3 +1,5 @@
+use crate::i18n::tr;
+use crate::tr_format;
 use crate::cloud_auth::load_access_token;
 use crate::env_config::api_origin;
 use base64::engine::general_purpose::STANDARD;
@@ -88,7 +90,7 @@ pub fn parse_r2_response(status: u16, body: &str) -> Result<R2UploadResultDto, S
             .get("error")
             .and_then(|v| v.as_str())
             .filter(|s| !s.is_empty())
-            .unwrap_or("Tải lên Cloudflare R2 thất bại");
+            .unwrap_or(tr("Tải lên Cloudflare R2 thất bại", "Upload failed"));
         return Err(format!("R2 HTTP {status}: {err_msg}"));
     }
 
@@ -97,7 +99,7 @@ pub fn parse_r2_response(status: u16, body: &str) -> Result<R2UploadResultDto, S
         .and_then(|v| v.as_str())
         .map(str::trim)
         .filter(|s| s.starts_with("http://") || s.starts_with("https://"))
-        .ok_or_else(|| "Phản hồi R2 thiếu URL công khai hợp lệ".to_string())?
+        .ok_or_else(|| tr("Phản hồi R2 thiếu URL công khai hợp lệ", "The upload server didn't send a link").to_string())?
         .to_string();
 
     let key = val
@@ -127,22 +129,22 @@ pub async fn upload_image_to_r2(
 ) -> Result<R2UploadResultDto, String> {
     let clean_folder = folder.trim();
     if !ALLOWED_IMAGE_FOLDERS.contains(&clean_folder) {
-        return Err(format!("Thư mục R2 không hợp lệ: {clean_folder}"));
+        return Err(tr_format!("Thư mục R2 không hợp lệ: {clean_folder}", "Invalid upload folder: {clean_folder}"));
     }
 
     let path = Path::new(file_path);
     let bytes = tokio::fs::read(path)
         .await
-        .map_err(|e| format!("Không đọc được file ảnh: {e}"))?;
+        .map_err(|e| tr_format!("Không đọc được file ảnh: {e}", "Couldn't read the image: {e}"))?;
     if bytes.is_empty() {
-        return Err("File ảnh rỗng".to_string());
+        return Err(tr("File ảnh rỗng", "The image file is empty").to_string());
     }
     if bytes.len() > MAX_R2_IMAGE_BYTES {
-        return Err("Ảnh vượt quá giới hạn 1.5 MiB của Cloudflare R2".to_string());
+        return Err(tr("Ảnh vượt quá giới hạn 1.5 MiB của Cloudflare R2", "The image is larger than 1.5 MB").to_string());
     }
 
     let mime = detect_image_mime(path, &bytes)
-        .ok_or_else(|| "Định dạng ảnh không được R2 hỗ trợ (hỗ trợ PNG/JPG/WEBP/GIF/AVIF)".to_string())?;
+        .ok_or_else(|| tr("Định dạng ảnh không được R2 hỗ trợ (hỗ trợ PNG/JPG/WEBP/GIF/AVIF)", "Use a PNG, JPG, WEBP, GIF or AVIF image").to_string())?;
     let b64 = STANDARD.encode(&bytes);
     let data_url = format!("data:{mime};base64,{b64}");
 
@@ -150,7 +152,7 @@ pub async fn upload_image_to_r2(
     let client = reqwest::Client::builder()
         .timeout(Duration::from_secs(12))
         .build()
-        .map_err(|e| format!("Không khởi tạo HTTP client R2: {e}"))?;
+        .map_err(|e| tr_format!("Không khởi tạo HTTP client R2: {e}", "Couldn't start the upload: {e}"))?;
 
     let mut req = client.post(&endpoint).json(&json!({
         "folder": clean_folder,
@@ -165,7 +167,7 @@ pub async fn upload_image_to_r2(
     let res = req
         .send()
         .await
-        .map_err(|e| format!("Lỗi kết nối R2: {e}"))?;
+        .map_err(|e| tr_format!("Lỗi kết nối R2: {e}", "Couldn't reach the upload server: {e}"))?;
     let status = res.status().as_u16();
     let text = res.text().await.unwrap_or_default();
     parse_r2_response(status, &text)
@@ -175,12 +177,12 @@ pub async fn upload_file_to_r2(scope: &str, file_path: &str) -> Result<R2UploadR
     let path = Path::new(file_path);
     let bytes = tokio::fs::read(path)
         .await
-        .map_err(|e| format!("Không đọc được tệp đính kèm: {e}"))?;
+        .map_err(|e| tr_format!("Không đọc được tệp đính kèm: {e}", "Couldn't read the attachment: {e}"))?;
     if bytes.is_empty() {
-        return Err("Tệp đính kèm rỗng".to_string());
+        return Err(tr("Tệp đính kèm rỗng", "The attachment is empty").to_string());
     }
     if bytes.len() > MAX_R2_FILE_BYTES {
-        return Err("Tệp vượt quá giới hạn 1.5 MiB của endpoint /api/r2-upload".to_string());
+        return Err(tr("Tệp vượt quá giới hạn 1.5 MiB của endpoint /api/r2-upload", "The file is larger than 1.5 MB").to_string());
     }
 
     let file_name = path
@@ -195,7 +197,7 @@ pub async fn upload_file_to_r2(scope: &str, file_path: &str) -> Result<R2UploadR
     let client = reqwest::Client::builder()
         .timeout(Duration::from_secs(20))
         .build()
-        .map_err(|e| format!("Không khởi tạo HTTP client R2: {e}"))?;
+        .map_err(|e| tr_format!("Không khởi tạo HTTP client R2: {e}", "Couldn't start the upload: {e}"))?;
 
     let mut req = client.post(&endpoint).json(&json!({
         "folder": "files",
@@ -212,7 +214,7 @@ pub async fn upload_file_to_r2(scope: &str, file_path: &str) -> Result<R2UploadR
     let res = req
         .send()
         .await
-        .map_err(|e| format!("Lỗi kết nối R2: {e}"))?;
+        .map_err(|e| tr_format!("Lỗi kết nối R2: {e}", "Couldn't reach the upload server: {e}"))?;
     let status = res.status().as_u16();
     let text = res.text().await.unwrap_or_default();
     parse_r2_response(status, &text)

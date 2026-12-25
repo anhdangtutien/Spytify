@@ -1,3 +1,5 @@
+use crate::i18n::tr;
+use crate::tr_format;
 use crate::audio_dsp::{EqDspParams, EqSpectrumSource};
 use crate::models::{TrackItem, TrackSource};
 use crate::playback_tracker::PlaybackTracker;
@@ -237,7 +239,7 @@ fn prepare_track(
             .and_then(|e| e.to_str())
             .map(|e| e.to_ascii_lowercase());
         let file = File::open(&clean_path)
-            .map_err(|e| format!("Không mở được file: {e}"))?;
+            .map_err(|e| tr_format!("Không mở được file: {e}", "Couldn't open the file: {e}"))?;
         if let Ok(source) = SymphoniaStreamSource::new_from_media_source(
             Box::new(file),
             ext_hint.as_deref(),
@@ -262,9 +264,9 @@ fn prepare_track(
             });
         }
         let fallback_file = File::open(&clean_path)
-            .map_err(|e| format!("Không mở được file: {e}"))?;
+            .map_err(|e| tr_format!("Không mở được file: {e}", "Couldn't open the file: {e}"))?;
         let source = Decoder::new(BufReader::new(fallback_file))
-            .map_err(|e| format!("Không giải mã được audio: {e}"))?;
+            .map_err(|e| tr_format!("Không giải mã được audio: {e}", "Couldn't decode the audio: {e}"))?;
         let dur = probe_local_duration(&clean_path)
             .filter(|d| *d > 0)
             .unwrap_or(track.duration_secs);
@@ -286,7 +288,7 @@ fn prepare_track(
             None
         };
         let source = SymphoniaStreamSource::new(reader, ext_hint)
-            .map_err(|e| format!("Không giải mã được stream: {e}"))?;
+            .map_err(|e| tr_format!("Không giải mã được stream: {e}", "Couldn't decode the stream: {e}"))?;
         let decoded_dur = source.total_duration().map(|d| d.as_secs()).unwrap_or(0);
         let wrapped = EqSpectrumSource::new(
             source,
@@ -317,7 +319,7 @@ fn spawn_prepare(
             std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
                 prepare_track(track, &eq_params, &spectrum_24)
             }))
-            .unwrap_or_else(|_| Err("Không giải mã được bài này".to_string()))
+            .unwrap_or_else(|_| Err(tr("Không giải mã được bài này", "Couldn't decode this song").to_string()))
         };
         let mut result = attempt(&track);
         if result.is_err() && track.source != TrackSource::Local && still_wanted() {
@@ -582,7 +584,7 @@ impl SymphoniaStreamSource {
                         .iter()
                         .find(|t| t.codec_params.codec != CODEC_TYPE_NULL)
                 })
-                .ok_or_else(|| "Không tìm thấy track âm thanh hợp lệ".to_string())?;
+                .ok_or_else(|| tr("Không tìm thấy track âm thanh hợp lệ", "No playable audio found").to_string())?;
             let total_dur = track
                 .codec_params
                 .time_base
@@ -628,7 +630,7 @@ impl SymphoniaStreamSource {
         };
 
         if sample_buf.samples().is_empty() {
-            return Err("Luồng không có dữ liệu mẫu âm thanh".to_string());
+            return Err(tr("Luồng không có dữ liệu mẫu âm thanh", "The stream has no audio data").to_string());
         }
 
         Ok(Self {
@@ -830,7 +832,7 @@ impl AudioEngine {
                     )
                     .await?;
                     let url = resolved.stream_url.ok_or_else(|| {
-                        "Không lấy được luồng audio trực tiếp từ YouTube".to_string()
+                        tr("Không lấy được luồng audio trực tiếp từ YouTube", "Couldn't get an audio stream from YouTube").to_string()
                     })?;
                     let dur = if resolved.duration_secs > 0 {
                         resolved.duration_secs
@@ -903,7 +905,7 @@ impl AudioEngine {
             })?;
 
             if first_chunk.len() < 1024 {
-                return Err("Luồng âm thanh phản hồi quá ngắn".to_string());
+                return Err(tr("Luồng âm thanh phản hồi quá ngắn", "The audio stream is too short").to_string());
             }
 
             let initial_len = first_chunk.len() as u64;
@@ -929,7 +931,7 @@ impl AudioEngine {
                         .build()
                     else {
                         if let Ok(mut b) = bg_shared.0.lock() {
-                            b.error = Some("Không khởi tạo được tokio runtime".to_string());
+                            b.error = Some(tr("Không khởi tạo được tokio runtime", "Couldn't start the audio runtime").to_string());
                             bg_shared.1.notify_all();
                         }
                         return;
@@ -1010,7 +1012,7 @@ impl AudioEngine {
                     .build()
                 else {
                     if let Ok(mut b) = bg_shared.0.lock() {
-                        b.error = Some("Không khởi tạo được tokio runtime".to_string());
+                        b.error = Some(tr("Không khởi tạo được tokio runtime", "Couldn't start the audio runtime").to_string());
                         bg_shared.1.notify_all();
                     }
                     return;
@@ -1087,7 +1089,7 @@ impl AudioEngine {
                 while buf.data.len() < 65_536 && !buf.finished && buf.error.is_none() {
                     let rem = Duration::from_secs(15).saturating_sub(start_wait.elapsed());
                     if rem.is_zero() {
-                        return Err("Timeout khi chờ dữ liệu stream".to_string());
+                        return Err(tr("Timeout khi chờ dữ liệu stream", "The stream took too long to respond").to_string());
                     }
                     let (next_buf, _) = cvar
                         .wait_timeout(buf, rem)
@@ -1098,7 +1100,7 @@ impl AudioEngine {
                     return Err(err.clone());
                 }
                 if buf.data.len() < 1024 {
-                    return Err("Luồng âm thanh phản hồi quá ngắn".to_string());
+                    return Err(tr("Luồng âm thanh phản hồi quá ngắn", "The audio stream is too short").to_string());
                 }
             }
 
@@ -1363,7 +1365,7 @@ impl AudioEngine {
                                         Ok(())
                                     }
                                     (Ok(_), None) => {
-                                        Err("Không khởi tạo được thiết bị âm thanh".to_string())
+                                        Err(tr("Không khởi tạo được thiết bị âm thanh", "Couldn't start the audio device").to_string())
                                     }
                                     (Err(err), _) => Err(err),
                                 };
@@ -1892,7 +1894,7 @@ impl AudioEngine {
         match rx.recv_timeout(Duration::from_secs(65)) {
             Ok(Err(err)) if err == SUPERSEDED => Ok(()),
             Ok(result) => result,
-            Err(_) => Err("Tải bài quá lâu, kiểm tra mạng rồi thử lại".to_string()),
+            Err(_) => Err(tr("Tải bài quá lâu, kiểm tra mạng rồi thử lại", "The song took too long to load. Check your connection and try again").to_string()),
         }
     }
 
@@ -1916,7 +1918,7 @@ impl AudioEngine {
         start_index: usize,
     ) -> Result<PlaybackSnapshot, String> {
         if tracks.is_empty() {
-            return Err("Danh sách phát trống".to_string());
+            return Err(tr("Danh sách phát trống", "The playlist is empty").to_string());
         }
         let idx = start_index.min(tracks.len() - 1);
         let target = tracks[idx].clone();
@@ -2004,7 +2006,7 @@ impl AudioEngine {
                 .lock()
                 .map_err(|_| "Queue lock poisoned".to_string())?;
             if q.tracks.is_empty() {
-                return Err("Hàng chờ đang trống".to_string());
+                return Err(tr("Hàng chờ đang trống", "The queue is empty").to_string());
             }
             q.index = if q.shuffle && q.tracks.len() > 1 {
                 (q.index + 3) % q.tracks.len()
@@ -2024,7 +2026,7 @@ impl AudioEngine {
                 .lock()
                 .map_err(|_| "Queue lock poisoned".to_string())?;
             if q.tracks.is_empty() {
-                return Err("Hàng chờ đang trống".to_string());
+                return Err(tr("Hàng chờ đang trống", "The queue is empty").to_string());
             }
             q.index = if q.index == 0 {
                 q.tracks.len() - 1

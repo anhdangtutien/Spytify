@@ -1,3 +1,4 @@
+use crate::i18n::tr;
 use serde_json::json;
 use std::io::{Read, Write};
 use std::sync::Mutex;
@@ -169,7 +170,7 @@ pub fn update_presence_blocking(
         clean_id
     };
     if !is_valid_discord_client_id(effective_id) {
-        return Err("Discord Client ID không hợp lệ".to_string());
+        return Err(tr("Discord Client ID không hợp lệ", "Invalid Discord client ID").to_string());
     }
 
     #[cfg(any(target_os = "windows", unix))]
@@ -188,7 +189,7 @@ pub fn update_presence_blocking(
 
         for attempt in 0..2 {
             let Some(conn) = ensure_connected(&mut guard, effective_id) else {
-                return Err("Không tìm thấy Discord desktop đang chạy".to_string());
+                return Err(tr("Không tìm thấy Discord desktop đang chạy", "The Discord desktop app isn't running").to_string());
             };
             conn.nonce = conn.nonce.wrapping_add(1);
             let frame = json!({
@@ -202,7 +203,7 @@ pub fn update_presence_blocking(
             }
             *guard = None;
             if attempt == 1 {
-                return Err("Gửi cập nhật Discord RPC thất bại".to_string());
+                return Err(tr("Gửi cập nhật Discord RPC thất bại", "Couldn't update your Discord status").to_string());
             }
         }
     }

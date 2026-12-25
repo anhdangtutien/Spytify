@@ -1,3 +1,4 @@
+use crate::i18n::tr;
 use crate::models::{SearchResultItem, TrackSource};
 use serde_json::Value;
 use std::collections::{HashMap, HashSet};
@@ -668,7 +669,7 @@ pub async fn resolve_youtube_music_stream(
         }
     }
 
-    Err("Không thể trích xuất luồng âm thanh YouTube Music cho bài hát này.".to_string())
+    Err(tr("Không thể trích xuất luồng âm thanh YouTube Music cho bài hát này.", "Couldn't get an audio stream for this song from YouTube Music.").to_string())
 }
 
 /// Thông tin phát của một video. `None` khi YouTube không cho phát.

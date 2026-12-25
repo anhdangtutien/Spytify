@@ -1,3 +1,5 @@
+use crate::i18n::tr;
+use crate::tr_format;
 use uuid::Uuid;
 
 const BASE32_ALPHABET: &[u8; 32] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
@@ -123,7 +125,7 @@ pub fn base32_decode(secret: &str) -> Result<Vec<u8>, String> {
         let val = match up {
             'A'..='Z' => (up as u8 - b'A') as u32,
             '2'..='7' => (up as u8 - b'2' + 26) as u32,
-            _ => return Err(format!("Ký tự Base32 không hợp lệ: '{ch}'")),
+            _ => return Err(tr_format!("Ký tự Base32 không hợp lệ: '{ch}'", "Invalid character in the 2FA key: '{ch}'")),
         };
         buffer = (buffer << 5) | val;
         bits_left += 5;
@@ -133,7 +135,7 @@ pub fn base32_decode(secret: &str) -> Result<Vec<u8>, String> {
         }
     }
     if out.is_empty() {
-        return Err("Secret 2FA trống.".to_string());
+        return Err(tr("Secret 2FA trống.", "The 2FA key is empty.").to_string());
     }
     Ok(out)
 }

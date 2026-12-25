@@ -1,5 +1,7 @@
 //! Lấy luồng video YouTube và tải video về máy.
 
+use crate::i18n::tr;
+use crate::tr_format;
 use super::youtube::fetch_visionos_player;
 use crate::offline_dl::{default_offline_dir, fetch_yt_chunk, fetch_yt_length, sanitize_filename};
 use serde_json::Value;
@@ -97,7 +99,7 @@ fn is_video_id(id: &str) -> bool {
 
 async fn fetch_player(video_id: &str) -> Result<Value, String> {
     if !is_video_id(video_id) {
-        return Err("Mã video YouTube không hợp lệ".to_string());
+        return Err(tr("Mã video YouTube không hợp lệ", "Invalid YouTube video ID").to_string());
     }
     let client = reqwest::Client::builder()
         .timeout(Duration::from_secs(8))
@@ -105,7 +107,7 @@ async fn fetch_player(video_id: &str) -> Result<Value, String> {
         .map_err(|e| e.to_string())?;
     fetch_visionos_player(&client, video_id, "")
         .await?
-        .ok_or_else(|| "YouTube không cho phát video này".to_string())
+        .ok_or_else(|| tr("YouTube không cho phát video này", "YouTube doesn't allow this video to play here").to_string())
 }
 
 type StreamCache = Mutex<HashMap<String, (YoutubeVideoStreamsDto, Instant)>>;
@@ -129,7 +131,7 @@ pub async fn resolve_streams(video_id: &str) -> Result<YoutubeVideoStreamsDto, S
 
     let streams = pick_streams(&fetch_player(video_id).await?);
     if streams.mp4_url.is_none() && streams.hls_url.is_none() {
-        return Err("Video này không có luồng phát được".to_string());
+        return Err(tr("Video này không có luồng phát được", "This video has no playable stream").to_string());
     }
     let mut cache = stream_cache().lock().unwrap_or_else(PoisonError::into_inner);
     cache.retain(|_, (_, at)| at.elapsed() < STREAMS_TTL);
@@ -139,7 +141,7 @@ pub async fn resolve_streams(video_id: &str) -> Result<YoutubeVideoStreamsDto, S
 
 pub async fn resolve_mp4_url(video_id: &str, max_height: u32) -> Result<String, String> {
     pick_download(&fetch_player(video_id).await?, u64::from(max_height))
-        .ok_or_else(|| "Video này không có bản MP4".to_string())
+        .ok_or_else(|| tr("Video này không có bản MP4", "This video has no MP4 version").to_string())
 }
 
 /// Tải video về thư mục đã chọn, trả về đường dẫn file.
@@ -154,13 +156,13 @@ pub async fn download_mp4(
         Some(dir) if !dir.is_empty() => PathBuf::from(dir),
         _ => default_offline_dir(),
     };
-    std::fs::create_dir_all(&dir).map_err(|e| format!("Không tạo được thư mục tải: {e}"))?;
+    std::fs::create_dir_all(&dir).map_err(|e| tr_format!("Không tạo được thư mục tải: {e}", "Couldn't create the download folder: {e}"))?;
     let final_path = dir.join(format!("{}_{max_height}p.mp4", sanitize_filename(title)));
     let part_path = final_path.with_extension("mp4.part");
 
     let saved = match write_video(&url, &part_path).await {
         Ok(()) => std::fs::rename(&part_path, &final_path)
-            .map_err(|e| format!("Không hoàn tất lưu video: {e}")),
+            .map_err(|e| tr_format!("Không hoàn tất lưu video: {e}", "Couldn't save the video: {e}")),
         Err(err) => Err(err),
     };
     if let Err(err) = saved {
@@ -178,24 +180,24 @@ async fn write_video(url: &str, path: &Path) -> Result<(), String> {
         .build()
         .map_err(|e| e.to_string())?;
     let mut file =
-        std::fs::File::create(path).map_err(|e| format!("Không ghi được file video: {e}"))?;
+        std::fs::File::create(path).map_err(|e| tr_format!("Không ghi được file video: {e}", "Couldn't write the video file: {e}"))?;
     let total = fetch_yt_length(&client, url).await.filter(|len| *len > 0);
     let mut offset = 0;
     while total.is_none_or(|total| offset < total) {
         let end = (offset + DOWNLOAD_CHUNK_BYTES).min(total.unwrap_or(u64::MAX)) - 1;
         let chunk = fetch_yt_chunk(&client, url, offset, end).await?;
         file.write_all(&chunk)
-            .map_err(|e| format!("Không ghi được file video: {e}"))?;
+            .map_err(|e| tr_format!("Không ghi được file video: {e}", "Couldn't write the video file: {e}"))?;
         offset += chunk.len() as u64;
         if chunk.is_empty() || (total.is_none() && (chunk.len() as u64) < DOWNLOAD_CHUNK_BYTES) {
             break;
         }
     }
     if offset == 0 || total.is_some_and(|total| offset < total) {
-        return Err("Video tải về bị thiếu".to_string());
+        return Err(tr("Video tải về bị thiếu", "The video download is incomplete").to_string());
     }
     file.sync_all()
-        .map_err(|e| format!("Không ghi được file video: {e}"))
+        .map_err(|e| tr_format!("Không ghi được file video: {e}", "Couldn't write the video file: {e}"))
 }
 
 #[cfg(test)]

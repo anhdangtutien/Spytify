@@ -1,3 +1,4 @@
+use crate::i18n::tr;
 use crate::library_db::LibraryDb;
 use crate::models::TrackItem;
 use std::collections::HashMap;
@@ -163,11 +164,11 @@ pub fn compute_recap_from_tracks(
     };
     let estimated_minutes = ((total_plays as f64 * avg_secs) / 60.0).round() as u64;
     let vibe_label = if total_plays >= 20 {
-        "Night Owl · Nghe sâu".to_string()
+        tr("Night Owl · Nghe sâu", "Night Owl · Deep listening").to_string()
     } else if total_plays >= 5 {
-        "All-Day Explorer · Khám phá".to_string()
+        tr("All-Day Explorer · Khám phá", "All-Day Explorer · Discovering").to_string()
     } else {
-        "Fresh Agent · Khởi động".to_string()
+        tr("Fresh Agent · Khởi động", "Fresh Agent · Warming up").to_string()
     };
 
     RecapSummaryDto {

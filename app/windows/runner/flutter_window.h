@@ -49,6 +49,7 @@ class FlutterWindow : public Win32Window {
   NOTIFYICONDATAW tray_icon_{};
   bool tray_icon_visible_ = false;
   bool minimize_to_tray_ = false;
+  bool vietnamese_ = false;
   bool force_exit_ = false;
 };
 

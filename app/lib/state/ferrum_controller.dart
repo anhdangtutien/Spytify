@@ -681,6 +681,7 @@ class FerrumController extends ChangeNotifier {
   set locale(String value) {
     _locale = value;
     spyLanguage = value;
+    unawaited(Win32Bridge.setLanguage(value));
   }
 
   double _preMuteVolume = 0.8;
@@ -1815,8 +1816,12 @@ class FerrumController extends ChangeNotifier {
           resolvedTrack.source == TrackSource.youTube &&
           snapErr.isNotEmpty &&
           (errLower.contains('quá ngắn') ||
+              errLower.contains('too short') ||
+              errLower.contains('too short') ||
               errLower.contains('live') ||
               errLower.contains('không tìm thấy') ||
+              errLower.contains('no playable') ||
+              errLower.contains('no playable') ||
               errLower.contains('stream') ||
               errLower.contains('http'));
       if (maybeLiveFailure &&
@@ -1851,8 +1856,12 @@ class FerrumController extends ChangeNotifier {
       final maybeLiveFailure =
           resolvedTrack.source == TrackSource.youTube &&
           (errStr.contains('quá ngắn') ||
+              errStr.contains('too short') ||
+              errStr.contains('too short') ||
               errStr.contains('live') ||
               errStr.contains('không tìm thấy') ||
+              errStr.contains('no playable') ||
+              errStr.contains('no playable') ||
               errStr.contains('stream') ||
               errStr.contains('http'));
       if (maybeLiveFailure &&

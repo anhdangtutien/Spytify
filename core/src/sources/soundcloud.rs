@@ -1,3 +1,4 @@
+use crate::i18n::tr;
 use crate::models::{SearchResultItem, TrackSource};
 use serde::Deserialize;
 use serde_json::Value;
@@ -176,7 +177,7 @@ pub async fn resolve_soundcloud_stream_url(track_url: &str) -> Result<String, St
         }
     }
 
-    Err("SoundCloud chưa trả về luồng progressive MP3 cho bài này".to_string())
+    Err(tr("SoundCloud chưa trả về luồng progressive MP3 cho bài này", "SoundCloud has no playable stream for this song").to_string())
 }
 
 pub async fn search_soundcloud(query: &str) -> Result<Vec<SearchResultItem>, String> {

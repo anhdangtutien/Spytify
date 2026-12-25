@@ -1,3 +1,5 @@
+use crate::i18n::tr;
+use crate::tr_format;
 use crate::cloud_auth::load_access_token;
 use crate::env_config::api_origin;
 use crate::models::{TrackItem, TrackSource};
@@ -218,10 +220,10 @@ pub async fn resolve_catalog_stream_url(
         .strip_prefix("cat_")
         .unwrap_or_else(|| track_id.trim());
     if raw_id.is_empty() {
-        return Err("Thiếu mã bài hát Spytify Catalog.".to_string());
+        return Err(tr("Thiếu mã bài hát Spytify Catalog.", "This Spytify song has no ID.").to_string());
     }
     let (token, _, _) = load_access_token()
-        .ok_or_else(|| "Vui lòng đăng nhập để phát nhạc Spytify Artist.".to_string())?;
+        .ok_or_else(|| tr("Vui lòng đăng nhập để phát nhạc Spytify Artist.", "Sign in to play songs from Spytify artists.").to_string())?;
     let client = reqwest::Client::builder()
         .user_agent("Spytify-Ferrum/1.5.6")
         .timeout(Duration::from_secs(10))
@@ -246,23 +248,23 @@ pub async fn resolve_catalog_stream_url(
     let resp = req
         .send()
         .await
-        .map_err(|e| format!("Lỗi lấy URL phát Spytify Artist: {e}"))?;
+        .map_err(|e| tr_format!("Lỗi lấy URL phát Spytify Artist: {e}", "Couldn't get this Spytify artist's song: {e}"))?;
     if !resp.status().is_success() {
-        return Err(format!(
-            "Máy chủ catalog trả về HTTP {}",
+        return Err(tr_format!(
+            "Máy chủ catalog trả về HTTP {}", "The Spytify catalog returned HTTP {}",
             resp.status().as_u16()
         ));
     }
     let val: Value = resp
         .json()
         .await
-        .map_err(|e| format!("Phản hồi catalog không hợp lệ: {e}"))?;
+        .map_err(|e| tr_format!("Phản hồi catalog không hợp lệ: {e}", "The Spytify catalog sent an invalid response: {e}"))?;
     val.get("url")
         .and_then(|v| v.as_str())
         .map(str::trim)
         .filter(|s| s.starts_with("http://") || s.starts_with("https://"))
         .map(str::to_string)
-        .ok_or_else(|| "Không nhận được signed stream URL từ Spytify Catalog.".to_string())
+        .ok_or_else(|| tr("Không nhận được signed stream URL từ Spytify Catalog.", "The Spytify catalog didn't send a playback link.").to_string())
 }
 
 #[cfg(test)]

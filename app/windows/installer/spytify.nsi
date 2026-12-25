@@ -41,8 +41,9 @@ VIAddVersionKey "LegalCopyright" "${PUBLISHER}"
 !insertmacro MUI_PAGE_FINISH
 !insertmacro MUI_UNPAGE_CONFIRM
 !insertmacro MUI_UNPAGE_INSTFILES
-!insertmacro MUI_LANGUAGE "Vietnamese"
+; Ngôn ngữ đầu tiên là mặc định khi Windows dùng tiếng khác.
 !insertmacro MUI_LANGUAGE "English"
+!insertmacro MUI_LANGUAGE "Vietnamese"
 
 LangString APP_RUNNING ${LANG_VIETNAMESE} "Spytify đang mở. Hãy thoát hẳn Spytify, kể cả biểu tượng ở khay hệ thống, rồi bấm Thử lại."
 LangString APP_RUNNING ${LANG_ENGLISH} "Spytify is running. Quit it completely, including the tray icon, then click Retry."

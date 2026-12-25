@@ -1,3 +1,5 @@
+use crate::i18n::tr;
+use crate::tr_format;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use base64::Engine;
 use hmac::{Hmac, Mac};
@@ -46,15 +48,15 @@ pub fn create_livekit_token(
     let key = api_key.trim();
     let secret = api_secret.trim();
     if key.is_empty() || secret.is_empty() {
-        return Err("Thiếu LiveKit API key hoặc API secret".to_string());
+        return Err(tr("Thiếu LiveKit API key hoặc API secret", "The voice server isn't set up").to_string());
     }
     if room.trim().is_empty() || identity.trim().is_empty() {
-        return Err("Thiếu tên phòng hoặc định danh người tham gia LiveKit".to_string());
+        return Err(tr("Thiếu tên phòng hoặc định danh người tham gia LiveKit", "The voice room or participant is missing").to_string());
     }
 
     let now_secs = SystemTime::now()
         .duration_since(UNIX_EPOCH)
-        .map_err(|e| format!("Lỗi đồng hồ hệ thống: {e}"))?
+        .map_err(|e| tr_format!("Lỗi đồng hồ hệ thống: {e}", "System clock error: {e}"))?
         .as_secs();
 
     let header = LiveKitJwtHeader {
