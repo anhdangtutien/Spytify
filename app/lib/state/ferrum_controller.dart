@@ -7,6 +7,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/painting.dart' show FileImage;
 import 'package:spytify_ferrum/l10n/tr.dart';
 import 'package:spytify_ferrum/app_version.dart';
+import 'package:spytify_ferrum/platform/app_paths.dart';
 import 'package:spytify_ferrum/platform/win32_bridge.dart';
 import 'package:spytify_ferrum/services/music_charts_service.dart';
 import 'package:spytify_ferrum/services/instrumental_finder.dart';
@@ -775,6 +776,7 @@ class FerrumController extends ChangeNotifier {
   File? _accountHistoryFile([String? keyOverride]) {
     if (kIsWeb) return null;
     final key = keyOverride ?? _accountHistoryKey();
+    if (Platform.isIOS) return AppPaths.dataFile('account_history_$key.json');
     final appData = Platform.environment['APPDATA'];
     final baseDir = (appData != null && appData.isNotEmpty)
         ? '$appData\\Spytify Ferrum'
@@ -967,10 +969,10 @@ class FerrumController extends ChangeNotifier {
     final source = File(trimmed);
     if (!source.existsSync()) return trimmed;
     try {
-      final base = Platform.environment['APPDATA'] ?? Directory.systemTemp.path;
-      final dir = Directory(
-        '$base${Platform.pathSeparator}snutify${Platform.pathSeparator}profile',
-      );
+      final base =
+          AppPaths.dataDir ??
+          '${Directory.systemTemp.path}${Platform.pathSeparator}snutify';
+      final dir = Directory('$base${Platform.pathSeparator}profile');
       if (!dir.existsSync()) dir.createSync(recursive: true);
       if (source.parent.path == dir.path) return trimmed;
       final dot = trimmed.lastIndexOf('.');
@@ -1901,10 +1903,7 @@ class FerrumController extends ChangeNotifier {
   }
 
   File? _localMusicStateFile() {
-    if (kIsWeb || !Platform.isWindows) return null;
-    final appData = Platform.environment['APPDATA'];
-    if (appData == null || appData.isEmpty) return null;
-    return File('$appData\\snutify\\local_music_state.json');
+    return AppPaths.dataFile('local_music_state.json');
   }
 
   Future<void> _saveLocalMusicState() async {
@@ -2534,10 +2533,7 @@ class FerrumController extends ChangeNotifier {
 
   // --- Chặng 4: Albums, Playlist Import, Offline Download & Updater ---
   File? _albumMetaFile() {
-    if (kIsWeb || !Platform.isWindows) return null;
-    final appData = Platform.environment['APPDATA'];
-    if (appData == null || appData.isEmpty) return null;
-    return File('$appData\\snutify\\album_meta.json');
+    return AppPaths.dataFile('album_meta.json');
   }
 
   Future<void> _loadAlbumMetaOverrides() async {
@@ -2849,10 +2845,7 @@ class FerrumController extends ChangeNotifier {
   }
 
   File? _offlineDownloadsFile() {
-    if (kIsWeb || !Platform.isWindows) return null;
-    final appData = Platform.environment['APPDATA'];
-    if (appData == null || appData.isEmpty) return null;
-    return File('$appData\\snutify\\offline_downloads.json');
+    return AppPaths.dataFile('offline_downloads.json');
   }
 
   Future<void> _loadOfflineDownloads() async {
@@ -3099,10 +3092,10 @@ class FerrumController extends ChangeNotifier {
     final client = HttpClient()
       ..connectionTimeout = const Duration(seconds: 15);
     try {
-      final home = Platform.environment['USERPROFILE'] ?? '.';
+      final downloads = AppPaths.userFilesDir ?? 'Downloads';
       final destDirPath = localFolderPath.trim().isNotEmpty
           ? localFolderPath.trim()
-          : '$home${Platform.pathSeparator}Downloads${Platform.pathSeparator}Spytify';
+          : '$downloads${Platform.pathSeparator}Spytify';
       final destDir = Directory(destDirPath);
       if (!await destDir.exists()) {
         await destDir.create(recursive: true);
@@ -6851,10 +6844,7 @@ class FerrumController extends ChangeNotifier {
   }
 
   File? _artistMixCacheFile() {
-    if (kIsWeb || !Platform.isWindows) return null;
-    final appData = Platform.environment['APPDATA'];
-    if (appData == null || appData.isEmpty) return null;
-    return File('$appData\\snutify\\artist_mix_cache.json');
+    return AppPaths.dataFile('artist_mix_cache.json');
   }
 
   Map<String, dynamic> _trackToJson(TrackItem t) => {
@@ -7583,10 +7573,7 @@ class FerrumController extends ChangeNotifier {
   }
 
   File? _onboardingPrefsFile() {
-    if (kIsWeb) return null;
-    final appData = Platform.environment['APPDATA'];
-    if (appData == null || appData.isEmpty) return null;
-    return File('$appData\\snutify\\ferrum_onboarding_prefs.json');
+    return AppPaths.dataFile('ferrum_onboarding_prefs.json');
   }
 
   void _loadOnboardingPrefsSync() {
@@ -7720,7 +7707,9 @@ class FerrumController extends ChangeNotifier {
       final readBack = await rust.secureStoreGet(key: key);
       await rust.secureStoreRemove(key: key);
       dpapiStatus = readBack == sample
-          ? 'DPAPI Encrypt/Decrypt OK (%APPDATA%\\snutify\\secure-store.json)'
+          ? (Platform.isIOS
+                ? 'Keychain OK'
+                : 'DPAPI Encrypt/Decrypt OK (%APPDATA%\\snutify\\secure-store.json)')
           : 'DPAPI mismatch';
     } catch (e) {
       dpapiStatus = 'Lỗi DPAPI: $e';
@@ -7746,6 +7735,23 @@ class FerrumController extends ChangeNotifier {
     } catch (_) {}
   }
 
+  /// iOS keeps playing behind the lock screen, whose track info comes from the
+  /// snapshot, so keep a slow poll there instead of stopping it.
+  bool get _pollsInBackground => !kIsWeb && Platform.isIOS;
+
+  /// Re-reads playback state after iOS interrupts or restores the audio session.
+  Future<void> refreshPlaybackSnapshot() async {
+    if (!rustReady) return;
+    await Future<void>.delayed(const Duration(milliseconds: 250));
+    try {
+      snapshot = await rust.audioSnapshot();
+    } catch (_) {}
+    // Restoring a stream may re-download it; keep polling until it settles.
+    _extendPollingGrace(const Duration(seconds: 20));
+    _syncPollingTimer();
+    notifyListeners();
+  }
+
   void _syncPollingTimer() {
     _syncPresenceActivity();
     _pollTimer?.cancel();
@@ -7754,15 +7760,17 @@ class FerrumController extends ChangeNotifier {
         _keepPollingUntil != null &&
         DateTime.now().isBefore(_keepPollingUntil!);
     if (!rustReady ||
-        !isAppVisible ||
+        (!isAppVisible && !_pollsInBackground) ||
         isLiveStream ||
         (!snapshot.isPlaying && !snapshot.isLoading && !inGrace)) {
       return;
     }
     final fps = profile.visualizerFps.clamp(30, 120);
-    final intervalMs = (1000 / fps).round().clamp(8, 33);
+    final intervalMs = isAppVisible
+        ? (1000 / fps).round().clamp(8, 33)
+        : 1000;
     _pollTimer = Timer.periodic(Duration(milliseconds: intervalMs), (_) async {
-      if (!isAppVisible || _resolvingTrack) return;
+      if ((!isAppVisible && !_pollsInBackground) || _resolvingTrack) return;
       final playSeq = _playSeq;
       try {
         final next = await rust.audioSnapshot();
@@ -7991,10 +7999,10 @@ class FerrumController extends ChangeNotifier {
     String? savedPath;
     if (!kIsWeb && rustReady) {
       try {
-        final home = Platform.environment['USERPROFILE'];
-        if (home != null && home.isNotEmpty) {
+        final userDir = AppPaths.userFilesDir;
+        if (userDir != null) {
           final sep = Platform.pathSeparator;
-          final dir = Directory('$home${sep}Downloads');
+          final dir = Directory(userDir);
           if (!dir.existsSync()) dir.createSync(recursive: true);
           final ts = DateTime.now().millisecondsSinceEpoch;
           final file = File('${dir.path}${sep}spytify-backup-$ts.json');

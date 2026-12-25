@@ -130,6 +130,50 @@ mod secret_protect {
     }
 }
 
+/// iOS keeps every secret in the Keychain; nothing sensitive touches disk.
+#[cfg(target_os = "ios")]
+mod keychain {
+    use security_framework::access_control::{ProtectionMode, SecAccessControl};
+    use security_framework::passwords::{
+        delete_generic_password, get_generic_password, set_generic_password_options,
+        PasswordOptions,
+    };
+
+    const SERVICE: &str = "stream.spytify.ferrum.secure-store";
+    const ERR_ITEM_NOT_FOUND: i32 = -25300;
+
+    pub fn set(key: &str, value: &str) -> Result<(), String> {
+        remove(key)?;
+        let mut options = PasswordOptions::new_generic_password(SERVICE, key);
+        // Readable while locked (after first unlock) so tokens can refresh during
+        // background playback; never synced or restored to another device.
+        let access = SecAccessControl::create_with_protection(
+            Some(ProtectionMode::AccessibleAfterFirstUnlockThisDeviceOnly),
+            0,
+        )
+        .map_err(|e| format!("Keychain: {e}"))?;
+        options.set_access_control(access);
+        set_generic_password_options(value.as_bytes(), options)
+            .map_err(|e| format!("Không lưu được vào Keychain: {e}"))
+    }
+
+    pub fn get(key: &str) -> Result<Option<String>, String> {
+        match get_generic_password(SERVICE, key) {
+            Ok(bytes) => Ok(String::from_utf8(bytes).ok()),
+            Err(e) if e.code() == ERR_ITEM_NOT_FOUND => Ok(None),
+            Err(e) => Err(format!("Không đọc được Keychain: {e}")),
+        }
+    }
+
+    pub fn remove(key: &str) -> Result<(), String> {
+        match delete_generic_password(SERVICE, key) {
+            Ok(()) => Ok(()),
+            Err(e) if e.code() == ERR_ITEM_NOT_FOUND => Ok(()),
+            Err(e) => Err(format!("Không xóa được mục Keychain: {e}")),
+        }
+    }
+}
+
 #[cfg(not(target_os = "windows"))]
 mod secret_protect {
     pub fn is_available() -> bool {
@@ -155,7 +199,23 @@ pub fn snutify_appdata_dir() -> PathBuf {
             .unwrap_or_else(|_| std::env::temp_dir());
         base.join("snutify")
     }
-    #[cfg(not(target_os = "windows"))]
+    #[cfg(target_os = "ios")]
+    {
+        static DATA_DIR: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
+        DATA_DIR
+            .get_or_init(|| {
+                let Ok(home) = std::env::var("HOME") else {
+                    return std::env::temp_dir().join("snutify");
+                };
+                let dir = PathBuf::from(&home)
+                    .join("Library/Application Support")
+                    .join("snutify");
+                crate::ios_support::rebase_container_paths(&dir, &home);
+                dir
+            })
+            .clone()
+    }
+    #[cfg(not(any(target_os = "windows", target_os = "ios")))]
     {
         let base = std::env::var("HOME")
             .map(PathBuf::from)
@@ -230,14 +290,35 @@ pub fn secure_store_remove_in_dir(dir: &Path, key: &str) -> Result<(), String> {
 }
 
 pub fn secure_store_set(key: &str, value: &str) -> Result<(), String> {
+    #[cfg(target_os = "ios")]
+    {
+        validate_secure_store_key(key)?;
+        if value.len() > MAX_STORE_VALUE_BYTES {
+            return Err("Giá trị lưu trữ quá lớn.".to_string());
+        }
+        keychain::set(key, value)
+    }
+    #[cfg(not(target_os = "ios"))]
     secure_store_set_in_dir(&snutify_appdata_dir(), key, value)
 }
 
 pub fn secure_store_get(key: &str) -> Result<Option<String>, String> {
+    #[cfg(target_os = "ios")]
+    {
+        validate_secure_store_key(key)?;
+        keychain::get(key)
+    }
+    #[cfg(not(target_os = "ios"))]
     secure_store_get_in_dir(&snutify_appdata_dir(), key)
 }
 
 pub fn secure_store_remove(key: &str) -> Result<(), String> {
+    #[cfg(target_os = "ios")]
+    {
+        validate_secure_store_key(key)?;
+        keychain::remove(key)
+    }
+    #[cfg(not(target_os = "ios"))]
     secure_store_remove_in_dir(&snutify_appdata_dir(), key)
 }
 
