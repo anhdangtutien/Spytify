@@ -30,7 +30,7 @@ impl Default for AppSettingsDto {
             theme_mode: "liquidGlassDark".to_string(),
             accent_id: "rose".to_string(),
             performance_mode: "medium".to_string(),
-            locale: "vi".to_string(),
+            locale: "en".to_string(),
             volume: 0.8,
             crossfade_secs: 12,
             snow_enabled: true,
@@ -87,6 +87,7 @@ mod tests {
         let missing = std::env::temp_dir().join("nonexistent_ferrum_settings_xyz.json");
         let defaults = load_settings_from_path(&missing);
         assert_eq!(defaults.theme_mode, "liquidGlassDark");
+        assert_eq!(defaults.locale, "en");
         assert_eq!(defaults.crossfade_secs, 12);
         assert_eq!(defaults.visualizer_style, "bars");
 
@@ -95,7 +96,7 @@ mod tests {
         let custom = AppSettingsDto {
             theme_mode: "christmasLight".to_string(),
             accent_id: "sky".to_string(),
-            locale: "en".to_string(),
+            locale: "vi".to_string(),
             crossfade_secs: 6,
             visualizer_style: "dots".to_string(),
             ..AppSettingsDto::default()

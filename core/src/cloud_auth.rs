@@ -639,481 +639,52 @@ fn open_system_browser(url: &str) -> Result<(), String> {
     }
 }
 
+/// Trang trình duyệt hiện sau khi đăng nhập Google, theo ngôn ngữ của app.
+fn oauth_result_page() -> String {
+    let encode = |bytes: &[u8]| base64::engine::general_purpose::STANDARD.encode(bytes);
+    let english = crate::settings_store::load_settings().locale != "vi";
+    include_str!("oauth_result.html")
+        .replace("__LANG__", if english { "en" } else { "vi" })
+        .replace(
+            "__LOGO__",
+            &encode(include_bytes!("../../app/assets/icons/spytify_mark.png")),
+        )
+        .replace(
+            "__FONT__",
+            &encode(include_bytes!("../../app/assets/fonts/Phudu-Bold.ttf")),
+        )
+}
+
+/// Đọc trọn một yêu cầu, vì trình duyệt có thể gửi phần thân ở gói sau.
+fn read_http_request(stream: &mut impl Read) -> String {
+    let mut data = Vec::new();
+    let mut buf = [0u8; 16384];
+    loop {
+        match stream.read(&mut buf) {
+            Ok(n) if n > 0 => data.extend_from_slice(&buf[..n]),
+            _ => break,
+        }
+        let text = String::from_utf8_lossy(&data);
+        if let Some((head, body)) = text.split_once("\r\n\r\n") {
+            let expected = head
+                .lines()
+                .filter_map(|line| line.split_once(':'))
+                .find(|(name, _)| name.eq_ignore_ascii_case("content-length"))
+                .and_then(|(_, value)| value.trim().parse::<usize>().ok())
+                .unwrap_or(0);
+            if body.len() >= expected {
+                break;
+            }
+        }
+        if data.len() > 1024 * 1024 {
+            break;
+        }
+    }
+    String::from_utf8_lossy(&data).into_owned()
+}
+
 fn wait_for_oauth_loopback(listener: TcpListener) -> Result<(String, String), String> {
-    const SPYTIFY_MARK_PNG: &[u8] =
-        include_bytes!("../../app/assets/icons/spytify_mark.png");
-    let logo_b64 = base64::engine::general_purpose::STANDARD.encode(SPYTIFY_MARK_PNG);
-    let html_page_template = r##"<!DOCTYPE html>
-<html lang="vi">
-<head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Spytify Ferrum — Google OAuth</title>
-  <link rel="icon" type="image/png" href="data:image/png;base64,__SPYTIFY_LOGO_B64__">
-  <style>
-    :root {
-      color-scheme: dark;
-      --bg: #07070b;
-      --card-bg: rgba(17, 17, 25, 0.86);
-      --card-border: rgba(255, 255, 255, 0.09);
-      --text-primary: #f4f4f6;
-      --text-secondary: #a1a1aa;
-      --text-muted: #71717a;
-      --glow-a: rgba(99, 102, 241, 0.24);
-      --glow-b: rgba(139, 92, 246, 0.16);
-      --accent: #6366f1;
-      --accent-soft: rgba(99, 102, 241, 0.14);
-      --emerald: #10b981;
-      --danger: #ef4444;
-    }
-
-    body[data-state="success"] {
-      --glow-a: rgba(16, 185, 129, 0.24);
-      --glow-b: rgba(244, 63, 94, 0.12);
-      --accent: #10b981;
-      --accent-soft: rgba(16, 185, 129, 0.14);
-    }
-
-    body[data-state="error"] {
-      --glow-a: rgba(239, 68, 68, 0.22);
-      --glow-b: rgba(249, 115, 22, 0.1);
-      --accent: #ef4444;
-      --accent-soft: rgba(239, 68, 68, 0.14);
-    }
-
-    * {
-      box-sizing: border-box;
-    }
-
-    html, body {
-      margin: 0;
-      padding: 0;
-      min-height: 100%;
-    }
-
-    body {
-      position: relative;
-      min-height: 100vh;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      padding: 24px 0;
-      background: var(--bg);
-      color: var(--text-primary);
-      font-family: "Inter", "Segoe UI", system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
-      overflow: hidden;
-      -webkit-font-smoothing: antialiased;
-    }
-
-    .ambient {
-      position: fixed;
-      inset: -20%;
-      pointer-events: none;
-      z-index: 0;
-      background:
-        radial-gradient(circle at 38% 36%, var(--glow-a), transparent 44%),
-        radial-gradient(circle at 66% 68%, var(--glow-b), transparent 46%);
-      filter: blur(28px);
-      transition: background 0.65s ease, opacity 0.65s ease;
-      animation: drift 10s ease-in-out infinite alternate;
-    }
-
-    .grid-overlay {
-      position: fixed;
-      inset: 0;
-      pointer-events: none;
-      z-index: 0;
-      background-image:
-        linear-gradient(rgba(255, 255, 255, 0.022) 1px, transparent 1px),
-        linear-gradient(90deg, rgba(255, 255, 255, 0.022) 1px, transparent 1px);
-      background-size: 40px 40px;
-      mask-image: radial-gradient(circle at center, rgba(0, 0, 0, 0.72), transparent 72%);
-      -webkit-mask-image: radial-gradient(circle at center, rgba(0, 0, 0, 0.72), transparent 72%);
-    }
-
-    @keyframes drift {
-      from { transform: translate3d(-1.5%, -1%, 0) scale(1); }
-      to { transform: translate3d(1.5%, 1.2%, 0) scale(1.06); }
-    }
-
-    .card {
-      position: relative;
-      z-index: 1;
-      width: calc(100% - 32px);
-      max-width: 440px;
-      padding: 36px 32px 32px;
-      border-radius: 24px;
-      background: var(--card-bg);
-      border: 1px solid var(--card-border);
-      backdrop-filter: blur(20px);
-      -webkit-backdrop-filter: blur(20px);
-      box-shadow:
-        0 28px 80px rgba(0, 0, 0, 0.62),
-        0 8px 24px rgba(0, 0, 0, 0.4),
-        inset 0 1px 0 rgba(255, 255, 255, 0.1);
-      text-align: center;
-      overflow: hidden;
-      animation: card-enter 0.45s cubic-bezier(0.22, 1, 0.36, 1) both;
-    }
-
-    .card::before {
-      content: "";
-      position: absolute;
-      top: 0;
-      left: 14%;
-      right: 14%;
-      height: 1px;
-      background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.28), transparent);
-      pointer-events: none;
-    }
-
-    @keyframes card-enter {
-      from {
-        opacity: 0;
-        transform: translateY(14px) scale(0.97);
-      }
-      to {
-        opacity: 1;
-        transform: translateY(0) scale(1);
-      }
-    }
-
-    .brand-pill {
-      display: inline-flex;
-      align-items: center;
-      gap: 8px;
-      padding: 6px 13px 6px 10px;
-      margin-bottom: 26px;
-      border-radius: 999px;
-      background: rgba(255, 255, 255, 0.045);
-      border: 1px solid rgba(255, 255, 255, 0.08);
-      font-size: 12px;
-      font-weight: 600;
-      letter-spacing: 0.02em;
-      color: #e4e4e7;
-    }
-
-    .brand-mark {
-      width: 18px;
-      height: 18px;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      color: var(--accent);
-      transition: color 0.4s ease;
-    }
-
-    .status-wrap {
-      position: relative;
-      width: 72px;
-      height: 72px;
-      margin: 0 auto 22px;
-    }
-
-    .icon-box {
-      position: absolute;
-      inset: 0;
-      border-radius: 50%;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      opacity: 0;
-      transform: scale(0.75);
-      transition: opacity 0.35s ease, transform 0.45s cubic-bezier(0.22, 1, 0.36, 1);
-      pointer-events: none;
-    }
-
-    body[data-state="loading"] .icon-loading,
-    body[data-state="success"] .icon-success,
-    body[data-state="error"] .icon-error {
-      opacity: 1;
-      transform: scale(1);
-    }
-
-    .spinner {
-      width: 58px;
-      height: 58px;
-      border-radius: 50%;
-      border: 3px solid rgba(255, 255, 255, 0.1);
-      border-top-color: #818cf8;
-      border-right-color: rgba(129, 140, 248, 0.45);
-      animation: spin 0.85s linear infinite;
-    }
-
-    @keyframes spin {
-      to { transform: rotate(360deg); }
-    }
-
-    .icon-success {
-      background: radial-gradient(circle at 30% 30%, rgba(52, 211, 153, 0.24), rgba(16, 185, 129, 0.1));
-      border: 1.5px solid rgba(52, 211, 153, 0.48);
-      box-shadow: 0 0 36px rgba(16, 185, 129, 0.28);
-    }
-
-    .icon-success::after {
-      content: "";
-      position: absolute;
-      inset: -1px;
-      border-radius: 50%;
-      border: 1.5px solid rgba(52, 211, 153, 0.55);
-      opacity: 0;
-    }
-
-    body[data-state="success"] .icon-success::after {
-      animation: pulse-ring 1.8s cubic-bezier(0.16, 1, 0.3, 1) infinite;
-    }
-
-    @keyframes pulse-ring {
-      0% {
-        transform: scale(1);
-        opacity: 0.65;
-      }
-      100% {
-        transform: scale(1.42);
-        opacity: 0;
-      }
-    }
-
-    .check-path {
-      stroke-dasharray: 42;
-      stroke-dashoffset: 42;
-      transition: stroke-dashoffset 0.55s cubic-bezier(0.65, 0, 0.35, 1) 0.12s;
-    }
-
-    body[data-state="success"] .check-path {
-      stroke-dashoffset: 0;
-    }
-
-    .icon-error {
-      background: radial-gradient(circle at 30% 30%, rgba(248, 113, 113, 0.22), rgba(239, 68, 68, 0.1));
-      border: 1.5px solid rgba(248, 113, 113, 0.45);
-      box-shadow: 0 0 32px rgba(239, 68, 68, 0.22);
-    }
-
-    h1 {
-      margin: 0 0 10px;
-      font-size: 22px;
-      font-weight: 700;
-      letter-spacing: -0.02em;
-      line-height: 1.3;
-      color: var(--text-primary);
-    }
-
-    #status {
-      margin: 0 auto;
-      max-width: 340px;
-      font-size: 14px;
-      line-height: 1.6;
-      color: var(--text-secondary);
-    }
-
-    .verified-pill {
-      display: none;
-      align-items: center;
-      justify-content: center;
-      gap: 8px;
-      margin: 22px auto 0;
-      padding: 6px 13px;
-      width: fit-content;
-      border-radius: 999px;
-      background: rgba(16, 185, 129, 0.1);
-      border: 1px solid rgba(52, 211, 153, 0.26);
-      font-size: 12px;
-      font-weight: 500;
-      color: #6ee7b7;
-    }
-
-    body[data-state="success"] .verified-pill {
-      display: inline-flex;
-      animation: fade-up 0.4s ease 0.2s both;
-    }
-
-    .live-dot {
-      width: 7px;
-      height: 7px;
-      border-radius: 50%;
-      background: #34d399;
-      box-shadow: 0 0 10px #34d399;
-      animation: blink 2s ease-in-out infinite;
-    }
-
-    @keyframes blink {
-      0%, 100% { opacity: 1; transform: scale(1); }
-      50% { opacity: 0.45; transform: scale(0.85); }
-    }
-
-    .actions {
-      display: none;
-      flex-direction: column;
-      align-items: center;
-      gap: 10px;
-      margin-top: 26px;
-    }
-
-    body[data-state="success"] .actions,
-    body[data-state="error"] .actions {
-      display: flex;
-      animation: fade-up 0.4s ease 0.26s both;
-    }
-
-    @keyframes fade-up {
-      from {
-        opacity: 0;
-        transform: translateY(6px);
-      }
-      to {
-        opacity: 1;
-        transform: translateY(0);
-      }
-    }
-
-    .btn-close {
-      appearance: none;
-      border: 1px solid rgba(255, 255, 255, 0.14);
-      border-radius: 12px;
-      padding: 11px 22px;
-      width: 100%;
-      background: linear-gradient(180deg, rgba(255, 255, 255, 0.12), rgba(255, 255, 255, 0.06));
-      color: #fafafa;
-      font-family: inherit;
-      font-size: 13.5px;
-      font-weight: 600;
-      cursor: pointer;
-      transition: transform 0.16s ease, border-color 0.2s ease, background 0.2s ease, box-shadow 0.2s ease;
-    }
-
-    body[data-state="success"] .btn-close {
-      background: linear-gradient(180deg, #10b981, #059669);
-      border-color: rgba(110, 231, 183, 0.45);
-      color: #03150e;
-      box-shadow: 0 10px 26px rgba(16, 185, 129, 0.28);
-    }
-
-    .btn-close:hover {
-      transform: translateY(-1px);
-      filter: brightness(1.06);
-    }
-
-    .btn-close:active {
-      transform: translateY(0) scale(0.99);
-    }
-
-    .close-hint {
-      display: none;
-      margin: 2px 0 0;
-      font-size: 12px;
-      color: var(--text-muted);
-    }
-
-    .close-hint.visible {
-      display: block;
-    }
-
-    kbd {
-      display: inline-block;
-      padding: 1px 6px;
-      border-radius: 5px;
-      background: rgba(255, 255, 255, 0.07);
-      border: 1px solid rgba(255, 255, 255, 0.12);
-      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-      font-size: 11px;
-      color: #d4d4d8;
-    }
-  </style>
-</head>
-<body data-state="loading">
-  <div class="ambient" aria-hidden="true"></div>
-  <div class="grid-overlay" aria-hidden="true"></div>
-
-  <main class="card" role="status" aria-live="polite">
-    <div class="brand-pill">
-      <span class="brand-mark" aria-hidden="true">
-        <img src="data:image/png;base64,__SPYTIFY_LOGO_B64__" alt="Spytify" width="18" height="18" style="display:block;border-radius:4px;object-fit:contain;">
-      </span>
-      <span>Spytify Ferrum</span>
-    </div>
-
-    <div class="status-wrap" aria-hidden="true">
-      <div class="icon-box icon-loading">
-        <div class="spinner"></div>
-      </div>
-
-      <div class="icon-box icon-success">
-        <svg viewBox="0 0 36 36" width="34" height="34" fill="none">
-          <path class="check-path" d="M9.5 18.5L15.2 24.2L26.5 12" stroke="#34d399" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/>
-        </svg>
-      </div>
-
-      <div class="icon-box icon-error">
-        <svg viewBox="0 0 36 36" width="32" height="32" fill="none">
-          <path d="M12.5 12.5L23.5 23.5M23.5 12.5L12.5 23.5" stroke="#f87171" stroke-width="3" stroke-linecap="round"/>
-        </svg>
-      </div>
-    </div>
-
-    <h1 id="title">Đang hoàn tất đăng nhập...</h1>
-    <p id="status">Đang đồng bộ phiên Google với Spytify Ferrum.</p>
-
-    <div class="verified-pill">
-      <span class="live-dot" aria-hidden="true"></span>
-      <span>Google OAuth • spytify.stream</span>
-    </div>
-
-    <div class="actions">
-      <button type="button" id="closeBtn" class="btn-close">Đóng tab này</button>
-      <p id="closeHint" class="close-hint">Nhấn <kbd>Ctrl</kbd> + <kbd>W</kbd> nếu trình duyệt không tự đóng tab.</p>
-    </div>
-  </main>
-
-  <script>
-    (async () => {
-      const body = document.body;
-      const titleEl = document.getElementById('title');
-      const statusEl = document.getElementById('status');
-      const closeBtn = document.getElementById('closeBtn');
-      const closeHint = document.getElementById('closeHint');
-
-      const hashParams = new URLSearchParams(window.location.hash.replace(/^#/, ''));
-      const queryParams = new URLSearchParams(window.location.search);
-      const access_token = hashParams.get('access_token') || queryParams.get('access_token') || '';
-      const refresh_token = hashParams.get('refresh_token') || queryParams.get('refresh_token') || '';
-      const error = hashParams.get('error_description') || hashParams.get('error') || queryParams.get('error_description') || queryParams.get('error') || '';
-
-      try {
-        window.history.replaceState(null, '', '/oauth/callback');
-      } catch (_) {}
-
-      closeBtn.addEventListener('click', () => {
-        try { window.close(); } catch (_) {}
-        setTimeout(() => {
-          closeHint.classList.add('visible');
-        }, 180);
-      });
-
-      try {
-        await fetch('/complete', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ access_token, refresh_token, error })
-        });
-      } catch (_) {}
-
-      if (access_token) {
-        body.setAttribute('data-state', 'success');
-        titleEl.textContent = 'Đăng nhập thành công!';
-        statusEl.textContent = 'Tài khoản Google của bạn đã được kết nối. Bạn có thể đóng tab này và quay lại ứng dụng Spytify Ferrum.';
-        document.title = 'Đăng nhập thành công — Spytify Ferrum';
-      } else {
-        body.setAttribute('data-state', 'error');
-        titleEl.textContent = 'Đăng nhập chưa hoàn tất';
-        statusEl.textContent = error || 'Vui lòng quay lại Spytify Ferrum và thử đăng nhập lại.';
-        document.title = 'Đăng nhập chưa hoàn tất — Spytify Ferrum';
-      }
-    })();
-  </script>
-</body>
-</html>"##;
-    let html_page = html_page_template.replace("__SPYTIFY_LOGO_B64__", &logo_b64);
+    let html_page = oauth_result_page();
 
     let deadline = Instant::now() + Duration::from_secs(180);
     loop {
@@ -1123,12 +694,10 @@ fn wait_for_oauth_loopback(listener: TcpListener) -> Result<(String, String), St
         match listener.accept() {
             Ok((mut stream, _)) => {
                 let _ = stream.set_read_timeout(Some(Duration::from_secs(5)));
-                let mut buf = [0u8; 16384];
-                let n = stream.read(&mut buf).unwrap_or(0);
-                if n == 0 {
+                let raw_req = read_http_request(&mut stream);
+                if raw_req.is_empty() {
                     continue;
                 }
-                let raw_req = String::from_utf8_lossy(&buf[..n]).to_string();
                 let first_line = raw_req.lines().next().unwrap_or("");
                 if first_line.starts_with("POST /complete") {
                     let body = raw_req
@@ -1664,6 +1233,21 @@ pub async fn logout_all_devices_cloud() -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn oauth_request_body_may_arrive_later() {
+        let head: &[u8] = b"POST /complete HTTP/1.1\r\ncontent-length: 9\r\n\r\n";
+        let mut request = head.chain(&b"{\"a\":"[..]).chain(&b"12}"[..]);
+        assert!(read_http_request(&mut request).ends_with("{\"a\":12}"));
+    }
+
+    #[test]
+    fn oauth_page_has_no_unfilled_parts() {
+        let page = oauth_result_page();
+        for part in ["__LANG__", "__LOGO__", "__FONT__", "Ferrum"] {
+            assert!(!page.contains(part), "{part}");
+        }
+    }
 
     #[test]
     fn parse_account_api_login_response_extracts_session_fields() {
