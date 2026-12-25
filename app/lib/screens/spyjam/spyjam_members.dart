@@ -422,7 +422,7 @@ class _MemberHoverRowState extends State<_MemberHoverRow> {
     final overlay = Overlay.maybeOf(context);
     if (overlay == null) return;
     final p = widget.palette;
-    final opaqueSurface = p.isLight ? Colors.white : const Color(0xFF12131B);
+    final opaqueSurface = p.dialogSurface;
     final opaqueAvatarBg = p.isLight
         ? const Color(0xFFEFF3F8)
         : const Color(0xFF1C2030);
@@ -453,20 +453,9 @@ class _MemberHoverRowState extends State<_MemberHoverRow> {
           child: IgnorePointer(
             child: Material(
               color: Colors.transparent,
-              child: TweenAnimationBuilder<double>(
-                tween: Tween(begin: 0.0, end: 1.0),
-                duration: const Duration(milliseconds: 150),
-                curve: Curves.easeOutCubic,
-                builder: (_, t, child) => Opacity(
-                  opacity: t,
-                  child: Transform.translate(
-                    offset: Offset((1 - t) * 8, 0),
-                    child: Transform.scale(
-                      scale: 0.96 + 0.04 * t,
-                      child: child,
-                    ),
-                  ),
-                ),
+              child: SpyGrainEntrance(
+                grain: p.textPrimary,
+                front: p.accent,
                 child: Container(
                   decoration: BoxDecoration(
                     color: opaqueSurface,

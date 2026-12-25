@@ -646,7 +646,6 @@ class _EqualizerDialogState extends State<_EqualizerDialog> {
 
         return Dialog(
           backgroundColor: p.dialogSurface,
-          surfaceTintColor: Colors.transparent,
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(28),
             side: BorderSide(color: p.borderStrong),

@@ -1,0 +1,150 @@
+import 'package:material_ui/material_ui.dart' as material;
+import 'package:material_ui/material_ui.dart'
+    hide AlertDialog, Dialog, showDialog;
+import 'package:spytify_ferrum/widgets/spy_grain_reveal.dart';
+
+/// Thay cho showDialog của Material trong toàn app: hộp thoại kết từ hạt pixel
+/// khi mở và tan đi khi đóng.
+Future<T?> showDialog<T>({
+  required BuildContext context,
+  required WidgetBuilder builder,
+  Color? barrierColor,
+  bool barrierDismissible = true,
+  bool useRootNavigator = true,
+}) {
+  final navigator = Navigator.of(context, rootNavigator: useRootNavigator);
+  final themes = InheritedTheme.capture(from: context, to: navigator.context);
+  return navigator.push<T>(
+    SpyPopupRoute<T>(
+      still: MediaQuery.disableAnimationsOf(context),
+      barrierColor: barrierColor ?? Colors.black.withValues(alpha: 0.6),
+      barrierDismissible: barrierDismissible,
+      pageBuilder: (_, _, _) => themes.wrap(Builder(builder: builder)),
+    ),
+  );
+}
+
+/// Route của mọi popup và hộp thoại: đóng nhanh gấp đôi lúc mở.
+class SpyPopupRoute<T> extends RawDialogRoute<T> {
+  SpyPopupRoute({
+    required super.pageBuilder,
+    required bool still,
+    super.barrierColor = Colors.transparent,
+    super.barrierDismissible,
+    super.barrierLabel = 'Đóng',
+  }) : _closing = still ? Duration.zero : kGrainRevealOut,
+       super(
+         transitionDuration: still ? Duration.zero : kGrainRevealIn,
+         transitionBuilder: (_, _, _, child) => child,
+       );
+
+  final Duration _closing;
+
+  @override
+  Duration get reverseTransitionDuration => _closing;
+}
+
+/// Thay cho Dialog của Material: cả tấm nền lẫn nội dung cùng hiện ra từ hạt.
+class Dialog extends StatelessWidget {
+  const Dialog({
+    super.key,
+    this.backgroundColor,
+    this.insetPadding,
+    this.shape,
+    this.alignment,
+    this.clipBehavior = Clip.antiAlias,
+    this.child,
+  });
+
+  final Color? backgroundColor;
+  final EdgeInsets? insetPadding;
+  final ShapeBorder? shape;
+  final AlignmentGeometry? alignment;
+  final Clip clipBehavior;
+  final Widget? child;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    // Nền trong suốt nghĩa là nội dung tự vẽ tấm nền và viền của nó.
+    final bare = backgroundColor == Colors.transparent;
+    final panel = Material(
+      color: backgroundColor ?? theme.dialogTheme.backgroundColor,
+      surfaceTintColor: Colors.transparent,
+      shape:
+          shape ??
+          (bare
+              ? null
+              : RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(28),
+                  side: BorderSide(color: theme.dividerColor),
+                )),
+      clipBehavior: bare ? Clip.none : clipBehavior,
+      child: child,
+    );
+    final route = ModalRoute.of(context);
+    final colors = theme.colorScheme;
+    return material.Dialog(
+      backgroundColor: Colors.transparent,
+      elevation: 0,
+      insetPadding: insetPadding,
+      alignment: alignment,
+      child: route is SpyPopupRoute
+          ? SpyGrainReveal(
+              animation: route.animation!,
+              grain: colors.onSurface,
+              front: colors.primary,
+              child: panel,
+            )
+          : SpyGrainEntrance(
+              grain: colors.onSurface,
+              front: colors.primary,
+              child: panel,
+            ),
+    );
+  }
+}
+
+/// Thay cho AlertDialog của Material, cùng dáng với SpyDialog.
+class AlertDialog extends StatelessWidget {
+  const AlertDialog({
+    super.key,
+    required this.title,
+    this.content,
+    this.actions = const [],
+  });
+
+  final Widget title;
+  final Widget? content;
+  final List<Widget> actions;
+
+  @override
+  Widget build(BuildContext context) => Dialog(
+    insetPadding: const EdgeInsets.all(16),
+    child: Padding(
+      padding: const EdgeInsets.all(24),
+      child: IntrinsicWidth(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            title,
+            if (content != null) ...[
+              const SizedBox(height: 16),
+              Flexible(child: content!),
+            ],
+            if (actions.isNotEmpty) ...[
+              const SizedBox(height: 20),
+              Wrap(
+                alignment: WrapAlignment.end,
+                spacing: 10,
+                runSpacing: 10,
+                children: actions,
+              ),
+            ],
+          ],
+        ),
+      ),
+    ),
+  );
+}

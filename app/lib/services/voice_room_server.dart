@@ -31,21 +31,30 @@ class VoiceRoomServer {
     required String token,
     required bool mic,
     required bool deafened,
+    required Map<String, Object> settings,
   }) async {
     _config = {
       'url': url,
       'token': token,
       'mic': mic,
       'deafened': deafened,
+      'settings': settings,
       'key': _key,
     };
-    var server = _server;
-    if (server == null) {
-      server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
-      _server = server;
-      server.listen(_handle, onError: (_) {});
-    }
-    return 'http://localhost:${server.port}/room?key=$_key';
+    return 'http://localhost:${await _listen()}/room?key=$_key';
+  }
+
+  /// Địa chỉ trang thử micro, loa và camera.
+  Future<String> openDeviceTest() async =>
+      'http://localhost:${await _listen()}/devices?key=$_key';
+
+  Future<int> _listen() async {
+    final running = _server;
+    if (running != null) return running.port;
+    final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    _server = server;
+    server.listen(_handle, onError: (_) {});
+    return server.port;
   }
 
   Future<void> close() async {
@@ -57,16 +66,19 @@ class VoiceRoomServer {
   Future<void> _handle(HttpRequest req) async {
     try {
       switch (req.uri.path) {
-        case '/livekit-client.js':
-          final script = await rootBundle.load(
-            'assets/voice/livekit-client.js',
-          );
+        case '/livekit-client.js' || '/devices.js':
+          final script = await rootBundle.load('assets/voice${req.uri.path}');
           req.response.headers.contentType = ContentType(
             'text',
             'javascript',
             charset: 'utf-8',
           );
           req.response.add(Uint8List.sublistView(script));
+        case '/devices' when _allowed(req):
+          req.response.headers.contentType = ContentType.html;
+          req.response.write(
+            await rootBundle.loadString('assets/voice/devices.html'),
+          );
         case '/room' when _allowed(req):
           final page = await rootBundle.loadString('assets/voice/room.html');
           // "<" trong tên hoặc token không được đóng thẻ script.

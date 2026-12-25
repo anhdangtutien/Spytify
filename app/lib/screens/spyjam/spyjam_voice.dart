@@ -145,7 +145,7 @@ Future<void> _toggleScreenShare(
     c.setScreenSharing(false);
     return;
   }
-  if (await showScreenSharePickerDialog(context, c, p)) {
+  if (await showScreenSharePickerDialog(context, c)) {
     c.setScreenSharing(true);
   }
 }

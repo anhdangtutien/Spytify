@@ -266,7 +266,7 @@ void _showDiscordEntityContextMenu(
     (screenSize.height - estHeight - 8.0).clamp(8.0, double.infinity),
   );
   final canMod = !isSelf && controller.canModerateActiveServer();
-  final bg = palette.isLight ? palette.dialogSurface : const Color(0xFF111214);
+  final bg = palette.dialogSurface;
   final dividerColor = palette.isLight
       ? palette.border
       : Colors.white.withValues(alpha: 0.08);
@@ -339,7 +339,8 @@ void _showDiscordEntityContextMenu(
 
                 return SpyGrainReveal(
                   animation: animation,
-                  palette: palette,
+                  grain: palette.textPrimary,
+                  front: palette.accent,
                   origin: Alignment.topLeft,
                   child: Material(
                     color: Colors.transparent,

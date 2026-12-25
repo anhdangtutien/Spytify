@@ -184,6 +184,27 @@ pub async fn download_track_offline(
         return Ok(track.clone());
     }
 
+    match download_from_source(track, target_dir).await {
+        Ok(saved) => Ok(saved),
+        Err(err) => {
+            for sub in sources::substitute::find_substitutes(track).await {
+                if let Ok(saved) = download_from_source(&sub.track, target_dir).await {
+                    return Ok(TrackItem {
+                        title: track.title.clone(),
+                        artist: track.artist.clone(),
+                        ..saved
+                    });
+                }
+            }
+            Err(err)
+        }
+    }
+}
+
+async fn download_from_source(
+    track: &TrackItem,
+    target_dir: Option<&str>,
+) -> Result<TrackItem, String> {
     let (stream_url, ext, resolved_dur) = match track.source {
         TrackSource::YouTube => {
             let resolved = sources::youtube::resolve_youtube_music_stream(

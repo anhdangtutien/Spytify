@@ -26,6 +26,7 @@ import 'package:spytify_ferrum/src/rust/settings_store.dart';
 import 'package:spytify_ferrum/src/rust/spyjam.dart';
 import 'package:spytify_ferrum/src/rust/updater.dart';
 import 'package:spytify_ferrum/state/voice_room.dart';
+import 'package:spytify_ferrum/state/voice_settings.dart';
 import 'package:spytify_ferrum/theme/spytify_theme.dart';
 import 'package:spytify_ferrum/widgets/spy_material.dart' show SpyIconSet;
 
@@ -173,6 +174,81 @@ bool isSpytifyLink(String raw) {
   return uri.scheme == 'https' &&
       (uri.host == 'spytify.stream' || uri.host == 'www.spytify.stream');
 }
+
+/// Một cộng đồng công khai trong danh sách khám phá.
+class SpyJamCommunity {
+  const SpyJamCommunity({
+    required this.id,
+    required this.name,
+    this.description = '',
+    this.icon = '',
+    this.memberCount = 0,
+    this.official = false,
+    this.full = false,
+    this.joined = false,
+    this.requested = false,
+  });
+
+  factory SpyJamCommunity.fromJson(Map<dynamic, dynamic> json) =>
+      SpyJamCommunity(
+        id: '${json['id'] ?? ''}',
+        name: '${json['name'] ?? ''}',
+        description: '${json['description'] ?? ''}'.trim(),
+        icon: '${json['icon'] ?? ''}',
+        memberCount: (json['member_count'] as num?)?.toInt() ?? 0,
+        official: json['is_official'] == true,
+        full: json['is_full'] == true,
+        joined: json['joined'] == true,
+        requested: json['requested'] == true,
+      );
+
+  final String id;
+  final String name;
+  final String description;
+
+  /// Link ảnh, hoặc chữ viết tắt khi chưa có ảnh.
+  final String icon;
+  final int memberCount;
+  final bool official;
+  final bool full;
+  final bool joined;
+
+  /// Đã xin vào, đang chờ chủ máy chủ hoặc Mod duyệt.
+  final bool requested;
+
+  String? get imageUrl => icon.startsWith('http') ? icon : null;
+
+  SpyJamCommunity copyWith({bool? joined, bool? requested}) => SpyJamCommunity(
+    id: id,
+    name: name,
+    description: description,
+    icon: icon,
+    memberCount: memberCount,
+    official: official,
+    full: full,
+    joined: joined ?? this.joined,
+    requested: requested ?? this.requested,
+  );
+}
+
+/// Người đang xin vào một máy chủ mà mình quản lý.
+typedef SpyJoinRequest = ({
+  String serverId,
+  String serverName,
+  String userId,
+  String username,
+  String displayName,
+});
+
+/// Cài đặt hiện có của một máy chủ, đọc từ dữ liệu trên cloud.
+typedef SpyJamServerSettings = ({
+  String name,
+  String description,
+  String icon,
+  int memberLimit,
+  bool allowInvites,
+  bool isPublic,
+});
 
 class SpyJamMember {
   const SpyJamMember({
@@ -398,84 +474,111 @@ class FerrumController extends ChangeNotifier {
   List<SpyJamMessageDto> spyMessages = [];
   List<SpyJamMember> spyMembers = [];
   final Set<String> spyFriendUsernames = {};
+
+  /// Người muốn kết bạn với mình, đang chờ mình trả lời.
   final Set<String> spyPendingRequestUsernames = {};
 
-  void sendFriendRequest(String username) {
-    final clean = username
-        .trim()
-        .replaceFirst(RegExp(r'^@+'), '')
-        .toLowerCase();
-    if (clean.isEmpty) return;
-    if (spyFriendUsernames.contains(clean)) return;
-    spyPendingRequestUsernames.add(clean);
-    notifyListeners();
-    final target = spyMembers
-        .where(
-          (m) =>
-              m.username.toLowerCase() == clean ||
-              m.displayName.toLowerCase() == clean,
-        )
-        .firstOrNull;
-    if (target != null && authSession.authenticated && rustReady) {
-      unawaited(
-        _postSignedApi('/api/community', {
-          'action': 'push_follow',
-          'targetId': target.id,
-        }),
-      );
-    }
+  /// Người mình đã gửi lời mời mà họ chưa đồng ý.
+  final Set<String> spySentRequestUsernames = {};
+
+  static const _declinedRequestsKey = 'spytify_declined_requests';
+  Set<String>? _declinedRequestIds;
+
+  static String _cleanHandle(String username) =>
+      username.trim().replaceFirst(RegExp(r'^@+'), '').toLowerCase();
+
+  SpyJamMember? _memberByHandle(String handle) => spyMembers
+      .where(
+        (m) =>
+            m.username.toLowerCase() == handle ||
+            m.displayName.toLowerCase() == handle,
+      )
+      .firstOrNull;
+
+  /// Lưu quan hệ lên cloud. `false` khi không lưu được.
+  Future<bool> _saveFollow(String action, String? targetId) async {
+    if (!rustReady) return true;
+    if (targetId == null || !authSession.authenticated) return false;
+    final res = await _postSignedApi('/api/community', {
+      'action': action,
+      'targetId': targetId,
+    });
+    return res != null && res['_httpError'] != true && res['ok'] == true;
   }
 
-  void acceptFriendRequest(String username) {
-    final clean = username
-        .trim()
-        .replaceFirst(RegExp(r'^@+'), '')
-        .toLowerCase();
-    if (clean.isEmpty) return;
-    spyPendingRequestUsernames.remove(clean);
-    spyFriendUsernames.add(clean);
-    notifyListeners();
-    final target = spyMembers
-        .where(
-          (m) =>
-              m.username.toLowerCase() == clean ||
-              m.displayName.toLowerCase() == clean,
-        )
-        .firstOrNull;
-    if (target != null && authSession.authenticated && rustReady) {
-      unawaited(
-        _postSignedApi('/api/community', {
-          'action': 'push_follow',
-          'targetId': target.id,
-        }),
-      );
+  Future<bool> sendFriendRequest(String username) async {
+    final handle = _cleanHandle(username);
+    if (handle.isEmpty || spyFriendUsernames.contains(handle)) return false;
+    // Họ đã mời mình rồi thì gửi lại chính là đồng ý.
+    if (spyPendingRequestUsernames.contains(handle)) {
+      return acceptFriendRequest(handle);
     }
+    spySentRequestUsernames.add(handle);
+    notifyListeners();
+    final ok = await _saveFollow('push_follow', _memberByHandle(handle)?.id);
+    if (!ok) {
+      spySentRequestUsernames.remove(handle);
+      notifyListeners();
+    }
+    return ok;
   }
 
-  void removeFriendOrRequest(String username) {
-    final clean = username
-        .trim()
-        .replaceFirst(RegExp(r'^@+'), '')
-        .toLowerCase();
-    if (clean.isEmpty) return;
-    spyPendingRequestUsernames.remove(clean);
-    spyFriendUsernames.remove(clean);
+  Future<bool> acceptFriendRequest(String username) async {
+    final handle = _cleanHandle(username);
+    // Chỉ người đã mời mình mới thành bạn ngay được.
+    if (!spyPendingRequestUsernames.remove(handle)) return false;
+    spyFriendUsernames.add(handle);
     notifyListeners();
-    final target = spyMembers
-        .where(
-          (m) =>
-              m.username.toLowerCase() == clean ||
-              m.displayName.toLowerCase() == clean,
-        )
-        .firstOrNull;
-    if (target != null && authSession.authenticated && rustReady) {
-      unawaited(
-        _postSignedApi('/api/community', {
-          'action': 'remove_follow',
-          'targetId': target.id,
-        }),
-      );
+    final ok = await _saveFollow('push_follow', _memberByHandle(handle)?.id);
+    if (!ok) {
+      spyFriendUsernames.remove(handle);
+      spyPendingRequestUsernames.add(handle);
+      statusNotice = 'Chưa chấp nhận được lời mời. Kiểm tra mạng rồi thử lại.';
+      notifyListeners();
     }
+    return ok;
+  }
+
+  /// Từ chối lời mời, thu hồi lời mời đã gửi, hoặc hủy kết bạn.
+  Future<void> removeFriendOrRequest(String username) async {
+    final handle = _cleanHandle(username);
+    if (handle.isEmpty) return;
+    final targetId = _memberByHandle(handle)?.id;
+    final declined = spyPendingRequestUsernames.remove(handle);
+    final sent = spySentRequestUsernames.remove(handle);
+    final friend = spyFriendUsernames.remove(handle);
+    notifyListeners();
+    // Máy chủ chỉ cho xóa chiều của mình, nên phải tự nhớ người đã từ chối.
+    if ((declined || friend) && targetId != null) {
+      final ids = await _loadDeclinedRequests()
+        ..add(targetId);
+      if (rustReady) {
+        try {
+          await rust.secureStoreSet(
+            key: _declinedRequestsStoreKey,
+            value: jsonEncode(ids.toList()),
+          );
+        } catch (_) {}
+      }
+    }
+    if (sent || friend) await _saveFollow('remove_follow', targetId);
+  }
+
+  String get _declinedRequestsStoreKey =>
+      '${_declinedRequestsKey}_${authSession.userId.trim()}';
+
+  Future<Set<String>> _loadDeclinedRequests() async {
+    final known = _declinedRequestIds;
+    if (known != null) return known;
+    var ids = <String>{};
+    if (rustReady) {
+      try {
+        final raw = await rust.secureStoreGet(key: _declinedRequestsStoreKey);
+        final list = raw == null ? null : jsonDecode(raw);
+        if (list is List) ids = list.whereType<String>().toSet();
+      } catch (_) {}
+    }
+    return _declinedRequestIds = ids;
   }
 
   String? activeServerId;
@@ -552,11 +655,6 @@ class FerrumController extends ChangeNotifier {
   String screenShareSourceTitle = 'Toàn màn hình (Màn hình chính)';
   String screenShareResolution = '1080p';
   int screenShareFps = 30;
-  bool screenShareSystemAudio = true;
-  double voiceInputVolume = 1.0;
-  double voiceOutputVolume = 1.0;
-  bool voiceRnnoise = true;
-  bool voiceEchoCancel = true;
   bool get isRadioBotActive =>
       inVoiceCall &&
       activeRadioStreamUrl != null &&
@@ -1759,6 +1857,23 @@ class FerrumController extends ChangeNotifier {
       !snapshot.isPlaying &&
       !snapshot.isLoading &&
       (snapshot.lastError?.trim().isNotEmpty ?? false);
+
+  /// Tên nguồn đang phát thay khi nguồn gốc của bài bị lỗi.
+  String? get substituteSourceLabel => switch (snapshot.substituteSource) {
+    'youtube' => 'YouTube',
+    'soundcloud' => 'SoundCloud',
+    'audius' => 'Audius',
+    _ => null,
+  };
+
+  /// Nghệ sĩ của bài đang phát, kèm nguồn phát thay nếu có.
+  String get nowPlayingCredit => switch (substituteSourceLabel) {
+    null => snapshot.artist,
+    final label => tr(
+      'Phát từ $label · ${snapshot.artist}',
+      'Playing from $label · ${snapshot.artist}',
+    ),
+  };
 
   /// Hiện ngay bài vừa bấm ở trạng thái đang tải, không chờ mạng.
   void _showLoadingTrack(TrackItem track, List<TrackItem> tracks, int index) {
@@ -3597,62 +3712,343 @@ class FerrumController extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Tạo máy chủ và lưu lên cloud. Chỉ hiện trong danh sách khi đã lưu được,
+  /// lỗi thì trả về `false` và [statusNotice] nói lý do.
   Future<bool> createSpyJamServer({
     required String name,
-    required String iconText,
+    String description = '',
+    String? iconPath,
+    bool isPublic = false,
+    List<({String name, String kind})> channels = const [
+      (name: 'trò-chuyện-chung', kind: 'text'),
+      (name: 'Phòng nghe chung', kind: 'voice'),
+    ],
   }) async {
-    if (rustReady) {
-      statusNotice = 'Cần backend SpyJam để tạo server mới.';
+    final cleanName = name.trim();
+    if (cleanName.isEmpty) return false;
+    if (rustReady && !authSession.authenticated) {
+      statusNotice = 'Đăng nhập để tạo máy chủ.';
       notifyListeners();
       return false;
     }
-    final cleanName = name.trim().isEmpty ? 'Server mới' : name.trim();
-    final icon = iconText.trim().isEmpty ? '💬' : iconText.trim();
-    final id = 'srv_local_${DateTime.now().millisecondsSinceEpoch}';
+    final id =
+        'srv_custom_${DateTime.now().millisecondsSinceEpoch}_'
+        '${math.Random().nextInt(1 << 20).toRadixString(36)}';
+    final initials = String.fromCharCodes(cleanName.runes.take(2))
+        .toUpperCase();
+    String? iconUrl;
+    if (iconPath != null && rustReady) {
+      iconUrl = await uploadImageToR2(
+        folder: 'servers',
+        scope: id,
+        filePath: iconPath,
+      );
+      if (iconUrl == null) {
+        statusNotice = 'Chưa tải được ảnh lên. Thử lại hoặc bỏ ảnh.';
+        notifyListeners();
+        return false;
+      }
+    }
+    final created = [
+      for (final (i, ch) in channels.indexed)
+        SpyJamChannelDto(
+          id: 'ch_${id}_$i',
+          serverId: id,
+          name: ch.name,
+          kind: ch.kind,
+        ),
+    ];
+    if (rustReady) {
+      final selfId = authSession.userId.trim();
+      final ok = await _saveServerToCloud(id, create: true, (data) {
+        data.addAll({
+          'name': cleanName,
+          'is_public': isPublic,
+          'description': description.trim(),
+          'icon': iconUrl ?? initials,
+          'badge': 'OWNER',
+          'is_custom': true,
+          'max_members': 50,
+          'member_ids': [selfId],
+          'moderator_ids': <String>[],
+          'channels': [
+            for (final ch in created)
+              {'id': ch.id, 'name': ch.name, 'type': ch.kind},
+          ],
+        });
+      });
+      if (!ok) {
+        statusNotice = 'Chưa tạo được máy chủ. Kiểm tra mạng rồi thử lại.';
+        notifyListeners();
+        return false;
+      }
+      _serverRolesById[id] = (
+        ownerId: selfId,
+        modIds: <String>{},
+        memberIds: {selfId},
+      );
+    }
+    _spyServerChannelsCache[id] = created;
     spyServers = [
       ...spyServers,
-      SpyJamServerDto(id: id, name: cleanName, iconText: icon),
+      SpyJamServerDto(
+        id: id,
+        name: cleanName,
+        iconText: initials,
+        iconUrl: iconUrl,
+        description: description.trim(),
+      ),
     ];
-    activeServerId = id;
     await selectServer(id);
-    statusNotice = 'Đã tạo server $cleanName (Preview).';
+    statusNotice = 'Đã tạo máy chủ $cleanName.';
     notifyListeners();
     return true;
   }
 
-  void updateSpyJamServerSettings({
+  /// Mình là chủ hoặc Mod của máy chủ này.
+  bool canManageServer(String serverId) {
+    final selfId = authSession.userId.trim();
+    if (!rustReady) return true;
+    final roles = _serverRolesById[serverId];
+    if (selfId.isEmpty || roles == null) return false;
+    return roles.ownerId == selfId || roles.modIds.contains(selfId);
+  }
+
+  bool isServerOwner(String serverId) =>
+      !rustReady ||
+      (authSession.userId.trim().isNotEmpty &&
+          _serverRolesById[serverId]?.ownerId == authSession.userId.trim());
+
+  SpyJamServerSettings spyJamServerSettings(String serverId) {
+    final data = _rawServerDataById[serverId] ?? const <String, dynamic>{};
+    final server = spyServers.where((s) => s.id == serverId).firstOrNull;
+    return (
+      name: server?.name ?? '',
+      description:
+          '${data['description'] ?? spyServerDescriptions[serverId] ?? server?.description ?? ''}'
+              .trim(),
+      icon: '${data['icon'] ?? server?.iconUrl ?? server?.iconText ?? ''}',
+      memberLimit: (data['max_members'] as num?)?.toInt() ?? 50,
+      allowInvites: data['allow_member_invites'] != false,
+      isPublic: data['is_public'] == true,
+    );
+  }
+
+  /// Lưu cài đặt máy chủ. [iconPath] là ảnh mới trên máy, `null` là giữ ảnh cũ.
+  Future<bool> updateSpyJamServerSettings({
     required String serverId,
     required String name,
-    required String iconText,
     required String description,
     required int memberLimit,
-    required String accent,
-    required String nickname,
     required bool allowInvites,
-  }) {
-    final cleanName = name.trim().isEmpty ? 'Server' : name.trim();
-    final cleanIcon = iconText.trim().isEmpty ? '🎧' : iconText.trim();
-    spyServers = spyServers
-        .map(
-          (s) => s.id == serverId
-              ? SpyJamServerDto(
-                  id: s.id,
-                  name: cleanName,
-                  iconText: cleanIcon,
-                  iconUrl: s.iconUrl,
-                  description: description.trim(),
-                  accentColor: accent,
-                )
-              : s,
-        )
-        .toList();
-    spyServerDescriptions[serverId] = description.trim();
-    spyServerAccents[serverId] = accent;
-    spyServerMemberLimits[serverId] = memberLimit;
-    spyServerNicknames[serverId] = nickname.trim();
-    spyServerAllowInvites[serverId] = allowInvites;
-    statusNotice = 'Đã cập nhật cài đặt máy chủ.';
+    required bool isPublic,
+    String? iconPath,
+  }) async {
+    final cleanName = name.trim();
+    if (cleanName.isEmpty) return false;
+    String? iconUrl;
+    if (iconPath != null && rustReady) {
+      iconUrl = await uploadImageToR2(
+        folder: 'servers',
+        scope: serverId,
+        filePath: iconPath,
+      );
+      if (iconUrl == null) {
+        statusNotice = 'Chưa tải được ảnh lên. Thử lại hoặc bỏ ảnh.';
+        notifyListeners();
+        return false;
+      }
+    }
+    final ok =
+        !rustReady ||
+        await _saveServerToCloud(serverId, (data) {
+          data['name'] = cleanName;
+          data['description'] = description.trim();
+          data['max_members'] = memberLimit;
+          data['allow_member_invites'] = allowInvites;
+          data['is_public'] = isPublic;
+          if (iconUrl != null) data['icon'] = iconUrl;
+        });
+    if (ok) {
+      spyServerDescriptions[serverId] = description.trim();
+      spyServers = [
+        for (final s in spyServers)
+          if (s.id == serverId)
+            SpyJamServerDto(
+              id: s.id,
+              name: cleanName,
+              iconText: s.iconText,
+              iconUrl: iconUrl ?? s.iconUrl,
+              description: description.trim(),
+              accentColor: s.accentColor,
+            )
+          else
+            s,
+      ];
+    }
+    statusNotice = ok
+        ? 'Đã lưu cài đặt máy chủ.'
+        : 'Chưa lưu được. Chỉ chủ máy chủ và Mod mới đổi được cài đặt.';
     notifyListeners();
+    return ok;
+  }
+
+  /// Xóa hẳn máy chủ cùng tin nhắn. Chỉ chủ máy chủ làm được.
+  Future<bool> deleteSpyJamServer(String serverId) async {
+    if (rustReady) {
+      final res = await _postSignedApi('/api/community', {
+        'action': 'delete_server',
+        'serverId': serverId,
+      });
+      if (res == null || res['_httpError'] == true || res['ok'] != true) {
+        statusNotice = 'Chưa xóa được máy chủ. Kiểm tra mạng rồi thử lại.';
+        notifyListeners();
+        return false;
+      }
+    }
+    _rawServerDataById.remove(serverId);
+    _serverRolesById.remove(serverId);
+    _spyServerChannelsCache.remove(serverId);
+    spyServers = [
+      for (final s in spyServers)
+        if (s.id != serverId) s,
+    ];
+    if (activeServerId == serverId) {
+      activeServerId = null;
+      final next = spyServers.firstOrNull;
+      if (next != null) await selectServer(next.id);
+    }
+    notifyListeners();
+    return true;
+  }
+
+  List<SpyJamCommunity> communities = const [];
+  bool communitiesLoading = false;
+  bool communitiesFailed = false;
+
+  /// Người đang chờ được duyệt vào các máy chủ mình quản lý.
+  List<SpyJoinRequest> joinRequests = const [];
+
+  Future<Map<String, dynamic>?> _communityAction(
+    String action, [
+    Map<String, dynamic> extra = const {},
+  ]) async {
+    final res = await _postSignedApi('/api/community', {
+      'action': action,
+      ...extra,
+    });
+    return res == null || res['_httpError'] == true || res['ok'] != true
+        ? null
+        : res;
+  }
+
+  Future<void> loadCommunities() async {
+    if (!rustReady || !authSession.authenticated || communitiesLoading) return;
+    communitiesLoading = true;
+    communitiesFailed = false;
+    notifyListeners();
+    final list = (await _communityAction('list_communities'))?['communities'];
+    communitiesLoading = false;
+    communitiesFailed = list is! List;
+    if (list is List) {
+      communities = [
+        for (final item in list.whereType<Map>())
+          SpyJamCommunity.fromJson(item),
+      ];
+    }
+    notifyListeners();
+  }
+
+  void _setCommunityRequested(String serverId, bool requested) {
+    communities = [
+      for (final item in communities)
+        item.id == serverId ? item.copyWith(requested: requested) : item,
+    ];
+    notifyListeners();
+  }
+
+  /// Xin vào một cộng đồng. Chỉ vào được sau khi chủ máy chủ hoặc Mod đồng ý.
+  Future<bool> requestJoinCommunity(String serverId) async {
+    _setCommunityRequested(serverId, true);
+    final ok =
+        !rustReady ||
+        await _communityAction('request_join', {'serverId': serverId}) != null;
+    if (!ok) _setCommunityRequested(serverId, false);
+    return ok;
+  }
+
+  Future<bool> cancelJoinRequest(String serverId) async {
+    _setCommunityRequested(serverId, false);
+    final ok =
+        !rustReady ||
+        await _communityAction('cancel_join_request', {'serverId': serverId}) !=
+            null;
+    if (!ok) _setCommunityRequested(serverId, true);
+    return ok;
+  }
+
+  Future<void> loadJoinRequests() async {
+    if (!rustReady || !authSession.authenticated) return;
+    if (_rawServerDataById.isEmpty) await _loadServerRoleMetadata();
+    final managed = [
+      for (final server in spyServers)
+        if (canManageServer(server.id) &&
+            _rawServerDataById[server.id]?['is_public'] == true)
+          server,
+    ];
+    final found = await Future.wait([
+      for (final server in managed)
+        _communityAction('fetch_join_requests', {
+          'serverId': server.id,
+        }).then((res) => (server, res?['requests'])),
+    ]);
+    joinRequests = [
+      for (final (server, rows) in found)
+        if (rows is List)
+          for (final row in rows.whereType<Map>())
+            (
+              serverId: server.id,
+              serverName: server.name,
+              userId: '${row['user_id'] ?? ''}',
+              username: '${row['username'] ?? ''}',
+              displayName: '${row['display_name'] ?? row['username'] ?? ''}',
+            ),
+    ];
+    notifyListeners();
+  }
+
+  Future<bool> answerJoinRequest(
+    SpyJoinRequest request, {
+    required bool accept,
+  }) async {
+    final ok =
+        !rustReady ||
+        await _communityAction('resolve_join_request', {
+              'serverId': request.serverId,
+              'targetUserId': request.userId,
+              'accept': accept,
+            }) !=
+            null;
+    if (!ok) return false;
+    joinRequests = [
+      for (final item in joinRequests)
+        if (item != request) item,
+    ];
+    if (accept) {
+      // Giữ dữ liệu gốc khớp với cloud, để lần lưu sau không ghi thiếu người mới.
+      final members = _rawServerDataById[request.serverId]?['member_ids'];
+      if (members is List && !members.contains(request.userId)) {
+        _rawServerDataById[request.serverId]!['member_ids'] = [
+          ...members,
+          request.userId,
+        ];
+      }
+      unawaited(
+        loadSpyJamMembers(serverId: request.serverId, forceRefresh: true),
+      );
+    }
+    notifyListeners();
+    return true;
   }
 
   SpyJamServerDto _fallbackOfficialServer() => const SpyJamServerDto(
@@ -4348,6 +4744,28 @@ class FerrumController extends ChangeNotifier {
     return map.values.toList();
   }
 
+  /// Thêm một sở thích riêng của máy chủ. `null` khi chưa lưu được.
+  Future<SpyJamTag?> addServerTag(String serverId, String name) async {
+    final tag = SpyJamTag(
+      id: 'tag_${DateTime.now().millisecondsSinceEpoch}',
+      name: name.trim(),
+      color: '#9CA3AF',
+    );
+    final ok =
+        !rustReady ||
+        await _saveServerToCloud(serverId, (data) {
+          final tags = data['tags'];
+          data['tags'] = [
+            if (tags is List) ...tags,
+            {'id': tag.id, 'name': tag.name, 'color': tag.color},
+          ];
+        });
+    if (!ok) return null;
+    _serverTagsById[serverId] = [...?_serverTagsById[serverId], tag];
+    notifyListeners();
+    return tag;
+  }
+
   List<String> mySelectedTagIdsForServer(String serverId) {
     final selfId = authSession.userId.trim();
     if (selfId.isEmpty) return const [];
@@ -4356,10 +4774,13 @@ class FerrumController extends ChangeNotifier {
 
   Future<bool> _saveServerToCloud(
     String serverId,
-    void Function(Map<String, dynamic> data) mutate,
-  ) async {
+    void Function(Map<String, dynamic> data) mutate, {
+    bool create = false,
+  }) async {
     if (!rustReady || !authSession.authenticated) return false;
     final existing = _rawServerDataById[serverId];
+    // Chưa đọc được dữ liệu gốc mà vẫn lưu thì sẽ ghi đè mất kênh và vai trò.
+    if (existing == null && !create) return false;
     final copy = existing != null
         ? Map<String, dynamic>.from(jsonDecode(jsonEncode(existing)) as Map)
         : <String, dynamic>{
@@ -4527,18 +4948,19 @@ class FerrumController extends ChangeNotifier {
             .map((m) => m['followerId']?.toString().trim() ?? '')
             .where((e) => e.isNotEmpty),
     };
+    final declined = await _loadDeclinedRequests();
     for (final m in spyMembers) {
       final handle = m.username.toLowerCase();
       final iFollow = followingIds.contains(m.id);
       final followsMe = followerIds.contains(m.id);
-      if (iFollow && followsMe) {
-        spyPendingRequestUsernames.remove(handle);
-        spyFriendUsernames.add(handle);
-      } else if (iFollow || followsMe) {
-        if (!spyFriendUsernames.contains(handle)) {
-          spyPendingRequestUsernames.add(handle);
-        }
-      }
+      void mark(Set<String> set, bool on) =>
+          on ? set.add(handle) : set.remove(handle);
+      mark(spyFriendUsernames, iFollow && followsMe);
+      mark(spySentRequestUsernames, iFollow && !followsMe);
+      mark(
+        spyPendingRequestUsernames,
+        followsMe && !iFollow && !declined.contains(m.id),
+      );
     }
     notifyListeners();
   }
@@ -4841,6 +5263,8 @@ class FerrumController extends ChangeNotifier {
         cameraEnabled = false;
         statusNotice =
             'Không mở được camera. Kiểm tra camera có đang bận không.';
+      case 'speaker':
+        statusNotice = 'Không chuyển được sang loa đã chọn.';
       case 'screen':
         screenSharing = false;
         statusNotice = 'Đã dừng chia sẻ màn hình: $message';
@@ -4936,7 +5360,6 @@ class FerrumController extends ChangeNotifier {
     String? sourceTitle,
     String? resolution,
     int? fps,
-    bool? systemAudio,
   }) {
     if (sourceId != null && sourceId.trim().isNotEmpty) {
       screenShareSourceId = sourceId.trim();
@@ -4950,23 +5373,40 @@ class FerrumController extends ChangeNotifier {
     if (fps != null) {
       screenShareFps = fps.clamp(15, 60);
     }
-    if (systemAudio != null) {
-      screenShareSystemAudio = systemAudio;
-    }
     notifyListeners();
   }
 
-  void updateVoiceSettings({
-    double? inputVolume,
-    double? outputVolume,
-    bool? rnnoise,
-    bool? echoCancel,
-  }) {
-    if (inputVolume != null) voiceInputVolume = inputVolume.clamp(0.0, 1.0);
-    if (outputVolume != null) voiceOutputVolume = outputVolume.clamp(0.0, 1.0);
-    if (rnnoise != null) voiceRnnoise = rnnoise;
-    if (echoCancel != null) voiceEchoCancel = echoCancel;
+  static File? _voiceSettingsFile() => AppPaths.dataFile('voice_settings.json');
+
+  late VoiceSettings _voiceSettings = _loadVoiceSettings();
+  Timer? _voiceSettingsSave;
+
+  VoiceSettings get voiceSettings => _voiceSettings;
+
+  VoiceSettings _loadVoiceSettings() {
+    try {
+      final file = _voiceSettingsFile();
+      if (file != null && file.existsSync()) {
+        final saved = jsonDecode(file.readAsStringSync());
+        if (saved is Map) return VoiceSettings.fromJson(saved);
+      }
+    } catch (_) {}
+    return const VoiceSettings();
+  }
+
+  set voiceSettings(VoiceSettings value) {
+    _voiceSettings = value;
     notifyListeners();
+    // Kéo thanh âm lượng đổi liên tục nên chỉ ghi khi đã dừng tay.
+    _voiceSettingsSave?.cancel();
+    _voiceSettingsSave = Timer(const Duration(milliseconds: 400), () {
+      try {
+        final file = _voiceSettingsFile();
+        if (file == null) return;
+        file.parent.createSync(recursive: true);
+        file.writeAsStringSync(jsonEncode(_voiceSettings.toJson()));
+      } catch (_) {}
+    });
   }
 
   static bool isLocalVideoPath(String? path) {
@@ -5265,7 +5705,10 @@ class FerrumController extends ChangeNotifier {
     notifyListeners();
   }
 
-  void createSpyJamChannel({
+  /// Thêm kênh chat, phòng nghe hoặc trạm radio vào máy chủ đang mở.
+  ///
+  /// Lưu lên cloud trước rồi mới hiện, để không có kênh chỉ mình người tạo thấy.
+  Future<bool> createSpyJamChannel({
     required String name,
     required String kind,
     bool isRadio = false,
@@ -5273,105 +5716,90 @@ class FerrumController extends ChangeNotifier {
     String? customStreamUrl,
     String? customStreamTitle,
     List<String> customBackupStreams = const [],
-  }) {
+  }) async {
     final clean = name.trim();
-    if (clean.isEmpty) return;
+    if (clean.isEmpty) return false;
     final serverId = activeServerId ?? 'srv_lofi';
-    final channelId =
-        '${serverId}_${kind}_${DateTime.now().millisecondsSinceEpoch}';
     final created = SpyJamChannelDto(
-      id: channelId,
+      id: '${serverId}_${kind}_${DateTime.now().millisecondsSinceEpoch}',
       serverId: serverId,
       name: clean,
       kind: kind,
     );
-    spyChannels = [...spyChannels, created];
-    _spyServerChannelsCache[serverId] = spyChannels;
+    SpyJamChannelMeta? meta;
     if (kind == 'voice' && isRadio) {
-      final resolvedBot = kSpyJamRadioPresets
-          .where((p) => p.id == (djBotId ?? 'usr_host'))
+      final botId = djBotId ?? 'usr_host';
+      final preset = kSpyJamRadioPresets
+          .where((p) => p.id == botId && p.id != 'custom')
           .firstOrNull;
-      final meta = SpyJamChannelMeta(
+      final title = customStreamTitle?.trim() ?? '';
+      final url = customStreamUrl?.trim() ?? '';
+      meta = SpyJamChannelMeta(
         isRadio: true,
-        djBotId: djBotId ?? 'usr_host',
-        botName:
-            (customStreamTitle != null && customStreamTitle.trim().isNotEmpty)
-            ? customStreamTitle.trim()
-            : ((resolvedBot != null && resolvedBot.id != 'custom')
-                  ? resolvedBot.name
-                  : clean),
-        streamUrl:
-            (customStreamUrl != null && customStreamUrl.trim().isNotEmpty)
-            ? customStreamUrl.trim()
-            : null,
-        streamTitle:
-            (customStreamTitle != null && customStreamTitle.trim().isNotEmpty)
-            ? customStreamTitle.trim()
-            : null,
+        djBotId: botId,
+        botName: title.isNotEmpty ? title : preset?.name ?? clean,
+        streamUrl: url.isEmpty ? null : url,
+        streamTitle: title.isEmpty ? null : title,
         backupStreams: customBackupStreams,
       );
-      _channelMetaByKey['$serverId::$channelId'] = meta;
-      _channelMetaByKey['$serverId::name::${clean.toLowerCase()}'] = meta;
-      unawaited(
-        _saveServerToCloud(serverId, (data) {
-          final rawChannels = data['channels'];
-          final list = rawChannels is List
-              ? rawChannels
-                    .whereType<Map>()
-                    .map((e) => Map<String, dynamic>.from(e))
-                    .toList()
-              : <Map<String, dynamic>>[];
-          list.add({
-            'id': channelId,
-            'name': clean,
-            'type': 'voice',
-            'is_radio': true,
-            'dj_bot_id': meta.djBotId,
-            'custom_bot_name': meta.botName,
-            'custom_stream_url': meta.streamUrl,
-            'custom_stream_title': meta.streamTitle,
-            'custom_backup_streams': meta.backupStreams,
-          });
-          data['channels'] = list;
-        }),
-      );
-      unawaited(tuneIntoRadioChannel(created));
-      statusNotice = 'Đã tạo trạm Radio "$clean".';
-    } else if (kind == 'voice') {
-      unawaited(
-        _saveServerToCloud(serverId, (data) {
-          final rawChannels = data['channels'];
-          final list = rawChannels is List
-              ? rawChannels
-                    .whereType<Map>()
-                    .map((e) => Map<String, dynamic>.from(e))
-                    .toList()
-              : <Map<String, dynamic>>[];
-          list.add({'id': channelId, 'name': clean, 'type': 'voice'});
-          data['channels'] = list;
-        }),
-      );
-      toggleVoiceCall(roomName: clean, channelId: channelId);
-      statusNotice = 'Đã tạo phòng thoại "$clean".';
-    } else {
-      unawaited(
-        _saveServerToCloud(serverId, (data) {
-          final rawChannels = data['channels'];
-          final list = rawChannels is List
-              ? rawChannels
-                    .whereType<Map>()
-                    .map((e) => Map<String, dynamic>.from(e))
-                    .toList()
-              : <Map<String, dynamic>>[];
-          list.add({'id': channelId, 'name': clean, 'type': 'text'});
-          data['channels'] = list;
-        }),
-      );
-      activeChannelId = channelId;
-      spyMessages = [];
-      statusNotice = 'Đã tạo kênh #$clean.';
     }
+
+    if (rustReady) {
+      final ok = await _saveServerToCloud(serverId, (data) {
+        final channels = data['channels'];
+        data['channels'] = [
+          if (channels is List) ...channels.whereType<Map>(),
+          {
+            'id': created.id,
+            'name': clean,
+            'type': kind,
+            if (meta != null) ...{
+              'is_radio': true,
+              'dj_bot_id': meta.djBotId,
+              'custom_bot_name': meta.botName,
+              'custom_stream_url': meta.streamUrl,
+              'custom_stream_title': meta.streamTitle,
+              'custom_backup_streams': meta.backupStreams,
+            },
+          },
+        ];
+      });
+      if (!ok) {
+        statusNotice =
+            'Chưa thêm được "$clean". Chỉ chủ máy chủ và Mod mới thêm được kênh.';
+        notifyListeners();
+        return false;
+      }
+    }
+
+    final channels = [
+      ...(_spyServerChannelsCache[serverId] ?? spyChannels),
+      created,
+    ];
+    _spyServerChannelsCache[serverId] = channels;
+    if (meta != null) {
+      _channelMetaByKey['$serverId::${created.id}'] = meta;
+      _channelMetaByKey['$serverId::name::${clean.toLowerCase()}'] = meta;
+    }
+    // Người dùng có thể đã sang máy chủ khác trong lúc lưu.
+    if (activeServerId == serverId || activeServerId == null) {
+      spyChannels = channels;
+      if (meta != null) {
+        unawaited(tuneIntoRadioChannel(created));
+      } else if (kind == 'voice') {
+        if (!inVoiceCall) {
+          toggleVoiceCall(roomName: clean, channelId: created.id);
+        }
+      } else {
+        activeChannelId = created.id;
+        spyMessages = [];
+      }
+    }
+    statusNotice = kind == 'voice'
+        ? 'Đã tạo phòng "$clean".'
+        : 'Đã tạo kênh #$clean.';
     notifyListeners();
+    return true;
   }
 
   void _handleIncomingVoiceInvite(IncomingVoiceInvite invite) {
@@ -5637,20 +6065,24 @@ class FerrumController extends ChangeNotifier {
 
     if (serverId.isNotEmpty && rustReady && authSession.authenticated) {
       final selfId = authSession.userId.trim();
-      if (selfId.isNotEmpty) {
-        await _saveServerToCloud(serverId, (data) {
-          final raw = data['member_ids'];
-          final list = raw is List
-              ? raw
-                    .map((e) => e.toString().trim())
-                    .where((e) => e.isNotEmpty)
-                    .toList()
-              : <String>[];
-          if (!list.contains(selfId)) {
-            list.add(selfId);
-          }
-          data['member_ids'] = list;
+      final member =
+          _serverRolesById[serverId]?.memberIds.contains(selfId) ?? false;
+      if (selfId.isNotEmpty && !member) {
+        // Chỉ gửi phần của mình, máy chủ tự ghép vào danh sách thành viên.
+        final res = await _postSignedApi('/api/community', {
+          'action': 'save_server',
+          'server': {
+            'id': serverId,
+            'member_ids': [selfId],
+          },
         });
+        if (res != null &&
+            res['ok'] != true &&
+            '${res['error']}'.contains('requires approval')) {
+          return await requestJoinCommunity(serverId)
+              ? 'Cộng đồng này cần duyệt. Đã gửi lời xin vào, chờ chủ máy chủ đồng ý.'
+              : 'Cộng đồng này cần duyệt nhưng chưa gửi được lời xin vào.';
+        }
       }
       await loadSpyJam();
     }
@@ -7898,9 +8330,7 @@ class FerrumController extends ChangeNotifier {
       return;
     }
     final fps = profile.visualizerFps.clamp(30, 120);
-    final intervalMs = isAppVisible
-        ? (1000 / fps).round().clamp(8, 33)
-        : 1000;
+    final intervalMs = isAppVisible ? (1000 / fps).round().clamp(8, 33) : 1000;
     _pollTimer = Timer.periodic(Duration(milliseconds: intervalMs), (_) async {
       if ((!isAppVisible && !_pollsInBackground) || _resolvingTrack) return;
       final playSeq = _playSeq;
@@ -8032,6 +8462,9 @@ class FerrumController extends ChangeNotifier {
       queueIndex: queueIndex ?? snapshot.queueIndex,
       spectrumLevels: snapshot.spectrumLevels,
       lastError: clearLastError ? null : (lastError ?? snapshot.lastError),
+      substituteSource: trackId == null || trackId == snapshot.trackId
+          ? snapshot.substituteSource
+          : null,
     );
   }
 
@@ -8231,6 +8664,7 @@ class FerrumController extends ChangeNotifier {
 
   @override
   void dispose() {
+    _voiceSettingsSave?.cancel();
     _pollTimer?.cancel();
     _sleepTimer?.cancel();
     _spyJamUnmountTimer?.cancel();

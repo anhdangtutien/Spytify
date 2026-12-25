@@ -44,6 +44,8 @@ pub struct PlaybackSnapshot {
     pub queue_index: u32,
     pub spectrum_levels: Vec<f32>,
     pub last_error: Option<String>,
+    /// Nguồn đang phát thay khi nguồn gốc của bài không phát được.
+    pub substitute_source: Option<String>,
 }
 
 impl Default for PlaybackSnapshot {
@@ -73,6 +75,7 @@ impl Default for PlaybackSnapshot {
             queue_index: 0,
             spectrum_levels: vec![0.0; 24],
             last_error: None,
+            substitute_source: None,
         }
     }
 }
@@ -86,6 +89,7 @@ const SUPERSEDED: &str = "__superseded__";
 struct PreparedTrack {
     source: BoxedSource,
     duration_secs: u64,
+    substitute_source: Option<TrackSource>,
 }
 
 /// Bài kế tiếp được mở trước để chuyển bài mượt không làm đứng luồng âm thanh.
@@ -221,6 +225,7 @@ fn prepare_track(
             return Ok(PreparedTrack {
                 source: Box::new(wrapped),
                 duration_secs: dur,
+                substitute_source: None,
             });
         }
         let fallback_file = File::open(&clean_path)
@@ -238,6 +243,7 @@ fn prepare_track(
         Ok(PreparedTrack {
             source: Box::new(wrapped),
             duration_secs: dur,
+            substitute_source: None,
         })
     } else {
         let (reader, dur) = AudioEngine::open_online_audio_stream(track)?;
@@ -257,11 +263,13 @@ fn prepare_track(
         Ok(PreparedTrack {
             source: Box::new(wrapped),
             duration_secs: dur.max(decoded_dur),
+            substitute_source: None,
         })
     }
 }
 
-/// Mở nguồn nhạc trên luồng riêng, thử lại một lần nếu nguồn trên mạng lỗi tạm thời.
+/// Mở nguồn nhạc trên luồng riêng. Nguồn trên mạng lỗi thì thử lại một lần, vẫn lỗi thì
+/// tìm cùng bài đó ở nguồn khác.
 fn spawn_prepare(
     track: TrackItem,
     eq_params: &Arc<Mutex<EqDspParams>>,
@@ -272,21 +280,41 @@ fn spawn_prepare(
     let eq_params = Arc::clone(eq_params);
     let spectrum_24 = Arc::clone(spectrum_24);
     thread::spawn(move || {
-        let attempt = || {
+        let attempt = |track: &TrackItem| {
             std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                prepare_track(&track, &eq_params, &spectrum_24)
+                prepare_track(track, &eq_params, &spectrum_24)
             }))
             .unwrap_or_else(|_| Err("Không giải mã được bài này".to_string()))
         };
-        let mut result = attempt();
+        let mut result = attempt(&track);
         if result.is_err() && track.source != TrackSource::Local && still_wanted() {
             thread::sleep(Duration::from_millis(400));
             if still_wanted() {
-                result = attempt();
+                result = attempt(&track);
+            }
+            if result.is_err() && still_wanted() {
+                for sub in search_substitutes(&track) {
+                    if !still_wanted() {
+                        break;
+                    }
+                    if let Ok(mut prepared) = attempt(&sub.track) {
+                        prepared.substitute_source = (!sub.same_upload).then_some(sub.track.source);
+                        result = Ok(prepared);
+                        break;
+                    }
+                }
             }
         }
         done(result);
     });
+}
+
+fn search_substitutes(track: &TrackItem) -> Vec<sources::substitute::Substitute> {
+    tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .map(|rt| rt.block_on(sources::substitute::find_substitutes(track)))
+        .unwrap_or_default()
 }
 
 fn probe_local_duration(path: &str) -> Option<u64> {
@@ -1200,6 +1228,7 @@ impl AudioEngine {
                                 guard.artist = track.artist.clone();
                                 guard.source = track.source.as_str().to_string();
                                 guard.last_error = None;
+                                guard.substitute_source = None;
                             }
 
                             // Đổi sang bài mới ngay để giao diện không quay về bài cũ khi tải lỗi.
@@ -1267,6 +1296,12 @@ impl AudioEngine {
                                         Ok(())
                                     }
                                     (Ok(prepared), Some(s)) => {
+                                        if let Ok(mut guard) = thread_status.lock() {
+                                            guard.substitute_source = prepared
+                                                .substitute_source
+                                                .as_ref()
+                                                .map(|src| src.as_str().to_string());
+                                        }
                                         duration_sec = prepared.duration_secs;
                                         s.set_volume(volume);
                                         s.append(prepared.source);
@@ -1726,6 +1761,12 @@ impl AudioEngine {
                                     }
                                     sink = Some(new_sink);
                                     active_track = Some(p.next_track);
+                                    if let Ok(mut guard) = thread_status.lock() {
+                                        guard.substitute_source = prepared
+                                            .substitute_source
+                                            .as_ref()
+                                            .map(|src| src.as_str().to_string());
+                                    }
                                     duration_sec = prepared.duration_secs;
                                     start_time = Some(Instant::now());
                                     elapsed_before_pause = 0.0;

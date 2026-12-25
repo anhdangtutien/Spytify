@@ -634,11 +634,6 @@ class _TheatreCardContentState extends State<_TheatreCardContent> {
       context: context,
       barrierColor: Colors.black.withValues(alpha: 0.72),
       builder: (ctx) => AlertDialog(
-        backgroundColor: p.dialogSurface,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(14),
-          side: BorderSide(color: p.borderStrong),
-        ),
         title: Row(
           children: [
             Icon(Icons.help_outline_rounded, size: 18, color: p.accent),

@@ -285,7 +285,7 @@ class _MobilePlayer extends StatelessWidget {
                                       'Không phát được, bấm phát để thử lại',
                                       'Could not play, press play to retry',
                                     )
-                                  : snap.artist,
+                                  : c.nowPlayingCredit,
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                               style: TextStyle(

@@ -14,6 +14,7 @@ import 'package:spytify_ferrum/widgets/queue_modal.dart';
 import 'package:spytify_ferrum/widgets/shell_metrics.dart';
 import 'package:spytify_ferrum/widgets/spy_glass.dart';
 import 'package:spytify_ferrum/widgets/spy_icon.dart';
+import 'package:spytify_ferrum/widgets/spy_grain_reveal.dart';
 import 'package:spytify_ferrum/widgets/spy_material.dart';
 import 'package:spytify_ferrum/widgets/track_table.dart';
 
@@ -180,62 +181,66 @@ class _PlayerBarState extends State<PlayerBar> {
                 final pct = (vol * 100).round();
                 return Material(
                   color: Colors.transparent,
-                  child: Container(
-                    width: popW,
-                    height: popH,
-                    padding: const EdgeInsets.symmetric(
-                      vertical: 10,
-                      horizontal: 4,
-                    ),
-                    decoration: BoxDecoration(
-                      color: p.isLight ? Colors.white : const Color(0xFF111114),
-                      borderRadius: BorderRadius.circular(14),
-                      border: Border.all(color: p.borderStrong),
-                      boxShadow: const [
-                        BoxShadow(
-                          color: Color(0x99000000),
-                          blurRadius: 24,
-                          offset: Offset(0, 10),
-                        ),
-                      ],
-                    ),
-                    child: Column(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        Text(
-                          '$pct%',
-                          style: TextStyle(
-                            fontSize: 10,
-                            fontWeight: FontWeight.w800,
-                            color: p.textSecondary,
+                  child: SpyGrainEntrance(
+                    grain: p.textPrimary,
+                    front: p.accent,
+                    child: Container(
+                      width: popW,
+                      height: popH,
+                      padding: const EdgeInsets.symmetric(
+                        vertical: 10,
+                        horizontal: 4,
+                      ),
+                      decoration: BoxDecoration(
+                        color: p.dialogSurface,
+                        borderRadius: BorderRadius.circular(14),
+                        border: Border.all(color: p.borderStrong),
+                        boxShadow: const [
+                          BoxShadow(
+                            color: Color(0x99000000),
+                            blurRadius: 24,
+                            offset: Offset(0, 10),
                           ),
-                        ),
-                        _VerticalVolumeSlider(
-                          palette: p,
-                          value: vol,
-                          onChanged: widget.controller.setVolume,
-                        ),
-                        IconButton(
-                          tooltip: vol <= 0.01
-                              ? tr('Bật tiếng (M)', 'Unmute (M)')
-                              : tr('Tắt tiếng (M)', 'Mute (M)'),
-                          onPressed: widget.controller.toggleMute,
-                          style: IconButton.styleFrom(
-                            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                            minimumSize: const Size(26, 26),
-                            padding: EdgeInsets.zero,
+                        ],
+                      ),
+                      child: Column(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          Text(
+                            '$pct%',
+                            style: TextStyle(
+                              fontSize: 10,
+                              fontWeight: FontWeight.w800,
+                              color: p.textSecondary,
+                            ),
                           ),
-                          icon: Icon(
-                            vol <= 0.01
-                                ? Icons.volume_off_rounded
-                                : (vol < 0.5
-                                      ? Icons.volume_down_rounded
-                                      : Icons.volume_up_rounded),
-                            size: 16,
-                            color: vol <= 0.01 ? p.accent : p.textSecondary,
+                          _VerticalVolumeSlider(
+                            palette: p,
+                            value: vol,
+                            onChanged: widget.controller.setVolume,
                           ),
-                        ),
-                      ],
+                          IconButton(
+                            tooltip: vol <= 0.01
+                                ? tr('Bật tiếng (M)', 'Unmute (M)')
+                                : tr('Tắt tiếng (M)', 'Mute (M)'),
+                            onPressed: widget.controller.toggleMute,
+                            style: IconButton.styleFrom(
+                              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                              minimumSize: const Size(26, 26),
+                              padding: EdgeInsets.zero,
+                            ),
+                            icon: Icon(
+                              vol <= 0.01
+                                  ? Icons.volume_off_rounded
+                                  : (vol < 0.5
+                                        ? Icons.volume_down_rounded
+                                        : Icons.volume_up_rounded),
+                              size: 16,
+                              color: vol <= 0.01 ? p.accent : p.textSecondary,
+                            ),
+                          ),
+                        ],
+                      ),
                     ),
                   ),
                 );
@@ -449,7 +454,7 @@ class _PlayerBarState extends State<PlayerBar> {
                           'Không phát được, bấm phát để thử lại',
                           'Could not play, press play to retry',
                         )
-                      : snap.artist,
+                      : controller.nowPlayingCredit,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(

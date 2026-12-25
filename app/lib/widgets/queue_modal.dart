@@ -1,5 +1,3 @@
-import 'dart:ui' as ui;
-
 import 'package:spytify_ferrum/src/rust/models.dart';
 import 'package:spytify_ferrum/state/ferrum_controller.dart';
 import 'package:spytify_ferrum/theme/ref_art.dart';
@@ -28,30 +26,10 @@ Future<void> showCreateAlbumFromQueueDialog(
   FerrumController controller,
   List<TrackItem> tracks,
 ) async {
-  await showGeneralDialog<void>(
+  await showDialog<void>(
     context: context,
-    barrierDismissible: true,
-    barrierLabel: 'Đóng',
-    barrierColor: Colors.black.withValues(alpha: 0.65),
-    transitionDuration: const Duration(milliseconds: 180),
-    pageBuilder: (ctx, _, _) =>
+    builder: (_) =>
         _CreateAlbumFromQueueDialog(controller: controller, tracks: tracks),
-    transitionBuilder: (ctx, anim, _, child) {
-      final curved = CurvedAnimation(parent: anim, curve: Curves.easeOutCubic);
-      return BackdropFilter(
-        filter: ui.ImageFilter.blur(
-          sigmaX: 10 * curved.value,
-          sigmaY: 10 * curved.value,
-        ),
-        child: FadeTransition(
-          opacity: curved,
-          child: ScaleTransition(
-            scale: Tween<double>(begin: 0.94, end: 1.0).animate(curved),
-            child: child,
-          ),
-        ),
-      );
-    },
   );
 }
 
@@ -137,7 +115,6 @@ class _QueueDialogState extends State<_QueueDialog> {
           alignment: Alignment.centerRight,
           insetPadding: const EdgeInsets.only(left: 24, top: 8, bottom: 8),
           backgroundColor: p.dialogSurface,
-          surfaceTintColor: Colors.transparent,
           shape: RoundedRectangleBorder(
             borderRadius: const BorderRadius.horizontal(
               left: Radius.circular(18),
@@ -962,7 +939,6 @@ class _CreateAlbumFromQueueDialogState
   @override
   Widget build(BuildContext context) {
     final p = widget.controller.palette;
-    final bg = p.dialogSurface;
     final inputFill = p.surfaceElevated;
 
     InputDecoration fieldDecoration(String hint) => InputDecoration(
@@ -986,25 +962,11 @@ class _CreateAlbumFromQueueDialogState
       ),
     );
 
-    return Center(
-      child: Material(
-        color: Colors.transparent,
-        child: Container(
-          width: 440,
-          margin: const EdgeInsets.all(24),
-          decoration: BoxDecoration(
-            color: bg,
-            borderRadius: BorderRadius.circular(28),
-            border: Border.all(color: p.borderStrong),
-            boxShadow: const [
-              BoxShadow(
-                color: Color(0xB3000000),
-                blurRadius: 40,
-                offset: Offset(0, 18),
-              ),
-            ],
-          ),
-          clipBehavior: Clip.antiAlias,
+    return Dialog(
+      child: SizedBox(
+        width: 440,
+        child: Material(
+          type: MaterialType.transparency,
           child: SingleChildScrollView(
             child: Column(
               mainAxisSize: MainAxisSize.min,

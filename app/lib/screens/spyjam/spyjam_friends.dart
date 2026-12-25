@@ -176,12 +176,14 @@ class _FriendsView extends StatefulWidget {
     required this.controller,
     required this.palette,
     required this.messages,
+    required this.onOpenServer,
     this.compact = false,
   });
 
   final FerrumController controller;
   final SpyPalette palette;
   final _DirectMessages messages;
+  final ValueChanged<String> onOpenServer;
   final bool compact;
 
   @override
@@ -197,10 +199,7 @@ class _FriendsViewState extends State<_FriendsView> {
   @override
   void initState() {
     super.initState();
-    if (widget.controller.spyMembers.isEmpty) {
-      unawaited(widget.controller.loadSpyJamMembers());
-    }
-    unawaited(widget.controller.loadCloudFollowGraph());
+    unawaited(_load());
   }
 
   @override
@@ -209,7 +208,25 @@ class _FriendsViewState extends State<_FriendsView> {
     super.dispose();
   }
 
-  void _submitFriendRequest(FerrumController c, [String? explicitUsername]) {
+  Future<void> _load() async {
+    final c = widget.controller;
+    unawaited(c.loadCommunities());
+    unawaited(c.loadJoinRequests());
+    // Lời mời được ghép với danh sách thành viên nên cần có thành viên trước.
+    if (c.spyMembers.isEmpty) await c.loadSpyJamMembers();
+    await c.loadCloudFollowGraph();
+  }
+
+  /// Chạy một thao tác cần mạng, báo [failure] khi không được.
+  Future<void> _try(Future<bool> action, String failure) async {
+    final ok = await action;
+    if (mounted) setState(() => _addFriendNotice = ok ? null : failure);
+  }
+
+  Future<void> _submitFriendRequest(
+    FerrumController c, [
+    String? explicitUsername,
+  ]) async {
     final raw = (explicitUsername ?? _addFriendCtrl.text).trim();
     final clean = raw.replaceFirst(RegExp(r'^@+'), '').toLowerCase();
     if (clean.isEmpty) {
@@ -242,21 +259,31 @@ class _FriendsViewState extends State<_FriendsView> {
       );
       return;
     }
-    if (c.spyPendingRequestUsernames.contains(targetHandle)) {
+    if (c.spySentRequestUsernames.contains(targetHandle)) {
       setState(
         () => _addFriendNotice = 'Đã gửi lời mời đến $targetLabel trước đó.',
       );
       return;
     }
-    c.sendFriendRequest(targetHandle);
+    if (match == null && c.rustReady) {
+      setState(
+        () => _addFriendNotice = 'Không tìm thấy ai tên @$targetHandle.',
+      );
+      return;
+    }
+    final invitedMe = c.spyPendingRequestUsernames.contains(targetHandle);
     if (explicitUsername == null) {
       _addFriendCtrl.clear();
       _addFriendQuery = '';
     }
+    final ok = await c.sendFriendRequest(targetHandle);
+    if (!mounted) return;
     setState(() {
-      _addFriendNotice = match != null
-          ? 'Đã gửi lời mời kết bạn tới $targetLabel (@$targetHandle)!'
-          : 'Đã gửi lời mời kết bạn tới @$targetHandle (lưu phiên hiện tại).';
+      _addFriendNotice = !ok
+          ? 'Chưa gửi được lời mời tới $targetLabel. Kiểm tra mạng rồi thử lại.'
+          : invitedMe
+          ? 'Bạn và $targetLabel đã là bạn bè.'
+          : 'Đã gửi lời mời kết bạn tới $targetLabel.';
     });
   }
 
@@ -319,8 +346,8 @@ class _FriendsViewState extends State<_FriendsView> {
       for (final m in friends)
         if (m.isOnline) m,
     ];
-    final pending = [
-      for (final handle in c.spyPendingRequestUsernames)
+    List<SpyJamMember> resolve(Iterable<String> handles) => [
+      for (final handle in handles)
         others.where((m) => m.username.toLowerCase() == handle).firstOrNull ??
             SpyJamMember(
               id: 'pending_$handle',
@@ -328,6 +355,9 @@ class _FriendsViewState extends State<_FriendsView> {
               displayName: '@$handle',
             ),
     ];
+    final received = resolve(c.spyPendingRequestUsernames);
+    final sent = resolve(c.spySentRequestUsernames);
+    final requestCount = received.length + c.joinRequests.length;
     final query = _addFriendQuery
         .trim()
         .replaceFirst(RegExp(r'^@+'), '')
@@ -343,19 +373,14 @@ class _FriendsViewState extends State<_FriendsView> {
         : switch (_tab) {
             _FriendTab.online => online,
             _FriendTab.all => friends,
-            _FriendTab.requests => pending,
-            _FriendTab.community => others,
+            _FriendTab.requests ||
+            _FriendTab.community => const <SpyJamMember>[],
           };
     final emptyText = searching
-        ? 'Không thấy ai tên này trong cộng đồng. Bấm Kết bạn để gửi lời mời tới @$query.'
-        : switch (_tab) {
-            _FriendTab.online =>
-              'Chưa có bạn bè nào trực tuyến. Nhập @tên ở trên để kết bạn.',
-            _FriendTab.all =>
-              'Bạn chưa có bạn bè nào. Nhập @tên ở trên để kết bạn.',
-            _FriendTab.requests => 'Chưa có lời mời kết bạn nào.',
-            _FriendTab.community => 'Chưa tải được thành viên cộng đồng.',
-          };
+        ? 'Không thấy ai tên này.'
+        : _tab == _FriendTab.online
+        ? 'Chưa có bạn bè nào trực tuyến.'
+        : 'Bạn chưa có bạn bè nào. Nhập @tên ở trên để kết bạn.';
     final listening = c.listeningFriends;
     final side = widget.compact ? 16.0 : 20.0;
 
@@ -436,7 +461,7 @@ class _FriendsViewState extends State<_FriendsView> {
                     for (final (tab, label) in [
                       (_FriendTab.online, 'Trực tuyến ${online.length}'),
                       (_FriendTab.all, 'Tất cả ${friends.length}'),
-                      (_FriendTab.requests, 'Lời mời ${pending.length}'),
+                      (_FriendTab.requests, 'Lời mời $requestCount'),
                       (_FriendTab.community, 'Cộng đồng'),
                     ])
                       SpyChoicePill(
@@ -452,20 +477,202 @@ class _FriendsViewState extends State<_FriendsView> {
           ),
         ],
         const SizedBox(height: 12),
-        if (shown.isEmpty)
-          Padding(
-            padding: const EdgeInsets.symmetric(vertical: 12),
-            child: Text(
-              emptyText,
-              style: TextStyle(
-                fontSize: 16,
-                height: 1.45,
-                color: p.textSecondary,
-              ),
+        if (!searching && _tab == _FriendTab.requests)
+          ..._buildRequests(c, p, received, sent)
+        else if (!searching && _tab == _FriendTab.community)
+          ..._buildCommunities(c, p)
+        else if (shown.isEmpty)
+          _note(p, emptyText)
+        else
+          for (final m in shown) _buildRow(c, p, m),
+      ],
+    );
+  }
+
+  Widget _note(SpyPalette p, String text) => Padding(
+    padding: const EdgeInsets.symmetric(vertical: 12),
+    child: Text(
+      text,
+      style: TextStyle(fontSize: 16, height: 1.45, color: p.textSecondary),
+    ),
+  );
+
+  Widget _sectionTitle(SpyPalette p, String text) => Padding(
+    padding: const EdgeInsets.only(top: 16, bottom: 4),
+    child: Text(text, style: spyDisplayStyle(p, size: 20)),
+  );
+
+  List<Widget> _buildRequests(
+    FerrumController c,
+    SpyPalette p,
+    List<SpyJamMember> received,
+    List<SpyJamMember> sent,
+  ) => [
+    if (received.isEmpty && sent.isEmpty && c.joinRequests.isEmpty)
+      _note(p, 'Chưa có lời mời nào.'),
+    if (received.isNotEmpty) ...[
+      _sectionTitle(p, 'Lời mời nhận được'),
+      for (final m in received) _buildRow(c, p, m),
+    ],
+    if (c.joinRequests.isNotEmpty) ...[
+      _sectionTitle(p, 'Xin vào máy chủ của bạn'),
+      for (final request in c.joinRequests) _buildJoinRequest(c, p, request),
+    ],
+    if (sent.isNotEmpty) ...[
+      _sectionTitle(p, 'Đã gửi'),
+      for (final m in sent) _buildRow(c, p, m),
+    ],
+  ];
+
+  Widget _buildJoinRequest(
+    FerrumController c,
+    SpyPalette p,
+    SpyJoinRequest request,
+  ) {
+    void answer(bool accept) => unawaited(
+      _try(
+        c.answerJoinRequest(request, accept: accept),
+        'Chưa trả lời được yêu cầu này. Kiểm tra mạng rồi thử lại.',
+      ),
+    );
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+      child: Row(
+        children: [
+          _SpyAvatar(palette: p, name: request.displayName),
+          const SizedBox(width: 14),
+          Expanded(
+            child: _twoLines(
+              p,
+              request.displayName,
+              'Muốn vào ${request.serverName}',
             ),
           ),
-        for (final m in shown) _buildRow(c, p, m),
-      ],
+          const SizedBox(width: 10),
+          SpyPillButton(
+            palette: p,
+            label: 'Đồng ý',
+            height: 44,
+            onTap: () => answer(true),
+          ),
+          _RoundButton(
+            palette: p,
+            icon: Icons.close_rounded,
+            tooltip: 'Từ chối',
+            onTap: () => answer(false),
+            filled: false,
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _twoLines(SpyPalette p, String title, String subtitle) => Column(
+    crossAxisAlignment: CrossAxisAlignment.start,
+    children: [
+      Text(
+        title,
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+        style: TextStyle(
+          fontSize: 16,
+          fontWeight: FontWeight.w700,
+          color: p.textPrimary,
+        ),
+      ),
+      Text(
+        subtitle,
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+        style: TextStyle(fontSize: 14, color: p.textSecondary),
+      ),
+    ],
+  );
+
+  List<Widget> _buildCommunities(FerrumController c, SpyPalette p) {
+    if (c.communities.isNotEmpty) {
+      return [for (final item in c.communities) _buildCommunity(c, p, item)];
+    }
+    if (c.communitiesLoading) return [_note(p, 'Đang tải cộng đồng...')];
+    if (!c.communitiesFailed) {
+      return [
+        _note(
+          p,
+          c.authSession.authenticated
+              ? 'Chưa có cộng đồng nào. Tạo máy chủ rồi bật "Hiện trong Cộng đồng" để mọi người xin vào.'
+              : 'Đăng nhập để xem và xin vào các cộng đồng.',
+        ),
+      ];
+    }
+    return [
+      _note(p, 'Chưa tải được danh sách cộng đồng.'),
+      Align(
+        alignment: Alignment.centerLeft,
+        child: SpyPillButton(
+          palette: p,
+          label: 'Thử lại',
+          onTap: () => unawaited(c.loadCommunities()),
+        ),
+      ),
+    ];
+  }
+
+  Widget _buildCommunity(
+    FerrumController c,
+    SpyPalette p,
+    SpyJamCommunity item,
+  ) {
+    final joined = item.joined || c.spyServers.any((s) => s.id == item.id);
+    final (label, action) = joined
+        ? ('Mở', () => widget.onOpenServer(item.id))
+        : item.requested
+        ? (
+            'Hủy yêu cầu',
+            () => unawaited(
+              _try(
+                c.cancelJoinRequest(item.id),
+                'Chưa hủy được yêu cầu. Kiểm tra mạng rồi thử lại.',
+              ),
+            ),
+          )
+        : item.full
+        ? ('Đã đầy', null)
+        : (
+            'Xin vào',
+            () => unawaited(
+              _try(
+                c.requestJoinCommunity(item.id),
+                'Chưa gửi được yêu cầu vào ${item.name}. Kiểm tra mạng rồi thử lại.',
+              ),
+            ),
+          );
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+      child: Row(
+        children: [
+          SpyServerIcon(
+            palette: p,
+            name: item.name,
+            icon: item.icon,
+            official: item.official,
+            size: 56,
+          ),
+          const SizedBox(width: 14),
+          Expanded(
+            child: _twoLines(
+              p,
+              item.name,
+              [
+                if (item.requested && !joined) 'Đang chờ duyệt',
+                '${item.memberCount} thành viên',
+                if (item.description.isNotEmpty) item.description,
+              ].join(', '),
+            ),
+          ),
+          const SizedBox(width: 10),
+          SpyPillButton(palette: p, label: label, height: 44, onTap: action),
+        ],
+      ),
     );
   }
 
@@ -529,7 +736,8 @@ class _FriendsViewState extends State<_FriendsView> {
   Widget _buildRow(FerrumController c, SpyPalette p, SpyJamMember m) {
     final handle = m.username.toLowerCase();
     final isFriend = c.spyFriendUsernames.contains(handle);
-    final isPending = c.spyPendingRequestUsernames.contains(handle);
+    final invitedMe = c.spyPendingRequestUsernames.contains(handle);
+    final sent = c.spySentRequestUsernames.contains(handle);
     final listening = c
         .peerPresenceFor(m.id, username: m.username)
         ?.listening
@@ -561,29 +769,7 @@ class _FriendsViewState extends State<_FriendsView> {
                     : null,
               ),
               const SizedBox(width: 14),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      m.displayName,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        fontSize: 16,
-                        fontWeight: FontWeight.w700,
-                        color: p.textPrimary,
-                      ),
-                    ),
-                    Text(
-                      subtitle,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(fontSize: 14, color: p.textSecondary),
-                    ),
-                  ],
-                ),
-              ),
+              Expanded(child: _twoLines(p, m.displayName, subtitle)),
               const SizedBox(width: 10),
               if (isFriend) ...[
                 if (!widget.compact)
@@ -591,19 +777,31 @@ class _FriendsViewState extends State<_FriendsView> {
                     '@${m.username}',
                     style: TextStyle(fontSize: 14, color: p.textMuted),
                   ),
-              ] else if (isPending) ...[
+              ] else if (invitedMe) ...[
                 SpyPillButton(
                   palette: p,
                   label: 'Chấp nhận',
                   height: 44,
-                  onTap: () => setState(() => c.acceptFriendRequest(handle)),
+                  onTap: () => unawaited(
+                    _try(
+                      c.acceptFriendRequest(handle),
+                      'Chưa chấp nhận được lời mời. Kiểm tra mạng rồi thử lại.',
+                    ),
+                  ),
                 ),
                 _RoundButton(
                   palette: p,
                   icon: Icons.close_rounded,
-                  tooltip: 'Hủy lời mời',
-                  onTap: () => setState(() => c.removeFriendOrRequest(handle)),
+                  tooltip: 'Từ chối',
+                  onTap: () => unawaited(c.removeFriendOrRequest(handle)),
                   filled: false,
+                ),
+              ] else if (sent) ...[
+                SpyPillButton(
+                  palette: p,
+                  label: 'Thu hồi',
+                  height: 44,
+                  onTap: () => unawaited(c.removeFriendOrRequest(handle)),
                 ),
               ] else
                 SpyPillButton(
@@ -1029,7 +1227,7 @@ class _DmConversationState extends State<_DmConversation> {
                 palette: p,
                 icon: Icons.tune_rounded,
                 tooltip: 'Cài đặt Thoại & Video',
-                onTap: () => showVoiceVideoSettingsDialog(context, c, p),
+                onTap: () => showVoiceVideoSettingsDialog(context, c),
                 filled: false,
               ),
               _RoundButton(

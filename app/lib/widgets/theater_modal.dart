@@ -1,4 +1,4 @@
-import 'package:material_ui/material_ui.dart';
+import 'package:spytify_ferrum/widgets/spy_material.dart';
 import 'package:spytify_ferrum/l10n/tr.dart';
 import 'package:spytify_ferrum/state/ferrum_controller.dart';
 import 'package:spytify_ferrum/theme/ref_art.dart';
@@ -64,7 +64,9 @@ class _TheaterDialogState extends State<_TheaterDialog> {
           96.0,
           220.0,
         );
-        return Dialog.fullscreen(
+        return Dialog(
+          insetPadding: EdgeInsets.zero,
+          shape: const RoundedRectangleBorder(),
           backgroundColor: p.canvas,
           child: Stack(
             fit: StackFit.expand,

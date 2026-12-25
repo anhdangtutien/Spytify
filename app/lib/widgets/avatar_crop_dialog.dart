@@ -3,7 +3,7 @@ import 'dart:math' as math;
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
-import 'package:material_ui/material_ui.dart';
+import 'package:spytify_ferrum/widgets/spy_material.dart';
 import 'package:spytify_ferrum/theme/spytify_theme.dart';
 
 Future<String?> showAvatarCropDialog(
@@ -153,11 +153,6 @@ class _AvatarCropDialogState extends State<_AvatarCropDialog> {
   Widget build(BuildContext context) {
     final p = widget.palette;
     return AlertDialog(
-      backgroundColor: p.dialogSurface,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(16),
-        side: BorderSide(color: p.border),
-      ),
       title: Text(
         widget.title,
         style: TextStyle(fontSize: 15, color: p.textPrimary),

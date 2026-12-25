@@ -1,7 +1,10 @@
 import 'package:material_ui/material_ui.dart' as material;
 import 'package:spytify_ferrum/widgets/spy_icon_codes.dart';
 
-export 'package:material_ui/material_ui.dart' hide Icon;
+export 'package:material_ui/material_ui.dart'
+    hide AlertDialog, Dialog, Icon, showDialog;
+export 'package:spytify_ferrum/widgets/spy_popup.dart'
+    show AlertDialog, Dialog, showDialog;
 
 /// Ba bộ icon người dùng chọn được trong phần Giao diện.
 enum SpyIconSet {

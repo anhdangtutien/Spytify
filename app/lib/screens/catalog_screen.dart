@@ -147,11 +147,6 @@ class _CatalogScreenState extends State<CatalogScreen> {
       context: context,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setDlg) => AlertDialog(
-          backgroundColor: p.dialogSurface,
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(16),
-            side: BorderSide(color: p.borderStrong),
-          ),
           title: Text(
             'Gửi ticket hỗ trợ Artist',
             style: TextStyle(

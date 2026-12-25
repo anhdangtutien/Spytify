@@ -1037,7 +1037,7 @@ class _RoomControls extends StatelessWidget {
       case _RoomAction.botShare:
         c.toggleRadioBotScreenShare();
       case _RoomAction.settings:
-        showVoiceVideoSettingsDialog(context, c, palette);
+        showVoiceVideoSettingsDialog(context, c);
     }
   }
 
@@ -1181,7 +1181,7 @@ class _RoomControls extends StatelessWidget {
                       palette: p,
                       icon: Icons.tune_rounded,
                       tooltip: 'Cài đặt Thoại & Video',
-                      onTap: () => showVoiceVideoSettingsDialog(context, c, p),
+                      onTap: () => showVoiceVideoSettingsDialog(context, c),
                     ),
                   ]) ...[button, const SizedBox(width: 8)],
                   leave,

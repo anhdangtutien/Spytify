@@ -143,7 +143,6 @@ Future<void> showAppearanceDialog(
       final p = controller.palette;
       return Dialog(
         backgroundColor: Colors.transparent,
-        elevation: 0,
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 480),
           child: SpyGlass(
@@ -446,7 +445,6 @@ class _AccentColorDialogState extends State<_AccentColorDialog> {
         final en = c.locale == 'en';
         return Dialog(
           backgroundColor: Colors.transparent,
-          elevation: 0,
           child: ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 380),
             child: SpyGlass(

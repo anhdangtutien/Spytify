@@ -31,6 +31,15 @@ constexpr DWORD kMaxLinkBytes = 4096;
 RECT g_saved_window_rect{};
 bool g_saved_window_rect_valid = false;
 bool g_floating_mini = false;
+POINT g_mini_position{};
+bool g_mini_position_valid = false;
+
+// Size of the pinned player in physical pixels. Keep in step with
+// kMiniPlayerSize in lib/widgets/mini_player.dart.
+SIZE MiniPlayerSize(HMONITOR monitor) {
+  const int dpi = static_cast<int>(FlutterDesktopGetDpiForMonitor(monitor));
+  return SIZE{MulDiv(420, dpi, 96), MulDiv(124, dpi, 96)};
+}
 
 std::string WideToUtf8(const std::wstring& wide) {
   if (wide.empty()) {
@@ -264,19 +273,37 @@ bool FlutterWindow::OnCreate() {
             GetWindowRect(hwnd, &g_saved_window_rect);
             g_saved_window_rect_valid = true;
             g_floating_mini = true;
-            UINT dpi = 96;
-            if (HDC hdc = GetDC(hwnd)) {
-              dpi = static_cast<UINT>(GetDeviceCaps(hdc, LOGPIXELSX));
-              ReleaseDC(hwnd, hdc);
+            // Return to where the player was left, unless that screen is gone.
+            HMONITOR monitor =
+                g_mini_position_valid
+                    ? MonitorFromPoint(g_mini_position, MONITOR_DEFAULTTONULL)
+                    : nullptr;
+            const bool reuse_position = monitor != nullptr;
+            if (!monitor) {
+              monitor = MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST);
             }
-            const int w = MulDiv(520, static_cast<int>(dpi), 96);
-            const int h = MulDiv(68, static_cast<int>(dpi), 96);
-            SetWindowPos(hwnd, HWND_TOPMOST, g_saved_window_rect.left,
-                         g_saved_window_rect.top, w, h, SWP_SHOWWINDOW);
+            const SIZE size = MiniPlayerSize(monitor);
+            MONITORINFO monitor_info{};
+            monitor_info.cbSize = sizeof(monitor_info);
+            GetMonitorInfo(monitor, &monitor_info);
+            const RECT& work = monitor_info.rcWork;
+            const int margin = size.cy / 5;
+            POINT origin{work.right - size.cx - margin,
+                         work.bottom - size.cy - margin};
+            if (reuse_position) {
+              origin = g_mini_position;
+            }
+            SetWindowPos(hwnd, HWND_TOPMOST, origin.x, origin.y, size.cx,
+                         size.cy, SWP_SHOWWINDOW);
           }
           result->Success();
         } else if (method == "windowExitFloatingMini") {
           if (hwnd) {
+            RECT mini_rect{};
+            if (g_floating_mini && GetWindowRect(hwnd, &mini_rect)) {
+              g_mini_position = POINT{mini_rect.left, mini_rect.top};
+              g_mini_position_valid = true;
+            }
             g_floating_mini = false;
             if (g_saved_window_rect_valid) {
               SetWindowPos(hwnd, HWND_NOTOPMOST, g_saved_window_rect.left,
@@ -563,8 +590,9 @@ FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
             monitor_info.rcWork.bottom - monitor_info.rcWork.top;
       }
       if (g_floating_mini) {
-        info->ptMinTrackSize.x = 360;
-        info->ptMinTrackSize.y = 60;
+        const SIZE size = MiniPlayerSize(monitor);
+        info->ptMinTrackSize = POINT{size.cx, size.cy};
+        info->ptMaxTrackSize = info->ptMinTrackSize;
       } else {
         // The layout needs 1040 x 640 logical pixels, so scale with the
         // display, but never ask for more than the screen can show.

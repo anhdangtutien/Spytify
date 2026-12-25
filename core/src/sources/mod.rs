@@ -1,5 +1,6 @@
 pub mod audius;
 pub mod soundcloud;
+pub mod substitute;
 pub mod youtube;
 
 use crate::models::SearchResultItem;

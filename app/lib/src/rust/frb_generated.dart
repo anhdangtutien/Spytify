@@ -3756,8 +3756,8 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   PlaybackSnapshot dco_decode_playback_snapshot(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 24)
-      throw Exception('unexpected arr length: expect 24 but see ${arr.length}');
+    if (arr.length != 25)
+      throw Exception('unexpected arr length: expect 25 but see ${arr.length}');
     return PlaybackSnapshot(
       isPlaying: dco_decode_bool(arr[0]),
       isLoading: dco_decode_bool(arr[1]),
@@ -3783,6 +3783,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       queueIndex: dco_decode_u_32(arr[21]),
       spectrumLevels: dco_decode_list_prim_f_32_strict(arr[22]),
       lastError: dco_decode_opt_String(arr[23]),
+      substituteSource: dco_decode_opt_String(arr[24]),
     );
   }
 
@@ -4625,6 +4626,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     var var_queueIndex = sse_decode_u_32(deserializer);
     var var_spectrumLevels = sse_decode_list_prim_f_32_strict(deserializer);
     var var_lastError = sse_decode_opt_String(deserializer);
+    var var_substituteSource = sse_decode_opt_String(deserializer);
     return PlaybackSnapshot(
       isPlaying: var_isPlaying,
       isLoading: var_isLoading,
@@ -4650,6 +4652,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       queueIndex: var_queueIndex,
       spectrumLevels: var_spectrumLevels,
       lastError: var_lastError,
+      substituteSource: var_substituteSource,
     );
   }
 
@@ -5445,6 +5448,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_u_32(self.queueIndex, serializer);
     sse_encode_list_prim_f_32_strict(self.spectrumLevels, serializer);
     sse_encode_opt_String(self.lastError, serializer);
+    sse_encode_opt_String(self.substituteSource, serializer);
   }
 
   @protected

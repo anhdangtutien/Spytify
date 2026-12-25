@@ -3824,6 +3824,7 @@ impl SseDecode for crate::audio_engine::PlaybackSnapshot {
         let mut var_queueIndex = <u32>::sse_decode(deserializer);
         let mut var_spectrumLevels = <Vec<f32>>::sse_decode(deserializer);
         let mut var_lastError = <Option<String>>::sse_decode(deserializer);
+        let mut var_substituteSource = <Option<String>>::sse_decode(deserializer);
         return crate::audio_engine::PlaybackSnapshot {
             is_playing: var_isPlaying,
             is_loading: var_isLoading,
@@ -3849,6 +3850,7 @@ impl SseDecode for crate::audio_engine::PlaybackSnapshot {
             queue_index: var_queueIndex,
             spectrum_levels: var_spectrumLevels,
             last_error: var_lastError,
+            substitute_source: var_substituteSource,
         };
     }
 }
@@ -4643,6 +4645,7 @@ impl flutter_rust_bridge::IntoDart for crate::audio_engine::PlaybackSnapshot {
             self.queue_index.into_into_dart().into_dart(),
             self.spectrum_levels.into_into_dart().into_dart(),
             self.last_error.into_into_dart().into_dart(),
+            self.substitute_source.into_into_dart().into_dart(),
         ]
         .into_dart()
     }
@@ -5395,6 +5398,7 @@ impl SseEncode for crate::audio_engine::PlaybackSnapshot {
         <u32>::sse_encode(self.queue_index, serializer);
         <Vec<f32>>::sse_encode(self.spectrum_levels, serializer);
         <Option<String>>::sse_encode(self.last_error, serializer);
+        <Option<String>>::sse_encode(self.substitute_source, serializer);
     }
 }
 

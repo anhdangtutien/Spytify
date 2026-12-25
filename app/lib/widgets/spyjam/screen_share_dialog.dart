@@ -1,0 +1,259 @@
+import 'package:spytify_ferrum/src/rust/api.dart' as rust;
+import 'package:spytify_ferrum/src/rust/screen_capture.dart';
+import 'package:spytify_ferrum/state/ferrum_controller.dart';
+import 'package:spytify_ferrum/theme/spytify_theme.dart';
+import 'package:spytify_ferrum/widgets/spy_controls.dart';
+import 'package:spytify_ferrum/widgets/spy_dialog.dart';
+import 'package:spytify_ferrum/widgets/spy_material.dart';
+import 'package:spytify_ferrum/widgets/spyjam/option_card.dart';
+
+/// Chọn màn hình hoặc cửa sổ để chia sẻ. `true` khi bấm bắt đầu.
+Future<bool> showScreenSharePickerDialog(
+  BuildContext context,
+  FerrumController controller,
+) async =>
+    await showDialog<bool>(
+      context: context,
+      builder: (_) => _ScreenShareDialog(controller: controller),
+    ) ??
+    false;
+
+/// Độ nét và độ mượt khi chia sẻ màn hình.
+class ScreenShareQuality extends StatelessWidget {
+  const ScreenShareQuality({
+    super.key,
+    required this.palette,
+    required this.resolution,
+    required this.fps,
+    required this.onChanged,
+  });
+
+  final SpyPalette palette;
+  final String resolution;
+  final int fps;
+  final void Function(String resolution, int fps) onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = palette;
+    return Wrap(
+      spacing: 32,
+      runSpacing: 16,
+      children: [
+        Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            SpyFieldLabel(palette: p, label: 'Độ nét'),
+            Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                for (final value in const ['720p', '1080p'])
+                  SpyChoicePill(
+                    palette: p,
+                    label: value,
+                    selected: resolution == value,
+                    onTap: () => onChanged(value, fps),
+                  ),
+              ],
+            ),
+          ],
+        ),
+        Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            SpyFieldLabel(palette: p, label: 'Số hình mỗi giây'),
+            Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                for (final value in const [15, 30, 60])
+                  SpyChoicePill(
+                    palette: p,
+                    label: '$value',
+                    selected: fps == value,
+                    onTap: () => onChanged(resolution, value),
+                  ),
+              ],
+            ),
+          ],
+        ),
+      ],
+    );
+  }
+}
+
+class _ScreenShareDialog extends StatefulWidget {
+  const _ScreenShareDialog({required this.controller});
+
+  final FerrumController controller;
+
+  @override
+  State<_ScreenShareDialog> createState() => _ScreenShareDialogState();
+}
+
+class _ScreenShareDialogState extends State<_ScreenShareDialog> {
+  late String _id = widget.controller.screenShareSourceId;
+  late String _resolution = widget.controller.screenShareResolution;
+  late int _fps = widget.controller.screenShareFps;
+  bool _windows = false;
+  List<ScreenShareSourceDto>? _sources;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    var found = const [
+      ScreenShareSourceDto(
+        id: 'screen:0',
+        title: 'Màn hình chính',
+        kind: 'screen',
+      ),
+    ];
+    if (widget.controller.rustReady) {
+      try {
+        final list = await rust.listScreenShareSources();
+        if (list.isNotEmpty) found = list;
+      } catch (_) {}
+    }
+    if (!mounted) return;
+    setState(() {
+      _sources = found;
+      final chosen = found.where((s) => s.id == _id).firstOrNull;
+      _id = (chosen ?? found.first).id;
+      _windows = chosen?.kind == 'window';
+    });
+  }
+
+  void _start(ScreenShareSourceDto source) {
+    widget.controller.updateScreenShareConfig(
+      sourceId: source.id,
+      sourceTitle: source.title,
+      resolution: _resolution,
+      fps: _fps,
+    );
+    Navigator.of(context).pop(true);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final p = widget.controller.palette;
+    final kind = _windows ? 'window' : 'screen';
+    final shown = [
+      for (final source in _sources ?? const <ScreenShareSourceDto>[])
+        if (source.kind == kind) source,
+    ];
+    final chosen = shown.where((s) => s.id == _id).firstOrNull;
+    return SpyDialog(
+      palette: p,
+      title: 'Chia sẻ màn hình',
+      width: 560,
+      body: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          SpyOptionPair(
+            left: SpyOptionCard(
+              palette: p,
+              icon: Icons.desktop_windows_outlined,
+              title: 'Cả màn hình',
+              selected: !_windows,
+              onTap: () => setState(() => _windows = false),
+            ),
+            right: SpyOptionCard(
+              palette: p,
+              icon: Icons.web_asset_rounded,
+              title: 'Một cửa sổ',
+              selected: _windows,
+              onTap: () => setState(() => _windows = true),
+            ),
+          ),
+          const SizedBox(height: 16),
+          if (shown.isEmpty)
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 16),
+              child: Text(
+                _sources == null
+                    ? 'Đang tìm màn hình và cửa sổ...'
+                    : 'Không thấy cửa sổ nào đang mở.',
+                style: TextStyle(fontSize: 15, color: p.textSecondary),
+              ),
+            ),
+          for (final source in shown)
+            _SourceRow(
+              palette: p,
+              title: source.title,
+              selected: source.id == _id,
+              onTap: () => setState(() => _id = source.id),
+            ),
+          const SizedBox(height: 20),
+          ScreenShareQuality(
+            palette: p,
+            resolution: _resolution,
+            fps: _fps,
+            onChanged: (resolution, fps) => setState(() {
+              _resolution = resolution;
+              _fps = fps;
+            }),
+          ),
+        ],
+      ),
+      actions: [
+        SpyPillButton(
+          palette: p,
+          label: 'Bắt đầu chia sẻ',
+          primary: true,
+          onTap: chosen == null ? null : () => _start(chosen),
+        ),
+      ],
+    );
+  }
+}
+
+class _SourceRow extends StatelessWidget {
+  const _SourceRow({
+    required this.palette,
+    required this.title,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final SpyPalette palette;
+  final String title;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = palette;
+    return Semantics(
+      button: true,
+      selected: selected,
+      child: Material(
+        color: selected ? p.surfaceElevated : Colors.transparent,
+        borderRadius: BorderRadius.circular(16),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: onTap,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    title,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(fontSize: 16, color: p.textPrimary),
+                  ),
+                ),
+                if (selected)
+                  Icon(Icons.check_rounded, size: 22, color: p.textPrimary),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}

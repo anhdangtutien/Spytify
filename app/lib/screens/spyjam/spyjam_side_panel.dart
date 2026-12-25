@@ -83,7 +83,7 @@ class _ServerRow extends StatelessWidget {
                   clipBehavior: Clip.antiAlias,
                   child: InkWell(
                     key: const ValueKey('spyjam-create-server'),
-                    onTap: () => showCreateSpyJamServerDialog(context, c, p),
+                    onTap: () => showCreateSpyJamServerDialog(context, c),
                     child: SizedBox.square(
                       dimension: 48,
                       child: Icon(
@@ -492,7 +492,7 @@ class _ChannelList extends StatelessWidget {
           palette: p,
           label: 'Thêm kênh',
           tooltip: 'Thêm kênh chat mới',
-          onTap: () => _showCreateChannelDialog(context, c, p, kind: 'text'),
+          onTap: () => showCreateChannelDialog(context, c, voice: false),
         ),
         const SizedBox(height: 16),
         Text('Phòng nghe', style: spyDisplayStyle(p, size: 20)),
@@ -509,8 +509,8 @@ class _ChannelList extends StatelessWidget {
         _AddRow(
           palette: p,
           label: 'Thêm phòng',
-          tooltip: 'Thêm phòng thoại mới',
-          onTap: () => _showCreateChannelDialog(context, c, p, kind: 'voice'),
+          tooltip: 'Thêm phòng nghe mới',
+          onTap: () => showCreateChannelDialog(context, c, voice: true),
         ),
       ],
     );
@@ -838,7 +838,7 @@ class _VoiceProfileCardState extends State<_VoiceProfileCard> {
 
     final c = widget.controller;
     final p = widget.palette;
-    final opaqueSurface = p.isLight ? Colors.white : const Color(0xFF101118);
+    final opaqueSurface = p.dialogSurface;
     final opaqueAvatarBg = p.isLight
         ? const Color(0xFFEFF3F8)
         : const Color(0xFF1C2030);
@@ -899,280 +899,106 @@ class _VoiceProfileCardState extends State<_VoiceProfileCard> {
                     offset: const Offset(0, -10),
                     child: Material(
                       color: Colors.transparent,
-                      child: Container(
-                        decoration: BoxDecoration(
-                          color: opaqueSurface,
-                          borderRadius: BorderRadius.circular(16),
-                          border: Border.all(color: p.borderStrong),
-                          boxShadow: [
-                            BoxShadow(
-                              color: Colors.black.withValues(alpha: 0.55),
-                              blurRadius: 28,
-                              offset: const Offset(0, 12),
-                            ),
-                          ],
-                        ),
-                        clipBehavior: Clip.antiAlias,
-                        child: Column(
-                          mainAxisSize: MainAxisSize.min,
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          children: [
-                            Stack(
-                              clipBehavior: Clip.none,
-                              children: [
-                                SizedBox(
-                                  height: 92,
-                                  width: double.infinity,
-                                  child: _buildSpyJamBannerImage(
-                                    c.profileBannerPath,
-                                    fallback: DecoratedBox(
-                                      decoration: BoxDecoration(
-                                        gradient: LinearGradient(
-                                          begin: Alignment.topLeft,
-                                          end: Alignment.bottomRight,
-                                          colors: [
-                                            bannerHex,
-                                            Color.lerp(
+                      child: SpyGrainEntrance(
+                        grain: p.textPrimary,
+                        front: p.accent,
+                        child: Container(
+                          decoration: BoxDecoration(
+                            color: opaqueSurface,
+                            borderRadius: BorderRadius.circular(16),
+                            border: Border.all(color: p.borderStrong),
+                            boxShadow: [
+                              BoxShadow(
+                                color: Colors.black.withValues(alpha: 0.55),
+                                blurRadius: 28,
+                                offset: const Offset(0, 12),
+                              ),
+                            ],
+                          ),
+                          clipBehavior: Clip.antiAlias,
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              Stack(
+                                clipBehavior: Clip.none,
+                                children: [
+                                  SizedBox(
+                                    height: 92,
+                                    width: double.infinity,
+                                    child: _buildSpyJamBannerImage(
+                                      c.profileBannerPath,
+                                      fallback: DecoratedBox(
+                                        decoration: BoxDecoration(
+                                          gradient: LinearGradient(
+                                            begin: Alignment.topLeft,
+                                            end: Alignment.bottomRight,
+                                            colors: [
                                               bannerHex,
-                                              p.accent,
-                                              0.35,
-                                            )!,
-                                          ],
+                                              Color.lerp(
+                                                bannerHex,
+                                                p.accent,
+                                                0.35,
+                                              )!,
+                                            ],
+                                          ),
                                         ),
                                       ),
                                     ),
                                   ),
-                                ),
-                                Positioned(
-                                  left: 14,
-                                  bottom: -30,
-                                  child: Stack(
-                                    clipBehavior: Clip.none,
-                                    children: [
-                                      Container(
-                                        width: 62,
-                                        height: 62,
-                                        decoration: BoxDecoration(
-                                          shape: BoxShape.circle,
-                                          color: opaqueAvatarBg,
-                                          border: Border.all(
-                                            color: opaqueSurface,
-                                            width: 3.5,
-                                          ),
-                                        ),
-                                        clipBehavior: Clip.antiAlias,
-                                        alignment: Alignment.center,
-                                        child: ClipOval(
-                                          child: SizedBox.expand(
-                                            child: _buildSpyJamAvatarImage(
-                                              c.profileAvatarPath,
-                                              size: 62,
-                                              fallback: Center(
-                                                child: Text(
-                                                  name.isEmpty
-                                                      ? '?'
-                                                      : name[0].toUpperCase(),
-                                                  style: TextStyle(
-                                                    fontSize: 22,
-                                                    fontWeight: FontWeight.w800,
-                                                    color: p.accent,
-                                                  ),
-                                                ),
-                                              ),
-                                            ),
-                                          ),
-                                        ),
-                                      ),
-                                      Positioned(
-                                        right: 2,
-                                        bottom: 2,
-                                        child: Container(
-                                          width: 12,
-                                          height: 12,
+                                  Positioned(
+                                    left: 14,
+                                    bottom: -30,
+                                    child: Stack(
+                                      clipBehavior: Clip.none,
+                                      children: [
+                                        Container(
+                                          width: 62,
+                                          height: 62,
                                           decoration: BoxDecoration(
-                                            color: _presenceColor(status),
                                             shape: BoxShape.circle,
+                                            color: opaqueAvatarBg,
                                             border: Border.all(
                                               color: opaqueSurface,
-                                              width: 2,
+                                              width: 3.5,
+                                            ),
+                                          ),
+                                          clipBehavior: Clip.antiAlias,
+                                          alignment: Alignment.center,
+                                          child: ClipOval(
+                                            child: SizedBox.expand(
+                                              child: _buildSpyJamAvatarImage(
+                                                c.profileAvatarPath,
+                                                size: 62,
+                                                fallback: Center(
+                                                  child: Text(
+                                                    name.isEmpty
+                                                        ? '?'
+                                                        : name[0].toUpperCase(),
+                                                    style: TextStyle(
+                                                      fontSize: 22,
+                                                      fontWeight:
+                                                          FontWeight.w800,
+                                                      color: p.accent,
+                                                    ),
+                                                  ),
+                                                ),
+                                              ),
                                             ),
                                           ),
                                         ),
-                                      ),
-                                    ],
-                                  ),
-                                ),
-                                Positioned(
-                                  left: 86,
-                                  bottom: -24,
-                                  child: Container(
-                                    constraints: const BoxConstraints(
-                                      maxWidth: 184,
-                                    ),
-                                    padding: const EdgeInsets.symmetric(
-                                      horizontal: 10,
-                                      vertical: 4,
-                                    ),
-                                    decoration: BoxDecoration(
-                                      color: p.isLight
-                                          ? const Color(0xFFF1F5F9)
-                                          : const Color(0xFF1E202B),
-                                      borderRadius: BorderRadius.circular(999),
-                                      border: Border.all(color: p.border),
-                                    ),
-                                    child: Text(
-                                      thoughtText,
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: TextStyle(
-                                        fontSize: 10.5,
-                                        fontWeight: FontWeight.w600,
-                                        color: p.textPrimary,
-                                      ),
-                                    ),
-                                  ),
-                                ),
-                              ],
-                            ),
-                            Padding(
-                              padding: const EdgeInsets.fromLTRB(
-                                14,
-                                38,
-                                14,
-                                14,
-                              ),
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.stretch,
-                                children: [
-                                  Text(
-                                    name,
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: TextStyle(
-                                      fontSize: 15,
-                                      fontWeight: FontWeight.w800,
-                                      color: p.textPrimary,
-                                    ),
-                                  ),
-                                  Text(
-                                    handle,
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: TextStyle(
-                                      fontSize: 11.5,
-                                      color: p.textMuted,
-                                    ),
-                                  ),
-                                  const SizedBox(height: 12),
-                                  Container(
-                                    decoration: BoxDecoration(
-                                      color: p.isLight
-                                          ? p.surfaceElevated
-                                          : const Color(0xFF171923),
-                                      borderRadius: BorderRadius.circular(10),
-                                      border: Border.all(color: p.border),
-                                    ),
-                                    child: Column(
-                                      children: [
-                                        InkWell(
-                                          onTap: () {
-                                            _closePopover();
-                                            showSpyJamProfileEditorDialog(
-                                              context,
-                                              c,
-                                              p,
-                                            );
-                                          },
-                                          borderRadius:
-                                              const BorderRadius.vertical(
-                                                top: Radius.circular(10),
-                                              ),
-                                          child: Padding(
-                                            padding: const EdgeInsets.symmetric(
-                                              horizontal: 12,
-                                              vertical: 9,
-                                            ),
-                                            child: Row(
-                                              children: [
-                                                Icon(
-                                                  Icons.edit_outlined,
-                                                  size: 14,
-                                                  color: p.textSecondary,
-                                                ),
-                                                const SizedBox(width: 9),
-                                                Text(
-                                                  'Sửa Hồ Sơ',
-                                                  style: TextStyle(
-                                                    fontSize: 12,
-                                                    fontWeight: FontWeight.w600,
-                                                    color: p.textPrimary,
-                                                  ),
-                                                ),
-                                              ],
-                                            ),
-                                          ),
-                                        ),
-                                        Divider(height: 1, color: p.border),
-                                        CompositedTransformTarget(
-                                          link: _statusLink,
-                                          child: MouseRegion(
-                                            onEnter: (_) {
-                                              _hoveringStatusTrigger = true;
-                                              showStatusFlyout();
-                                            },
-                                            onExit: (_) {
-                                              _hoveringStatusTrigger = false;
-                                              scheduleHideStatusFlyout();
-                                            },
-                                            child: InkWell(
-                                              onTap: () => setOverlayState(
-                                                () => _showStatusChoices =
-                                                    !_showStatusChoices,
-                                              ),
-                                              borderRadius:
-                                                  const BorderRadius.vertical(
-                                                    bottom: Radius.circular(10),
-                                                  ),
-                                              child: Padding(
-                                                padding:
-                                                    const EdgeInsets.symmetric(
-                                                      horizontal: 12,
-                                                      vertical: 9,
-                                                    ),
-                                                child: Row(
-                                                  children: [
-                                                    Container(
-                                                      width: 9,
-                                                      height: 9,
-                                                      decoration: BoxDecoration(
-                                                        color: _presenceColor(
-                                                          status,
-                                                        ),
-                                                        shape: BoxShape.circle,
-                                                      ),
-                                                    ),
-                                                    const SizedBox(width: 10),
-                                                    Expanded(
-                                                      child: Text(
-                                                        _presenceLabel(status),
-                                                        style: TextStyle(
-                                                          fontSize: 12,
-                                                          fontWeight:
-                                                              FontWeight.w600,
-                                                          color: p.textPrimary,
-                                                        ),
-                                                      ),
-                                                    ),
-                                                    Icon(
-                                                      Icons
-                                                          .chevron_right_rounded,
-                                                      size: 16,
-                                                      color: _showStatusChoices
-                                                          ? p.textPrimary
-                                                          : p.textMuted,
-                                                    ),
-                                                  ],
-                                                ),
+                                        Positioned(
+                                          right: 2,
+                                          bottom: 2,
+                                          child: Container(
+                                            width: 12,
+                                            height: 12,
+                                            decoration: BoxDecoration(
+                                              color: _presenceColor(status),
+                                              shape: BoxShape.circle,
+                                              border: Border.all(
+                                                color: opaqueSurface,
+                                                width: 2,
                                               ),
                                             ),
                                           ),
@@ -1180,70 +1006,263 @@ class _VoiceProfileCardState extends State<_VoiceProfileCard> {
                                       ],
                                     ),
                                   ),
-                                  const SizedBox(height: 8),
-                                  Container(
-                                    decoration: BoxDecoration(
-                                      color: p.isLight
-                                          ? p.surfaceElevated
-                                          : const Color(0xFF171923),
-                                      borderRadius: BorderRadius.circular(10),
-                                      border: Border.all(color: p.border),
-                                    ),
-                                    child: InkWell(
-                                      onTap: () {
-                                        final idToCopy =
-                                            c.authSession.userId
-                                                .trim()
-                                                .isNotEmpty
-                                            ? c.authSession.userId.trim()
-                                            : handle;
-                                        Clipboard.setData(
-                                          ClipboardData(text: idToCopy),
-                                        );
-                                        _closePopover();
-                                        ScaffoldMessenger.of(
-                                          context,
-                                        ).showSnackBar(
-                                          const SnackBar(
-                                            content: Text(
-                                              'Đã sao chép ID người dùng.',
-                                              style: TextStyle(fontSize: 12),
-                                            ),
-                                            duration: Duration(seconds: 2),
-                                          ),
-                                        );
-                                      },
-                                      borderRadius: BorderRadius.circular(10),
-                                      child: Padding(
-                                        padding: const EdgeInsets.symmetric(
-                                          horizontal: 12,
-                                          vertical: 9,
+                                  Positioned(
+                                    left: 86,
+                                    bottom: -24,
+                                    child: Container(
+                                      constraints: const BoxConstraints(
+                                        maxWidth: 184,
+                                      ),
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 10,
+                                        vertical: 4,
+                                      ),
+                                      decoration: BoxDecoration(
+                                        color: p.isLight
+                                            ? const Color(0xFFF1F5F9)
+                                            : const Color(0xFF1E202B),
+                                        borderRadius: BorderRadius.circular(
+                                          999,
                                         ),
-                                        child: Row(
-                                          children: [
-                                            Icon(
-                                              Icons.copy_rounded,
-                                              size: 14,
-                                              color: p.textSecondary,
-                                            ),
-                                            const SizedBox(width: 9),
-                                            Text(
-                                              'Sao chép ID Người Dùng',
-                                              style: TextStyle(
-                                                fontSize: 12,
-                                                fontWeight: FontWeight.w600,
-                                                color: p.textPrimary,
-                                              ),
-                                            ),
-                                          ],
+                                        border: Border.all(color: p.border),
+                                      ),
+                                      child: Text(
+                                        thoughtText,
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: TextStyle(
+                                          fontSize: 10.5,
+                                          fontWeight: FontWeight.w600,
+                                          color: p.textPrimary,
                                         ),
                                       ),
                                     ),
                                   ),
                                 ],
                               ),
-                            ),
-                          ],
+                              Padding(
+                                padding: const EdgeInsets.fromLTRB(
+                                  14,
+                                  38,
+                                  14,
+                                  14,
+                                ),
+                                child: Column(
+                                  crossAxisAlignment:
+                                      CrossAxisAlignment.stretch,
+                                  children: [
+                                    Text(
+                                      name,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: TextStyle(
+                                        fontSize: 15,
+                                        fontWeight: FontWeight.w800,
+                                        color: p.textPrimary,
+                                      ),
+                                    ),
+                                    Text(
+                                      handle,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: TextStyle(
+                                        fontSize: 11.5,
+                                        color: p.textMuted,
+                                      ),
+                                    ),
+                                    const SizedBox(height: 12),
+                                    Container(
+                                      decoration: BoxDecoration(
+                                        color: p.isLight
+                                            ? p.surfaceElevated
+                                            : const Color(0xFF171923),
+                                        borderRadius: BorderRadius.circular(10),
+                                        border: Border.all(color: p.border),
+                                      ),
+                                      child: Column(
+                                        children: [
+                                          InkWell(
+                                            onTap: () {
+                                              _closePopover();
+                                              showSpyJamProfileEditorDialog(
+                                                context,
+                                                c,
+                                                p,
+                                              );
+                                            },
+                                            borderRadius:
+                                                const BorderRadius.vertical(
+                                                  top: Radius.circular(10),
+                                                ),
+                                            child: Padding(
+                                              padding:
+                                                  const EdgeInsets.symmetric(
+                                                    horizontal: 12,
+                                                    vertical: 9,
+                                                  ),
+                                              child: Row(
+                                                children: [
+                                                  Icon(
+                                                    Icons.edit_outlined,
+                                                    size: 14,
+                                                    color: p.textSecondary,
+                                                  ),
+                                                  const SizedBox(width: 9),
+                                                  Text(
+                                                    'Sửa Hồ Sơ',
+                                                    style: TextStyle(
+                                                      fontSize: 12,
+                                                      fontWeight:
+                                                          FontWeight.w600,
+                                                      color: p.textPrimary,
+                                                    ),
+                                                  ),
+                                                ],
+                                              ),
+                                            ),
+                                          ),
+                                          Divider(height: 1, color: p.border),
+                                          CompositedTransformTarget(
+                                            link: _statusLink,
+                                            child: MouseRegion(
+                                              onEnter: (_) {
+                                                _hoveringStatusTrigger = true;
+                                                showStatusFlyout();
+                                              },
+                                              onExit: (_) {
+                                                _hoveringStatusTrigger = false;
+                                                scheduleHideStatusFlyout();
+                                              },
+                                              child: InkWell(
+                                                onTap: () => setOverlayState(
+                                                  () => _showStatusChoices =
+                                                      !_showStatusChoices,
+                                                ),
+                                                borderRadius:
+                                                    const BorderRadius.vertical(
+                                                      bottom: Radius.circular(
+                                                        10,
+                                                      ),
+                                                    ),
+                                                child: Padding(
+                                                  padding:
+                                                      const EdgeInsets.symmetric(
+                                                        horizontal: 12,
+                                                        vertical: 9,
+                                                      ),
+                                                  child: Row(
+                                                    children: [
+                                                      Container(
+                                                        width: 9,
+                                                        height: 9,
+                                                        decoration:
+                                                            BoxDecoration(
+                                                              color:
+                                                                  _presenceColor(
+                                                                    status,
+                                                                  ),
+                                                              shape: BoxShape
+                                                                  .circle,
+                                                            ),
+                                                      ),
+                                                      const SizedBox(width: 10),
+                                                      Expanded(
+                                                        child: Text(
+                                                          _presenceLabel(
+                                                            status,
+                                                          ),
+                                                          style: TextStyle(
+                                                            fontSize: 12,
+                                                            fontWeight:
+                                                                FontWeight.w600,
+                                                            color:
+                                                                p.textPrimary,
+                                                          ),
+                                                        ),
+                                                      ),
+                                                      Icon(
+                                                        Icons
+                                                            .chevron_right_rounded,
+                                                        size: 16,
+                                                        color:
+                                                            _showStatusChoices
+                                                            ? p.textPrimary
+                                                            : p.textMuted,
+                                                      ),
+                                                    ],
+                                                  ),
+                                                ),
+                                              ),
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                    const SizedBox(height: 8),
+                                    Container(
+                                      decoration: BoxDecoration(
+                                        color: p.isLight
+                                            ? p.surfaceElevated
+                                            : const Color(0xFF171923),
+                                        borderRadius: BorderRadius.circular(10),
+                                        border: Border.all(color: p.border),
+                                      ),
+                                      child: InkWell(
+                                        onTap: () {
+                                          final idToCopy =
+                                              c.authSession.userId
+                                                  .trim()
+                                                  .isNotEmpty
+                                              ? c.authSession.userId.trim()
+                                              : handle;
+                                          Clipboard.setData(
+                                            ClipboardData(text: idToCopy),
+                                          );
+                                          _closePopover();
+                                          ScaffoldMessenger.of(
+                                            context,
+                                          ).showSnackBar(
+                                            const SnackBar(
+                                              content: Text(
+                                                'Đã sao chép ID người dùng.',
+                                                style: TextStyle(fontSize: 12),
+                                              ),
+                                              duration: Duration(seconds: 2),
+                                            ),
+                                          );
+                                        },
+                                        borderRadius: BorderRadius.circular(10),
+                                        child: Padding(
+                                          padding: const EdgeInsets.symmetric(
+                                            horizontal: 12,
+                                            vertical: 9,
+                                          ),
+                                          child: Row(
+                                            children: [
+                                              Icon(
+                                                Icons.copy_rounded,
+                                                size: 14,
+                                                color: p.textSecondary,
+                                              ),
+                                              const SizedBox(width: 9),
+                                              Text(
+                                                'Sao chép ID Người Dùng',
+                                                style: TextStyle(
+                                                  fontSize: 12,
+                                                  fontWeight: FontWeight.w600,
+                                                  color: p.textPrimary,
+                                                ),
+                                              ),
+                                            ],
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ],
+                          ),
                         ),
                       ),
                     ),
@@ -1444,7 +1463,7 @@ class _VoiceProfileCardState extends State<_VoiceProfileCard> {
             palette: p,
             icon: Icons.tune_rounded,
             tooltip: 'Cài đặt Thoại & Video',
-            onTap: () => showVoiceVideoSettingsDialog(context, c, p),
+            onTap: () => showVoiceVideoSettingsDialog(context, c),
             filled: false,
           ),
         ],
@@ -1517,7 +1536,6 @@ class _CompactServerHeader extends StatelessWidget {
                 onTap: () => showSpyJamServerSettingsDialog(
                   context,
                   c,
-                  p,
                   serverId: server.id,
                 ),
                 filled: false,
@@ -1554,8 +1572,7 @@ class _CompactServerHeader extends StatelessWidget {
                 palette: p,
                 icon: Icons.add_rounded,
                 tooltip: 'Thêm kênh chat mới',
-                onTap: () =>
-                    _showCreateChannelDialog(context, c, p, kind: 'text'),
+                onTap: () => showCreateChannelDialog(context, c, voice: false),
                 filled: false,
               ),
             ],

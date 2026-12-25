@@ -126,7 +126,7 @@ fn strip_version_brackets(title: &str) -> String {
 }
 
 /// Chỉ giữ chữ và số viết thường để so tên không phụ thuộc dấu câu.
-fn compare_key(text: &str) -> String {
+pub(crate) fn compare_key(text: &str) -> String {
     text.to_lowercase()
         .chars()
         .filter(|c| c.is_alphanumeric())
@@ -134,7 +134,7 @@ fn compare_key(text: &str) -> String {
 }
 
 /// Các cặp (tên bài, nghệ sĩ) nên thử, từ chắc nhất tới ít chắc hơn.
-fn lyric_queries(title: &str, artist: &str) -> Vec<(String, String)> {
+pub(crate) fn lyric_queries(title: &str, artist: &str) -> Vec<(String, String)> {
     let title = strip_version_brackets(&clean_track_title(title));
     let artist = clean_artist_name(artist);
     let mut out: Vec<(String, String)> = Vec::new();
