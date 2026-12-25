@@ -19,11 +19,16 @@ const Map<String, String> kRefArt = {
   'Bảo Trâm': 'assets/ref/vu-bc8e81.webp',
   'Cruel Summer': 'assets/ref/cruel-summer-7d78c8.jpg',
   'Daily Mix 01 — Giai điệu hôm nay': 'assets/ref/taste-32704f.webp',
-  'Daily Mix 02 — Khám phá trong ngày': 'assets/ref/daily-mix-02-kham-pha-trong-ngay-aa276f.webp',
-  'Daily Mix 03 — Chill & Thư giãn': 'assets/ref/daily-mix-03-chill-thu-gian-25f043.webp',
-  'Daily Mix 04 — Bùng nổ năng lượng': 'assets/ref/daily-mix-04-bung-no-nang-luong-e1b1be.webp',
-  'Daily Mix 05 — Tuyển chọn Á - Âu': 'assets/ref/daily-mix-05-tuyen-chon-a-au-02455c.webp',
-  'Daily Mix 06 — Nghe lại cực cuốn': 'assets/ref/daily-mix-06-nghe-lai-cuc-cuon-c0db8b.webp',
+  'Daily Mix 02 — Khám phá trong ngày':
+      'assets/ref/daily-mix-02-kham-pha-trong-ngay-aa276f.webp',
+  'Daily Mix 03 — Chill & Thư giãn':
+      'assets/ref/daily-mix-03-chill-thu-gian-25f043.webp',
+  'Daily Mix 04 — Bùng nổ năng lượng':
+      'assets/ref/daily-mix-04-bung-no-nang-luong-e1b1be.webp',
+  'Daily Mix 05 — Tuyển chọn Á - Âu':
+      'assets/ref/daily-mix-05-tuyen-chon-a-au-02455c.webp',
+  'Daily Mix 06 — Nghe lại cực cuốn':
+      'assets/ref/daily-mix-06-nghe-lai-cuc-cuon-c0db8b.webp',
   'Daily Mix 07 — Lái xe đêm': 'assets/ref/daily-mix-07-lai-xe-em-24f726.webp',
   'DavidMartinez': 'assets/ref/davidmartinez-4fdb43.webp',
   'Deep Focus': 'assets/ref/taste-32704f.webp',

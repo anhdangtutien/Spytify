@@ -482,7 +482,7 @@ pub async fn submit_support_ticket(
         "title": clean_title,
         "description": clean_desc,
         "appVersion": app_version,
-        "platform": "Windows (Ferrum)",
+        "platform": "Windows",
     });
 
     let res = attach_auth_and_attestation(client.post(&endpoint).json(&payload), "POST", "/api/support-ticket")

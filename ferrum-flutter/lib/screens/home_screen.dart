@@ -1,6 +1,5 @@
 import 'dart:math' as math;
 
-import 'package:material_ui/material_ui.dart';
 import 'package:spytify_ferrum/l10n/tr.dart';
 import 'package:spytify_ferrum/services/artist_avatar_service.dart';
 import 'package:spytify_ferrum/services/realtime_presence_service.dart';
@@ -14,6 +13,7 @@ import 'package:spytify_ferrum/widgets/shelf_carousel.dart';
 import 'package:spytify_ferrum/widgets/spy_controls.dart';
 import 'package:spytify_ferrum/widgets/spy_glass.dart';
 import 'package:spytify_ferrum/widgets/spy_grain.dart';
+import 'package:spytify_ferrum/widgets/spy_material.dart';
 
 /// Tâm trạng Smart DJ dùng khi chưa có mix riêng của nghệ sĩ.
 const Map<String, String> _kArtistMoods = {
@@ -396,7 +396,7 @@ class _HomeScreenState extends State<HomeScreen> {
           ),
       ],
     );
-    if (picked != null) await _playMood(picked);
+    if (picked != null) await c.loadSmartDj(picked);
   }
 
   @override
@@ -451,7 +451,8 @@ class _HomeScreenState extends State<HomeScreen> {
               controller: c,
               compact: compact,
               hasHistory: hasHistory,
-              onMood: _playMood,
+              onPlay: () => _playMood(c.selectedMood),
+              onMood: c.loadSmartDj,
               onMoreMoods: _pickMood,
             ),
             SizedBox(height: compact ? 24 : 20),
@@ -473,6 +474,14 @@ class _HomeScreenState extends State<HomeScreen> {
               ),
             ],
             if (hasHistory) ...[
+              gap,
+              _Section(
+                palette: p,
+                title: tr('Đang thịnh hành', 'Trending now'),
+                compact: compact,
+                trailing: _buildMoodPicker(),
+                child: _buildShelf(_trendingCards(cardSize), cardSize),
+              ),
               gap,
               _Section(
                 palette: p,
@@ -508,14 +517,6 @@ class _HomeScreenState extends State<HomeScreen> {
                   ], cardSize),
                 ),
               ],
-              gap,
-              _Section(
-                palette: p,
-                title: tr('Đang thịnh hành', 'Trending now'),
-                compact: compact,
-                trailing: _buildMoodPicker(),
-                child: _buildShelf(_trendingCards(cardSize), cardSize),
-              ),
             ],
           ],
         );
@@ -550,6 +551,7 @@ class _Hero extends StatelessWidget {
     required this.controller,
     required this.compact,
     required this.hasHistory,
+    required this.onPlay,
     required this.onMood,
     required this.onMoreMoods,
   });
@@ -557,6 +559,7 @@ class _Hero extends StatelessWidget {
   final FerrumController controller;
   final bool compact;
   final bool hasHistory;
+  final VoidCallback onPlay;
   final ValueChanged<String> onMood;
   final ValueChanged<BuildContext> onMoreMoods;
 
@@ -586,7 +589,7 @@ class _Hero extends StatelessWidget {
           ? tr('Tạm dừng', 'Pause')
           : (snap.hasTrack ? tr('Phát tiếp', 'Resume') : tr('Phát', 'Play')),
       icon: snap.isPlaying ? Icons.pause_rounded : Icons.play_arrow_rounded,
-      onTap: snap.hasTrack ? c.togglePause : () => onMood(c.selectedMood),
+      onTap: snap.hasTrack ? c.togglePause : onPlay,
     );
     final isQuick = _kQuickMoods.any((m) => m.$1 == c.selectedMood);
     final moods = Row(

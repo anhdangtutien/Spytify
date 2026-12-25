@@ -11,9 +11,7 @@ void main() {
     final controller = FerrumController(rustReady: true);
     await tester.pumpWidget(
       MaterialApp(
-        home: Center(
-          child: SpyGrainLogo(controller: controller, width: 200),
-        ),
+        home: Center(child: SpyGrainLogo(controller: controller, width: 200)),
       ),
     );
     final paint = tester.renderObject<RenderCustomPaint>(

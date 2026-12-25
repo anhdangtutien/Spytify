@@ -2,7 +2,6 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/services.dart';
-import 'package:material_ui/material_ui.dart';
 import 'package:spytify_ferrum/platform/win32_bridge.dart';
 import 'package:spytify_ferrum/src/rust/api.dart' as rust;
 import 'package:spytify_ferrum/src/rust/screen_capture.dart';
@@ -11,6 +10,7 @@ import 'package:spytify_ferrum/state/ferrum_controller.dart';
 import 'package:spytify_ferrum/theme/spytify_theme.dart';
 import 'package:spytify_ferrum/widgets/avatar_crop_dialog.dart';
 import 'package:spytify_ferrum/widgets/spy_icon.dart';
+import 'package:spytify_ferrum/widgets/spy_material.dart';
 
 Future<void> showCreateSpyJamServerDialog(
   BuildContext context,

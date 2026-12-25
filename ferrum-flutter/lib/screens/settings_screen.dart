@@ -2,7 +2,6 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/services.dart';
-import 'package:material_ui/material_ui.dart';
 import 'package:spytify_ferrum/app_version.dart';
 import 'package:spytify_ferrum/platform/win32_bridge.dart';
 import 'package:spytify_ferrum/state/ferrum_controller.dart';
@@ -20,6 +19,7 @@ import 'package:spytify_ferrum/widgets/spy_dialog.dart';
 import 'package:spytify_ferrum/widgets/spy_glass.dart';
 import 'package:spytify_ferrum/widgets/spy_grain.dart';
 import 'package:spytify_ferrum/widgets/spy_icon.dart';
+import 'package:spytify_ferrum/widgets/spy_material.dart';
 import 'package:spytify_ferrum/widgets/track_row.dart';
 
 const String _supportEmail = 'spytifycorp@gmail.com';
@@ -32,9 +32,9 @@ enum _Category {
     Icons.palette_outlined,
     'Giao diện',
     'Appearance',
-    'Nền, màu nhấn, độ mượt và ngôn ngữ.',
-    'Theme, accent colour, smoothness and language.',
-    'theme mau nhan accent nen den trang giang sinh christmas noel tuyet snow '
+    'Nền, màu nhấn, bộ icon, độ mượt và ngôn ngữ.',
+    'Theme, accent colour, icons, smoothness and language.',
+    'icon bieu tuong pixel theme mau nhan accent nen den trang giang sinh christmas noel tuyet snow '
         'kinh glass dark light fps hieu nang do muot ngon ngu language english '
         'tieng viet',
   ),
@@ -162,6 +162,7 @@ class SettingsScreen extends StatefulWidget {
 class _SettingsScreenState extends State<SettingsScreen> {
   _Category? _opened;
   String _query = '';
+  final _pages = GlobalKey<_AllCategoriesState>();
 
   @override
   Widget build(BuildContext context) {
@@ -196,10 +197,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
           Expanded(
             child: KeyedSubtree(
               key: const ValueKey('settings-list'),
-              child: _CategoryPage(
-                key: ValueKey(selected),
+              child: _AllCategories(
+                key: _pages,
                 controller: c,
-                category: selected,
+                onReached: (category) => setState(() => _opened = category),
               ),
             ),
           ),
@@ -267,7 +268,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
           label: item.label(c.locale),
           selected: item == selected,
           showArrow: compact,
-          onTap: () => setState(() => _opened = item),
+          onTap: () {
+            setState(() => _opened = item);
+            _pages.currentState?.scrollTo(item);
+          },
         ),
       if (categories.isEmpty)
         Padding(
@@ -388,84 +392,116 @@ class _CategoryRow extends StatelessWidget {
   }
 }
 
-/// Nội dung của một nhóm cài đặt.
-class _CategoryPage extends StatelessWidget {
-  const _CategoryPage({
+/// Mọi nhóm cài đặt nối tiếp trên một trang cuộn, dùng cho máy tính.
+class _AllCategories extends StatefulWidget {
+  const _AllCategories({
     super.key,
     required this.controller,
-    required this.category,
-    this.onBack,
+    required this.onReached,
   });
 
   final FerrumController controller;
-  final _Category category;
 
-  /// Chỉ có trên điện thoại, quay về danh sách nhóm.
-  final VoidCallback? onBack;
+  /// Người dùng cuộn tới nhóm khác.
+  final ValueChanged<_Category> onReached;
+
+  @override
+  State<_AllCategories> createState() => _AllCategoriesState();
+}
+
+class _AllCategoriesState extends State<_AllCategories> {
+  final ScrollController _scroll = ScrollController();
+  final Map<_Category, GlobalKey> _keys = {
+    for (final category in _Category.values) category: GlobalKey(),
+  };
+
+  /// Nhóm nằm ngoài màn hình dùng lại widget cũ, nên khi nhạc đang phát chỉ
+  /// phần nhìn thấy phải dựng lại.
+  final Map<_Category, Widget> _built = {};
+  Object? _look;
+  _Category _current = _Category.appearance;
+  bool _jumping = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _scroll.addListener(_onScroll);
+  }
+
+  @override
+  void dispose() {
+    _scroll.dispose();
+    super.dispose();
+  }
+
+  /// Khoảng trên và dưới của một nhóm, tính từ mép trên vùng cuộn.
+  (double, double)? _span(_Category category) {
+    final box = _keys[category]!.currentContext?.findRenderObject();
+    final view = context.findRenderObject();
+    if (box is! RenderBox || !box.hasSize || view is! RenderBox) return null;
+    final top = box.localToGlobal(Offset.zero, ancestor: view).dy;
+    return (top, top + box.size.height);
+  }
+
+  bool _isVisible(_Category category) {
+    final span = _span(category);
+    if (span == null) return true;
+    final height = (context.findRenderObject()! as RenderBox).size.height;
+    return span.$2 > -600 && span.$1 < height + 600;
+  }
+
+  void _onScroll() {
+    setState(() {});
+    if (_jumping) return;
+    var reached = _Category.values.first;
+    for (final category in _Category.values) {
+      final span = _span(category);
+      if (span != null && span.$1 <= 140) reached = category;
+    }
+    if (_scroll.position.extentAfter < 1) reached = _Category.values.last;
+    if (reached == _current) return;
+    _current = reached;
+    widget.onReached(reached);
+  }
+
+  Future<void> scrollTo(_Category category) async {
+    final span = _span(category);
+    if (span == null || !_scroll.hasClients) return;
+    _current = category;
+    _jumping = true;
+    final target = (_scroll.offset + span.$1 - 8).clamp(
+      0.0,
+      _scroll.position.maxScrollExtent,
+    );
+    if (MediaQuery.disableAnimationsOf(context)) {
+      _scroll.jumpTo(target);
+    } else {
+      await _scroll.animateTo(
+        target,
+        duration: const Duration(milliseconds: 380),
+        curve: Curves.easeOutCubic,
+      );
+    }
+    _jumping = false;
+  }
 
   @override
   Widget build(BuildContext context) {
-    final c = controller;
-    final p = c.palette;
-    final compact = onBack != null;
-    final side = compact ? 16.0 : 32.0;
-    final page = ListView(
-      padding: EdgeInsets.fromLTRB(
-        side,
-        compact ? 4 : 8,
-        side,
-        24 + (compact ? MediaQuery.paddingOf(context).bottom : 0),
-      ),
-      children: [
-        Align(
-          alignment: Alignment.topLeft,
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 820),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Row(
-                  children: [
-                    if (compact) ...[
-                      IconButton(
-                        tooltip: 'Quay lại',
-                        onPressed: onBack,
-                        color: p.textPrimary,
-                        icon: const Icon(Icons.arrow_back_rounded),
-                      ),
-                      const SizedBox(width: 4),
-                    ],
-                    Expanded(
-                      child: Text(
-                        category.label(c.locale),
-                        style: spyDisplayStyle(p, size: compact ? 28 : 48),
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 6),
-                Text(
-                  category.note(c.locale),
-                  style: TextStyle(fontSize: 16, color: p.textSecondary),
-                ),
-                const SizedBox(height: 24),
-                switch (category) {
-                  _Category.appearance => _AppearancePage(c),
-                  _Category.profile => _ProfilePage(c),
-                  _Category.audio => _AudioPage(c),
-                  _Category.storage => _StoragePage(c),
-                  _Category.account => _AccountPage(c),
-                  _Category.system => _SystemPage(c),
-                  _Category.history => _HistoryPage(c, compact: compact),
-                  _Category.help => _HelpPage(c),
-                },
-              ],
-            ),
-          ),
-        ),
-      ],
-    );
-    if (compact || category != _Category.appearance) return page;
+    final c = widget.controller;
+    final look = (c.themeMode, c.accentPreset, c.locale);
+    if (look != _look) {
+      _look = look;
+      _built.clear();
+    }
+    for (final category in _Category.values) {
+      if (_built[category] == null || _isVisible(category)) {
+        _built[category] = _CategoryContent(
+          key: _keys[category],
+          controller: c,
+          category: category,
+        );
+      }
+    }
     return LayoutBuilder(
       builder: (context, constraints) => Stack(
         fit: StackFit.expand,
@@ -482,9 +518,124 @@ class _CategoryPage extends StatelessWidget {
                 ),
               ),
             ),
-          page,
+          SingleChildScrollView(
+            controller: _scroll,
+            padding: const EdgeInsets.fromLTRB(32, 8, 32, 24),
+            child: Align(
+              alignment: Alignment.topLeft,
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 820),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    for (final category in _Category.values) ...[
+                      if (category != _Category.values.first)
+                        const SizedBox(height: 40),
+                      _built[category]!,
+                    ],
+                  ],
+                ),
+              ),
+            ),
+          ),
         ],
       ),
+    );
+  }
+}
+
+/// Một nhóm cài đặt trên điện thoại, có nút quay về danh sách nhóm.
+class _CategoryPage extends StatelessWidget {
+  const _CategoryPage({
+    super.key,
+    required this.controller,
+    required this.category,
+    required this.onBack,
+  });
+
+  final FerrumController controller;
+  final _Category category;
+  final VoidCallback onBack;
+
+  @override
+  Widget build(BuildContext context) {
+    return ListView(
+      padding: EdgeInsets.fromLTRB(
+        16,
+        4,
+        16,
+        24 + MediaQuery.paddingOf(context).bottom,
+      ),
+      children: [
+        _CategoryContent(
+          controller: controller,
+          category: category,
+          onBack: onBack,
+        ),
+      ],
+    );
+  }
+}
+
+/// Tiêu đề và các dòng cài đặt của một nhóm.
+class _CategoryContent extends StatelessWidget {
+  const _CategoryContent({
+    super.key,
+    required this.controller,
+    required this.category,
+    this.onBack,
+  });
+
+  final FerrumController controller;
+  final _Category category;
+
+  /// Chỉ có trên điện thoại.
+  final VoidCallback? onBack;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = controller;
+    final p = c.palette;
+    final compact = onBack != null;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Row(
+          children: [
+            if (compact) ...[
+              IconButton(
+                tooltip: 'Quay lại',
+                onPressed: onBack,
+                color: p.textPrimary,
+                icon: const Icon(Icons.arrow_back_rounded),
+              ),
+              const SizedBox(width: 4),
+            ],
+            Expanded(
+              child: Text(
+                category.label(c.locale),
+                style: spyDisplayStyle(p, size: compact ? 28 : 40),
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 6),
+        Text(
+          category.note(c.locale),
+          style: TextStyle(fontSize: 16, color: p.textSecondary),
+        ),
+        const SizedBox(height: 24),
+        switch (category) {
+          _Category.appearance => _AppearancePage(c),
+          _Category.profile => _ProfilePage(c),
+          _Category.audio => _AudioPage(c),
+          _Category.storage => _StoragePage(c),
+          _Category.account => _AccountPage(c),
+          _Category.system => _SystemPage(c),
+          _Category.history => _HistoryPage(c, compact: compact),
+          _Category.help => _HelpPage(c),
+        },
+      ],
     );
   }
 }
@@ -1439,10 +1590,12 @@ class _SystemPage extends StatelessWidget {
           children: [
             _Setting(
               palette: p,
-              title: 'Spytify $kSpytifyFerrumDisplayVersion',
-              note: update != null
-                  ? 'Bản mới nhất: ${update.tagName}.'
-                  : 'Kiểm tra bản mới nhất trên GitHub.',
+              title: 'Spytify $kSpytifyVersionLabel',
+              note: switch (update?.hasUpdate) {
+                true => 'Đã có bản mới trên GitHub.',
+                false => 'Bạn đang dùng bản mới nhất.',
+                null => 'Kiểm tra bản mới nhất trên GitHub.',
+              },
               actions: [
                 _button(
                   p,
@@ -1495,15 +1648,23 @@ class _SystemPage extends StatelessWidget {
   }
 }
 
-class _HistoryPage extends StatelessWidget {
+class _HistoryPage extends StatefulWidget {
   const _HistoryPage(this.controller, {required this.compact});
 
   final FerrumController controller;
   final bool compact;
 
+  @override
+  State<_HistoryPage> createState() => _HistoryPageState();
+}
+
+class _HistoryPageState extends State<_HistoryPage> {
+  static const int _shortCount = 6;
+  bool _showAll = false;
+
   String _topArtist() {
     final counts = <String, int>{};
-    for (final track in controller.history) {
+    for (final track in widget.controller.history) {
       final artist = track.artist.trim();
       if (artist.isNotEmpty) counts[artist] = (counts[artist] ?? 0) + 1;
     }
@@ -1513,9 +1674,9 @@ class _HistoryPage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final c = controller;
+    final c = widget.controller;
     final p = c.palette;
-    final recent = c.history.take(30).toList();
+    final recent = c.history.take(_showAll ? 80 : _shortCount).toList();
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -1571,9 +1732,22 @@ class _HistoryPage extends StatelessWidget {
               controller: c,
               track: track,
               number: index + 1,
-              compact: compact,
+              compact: widget.compact,
               onPlay: () => c.playTrack(track),
             ),
+        if (c.history.length > _shortCount) ...[
+          const SizedBox(height: 12),
+          Align(
+            alignment: Alignment.centerLeft,
+            child: SpyPillButton(
+              palette: p,
+              label: _showAll
+                  ? 'Thu gọn'
+                  : 'Xem tất cả ${c.history.length} bài',
+              onTap: () => setState(() => _showAll = !_showAll),
+            ),
+          ),
+        ],
       ],
     );
   }
@@ -1676,7 +1850,7 @@ class _HelpPage extends StatelessWidget {
               palette: p,
               title: 'Thông tin máy',
               note:
-                  'Spytify $kSpytifyFerrumDisplayVersion trên '
+                  'Spytify $kSpytifyVersionLabel trên '
                   '${Platform.operatingSystem}. Gửi kèm khi báo lỗi.',
               actions: [
                 _button(
@@ -1684,7 +1858,7 @@ class _HelpPage extends StatelessWidget {
                   'Sao chép',
                   () => _copy(
                     context,
-                    'Spytify Ferrum $kSpytifyFerrumDisplayVersion · '
+                    'Spytify $kSpytifyVersionLabel · '
                         '${Platform.operatingSystem} · '
                         'Rust ${c.rustReady ? 'ready' : 'preview'}',
                     'Đã sao chép thông tin máy.',

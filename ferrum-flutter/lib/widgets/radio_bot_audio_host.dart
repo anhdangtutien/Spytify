@@ -124,7 +124,9 @@ class _RadioBotAudioHostState extends State<RadioBotAudioHost> {
     final wv = _webview;
     if (wv == null || !_webviewReady || !mounted) return;
     final rawUrl = widget.controller.activeRadioStreamUrl;
-    final vid = rawUrl == null ? null : YoutubeVideoResolver.extractVideoId(rawUrl);
+    final vid = rawUrl == null
+        ? null
+        : YoutubeVideoResolver.extractVideoId(rawUrl);
     if (vid == _activeVideoId) return;
     _activeVideoId = vid;
 
@@ -139,7 +141,8 @@ class _RadioBotAudioHostState extends State<RadioBotAudioHost> {
 
     try {
       final c = widget.controller;
-      final startSec = (!c.activeRadioIsStation && c.activeRadioStartedAt != null)
+      final startSec =
+          (!c.activeRadioIsStation && c.activeRadioStartedAt != null)
           ? DateTime.now()
                 .difference(c.activeRadioStartedAt!)
                 .inSeconds

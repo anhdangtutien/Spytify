@@ -8,16 +8,11 @@ class AppleMusicChartsService {
 
   static String? _endpointForMood(String mood) {
     return switch (mood) {
-      'US-UK' =>
-        'https://rss.applemarketingtools.com/api/v2/us/music/most-played/25/songs.json',
-      'V-Pop' =>
-        'https://rss.applemarketingtools.com/api/v2/vn/music/most-played/25/songs.json',
-      'UK Top 40' =>
-        'https://rss.applemarketingtools.com/api/v2/gb/music/most-played/25/songs.json',
-      'K-Pop' =>
-        'https://rss.applemarketingtools.com/api/v2/kr/music/most-played/25/songs.json',
-      'J-Pop' =>
-        'https://rss.applemarketingtools.com/api/v2/jp/music/most-played/25/songs.json',
+      'US-UK' => 'https://rss.applemarketingtools.com/api/v2/us/music/most-played/25/songs.json',
+      'V-Pop' => 'https://rss.applemarketingtools.com/api/v2/vn/music/most-played/25/songs.json',
+      'UK Top 40' => 'https://rss.applemarketingtools.com/api/v2/gb/music/most-played/25/songs.json',
+      'K-Pop' => 'https://rss.applemarketingtools.com/api/v2/kr/music/most-played/25/songs.json',
+      'J-Pop' => 'https://rss.applemarketingtools.com/api/v2/jp/music/most-played/25/songs.json',
       'Pop Hits' =>
         'https://itunes.apple.com/us/rss/topsongs/limit=25/genre=14/json',
       'Rap / Hip-Hop' =>

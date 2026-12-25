@@ -1,3 +1,4 @@
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:spytify_ferrum/main.dart';
@@ -176,4 +177,34 @@ void main() {
       expect(find.byTooltip('Rời phòng'), findsNothing);
     });
   }
+
+  testWidgets('bot commands can be picked with the keyboard', (tester) async {
+    await openSpyJam(tester, const Size(1440, 900));
+    final input = find.byWidgetPredicate(
+      (widget) =>
+          widget is TextField &&
+          (widget.decoration?.hintText?.startsWith('Nhắn #') ?? false),
+    );
+    String typed() => tester.widget<TextField>(input).controller!.text;
+
+    // Chữ hoa vẫn ra gợi ý; dòng đầu là /p, xuống hai lần là /pa.
+    await tester.enterText(input, '/P');
+    await tester.pump();
+    expect(find.text('Lệnh Bot phòng thoại'), findsOneWidget);
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await tester.pump();
+    expect(typed(), '/pa ');
+    expect(find.textContaining('Chọn album để phát'), findsOneWidget);
+
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pump();
+    expect(find.textContaining('Chọn album để phát'), findsNothing);
+
+    // Đã gõ tên bài thì Enter gửi tin, không bị gợi ý chặn.
+    await tester.enterText(input, '/p Houdini');
+    await tester.pump();
+    expect(find.text('Lệnh Bot phòng thoại'), findsNothing);
+  });
 }

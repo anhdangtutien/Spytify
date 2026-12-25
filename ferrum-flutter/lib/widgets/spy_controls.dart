@@ -1,7 +1,7 @@
-import 'package:material_ui/material_ui.dart';
 import 'package:spytify_ferrum/theme/ref_art.dart';
 import 'package:spytify_ferrum/theme/spytify_theme.dart';
 import 'package:spytify_ferrum/widgets/cover_image.dart';
+import 'package:spytify_ferrum/widgets/spy_material.dart';
 
 /// Nút viên thuốc: bản chính mang màu nhấn, bản phụ dùng nền trung tính.
 class SpyPillButton extends StatelessWidget {

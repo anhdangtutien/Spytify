@@ -1,9 +1,9 @@
 import 'package:flutter/services.dart';
-import 'package:material_ui/material_ui.dart';
 import 'package:spytify_ferrum/state/ferrum_controller.dart';
 import 'package:spytify_ferrum/theme/spytify_theme.dart';
 import 'package:spytify_ferrum/widgets/spy_glass.dart';
 import 'package:spytify_ferrum/widgets/spy_grain.dart';
+import 'package:spytify_ferrum/widgets/spy_material.dart';
 
 /// Chọn nền và màu nhấn, dùng chung cho máy tính và điện thoại.
 class SpyAppearancePicker extends StatelessWidget {
@@ -91,6 +91,40 @@ class SpyAppearancePicker extends StatelessWidget {
               ? '${en ? 'Custom colour' : 'Màu tự chọn'} ${c.accentPreset.id}'
               : (en ? c.accentPreset.labelEn : c.accentPreset.label),
           style: TextStyle(fontSize: 14, color: p.textSecondary),
+        ),
+        const SizedBox(height: 20),
+        Text(
+          en ? 'Icon set' : 'Bộ icon',
+          style: TextStyle(
+            fontSize: 14,
+            fontWeight: FontWeight.w600,
+            color: p.textPrimary,
+          ),
+        ),
+        const SizedBox(height: 8),
+        LayoutBuilder(
+          builder: (context, constraints) {
+            const gap = 10.0;
+            final columns = constraints.maxWidth >= 420 ? 3 : 1;
+            return Wrap(
+              spacing: gap,
+              runSpacing: gap,
+              children: [
+                for (final set in SpyIconSet.values)
+                  SizedBox(
+                    width:
+                        (constraints.maxWidth - gap * (columns - 1)) / columns,
+                    child: _IconSetTile(
+                      set: set,
+                      label: en ? set.labelEn : set.label,
+                      palette: p,
+                      selected: c.iconSet == set,
+                      onTap: () => c.setIconSet(set),
+                    ),
+                  ),
+              ],
+            );
+          },
         ),
       ],
     );
@@ -208,6 +242,81 @@ class _ThemeTile extends StatelessWidget {
                     size: 18,
                     color: preview.textPrimary,
                   ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Ô chọn bộ icon, hiện sẵn vài icon của chính bộ đó.
+class _IconSetTile extends StatelessWidget {
+  const _IconSetTile({
+    required this.set,
+    required this.label,
+    required this.palette,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final SpyIconSet set;
+  final String label;
+  final SpyPalette palette;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = palette;
+    final shape = BorderRadius.circular(16);
+    return Semantics(
+      button: true,
+      selected: selected,
+      child: Material(
+        color: p.surface,
+        borderRadius: shape,
+        child: InkWell(
+          onTap: onTap,
+          borderRadius: shape,
+          child: Container(
+            padding: const EdgeInsets.fromLTRB(14, 14, 14, 12),
+            decoration: BoxDecoration(
+              borderRadius: shape,
+              border: Border.all(
+                color: selected ? p.accent : p.borderStrong,
+                width: selected ? 2 : 1,
+              ),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                SpyIconTheme(
+                  set: set,
+                  child: Wrap(
+                    spacing: 10,
+                    children: [
+                      for (final icon in const [
+                        Icons.search_rounded,
+                        Icons.play_arrow_rounded,
+                        Icons.favorite_rounded,
+                      ])
+                        Icon(icon, size: 24, color: p.textPrimary),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 10),
+                Text(
+                  label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 14,
+                    fontWeight: FontWeight.w600,
+                    color: p.textPrimary,
+                  ),
+                ),
               ],
             ),
           ),

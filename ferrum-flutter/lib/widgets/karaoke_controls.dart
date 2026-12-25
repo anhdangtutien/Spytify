@@ -1,9 +1,10 @@
-import 'package:material_ui/material_ui.dart';
 import 'package:spytify_ferrum/l10n/tr.dart';
 import 'package:spytify_ferrum/state/ferrum_controller.dart';
 import 'package:spytify_ferrum/theme/spytify_theme.dart';
+import 'package:spytify_ferrum/widgets/animated_popover.dart';
 import 'package:spytify_ferrum/widgets/player_bar.dart';
 import 'package:spytify_ferrum/widgets/spy_glass.dart';
+import 'package:spytify_ferrum/widgets/spy_material.dart';
 
 /// Nút tròn bằng kính ở góc trên, dùng để rời karaoke.
 class KaraokeBackButton extends StatelessWidget {
@@ -389,33 +390,8 @@ class KaraokeVolumeButton extends StatelessWidget {
     final c = controller;
     final p = c.palette;
     final volume = c.snapshot.volume.clamp(0.0, 1.0);
-    return MenuAnchor(
-      alignmentOffset: const Offset(-96, 14),
-      style: MenuStyle(
-        backgroundColor: WidgetStatePropertyAll(p.dialogSurface),
-        surfaceTintColor: const WidgetStatePropertyAll(Colors.transparent),
-        shape: WidgetStatePropertyAll(
-          RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(24),
-            side: BorderSide(color: p.borderStrong),
-          ),
-        ),
-      ),
-      menuChildren: [
-        ListenableBuilder(
-          listenable: c,
-          builder: (context, _) => SizedBox(
-            width: 240,
-            child: Slider(
-              value: c.snapshot.volume.clamp(0.0, 1.0),
-              onChanged: c.setVolume,
-              activeColor: p.textPrimary,
-              inactiveColor: p.textPrimary.withValues(alpha: 0.24),
-            ),
-          ),
-        ),
-      ],
-      builder: (context, menu, _) => KaraokeIconButton(
+    return Builder(
+      builder: (anchor) => KaraokeIconButton(
         palette: p,
         tooltip: tr(
           'Âm lượng (${(volume * 100).round()}%)',
@@ -427,7 +403,24 @@ class KaraokeVolumeButton extends StatelessWidget {
             ? Icons.volume_down_rounded
             : Icons.volume_up_rounded,
         size: 22,
-        onTap: () => menu.isOpen ? menu.close() : menu.open(),
+        onTap: () => showSpyPopoverPanel<void>(
+          anchorContext: anchor,
+          palette: p,
+          openUpward: true,
+          alignRight: true,
+          minWidth: 240,
+          maxWidth: 240,
+          offsetY: 14,
+          builder: (context, _) => ListenableBuilder(
+            listenable: c,
+            builder: (context, _) => Slider(
+              value: c.snapshot.volume.clamp(0.0, 1.0),
+              onChanged: c.setVolume,
+              activeColor: p.textPrimary,
+              inactiveColor: p.textPrimary.withValues(alpha: 0.24),
+            ),
+          ),
+        ),
       ),
     );
   }

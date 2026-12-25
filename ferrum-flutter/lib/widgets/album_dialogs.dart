@@ -1,4 +1,3 @@
-import 'package:material_ui/material_ui.dart';
 import 'package:spytify_ferrum/platform/win32_bridge.dart';
 import 'package:spytify_ferrum/src/rust/library_db.dart';
 import 'package:spytify_ferrum/src/rust/models.dart';
@@ -7,6 +6,7 @@ import 'package:spytify_ferrum/theme/spytify_theme.dart';
 import 'package:spytify_ferrum/widgets/avatar_crop_dialog.dart';
 import 'package:spytify_ferrum/widgets/spy_controls.dart';
 import 'package:spytify_ferrum/widgets/spy_dialog.dart';
+import 'package:spytify_ferrum/widgets/spy_material.dart';
 import 'package:spytify_ferrum/widgets/track_table.dart';
 
 Future<void> showAddToAlbumDialog(

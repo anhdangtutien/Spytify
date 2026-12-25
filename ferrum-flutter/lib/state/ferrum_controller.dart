@@ -24,6 +24,7 @@ import 'package:spytify_ferrum/src/rust/settings_store.dart';
 import 'package:spytify_ferrum/src/rust/spyjam.dart';
 import 'package:spytify_ferrum/src/rust/updater.dart';
 import 'package:spytify_ferrum/theme/spytify_theme.dart';
+import 'package:spytify_ferrum/widgets/spy_material.dart' show SpyIconSet;
 
 enum NavSection { home, catalog, search, library, spyjam, settings }
 
@@ -319,6 +320,10 @@ class FerrumController extends ChangeNotifier {
   DateTime? sleepEndsAt;
   Timer? _sleepTimer;
   String _lastPolledTrackId = '';
+
+  /// Tăng mỗi lần bấm phát, để kết quả của lần bấm cũ không đè lên lần mới.
+  int _playSeq = 0;
+  bool _resolvingTrack = false;
   int _lastPolledQueueIndex = 0;
 
   String searchQuery = '';
@@ -453,6 +458,7 @@ class FerrumController extends ChangeNotifier {
   bool spyJamLoading = false;
   bool spyMessagesLoading = false;
   bool spyJamLoaded = false;
+  bool _spyJamLoadFailed = false;
   bool spyJamMounted = false;
   final Map<String, List<SpyJamMessageDto>> _spyChannelMessagesCache = {};
   final Map<String, List<SpyJamMember>> _spyServerMembersCache = {};
@@ -550,6 +556,9 @@ class FerrumController extends ChangeNotifier {
   bool _artistMixCacheLoaded = false;
   LyricsDataDto? currentLyrics;
   bool lyricsLoading = false;
+
+  /// Không tải được lời do mạng hoặc máy chủ, khác với bài không có lời.
+  bool lyricsFailed = false;
   int _lyricsRequestSeq = 0;
   String _lyricsTrackId = '';
   String? totpSecret;
@@ -559,6 +568,7 @@ class FerrumController extends ChangeNotifier {
   // Chặng 10-12: Settings Persistence, Catalog, Remote, Crossfade & MiniPlayer
   int crossfadeSecs = 12;
   String visualizerStyle = 'bars';
+  SpyIconSet iconSet = SpyIconSet.solid;
   bool floatingMiniPlayer = false;
   bool playerBarOpen = false;
   bool playerBarHidden = false;
@@ -692,6 +702,7 @@ class FerrumController extends ChangeNotifier {
     _persistSettings();
     notifyListeners();
     unawaited(prefetchTopArtistMixes());
+    unawaited(_preloadSpyJam());
   }
 
   Set<String> get knownRadioBotNames {
@@ -858,13 +869,9 @@ class FerrumController extends ChangeNotifier {
   void _unmountSpyJamIdle() {
     if (section == NavSection.spyjam) return;
     _spyJamUnmountTimer = null;
+    // Chỉ gỡ giao diện. Danh sách máy chủ, kênh và tin nhắn nhẹ nên giữ lại,
+    // quay lại là thấy ngay.
     spyJamMounted = false;
-    spyServers = [];
-    spyChannels = [];
-    spyMessages = [];
-    spyMembers = [];
-    spyJamLoaded = false;
-    spyJamLoading = false;
     // Lightweight presence & now-playing listeners (authSession, snapshot,
     // _pollTimer) intentionally remain active in the background.
     notifyListeners();
@@ -888,8 +895,11 @@ class FerrumController extends ChangeNotifier {
           playerBarHidden = false;
         }
       }
-      if (!spyJamLoaded || spyServers.isEmpty) {
-        loadSpyJam();
+      if (!spyJamLoaded || _spyJamLoadFailed || spyServers.isEmpty) {
+        if (!spyJamLoading) loadSpyJam();
+      } else if (activeChannelId case final channelId?
+          when prev != NavSection.spyjam) {
+        unawaited(selectChannel(channelId).catchError((_) {}));
       }
       _syncSpyJamPollTimer();
     } else if (prev == NavSection.spyjam) {
@@ -1534,6 +1544,8 @@ class FerrumController extends ChangeNotifier {
   }
 
   Future<void> playTrack(TrackItem track, {List<TrackItem>? queue}) async {
+    final seq = ++_playSeq;
+    _resolvingTrack = false;
     isLiveStream = false;
     final playQueue = (queue != null && queue.isNotEmpty) ? queue : [track];
     final idx = playQueue.indexWhere((t) => t.id == track.id);
@@ -1544,6 +1556,8 @@ class FerrumController extends ChangeNotifier {
     if (rustReady &&
         (track.pathOrUrl.startsWith('mock_') ||
             track.pathOrUrl.startsWith('am_resolve:'))) {
+      _showLoadingTrack(track, resolvedQueue, startIdx);
+      _resolvingTrack = true;
       final isAppleChart = track.pathOrUrl.startsWith('am_resolve:');
       final filter = isAppleChart
           ? 'youtube'
@@ -1576,7 +1590,12 @@ class FerrumController extends ChangeNotifier {
               : matched;
           resolvedQueue[startIdx] = resolvedTrack;
         }
-      } catch (_) {}
+      } catch (_) {
+        // Lõi Rust sẽ tự tìm lại theo tên bài.
+      }
+      // Đã bấm bài khác trong lúc chờ tìm bài này.
+      if (seq != _playSeq) return;
+      _resolvingTrack = false;
     }
 
     if (!rustReady) {
@@ -1612,47 +1631,22 @@ class FerrumController extends ChangeNotifier {
         resolvedQueue,
         startIdx,
       );
-      if (activated) return;
+      if (activated || seq != _playSeq) return;
     }
 
-    this.queue = resolvedQueue;
-    playerBarOpen = true;
-    playerBarHidden = false;
-    _lyricsRequestSeq++;
-    currentLyrics = null;
-    _lyricsTrackId = '';
-    lyricsLoading = false;
-    snapshot = _copySnapshot(
-      isPlaying: false,
-      isLoading: true,
-      hasTrack: true,
-      trackId: resolvedTrack.id,
-      title: resolvedTrack.title,
-      artist: resolvedTrack.artist,
-      source: resolvedTrack.source.name.toLowerCase(),
-      path: resolvedTrack.pathOrUrl,
-      coverArt: resolvedTrack.coverArt,
-      durationSec: resolvedTrack.durationSecs,
-      positionSec: 0,
-      queueLen: resolvedQueue.length,
-      queueIndex: startIdx,
-      clearLastError: true,
-    );
-    _lastPolledTrackId = resolvedTrack.id;
-    _lastPolledQueueIndex = startIdx;
-    _recordedHistoryKey = '';
-    _liveHistoryTimer?.cancel();
-    _extendPollingGrace();
+    _showLoadingTrack(resolvedTrack, resolvedQueue, startIdx);
     if (karaokeOpen) {
       unawaited(loadLyricsForCurrentTrack());
     }
     statusNotice = 'Đang tải luồng "${resolvedTrack.title}"...';
     notifyListeners();
     try {
-      snapshot = await rust.audioSetQueueAndPlay(
+      final next = await rust.audioSetQueueAndPlay(
         tracks: resolvedQueue,
         startIndex: startIdx,
       );
+      if (seq != _playSeq) return;
+      snapshot = next;
       _lastPolledTrackId = snapshot.trackId;
       _lastPolledQueueIndex = snapshot.queueIndex;
       _extendPollingGrace();
@@ -1693,6 +1687,7 @@ class FerrumController extends ChangeNotifier {
       _persistSettings();
       return;
     } catch (e) {
+      if (seq != _playSeq) return;
       final errStr = e.toString().toLowerCase();
       final maybeLiveFailure =
           resolvedTrack.source == TrackSource.youTube &&
@@ -1718,6 +1713,46 @@ class FerrumController extends ChangeNotifier {
     }
     _syncPollingTimer();
     _persistSettings();
+    notifyListeners();
+  }
+
+  /// Bài đang chọn không phát được, bấm phát sẽ thử lại.
+  bool get playbackFailed =>
+      snapshot.hasTrack &&
+      !snapshot.isPlaying &&
+      !snapshot.isLoading &&
+      (snapshot.lastError?.trim().isNotEmpty ?? false);
+
+  /// Hiện ngay bài vừa bấm ở trạng thái đang tải, không chờ mạng.
+  void _showLoadingTrack(TrackItem track, List<TrackItem> tracks, int index) {
+    queue = tracks;
+    playerBarOpen = true;
+    playerBarHidden = false;
+    _lyricsRequestSeq++;
+    currentLyrics = null;
+    _lyricsTrackId = '';
+    lyricsLoading = false;
+    snapshot = _copySnapshot(
+      isPlaying: false,
+      isLoading: true,
+      hasTrack: true,
+      trackId: track.id,
+      title: track.title,
+      artist: track.artist,
+      source: track.source.name.toLowerCase(),
+      path: track.pathOrUrl,
+      coverArt: track.coverArt,
+      durationSec: track.durationSecs,
+      positionSec: 0,
+      queueLen: tracks.length,
+      queueIndex: index,
+      clearLastError: true,
+    );
+    _lastPolledTrackId = track.id;
+    _lastPolledQueueIndex = index;
+    _recordedHistoryKey = '';
+    _liveHistoryTimer?.cancel();
+    _extendPollingGrace();
     notifyListeners();
   }
 
@@ -1755,7 +1790,11 @@ class FerrumController extends ChangeNotifier {
     if (!rustReady) return;
     _extendPollingGrace();
     try {
-      snapshot = await rust.audioNextTrack();
+      final seq = ++_playSeq;
+      _resolvingTrack = false;
+      final next = await rust.audioNextTrack();
+      if (seq != _playSeq) return;
+      snapshot = next;
       _lastPolledTrackId = snapshot.trackId;
       _lastPolledQueueIndex = snapshot.queueIndex;
       _recordedHistoryKey = '';
@@ -1773,7 +1812,11 @@ class FerrumController extends ChangeNotifier {
     if (!rustReady) return;
     _extendPollingGrace();
     try {
-      snapshot = await rust.audioPrevTrack();
+      final seq = ++_playSeq;
+      _resolvingTrack = false;
+      final next = await rust.audioPrevTrack();
+      if (seq != _playSeq) return;
+      snapshot = next;
       _lastPolledTrackId = snapshot.trackId;
       _lastPolledQueueIndex = snapshot.queueIndex;
       _recordedHistoryKey = '';
@@ -1976,6 +2019,8 @@ class FerrumController extends ChangeNotifier {
   }
 
   Future<void> stopPlayback() async {
+    _playSeq++;
+    _resolvingTrack = false;
     playerBarOpen = false;
     isLiveStream = false;
     snapshot = _copySnapshot(
@@ -2990,17 +3035,17 @@ class FerrumController extends ChangeNotifier {
     notifyListeners();
     if (!rustReady) {
       updateInfo = ReleaseInfoDto(
-        tagName: 'v1.5.8',
-        latestVersion: '1.5.8',
-        currentVersion: coreInfo?.version ?? kSpytifyFerrumVersion,
+        tagName: 'v$kSpytifyBuildVersion',
+        latestVersion: kSpytifyBuildVersion,
+        currentVersion: coreInfo?.version ?? kSpytifyBuildVersion,
         hasUpdate: false,
-        notes: 'Bản tham chiếu Spytify v1.5.8 ổn định (Liquid Glass + Visualizer HiDPI).',
+        notes: '',
         releaseUrl: 'https://github.com/anhdangtutien/Spytify/releases',
       );
       updateChecking = false;
       statusNotice = forceRepair
-          ? 'Repair App: đã kiểm tra gói cài đặt mới nhất (v1.5.8).'
-          : 'Đang ở phiên bản đồng bộ v1.5.8.';
+          ? 'Đã kiểm tra gói cài đặt mới nhất.'
+          : 'Đang dùng bản mới nhất ($kSpytifyVersionLabel).';
       notifyListeners();
       return;
     }
@@ -3009,10 +3054,10 @@ class FerrumController extends ChangeNotifier {
           ? await rust.updaterRepairApp()
           : await rust.updaterCheckForUpdate();
       statusNotice = forceRepair
-          ? 'Repair App: sẵn sàng bản ${updateInfo!.tagName}.'
+          ? 'Đã tìm thấy bộ cài mới nhất trên GitHub.'
           : (updateInfo!.hasUpdate
-                ? 'Có bản cập nhật mới: ${updateInfo!.tagName}'
-                : 'Đang dùng bản mới nhất (${updateInfo!.tagName}).');
+                ? 'Đã có bản mới trên GitHub.'
+                : 'Đang dùng bản mới nhất ($kSpytifyVersionLabel).');
     } catch (e) {
       statusNotice = 'Lỗi kiểm tra cập nhật: $e';
     } finally {
@@ -3115,7 +3160,7 @@ class FerrumController extends ChangeNotifier {
       _startRealtimePresence();
       notifyListeners();
       unawaited(_loadAccountHistory());
-      unawaited(loadSpyJam());
+      unawaited(_preloadSpyJam());
       unawaited(loadCatalog());
       unawaited(syncCloudProfile());
       unawaited(syncLibraryCloud());
@@ -3156,7 +3201,7 @@ class FerrumController extends ChangeNotifier {
         _recordedHistoryKey = '';
         _startRealtimePresence();
         unawaited(_loadAccountHistory());
-        unawaited(loadSpyJam());
+        unawaited(_preloadSpyJam());
       }
       return true;
     } catch (e) {
@@ -3219,7 +3264,7 @@ class FerrumController extends ChangeNotifier {
     _persistSettings();
     notifyListeners();
     if (rustReady) {
-      unawaited(loadSpyJam());
+      unawaited(_preloadSpyJam());
     }
   }
 
@@ -3270,7 +3315,7 @@ class FerrumController extends ChangeNotifier {
       notifyListeners();
       unawaited(_loadAccountHistory());
       unawaited(syncLibraryCloud());
-      unawaited(loadSpyJam());
+      unawaited(_preloadSpyJam());
       unawaited(loadCatalog());
       unawaited(syncCloudProfile());
       return authSession.authenticated;
@@ -3615,6 +3660,7 @@ class FerrumController extends ChangeNotifier {
       return;
     }
     spyJamLoading = true;
+    _spyJamLoadFailed = false;
     notifyListeners();
     try {
       var fetched = await rust.spyjamFetchServers();
@@ -3676,6 +3722,7 @@ class FerrumController extends ChangeNotifier {
         await selectServer(activeServerId!);
       }
     } catch (e) {
+      _spyJamLoadFailed = true;
       statusNotice = 'Lỗi tải SpyJam: $e';
       spyServers = [_fallbackOfficialServer()];
       activeServerId = spyServers.first.id;
@@ -3688,6 +3735,35 @@ class FerrumController extends ChangeNotifier {
       spyJamLoaded = true;
       spyJamLoading = false;
       notifyListeners();
+    }
+  }
+
+  /// Tải sẵn kênh và tin nhắn gần đây của mọi máy chủ, để bấm vào kênh nào là
+  /// hiện ngay kênh đó.
+  Future<void> _preloadSpyJam() async {
+    if (!rustReady || !authSession.authenticated) return;
+    await loadSpyJam();
+    if (_spyJamLoadFailed) return;
+    final userId = authSession.userId;
+    for (final server in [...spyServers]) {
+      try {
+        final channels =
+            _spyServerChannelsCache[server.id] ??
+            await rust.spyjamFetchChannels(serverId: server.id);
+        if (authSession.userId != userId) return;
+        if (channels.isEmpty) continue;
+        _spyServerChannelsCache[server.id] = channels;
+        // Lõi Rust tải tin nhắn theo cả máy chủ, nên các kênh sau lấy từ bộ nhớ.
+        for (final channel in channels.where((ch) => ch.kind == 'text')) {
+          final key = '${server.id}::${channel.id}';
+          if (_spyChannelMessagesCache.containsKey(key)) continue;
+          final messages = await rust.spyjamFetchMessages(channelId: key);
+          if (authSession.userId != userId) return;
+          _spyChannelMessagesCache.putIfAbsent(key, () => messages);
+        }
+      } catch (_) {
+        // Kênh chưa tải sẵn được sẽ tải khi người dùng mở.
+      }
     }
   }
 
@@ -7030,6 +7106,7 @@ class FerrumController extends ChangeNotifier {
     currentLyrics = null;
     _lyricsTrackId = '';
     lyricsLoading = true;
+    lyricsFailed = false;
     notifyListeners();
 
     if (!rustReady) {
@@ -7070,7 +7147,7 @@ class FerrumController extends ChangeNotifier {
       }
       currentLyrics = null;
       _lyricsTrackId = '';
-      statusNotice = e.toString();
+      lyricsFailed = !e.toString().contains('Không tìm thấy');
     } finally {
       if (seq == _lyricsRequestSeq) {
         lyricsLoading = false;
@@ -7345,6 +7422,7 @@ class FerrumController extends ChangeNotifier {
         if (decoded['lastSeenVersion'] is String) {
           _lastSeenOnboardingVersion = decoded['lastSeenVersion'] as String;
         }
+        iconSet = SpyIconSet.fromName(decoded['iconSet']);
       }
     } catch (_) {}
   }
@@ -7358,6 +7436,7 @@ class FerrumController extends ChangeNotifier {
         jsonEncode({
           'enabled': showOnboardingOnInstallOrUpdate,
           'lastSeenVersion': _lastSeenOnboardingVersion,
+          'iconSet': iconSet.name,
         }),
       );
     } catch (_) {}
@@ -7366,13 +7445,13 @@ class FerrumController extends ChangeNotifier {
   bool shouldShowStartupOnboarding() {
     _loadOnboardingPrefsSync();
     if (!showOnboardingOnInstallOrUpdate) return false;
-    final currentVer = coreInfo?.version ?? kSpytifyFerrumVersion;
+    final currentVer = coreInfo?.version ?? kSpytifyBuildVersion;
     return _lastSeenOnboardingVersion != currentVer;
   }
 
   void markOnboardingSeenForCurrentVersion() {
     _loadOnboardingPrefsSync();
-    _lastSeenOnboardingVersion = coreInfo?.version ?? kSpytifyFerrumVersion;
+    _lastSeenOnboardingVersion = coreInfo?.version ?? kSpytifyBuildVersion;
     _saveOnboardingPrefsSync();
   }
 
@@ -7383,6 +7462,13 @@ class FerrumController extends ChangeNotifier {
     statusNotice = enabled
         ? 'Đã bật tự động hiện hướng dẫn khi mới tải hoặc cập nhật ứng dụng.'
         : 'Đã tắt tự động hiện hướng dẫn khi mới tải hoặc cập nhật ứng dụng.';
+    notifyListeners();
+  }
+
+  void setIconSet(SpyIconSet next) {
+    if (iconSet == next) return;
+    iconSet = next;
+    _saveOnboardingPrefsSync();
     notifyListeners();
   }
 
@@ -7405,12 +7491,20 @@ class FerrumController extends ChangeNotifier {
     _persistSettings();
     if (!kIsWeb && Platform.isWindows && rustReady) {
       try {
+        // Các bản thử trước 2.0 ghi mục này bằng tên cũ.
+        await Process.run('reg', [
+          'delete',
+          r'HKCU\Software\Microsoft\Windows\CurrentVersion\Run',
+          '/v',
+          'SpytifyFerrum',
+          '/f',
+        ]);
         if (enabled) {
           await Process.run('reg', [
             'add',
             r'HKCU\Software\Microsoft\Windows\CurrentVersion\Run',
             '/v',
-            'SpytifyFerrum',
+            'Spytify',
             '/t',
             'REG_SZ',
             '/d',
@@ -7422,7 +7516,7 @@ class FerrumController extends ChangeNotifier {
             'delete',
             r'HKCU\Software\Microsoft\Windows\CurrentVersion\Run',
             '/v',
-            'SpytifyFerrum',
+            'Spytify',
             '/f',
           ]);
         }
@@ -7489,9 +7583,11 @@ class FerrumController extends ChangeNotifier {
     final fps = profile.visualizerFps.clamp(30, 120);
     final intervalMs = (1000 / fps).round().clamp(8, 33);
     _pollTimer = Timer.periodic(Duration(milliseconds: intervalMs), (_) async {
-      if (!isAppVisible) return;
+      if (!isAppVisible || _resolvingTrack) return;
+      final playSeq = _playSeq;
       try {
         final next = await rust.audioSnapshot();
+        if (_resolvingTrack || playSeq != _playSeq) return;
         final trackChanged =
             _lastPolledTrackId.isNotEmpty && next.trackId != _lastPolledTrackId;
         final wrappedAlbum =
@@ -7700,7 +7796,7 @@ class FerrumController extends ChangeNotifier {
     }
 
     final payload = {
-      'version': kSpytifyFerrumVersion,
+      'version': kSpytifyBuildVersion,
       'exportedAt': DateTime.now().toIso8601String(),
       'settings': {
         'locale': locale,
@@ -7722,7 +7818,7 @@ class FerrumController extends ChangeNotifier {
           final dir = Directory('$home${sep}Downloads');
           if (!dir.existsSync()) dir.createSync(recursive: true);
           final ts = DateTime.now().millisecondsSinceEpoch;
-          final file = File('${dir.path}${sep}spytify-ferrum-backup-$ts.json');
+          final file = File('${dir.path}${sep}spytify-backup-$ts.json');
           await file.writeAsString(prettyJson);
           savedPath = file.path;
           lastBackupFilePath = savedPath;

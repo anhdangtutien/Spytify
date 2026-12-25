@@ -2,7 +2,8 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:flutter/foundation.dart' show ValueChanged, VoidCallback, kIsWeb;
+import 'package:flutter/foundation.dart'
+    show ValueChanged, VoidCallback, kIsWeb;
 
 class IncomingVoiceInvite {
   const IncomingVoiceInvite({
@@ -148,10 +149,10 @@ class RealtimePresenceService {
         return entry;
       }
     }
-    final cleanUser = (username ?? '')
-        .trim()
-        .toLowerCase()
-        .replaceFirst('@', '');
+    final cleanUser = (username ?? '').trim().toLowerCase().replaceFirst(
+      '@',
+      '',
+    );
     if (cleanUser.isNotEmpty) {
       final entry = _presenceByUsername[cleanUser];
       if (entry != null &&
@@ -371,9 +372,8 @@ class RealtimePresenceService {
     _disconnectSocket();
 
     try {
-      final ws = await WebSocket.connect(
-        _wsUrl,
-      ).timeout(const Duration(seconds: 10));
+      final ws = await WebSocket.connect(_wsUrl)
+          .timeout(const Duration(seconds: 10));
       if (!_active) {
         await ws.close().catchError((_) {});
         return;
@@ -665,7 +665,8 @@ class RealtimePresenceService {
         .toLowerCase()
         .replaceFirst('@', '');
     final displayName = (data['display_name']?.toString().trim() ?? '');
-    final status = (data['status']?.toString().trim().toLowerCase() ?? 'online');
+    final status =
+        (data['status']?.toString().trim().toLowerCase() ?? 'online');
 
     if (status == 'invisible' || status == 'offline') {
       var removed = false;
@@ -710,7 +711,8 @@ class RealtimePresenceService {
         ? data['bio']?.toString().trim()
         : prev?.bio;
     final rawAvatar = data['avatar']?.toString().trim();
-    final nextAvatar = (rawAvatar != null &&
+    final nextAvatar =
+        (rawAvatar != null &&
             (rawAvatar.startsWith('http://') ||
                 rawAvatar.startsWith('https://')))
         ? rawAvatar
@@ -745,20 +747,27 @@ class RealtimePresenceService {
 
   bool _markSeen(String id, String? username) {
     final now = DateTime.now();
-    final cleanUser = (username ?? '').trim().toLowerCase().replaceFirst('@', '');
+    final cleanUser = (username ?? '').trim().toLowerCase().replaceFirst(
+      '@',
+      '',
+    );
     final prev =
         (id.isNotEmpty ? _presenceById[id] : null) ??
         (cleanUser.isNotEmpty ? _presenceByUsername[cleanUser] : null);
-    final wasOffline = prev == null || !prev.isOnline || now.difference(prev.lastSeen) > _ttl;
-    final updated = (prev ??
-            PeerPresenceState(
-              id: id,
-              username: cleanUser,
-              displayName: cleanUser.isNotEmpty ? cleanUser : 'Spytify User',
-              status: 'online',
-              lastSeen: now,
-            ))
-        .copyWith(lastSeen: now);
+    final wasOffline =
+        prev == null || !prev.isOnline || now.difference(prev.lastSeen) > _ttl;
+    final updated =
+        (prev ??
+                PeerPresenceState(
+                  id: id,
+                  username: cleanUser,
+                  displayName: cleanUser.isNotEmpty
+                      ? cleanUser
+                      : 'Spytify User',
+                  status: 'online',
+                  lastSeen: now,
+                ))
+            .copyWith(lastSeen: now);
     if (id.isNotEmpty) _presenceById[id] = updated;
     if (updated.username.isNotEmpty) {
       _presenceByUsername[updated.username.toLowerCase()] = updated;

@@ -5,7 +5,6 @@ import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/services.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart'
     show ExternalLibrary;
-import 'package:material_ui/material_ui.dart';
 import 'package:spytify_ferrum/screens/catalog_screen.dart';
 import 'package:spytify_ferrum/screens/home_screen.dart';
 import 'package:spytify_ferrum/screens/library_screen.dart';
@@ -33,8 +32,10 @@ import 'package:spytify_ferrum/widgets/shell_metrics.dart';
 import 'package:spytify_ferrum/widgets/radio_bot_audio_host.dart';
 import 'package:spytify_ferrum/widgets/sidebar.dart';
 import 'package:spytify_ferrum/widgets/splash_screen.dart';
+import 'package:spytify_ferrum/widgets/spy_material.dart';
 import 'package:spytify_ferrum/widgets/top_bar.dart';
 import 'package:spytify_ferrum/widgets/visualizer_strip.dart';
+import 'package:webview_windows/webview_windows.dart';
 
 Future<void> main(List<String> args) async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -43,10 +44,11 @@ Future<void> main(List<String> args) async {
   var rustReady = false;
   String? initError;
   if (!kIsWeb && Platform.isWindows) {
+    unawaited(_limitWebviewMemory());
     unawaited(Win32Bridge.registerSpytifyUriProtocol());
     try {
       await RustLib.init(
-        externalLibrary: ExternalLibrary.open('ferrum_core.dll'),
+        externalLibrary: ExternalLibrary.open('spytify_core.dll'),
       );
       rustReady = true;
     } catch (e) {
@@ -79,6 +81,24 @@ Future<void> main(List<String> args) async {
     }
   }
   runApp(SpytifyFerrumApp(controller: controller));
+}
+
+/// Trình duyệt nhúng chỉ phát video và phòng thoại nên không cần nhiều bộ nhớ.
+/// Phải gọi trước khi mở trình duyệt đầu tiên.
+Future<void> _limitWebviewMemory() async {
+  try {
+    await WebviewController.initializeEnvironment(
+      additionalArguments:
+          '--renderer-process-limit=1 '
+          '--force-gpu-mem-available-mb=96 '
+          '--js-flags=--max-old-space-size=128 '
+          '--disk-cache-size=33554432 '
+          '--disable-extensions '
+          '--disable-background-networking',
+    );
+  } catch (_) {
+    // Máy chưa có WebView2, các màn video tự báo khi mở.
+  }
 }
 
 class SpytifyFerrumApp extends StatefulWidget {
@@ -189,9 +209,11 @@ class _SpytifyFerrumAppState extends State<SpytifyFerrumApp> {
       builder: (context, _) {
         final palette = widget.controller.palette;
         return MaterialApp(
-          title: 'Spytify Ferrum',
+          title: 'Spytify',
           debugShowCheckedModeBanner: false,
           theme: buildSpytifyThemeData(palette),
+          builder: (context, child) =>
+              SpyIconTheme(set: widget.controller.iconSet, child: child!),
           home: _FerrumShell(controller: widget.controller),
         );
       },

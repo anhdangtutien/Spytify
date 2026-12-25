@@ -102,7 +102,9 @@ void main() {
       expect(find.text('Artist 11'), findsNothing);
       expect(find.text('Artist 12'), findsNothing);
 
-      await tester.tap(find.text('Artist 01').first);
+      await tester.ensureVisible(find.text('1 lượt nghe').first);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('1 lượt nghe').first);
       await tester.pumpAndSettle();
       expect(find.text('ALBUM MIX'), findsOneWidget);
       expect(find.text('Thêm vào Album'), findsOneWidget);
@@ -429,7 +431,7 @@ void main() {
         findsOneWidget,
       );
 
-      // Cài đặt: mỗi nhóm là một trang, ô tìm lọc danh sách nhóm.
+      // Cài đặt: mọi nhóm trên một trang cuộn, ô tìm lọc danh sách nhóm.
       controller.setSection(NavSection.settings);
       await tester.pumpAndSettle();
       final settingsPage = find.byKey(const ValueKey('settings-list'));
@@ -459,8 +461,9 @@ void main() {
         'crossfade',
       );
       await tester.pumpAndSettle();
-      expect(find.text('Âm thanh'), findsOneWidget);
-      expect(find.text('Hệ thống'), findsNothing);
+      // Một ở danh sách nhóm, một là tiêu đề trên trang.
+      expect(find.text('Âm thanh'), findsNWidgets(2));
+      expect(find.text('Hệ thống'), findsOneWidget);
       await openCategory('Âm thanh');
       await tapInPage('5s');
       expect(controller.crossfadeSecs, 5);
@@ -485,7 +488,7 @@ void main() {
       expect(inPage('Khởi động cùng Windows'), findsOneWidget);
       expect(inPage('Chạy ngầm ở khay hệ thống'), findsOneWidget);
       await tapInPage('Sửa và cài lại');
-      expect(find.textContaining('v1.5.8'), findsWidgets);
+      expect(find.textContaining('bản mới nhất'), findsWidgets);
 
       await openCategory('Lịch sử nghe');
       expect(inPage('Lượt nghe'), findsOneWidget);

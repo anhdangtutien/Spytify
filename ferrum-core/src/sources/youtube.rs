@@ -647,6 +647,9 @@ pub async fn resolve_youtube_music_stream(
             candidate_ids.push(t.url_or_id.clone());
         }
     }
+    if candidate_ids.is_empty() && clean_vid.is_empty() {
+        candidate_ids.extend(ytm_tracks.first().map(|t| t.url_or_id.clone()));
+    }
 
     for cid in &candidate_ids {
         if let Ok(Some((stream_url, dur))) =
@@ -809,6 +812,10 @@ async fn fetch_visionos_audio_stream(
 
 fn extract_clean_video_id(raw: &str) -> String {
     let trimmed = raw.trim();
+    // Bài lấy từ bảng xếp hạng chưa có video, phải tìm theo tên bài.
+    if trimmed.starts_with("am_resolve:") {
+        return String::new();
+    }
     if trimmed.contains("v=") {
         trimmed
             .split("v=")

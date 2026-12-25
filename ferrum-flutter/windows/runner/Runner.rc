@@ -94,7 +94,7 @@ BEGIN
             VALUE "FileVersion", VERSION_AS_STRING "\0"
             VALUE "InternalName", "Spytify" "\0"
             VALUE "LegalCopyright", "Copyright (C) 2026 stream.spytify. All rights reserved." "\0"
-            VALUE "OriginalFilename", "spytify_ferrum.exe" "\0"
+            VALUE "OriginalFilename", "Spytify.exe" "\0"
             VALUE "ProductName", "Spytify" "\0"
             VALUE "ProductVersion", VERSION_AS_STRING "\0"
         END

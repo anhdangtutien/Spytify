@@ -1,9 +1,11 @@
+import 'dart:math' as math;
+
 import 'package:flutter/services.dart';
-import 'package:material_ui/material_ui.dart';
 import 'package:spytify_ferrum/state/ferrum_controller.dart';
 import 'package:spytify_ferrum/theme/spytify_theme.dart';
 import 'package:spytify_ferrum/widgets/equalizer_modal.dart';
 import 'package:spytify_ferrum/widgets/remote_modal.dart';
+import 'package:spytify_ferrum/widgets/spy_material.dart';
 
 class OnboardingTourTargets {
   OnboardingTourTargets._();
@@ -45,7 +47,6 @@ class _OnboardingStep {
     this.targetKey,
     this.requiredSection,
     this.requiredLibraryTab,
-    this.maxSpotlightHeight,
   });
 
   final IconData icon;
@@ -57,14 +58,13 @@ class _OnboardingStep {
   final GlobalKey? targetKey;
   final NavSection? requiredSection;
   final int? requiredLibraryTab;
-  final double? maxSpotlightHeight;
 }
 
 final _onboardingSteps = <_OnboardingStep>[
   const _OnboardingStep(
     icon: Icons.auto_awesome_rounded,
     tag: 'KHỞI ĐẦU',
-    title: 'Chào mừng đến Spytify Ferrum',
+    title: 'Chào mừng đến Spytify',
     description: 'Kiến trúc lai giữa giao diện Flutter mượt mà và lõi âm thanh Rust hiệu năng cao, tối ưu RAM/CPU/GPU.',
     tip: 'Dùng phím mũi tên ← / → hoặc nhấn vào thanh tiến trình bên trên để nhảy nhanh tới bất kỳ bước nào.',
   ),
@@ -77,7 +77,6 @@ final _onboardingSteps = <_OnboardingStep>[
     actionLabel: 'Thử Smart DJ ngay',
     targetKey: OnboardingTourTargets.mainContent,
     requiredSection: NavSection.home,
-    maxSpotlightHeight: 330,
   ),
   _OnboardingStep(
     icon: Icons.search_rounded,
@@ -111,7 +110,6 @@ final _onboardingSteps = <_OnboardingStep>[
     targetKey: OnboardingTourTargets.mainContent,
     requiredSection: NavSection.library,
     requiredLibraryTab: 2,
-    maxSpotlightHeight: 320,
   ),
   _OnboardingStep(
     icon: Icons.graphic_eq_rounded,
@@ -160,23 +158,21 @@ final _onboardingSteps = <_OnboardingStep>[
     actionLabel: 'Vào Spy Jam',
     targetKey: OnboardingTourTargets.mainContent,
     requiredSection: NavSection.spyjam,
-    maxSpotlightHeight: 320,
   ),
   _OnboardingStep(
     icon: Icons.palette_rounded,
     tag: 'CÁ NHÂN HÓA',
-    title: 'Hồ sơ, Sáng/Tối & Giáng sinh',
-    description: 'Tùy chỉnh ảnh bìa, ảnh đại diện, chủ đề Kính tối / Tối / Sáng và hiệu ứng tuyết rơi Giáng sinh.',
+    title: 'Hồ sơ, nền và màu nhấn',
+    description: 'Tùy chỉnh ảnh bìa, ảnh đại diện, nền Đen, Trắng hoặc Giáng sinh và màu nhấn riêng của bạn.',
     tip: 'Mọi thay đổi hồ sơ & ngôn ngữ tự động đồng bộ ngược lên tài khoản Spytify Cloud.',
     targetKey: OnboardingTourTargets.mainContent,
     requiredSection: NavSection.settings,
-    maxSpotlightHeight: 320,
   ),
   const _OnboardingStep(
     icon: Icons.celebration_rounded,
     tag: 'HOÀN TẤT',
     title: 'Sẵn sàng thưởng thức âm nhạc!',
-    description: 'Mọi tính năng đã sẵn sàng. Chúc bạn có những giờ phút nghe nhạc tuyệt vời cùng Spytify Ferrum.',
+    description: 'Mọi tính năng đã sẵn sàng. Chúc bạn có những giờ phút nghe nhạc tuyệt vời cùng Spytify.',
     tip: 'Bạn có thể mở lại hướng dẫn này bất kỳ lúc nào trong Cài đặt → Hỗ trợ & Liên hệ.',
   ),
 ];
@@ -200,6 +196,14 @@ class _OnboardingDialogState extends State<_OnboardingDialog> {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) _applyStepPreview(_stepIndex);
     });
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    // Đổi cỡ cửa sổ thì vị trí mục tiêu cũng đổi.
+    MediaQuery.sizeOf(context);
+    WidgetsBinding.instance.addPostFrameCallback((_) => _measureSpotlight());
   }
 
   void _applyStepPreview(int idx) {
@@ -245,17 +249,10 @@ class _OnboardingDialogState extends State<_OnboardingDialog> {
       return;
     }
 
-    final clampedHeight = step.maxSpotlightHeight != null
-        ? rawSize.height.clamp(0.0, step.maxSpotlightHeight!)
-        : rawSize.height;
-    final screen = MediaQuery.sizeOf(context);
-    const pad = 6.0;
-    final rect = Rect.fromLTWH(
-      (topLeft.dx - pad).clamp(4.0, screen.width - 8.0),
-      (topLeft.dy - pad).clamp(4.0, screen.height - 8.0),
-      (rawSize.width + pad * 2).clamp(16.0, screen.width - 8.0),
-      (clampedHeight + pad * 2).clamp(16.0, screen.height - 8.0),
-    );
+    // Vành sáng luôn nằm trọn trong cửa sổ, kể cả khi mục tiêu sát mép.
+    final rect = (topLeft & rawSize)
+        .inflate(6)
+        .intersect((Offset.zero & MediaQuery.sizeOf(context)).deflate(5));
 
     if (_spotlightRect != rect) {
       setState(() => _spotlightRect = rect);
@@ -309,64 +306,6 @@ class _OnboardingDialogState extends State<_OnboardingDialog> {
     }
   }
 
-  Offset? _computeCardPosition(Rect rect, Size viewport, double cardWidth) {
-    const gap = 18.0;
-    const edge = 16.0;
-    const estHeight = 310.0;
-
-    // Sidebar / left-anchored target -> place to the right.
-    if (rect.width < viewport.width * 0.35 &&
-        rect.left < viewport.width * 0.2) {
-      final left = (rect.right + gap).clamp(
-        edge,
-        viewport.width - cardWidth - edge,
-      );
-      final top = (rect.top + 80).clamp(
-        edge,
-        viewport.height - estHeight - edge,
-      );
-      return Offset(left, top);
-    }
-
-    // Bottom target (PlayerBar) -> place above.
-    if (rect.center.dy > viewport.height * 0.65) {
-      final left = (rect.center.dx - cardWidth / 2).clamp(
-        edge,
-        viewport.width - cardWidth - edge,
-      );
-      final top = (rect.top - estHeight - gap).clamp(
-        edge,
-        viewport.height - estHeight - edge,
-      );
-      return Offset(left, top);
-    }
-
-    // Top / upper-content target -> place below.
-    final spaceBelow = viewport.height - rect.bottom - edge;
-    if (spaceBelow >= estHeight * 0.8) {
-      final left = (rect.center.dx - cardWidth / 2).clamp(
-        edge,
-        viewport.width - cardWidth - edge,
-      );
-      final top = (rect.bottom + gap).clamp(
-        edge,
-        viewport.height - estHeight - edge,
-      );
-      return Offset(left, top);
-    }
-
-    // Fallback: overlap gently on the right side.
-    final left = (viewport.width - cardWidth - 36).clamp(
-      edge,
-      viewport.width - cardWidth - edge,
-    );
-    final top = (viewport.height / 2 - estHeight / 2).clamp(
-      edge,
-      viewport.height - estHeight - edge,
-    );
-    return Offset(left, top);
-  }
-
   @override
   Widget build(BuildContext context) {
     return ListenableBuilder(
@@ -380,9 +319,6 @@ class _OnboardingDialogState extends State<_OnboardingDialog> {
         final viewport = MediaQuery.sizeOf(context);
         final cardWidth = (viewport.width - 32).clamp(280.0, 440.0);
         final spotlight = _spotlightRect;
-        final cardPos = spotlight != null
-            ? _computeCardPosition(spotlight, viewport, cardWidth)
-            : null;
 
         final card = _buildCard(
           c: c,
@@ -420,16 +356,12 @@ class _OnboardingDialogState extends State<_OnboardingDialog> {
                     ),
                   ),
                 ),
-                if (cardPos != null)
-                  AnimatedPositioned(
-                    duration: const Duration(milliseconds: 220),
-                    curve: Curves.easeOutCubic,
-                    left: cardPos.dx,
-                    top: cardPos.dy,
+                Positioned.fill(
+                  child: CustomSingleChildLayout(
+                    delegate: _TourCardLayout(spotlight),
                     child: card,
-                  )
-                else
-                  Align(alignment: Alignment.center, child: card),
+                  ),
+                ),
               ],
             ),
           ),
@@ -542,117 +474,124 @@ class _OnboardingDialogState extends State<_OnboardingDialog> {
             ),
             const SizedBox(height: 12),
 
-            // Content panel
-            Container(
-              padding: const EdgeInsets.all(14),
-              decoration: BoxDecoration(
-                color: innerBg,
-                borderRadius: BorderRadius.circular(18),
-                border: Border.all(color: p.border),
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
+            // Phần giữa tự cuộn khi cửa sổ thấp, nút chuyển bước luôn hiện.
+            Flexible(
+              child: SingleChildScrollView(
+                child: Container(
+                  padding: const EdgeInsets.all(14),
+                  decoration: BoxDecoration(
+                    color: innerBg,
+                    borderRadius: BorderRadius.circular(18),
+                    border: Border.all(color: p.border),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
+                      Row(
+                        children: [
+                          Container(
+                            width: 36,
+                            height: 36,
+                            decoration: BoxDecoration(
+                              color: p.accent.withValues(alpha: 0.14),
+                              borderRadius: BorderRadius.circular(14),
+                              border: Border.all(
+                                color: p.accent.withValues(alpha: 0.28),
+                              ),
+                            ),
+                            alignment: Alignment.center,
+                            child: Icon(step.icon, size: 19, color: p.accent),
+                          ),
+                          const SizedBox(width: 11),
+                          Expanded(
+                            child: Text(
+                              step.title,
+                              style: TextStyle(
+                                fontSize: 16,
+                                fontWeight: FontWeight.w800,
+                                color: p.textPrimary,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 10),
+                      Text(
+                        step.description,
+                        style: TextStyle(
+                          fontSize: 14,
+                          height: 1.5,
+                          color: p.textSecondary,
+                        ),
+                      ),
+                      const SizedBox(height: 10),
                       Container(
-                        width: 36,
-                        height: 36,
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 10,
+                          vertical: 8,
+                        ),
                         decoration: BoxDecoration(
-                          color: p.accent.withValues(alpha: 0.14),
+                          color: bg,
                           borderRadius: BorderRadius.circular(14),
-                          border: Border.all(
-                            color: p.accent.withValues(alpha: 0.28),
-                          ),
+                          border: Border.all(color: p.border),
                         ),
-                        alignment: Alignment.center,
-                        child: Icon(step.icon, size: 19, color: p.accent),
+                        child: Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Icon(
+                              Icons.lightbulb_outline_rounded,
+                              size: 14,
+                              color: p.accent,
+                            ),
+                            const SizedBox(width: 7),
+                            Expanded(
+                              child: Text(
+                                step.tip,
+                                style: TextStyle(
+                                  fontSize: 13,
+                                  height: 1.38,
+                                  color: p.textSecondary,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
                       ),
-                      const SizedBox(width: 11),
-                      Expanded(
-                        child: Text(
-                          step.title,
-                          style: TextStyle(
-                            fontSize: 16,
-                            fontWeight: FontWeight.w800,
-                            color: p.textPrimary,
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 10),
-                  Text(
-                    step.description,
-                    style: TextStyle(
-                      fontSize: 14,
-                      height: 1.5,
-                      color: p.textSecondary,
-                    ),
-                  ),
-                  const SizedBox(height: 10),
-                  Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 10,
-                      vertical: 8,
-                    ),
-                    decoration: BoxDecoration(
-                      color: bg,
-                      borderRadius: BorderRadius.circular(14),
-                      border: Border.all(color: p.border),
-                    ),
-                    child: Row(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Icon(
-                          Icons.lightbulb_outline_rounded,
-                          size: 14,
-                          color: p.accent,
-                        ),
-                        const SizedBox(width: 7),
-                        Expanded(
-                          child: Text(
-                            step.tip,
-                            style: TextStyle(
-                              fontSize: 13,
-                              height: 1.38,
-                              color: p.textSecondary,
+                      if (step.actionLabel != null) ...[
+                        const SizedBox(height: 10),
+                        Align(
+                          alignment: Alignment.centerLeft,
+                          child: OutlinedButton.icon(
+                            onPressed: () => _runStepAction(_stepIndex),
+                            style: OutlinedButton.styleFrom(
+                              foregroundColor: p.accent,
+                              side: BorderSide(
+                                color: p.accent.withValues(alpha: 0.45),
+                              ),
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 12,
+                                vertical: 7,
+                              ),
+                              minimumSize: Size.zero,
+                              shape: const StadiumBorder(),
+                            ),
+                            icon: const Icon(
+                              Icons.open_in_new_rounded,
+                              size: 14,
+                            ),
+                            label: Text(
+                              step.actionLabel!,
+                              style: const TextStyle(
+                                fontSize: 14,
+                                fontWeight: FontWeight.w700,
+                              ),
                             ),
                           ),
                         ),
                       ],
-                    ),
+                    ],
                   ),
-                  if (step.actionLabel != null) ...[
-                    const SizedBox(height: 10),
-                    Align(
-                      alignment: Alignment.centerLeft,
-                      child: OutlinedButton.icon(
-                        onPressed: () => _runStepAction(_stepIndex),
-                        style: OutlinedButton.styleFrom(
-                          foregroundColor: p.accent,
-                          side: BorderSide(
-                            color: p.accent.withValues(alpha: 0.45),
-                          ),
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 12,
-                            vertical: 7,
-                          ),
-                          minimumSize: Size.zero,
-                          shape: const StadiumBorder(),
-                        ),
-                        icon: const Icon(Icons.open_in_new_rounded, size: 14),
-                        label: Text(
-                          step.actionLabel!,
-                          style: const TextStyle(
-                            fontSize: 14,
-                            fontWeight: FontWeight.w700,
-                          ),
-                        ),
-                      ),
-                    ),
-                  ],
-                ],
+                ),
               ),
             ),
             const SizedBox(height: 14),
@@ -715,6 +654,49 @@ class _OnboardingDialogState extends State<_OnboardingDialog> {
       ),
     );
   }
+}
+
+/// Đặt thẻ hướng dẫn cạnh vùng được chiếu sáng, theo cỡ thật của thẻ.
+class _TourCardLayout extends SingleChildLayoutDelegate {
+  const _TourCardLayout(this.spotlight);
+
+  static const double _gap = 18;
+  static const double _edge = 16;
+
+  final Rect? spotlight;
+
+  @override
+  BoxConstraints getConstraintsForChild(BoxConstraints constraints) =>
+      constraints.loosen().deflate(const EdgeInsets.all(_edge));
+
+  @override
+  Offset getPositionForChild(Size size, Size card) {
+    final target = spotlight;
+    if (target == null) {
+      return Alignment.center.alongOffset(size - card as Offset);
+    }
+    final maxLeft = math.max(_edge, size.width - card.width - _edge);
+    final maxTop = math.max(_edge, size.height - card.height - _edge);
+    Offset at(double left, double top) =>
+        Offset(left.clamp(_edge, maxLeft), top.clamp(_edge, maxTop));
+
+    final centered = target.center.dx - card.width / 2;
+    if (target.right + _gap + card.width + _edge <= size.width) {
+      return at(target.right + _gap, target.top + 80);
+    }
+    if (target.top - _gap - card.height >= _edge) {
+      return at(centered, target.top - _gap - card.height);
+    }
+    if (target.bottom + _gap + card.height + _edge <= size.height) {
+      return at(centered, target.bottom + _gap);
+    }
+    // Vùng sáng chiếm gần hết cửa sổ: thẻ nằm gọn trong góc dưới bên phải.
+    return at(target.right - card.width - 20, target.bottom - card.height - 20);
+  }
+
+  @override
+  bool shouldRelayout(covariant _TourCardLayout oldDelegate) =>
+      oldDelegate.spotlight != spotlight;
 }
 
 class _SpotlightScrimPainter extends CustomPainter {

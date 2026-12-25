@@ -4,7 +4,7 @@ project(spytify_ferrum LANGUAGES CXX)
 
 # The name of the executable created for the application. Change this to change
 # the on-disk name of your application.
-set(BINARY_NAME "spytify_ferrum")
+set(BINARY_NAME "Spytify")
 
 # Explicitly opt in to modern CMake behaviors to avoid warnings with recent
 # versions of CMake.
@@ -113,7 +113,7 @@ install(FILES "${AOT_LIBRARY}" DESTINATION "${INSTALL_BUNDLE_DATA_DIR}"
   CONFIGURATIONS Profile;Release
   COMPONENT Runtime)
 
-# Build and bundle ferrum_core.dll beside spytify_ferrum.exe.
+# Build and bundle ferrum_core.dll beside Spytify.exe as spytify_core.dll.
 set(FERRUM_CORE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../../ferrum-core")
 set(FERRUM_CORE_PROFILE "$<IF:$<CONFIG:Debug>,dev,release>")
 set(FERRUM_CORE_TARGET_SUBDIR "$<IF:$<CONFIG:Debug>,debug,release>")
@@ -128,5 +128,11 @@ add_dependencies(${BINARY_NAME} ferrum_core_build)
 
 install(FILES "${FERRUM_CORE_DLL}"
   DESTINATION "${INSTALL_BUNDLE_LIB_DIR}"
+  RENAME "spytify_core.dll"
   COMPONENT Runtime
 )
+
+# Ship the Visual C++ runtime so the app starts on machines without it.
+set(CMAKE_INSTALL_SYSTEM_RUNTIME_DESTINATION "${INSTALL_BUNDLE_LIB_DIR}")
+set(CMAKE_INSTALL_SYSTEM_RUNTIME_COMPONENT Runtime)
+include(InstallRequiredSystemLibraries)

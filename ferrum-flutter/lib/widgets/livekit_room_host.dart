@@ -170,9 +170,7 @@ class _LiveKitRoomHostState extends State<LiveKitRoomHost> {
       bottom: 0,
       width: 1,
       height: 1,
-      child: IgnorePointer(
-        child: Opacity(opacity: 0.0, child: Webview(wv)),
-      ),
+      child: IgnorePointer(child: Opacity(opacity: 0.0, child: Webview(wv))),
     );
   }
 }

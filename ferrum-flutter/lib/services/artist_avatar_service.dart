@@ -16,11 +16,17 @@ class ArtistAvatarService {
     name = name.replaceAll(RegExp(r'\s*\([^)]*\)\s*'), ' ');
     name = name.replaceAll(RegExp(r'\s*\[[^\]]*\]\s*'), ' ');
     name = name.replaceAll(
-      RegExp(r'\s*[-–|•]\s*(Topic|Official|VEVO|Music|Channel).*$', caseSensitive: false),
+      RegExp(
+        r'\s*[-–|•]\s*(Topic|Official|VEVO|Music|Channel).*$',
+        caseSensitive: false,
+      ),
       '',
     );
     name = name.replaceAll(
-      RegExp(r'\b(Official\s+YouTube|Official|VEVO|Topic)\b', caseSensitive: false),
+      RegExp(
+        r'\b(Official\s+YouTube|Official|VEVO|Topic)\b',
+        caseSensitive: false,
+      ),
       '',
     );
     name = name.replaceAll(RegExp(r'\s+'), ' ').trim();
@@ -41,15 +47,17 @@ class ArtistAvatarService {
     final existing = _inflight[key];
     if (existing != null) return existing;
 
-    final future = _fetchUncached(clean).then((url) {
-      _cache[key] = url;
-      _inflight.remove(key);
-      return url;
-    }).catchError((Object _) {
-      _cache[key] = null;
-      _inflight.remove(key);
-      return null;
-    });
+    final future = _fetchUncached(clean)
+        .then((url) {
+          _cache[key] = url;
+          _inflight.remove(key);
+          return url;
+        })
+        .catchError((Object _) {
+          _cache[key] = null;
+          _inflight.remove(key);
+          return null;
+        });
     _inflight[key] = future;
     return future;
   }

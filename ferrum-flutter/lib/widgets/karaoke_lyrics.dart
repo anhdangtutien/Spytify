@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:spytify_ferrum/l10n/tr.dart';
 import 'package:spytify_ferrum/state/ferrum_controller.dart';
 import 'package:spytify_ferrum/theme/spytify_theme.dart';
+import 'package:spytify_ferrum/widgets/spy_controls.dart';
 
 /// Số chữ đã hát trong một câu.
 ///
@@ -147,17 +148,24 @@ class _KaraokeLyricsState extends State<KaraokeLyrics> {
           children: [
             Text(
               hasTrack
-                  ? tr('Chưa có lời đồng bộ', 'No synced lyrics yet')
+                  ? (c.lyricsFailed
+                        ? tr('Chưa tải được lời', 'Lyrics did not load')
+                        : tr('Chưa có lời đồng bộ', 'No synced lyrics yet'))
                   : tr('Chưa chọn bài hát', 'No song selected'),
               style: spyDisplayStyle(p, size: widget.sideSize * 1.3),
             ),
             const SizedBox(height: 12),
             Text(
               hasTrack
-                  ? tr(
-                      'Kho lời LRCLIB chưa có lời khớp thời gian cho bài này.',
-                      'LRCLIB has no timed lyrics for this song.',
-                    )
+                  ? (c.lyricsFailed
+                        ? tr(
+                            'Không kết nối được tới kho lời LRCLIB.',
+                            'Could not reach the LRCLIB lyrics library.',
+                          )
+                        : tr(
+                            'Kho lời LRCLIB chưa có lời khớp thời gian cho bài này.',
+                            'LRCLIB has no timed lyrics for this song.',
+                          ))
                   : tr(
                       'Phát một bài để hiện lời ở đây.',
                       'Play a song to see its lyrics here.',
@@ -168,6 +176,15 @@ class _KaraokeLyricsState extends State<KaraokeLyrics> {
                 color: p.textSecondary,
               ),
             ),
+            if (hasTrack) ...[
+              const SizedBox(height: 20),
+              SpyPillButton(
+                palette: p,
+                label: tr('Tìm lại lời', 'Search again'),
+                icon: Icons.refresh_rounded,
+                onTap: c.loadLyricsForCurrentTrack,
+              ),
+            ],
           ],
         ),
       ),

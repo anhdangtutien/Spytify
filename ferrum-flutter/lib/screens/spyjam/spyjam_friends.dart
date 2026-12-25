@@ -883,94 +883,49 @@ class _DmConversationState extends State<_DmConversation> {
                 c.startDmPrivateCall(friendName: friend, member: member),
             filled: false,
           ),
-        PopupMenuButton<String>(
-          tooltip: 'Cài đặt đoạn chat',
-          color: p.dialogSurface,
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(20),
-            side: BorderSide(color: p.borderStrong),
-          ),
-          icon: Icon(Icons.settings_outlined, size: 21, color: p.textPrimary),
-          padding: EdgeInsets.zero,
-          constraints: const BoxConstraints(minWidth: 44, minHeight: 44),
-          onSelected: (value) {
-            if (value == 'clear') {
-              _dm.clear(friend);
-            } else if (value != '_hdr') {
-              setState(() => _autoDeleteMode = value);
-            }
-          },
-          itemBuilder: (_) => [
-            PopupMenuItem(
-              enabled: false,
-              height: 40,
-              child: Text(
-                'Cài đặt đoạn chat',
-                style: TextStyle(
-                  fontSize: 15,
-                  fontWeight: FontWeight.w800,
-                  color: p.textPrimary,
-                ),
-              ),
-            ),
-            const PopupMenuDivider(height: 6),
-            PopupMenuItem(
-              enabled: false,
-              height: 32,
-              child: Text(
-                'Tự động hủy tin nhắn',
-                style: TextStyle(fontSize: 14, color: p.textMuted),
-              ),
-            ),
-            for (final opt in const [
-              'Tắt (Giữ vĩnh viễn)',
-              'Tự hủy tức thì (30 giây)',
-              'Tự hủy sau 6 tiếng',
-              'Tự hủy sau 12 tiếng',
-              'Tự hủy sau 24 tiếng (1 ngày)',
-            ])
-              PopupMenuItem(
-                value: opt,
-                height: 44,
-                child: Row(
-                  children: [
-                    Expanded(
-                      child: Text(
-                        opt,
-                        style: TextStyle(
-                          fontSize: 15,
-                          fontWeight: _autoDeleteMode == opt
-                              ? FontWeight.w700
-                              : FontWeight.w500,
-                          color: p.textPrimary,
-                        ),
-                      ),
+        Builder(
+          builder: (anchor) => IconButton(
+            tooltip: 'Cài đặt đoạn chat',
+            constraints: const BoxConstraints(minWidth: 44, minHeight: 44),
+            icon: Icon(Icons.settings_outlined, size: 21, color: p.textPrimary),
+            onPressed: () async {
+              final picked = await showSpyAnchoredPopover<String>(
+                anchorContext: anchor,
+                palette: p,
+                alignRight: true,
+                minWidth: 280,
+                maxWidth: 320,
+                items: [
+                  const SpyPopoverItem.header('Tự động hủy tin nhắn'),
+                  for (final option in const [
+                    'Tắt (Giữ vĩnh viễn)',
+                    'Tự hủy tức thì (30 giây)',
+                    'Tự hủy sau 6 tiếng',
+                    'Tự hủy sau 12 tiếng',
+                    'Tự hủy sau 24 tiếng (1 ngày)',
+                  ])
+                    SpyPopoverItem(
+                      value: option,
+                      label: option,
+                      selected: _autoDeleteMode == option,
                     ),
-                    if (_autoDeleteMode == opt)
-                      Icon(Icons.check_rounded, size: 20, color: p.accent),
-                  ],
-                ),
-              ),
-            const PopupMenuDivider(height: 8),
-            PopupMenuItem(
-              value: 'clear',
-              height: 44,
-              child: Row(
-                children: [
-                  Icon(Icons.delete_outline_rounded, size: 20, color: p.danger),
-                  const SizedBox(width: 8),
-                  Text(
-                    'Xóa toàn bộ tin nhắn',
-                    style: TextStyle(
-                      fontSize: 15,
-                      fontWeight: FontWeight.w600,
-                      color: p.danger,
-                    ),
+                  const SpyPopoverItem.divider(),
+                  const SpyPopoverItem(
+                    value: 'clear',
+                    label: 'Xóa toàn bộ tin nhắn',
+                    icon: Icons.delete_outline_rounded,
+                    danger: true,
                   ),
                 ],
-              ),
-            ),
-          ],
+              );
+              if (picked == null || !mounted) return;
+              if (picked == 'clear') {
+                _dm.clear(friend);
+              } else {
+                setState(() => _autoDeleteMode = picked);
+              }
+            },
+          ),
         ),
       ],
     );

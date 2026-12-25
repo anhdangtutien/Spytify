@@ -120,10 +120,7 @@ class _AvatarCropDialogState extends State<_AvatarCropDialog> {
       final inverse =
           Matrix4.tryInvert(_transform.value.clone()) ?? Matrix4.identity();
       final p1 = MatrixUtils.transformPoint(inverse, Offset.zero);
-      final p2 = MatrixUtils.transformPoint(
-        inverse,
-        Offset(_viewW, _viewH),
-      );
+      final p2 = MatrixUtils.transformPoint(inverse, Offset(_viewW, _viewH));
       final left = p1.dx.clamp(0.0, _imgW).toDouble();
       final top = p1.dy.clamp(0.0, _imgH).toDouble();
       final right = p2.dx.clamp(0.0, _imgW).toDouble();

@@ -134,14 +134,30 @@ bool Win32Window::Create(const std::wstring& title,
   UINT dpi = FlutterDesktopGetDpiForMonitor(monitor);
   double scale_factor = dpi / 96.0;
 
+  int width = Scale(size.width, scale_factor);
+  int height = Scale(size.height, scale_factor);
+  int x = Scale(origin.x, scale_factor);
+  int y = Scale(origin.y, scale_factor);
+  MONITORINFO monitor_info{};
+  monitor_info.cbSize = sizeof(monitor_info);
+  if (GetMonitorInfo(monitor, &monitor_info)) {
+    const RECT& work = monitor_info.rcWork;
+    const int work_width = work.right - work.left;
+    const int work_height = work.bottom - work.top;
+    // Leave a margin of about 4% so the window never touches the screen edge.
+    if (width > work_width * 23 / 25) width = work_width * 23 / 25;
+    if (height > work_height * 23 / 25) height = work_height * 23 / 25;
+    x = work.left + (work_width - width) / 2;
+    y = work.top + (work_height - height) / 2;
+  }
+
   // Use a popup host window with an explicit taskbar button. On Windows 11
   // WS_THICKFRAME alone keeps a DWM-drawn caption even after WM_NCCALCSIZE,
   // so the host must be WS_POPUP to be truly frameless.
   HWND window = CreateWindowEx(
       WS_EX_APPWINDOW, window_class, title.c_str(),
       WS_POPUP | WS_THICKFRAME | WS_MINIMIZEBOX | WS_MAXIMIZEBOX,
-      Scale(origin.x, scale_factor), Scale(origin.y, scale_factor),
-      Scale(size.width, scale_factor), Scale(size.height, scale_factor),
+      x, y, width, height,
       nullptr, nullptr, GetModuleHandle(nullptr), this);
 
   if (!window) {

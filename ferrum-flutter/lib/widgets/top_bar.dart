@@ -4,7 +4,6 @@ import 'dart:io';
 
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/services.dart';
-import 'package:material_ui/material_ui.dart';
 import 'package:spytify_ferrum/l10n/tr.dart';
 import 'package:spytify_ferrum/l10n/app_strings.dart';
 import 'package:spytify_ferrum/platform/win32_bridge.dart';
@@ -17,6 +16,7 @@ import 'package:spytify_ferrum/widgets/remote_modal.dart';
 import 'package:spytify_ferrum/widgets/shell_metrics.dart';
 import 'package:spytify_ferrum/widgets/spy_glass.dart';
 import 'package:spytify_ferrum/widgets/spy_icon.dart';
+import 'package:spytify_ferrum/widgets/spy_material.dart';
 import 'package:spytify_ferrum/widgets/window_controls.dart';
 
 class SpyTopBar extends StatefulWidget {
@@ -278,7 +278,9 @@ class _SpyTopBarState extends State<SpyTopBar> {
                   child: Row(
                     children: [
                       Text(
-                        isTyping ? tr('GỢI Ý TỪ KHÓA BÀI HÁT', 'SUGGESTIONS') : tr('LỊCH SỬ TÌM KIẾM', 'SEARCH HISTORY'),
+                        isTyping
+                            ? tr('GỢI Ý TỪ KHÓA BÀI HÁT', 'SUGGESTIONS')
+                            : tr('LỊCH SỬ TÌM KIẾM', 'SEARCH HISTORY'),
                         style: TextStyle(
                           fontSize: 10,
                           fontWeight: FontWeight.w800,
@@ -316,7 +318,10 @@ class _SpyTopBarState extends State<SpyTopBar> {
                   Padding(
                     padding: const EdgeInsets.fromLTRB(14, 6, 14, 12),
                     child: Text(
-                      tr('Nhấn Enter để tìm "$query"', 'Press Enter to search "$query"'),
+                      tr(
+                        'Nhấn Enter để tìm "$query"',
+                        'Press Enter to search "$query"',
+                      ),
                       style: TextStyle(fontSize: 12, color: p.textSecondary),
                     ),
                   )
@@ -518,47 +523,13 @@ class _SpyTopBarState extends State<SpyTopBar> {
                 SizedBox(
                   width: 36,
                   height: 36,
-                  child: PopupMenuButton<String>(
-                    tooltip: 'Menu Spytify',
-                    padding: EdgeInsets.zero,
-                    iconSize: 18,
-                    color: p.dialogSurface,
-                    surfaceTintColor: Colors.transparent,
-                    elevation: 16,
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(14),
-                      side: BorderSide(color: p.borderStrong),
+                  child: Builder(
+                    builder: (anchor) => IconButton(
+                      tooltip: 'Menu Spytify',
+                      padding: EdgeInsets.zero,
+                      onPressed: () => _openMenu(anchor, strings),
+                      icon: SpyIcon('ellipsis', size: 18, color: p.textPrimary),
                     ),
-                    onSelected: _handleMenu,
-                    icon: SpyIcon('ellipsis', size: 18, color: p.textPrimary),
-                    itemBuilder: (context) => [
-                      _menuItem(p, 'home', 'audio-lines', strings.homeNav),
-                      _menuItem(p, 'search', 'search', strings.search),
-                      _menuItem(p, 'spyjam', 'spytify_mark', strings.spyjam),
-                      PopupMenuItem<String>(
-                        enabled: false,
-                        height: 9,
-                        padding: const EdgeInsets.symmetric(horizontal: 10),
-                        child: Divider(height: 1, color: p.border),
-                      ),
-                      _menuItem(p, 'albums', 'layers', strings.myAlbums),
-                      _menuItem(p, 'local', 'hard-drive', strings.localMusic),
-                      _menuItem(p, 'favorites', 'heart', strings.favorites),
-                      PopupMenuItem<String>(
-                        enabled: false,
-                        height: 9,
-                        padding: const EdgeInsets.symmetric(horizontal: 10),
-                        child: Divider(height: 1, color: p.border),
-                      ),
-                      _menuItem(p, 'settings', 'settings', strings.settings),
-                      _menuItem(p, 'theme', 'palette', 'Đổi nhanh giao diện'),
-                      _menuItem(
-                        p,
-                        'language',
-                        'globe',
-                        c.locale == 'vi' ? 'English (en)' : 'Tiếng Việt (vi)',
-                      ),
-                    ],
                   ),
                 ),
                 _TopCircleButton(
@@ -850,30 +821,38 @@ class _SpyTopBarState extends State<SpyTopBar> {
     return fallback;
   }
 
-  PopupMenuItem<String> _menuItem(
-    SpyPalette p,
-    String value,
-    String icon,
-    String label,
-  ) {
-    return PopupMenuItem<String>(
-      value: value,
-      height: 36,
-      child: Row(
-        children: [
-          SpyIcon(icon, size: 16, color: p.textSecondary),
-          const SizedBox(width: 10),
-          Expanded(
-            child: Text(
-              label,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(fontSize: 12.5, color: p.textPrimary),
-            ),
-          ),
-        ],
-      ),
+  Future<void> _openMenu(BuildContext anchor, AppStrings strings) async {
+    final c = widget.controller;
+    final p = c.palette;
+    SpyPopoverItem<String> item(String value, String icon, String label) =>
+        SpyPopoverItem(
+          value: value,
+          label: label,
+          leading: SpyIcon(icon, size: 20, color: p.textSecondary),
+        );
+    final action = await showSpyAnchoredPopover<String>(
+      anchorContext: anchor,
+      palette: p,
+      minWidth: 230,
+      items: [
+        item('home', 'audio-lines', strings.homeNav),
+        item('search', 'search', strings.search),
+        item('spyjam', 'spytify_mark', strings.spyjam),
+        const SpyPopoverItem.divider(),
+        item('albums', 'layers', strings.myAlbums),
+        item('local', 'hard-drive', strings.localMusic),
+        item('favorites', 'heart', strings.favorites),
+        const SpyPopoverItem.divider(),
+        item('settings', 'settings', strings.settings),
+        item('theme', 'palette', 'Đổi nhanh giao diện'),
+        item(
+          'language',
+          'globe',
+          c.locale == 'vi' ? 'English (en)' : 'Tiếng Việt (vi)',
+        ),
+      ],
     );
+    if (action != null) _handleMenu(action);
   }
 
   Widget _buildSearchField(SpyPalette p, AppStrings strings) {

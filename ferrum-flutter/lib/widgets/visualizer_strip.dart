@@ -2,8 +2,8 @@ import 'dart:math' as math;
 import 'dart:typed_data';
 
 import 'package:flutter/scheduler.dart';
-import 'package:material_ui/material_ui.dart';
 import 'package:spytify_ferrum/state/ferrum_controller.dart';
+import 'package:spytify_ferrum/widgets/spy_material.dart';
 
 class VisualizerStrip extends StatefulWidget {
   const VisualizerStrip({super.key, required this.controller});
@@ -239,7 +239,10 @@ class _VisualizerStripState extends State<VisualizerStrip>
             ((i / count) * math.min(48, bins.length)).floor(),
           );
           final raw = bins[binIdx].clamp(0.0, 1.0);
-          targetH = math.max(3.0, (raw * 0.88 + _energy * 0.22) * maxH * _barEnv[i]);
+          targetH = math.max(
+            3.0,
+            (raw * 0.88 + _energy * 0.22) * maxH * _barEnv[i],
+          );
         } else {
           final harmonicA =
               0.5 + 0.5 * math.sin(i * 0.65 - _phase * 3.1 + _bass * 2.2);
@@ -280,10 +283,8 @@ class _VisualizerStripState extends State<VisualizerStrip>
         final w1 = math.sin(normX * 9.0 - _phase * 3.2);
         final w2 =
             math.cos(normX * 17.0 + _phase * 2.1) * (0.35 + _treble * 0.45);
-        final w3 =
-            math.sin(normX * 4.0 - _phase * 1.5) * (0.5 + _bass * 0.6);
-        _mainY[i] =
-            midY + (w1 * 0.5 + w2 * 0.3 + w3 * 0.4) * amp * _edges[i];
+        final w3 = math.sin(normX * 4.0 - _phase * 1.5) * (0.5 + _bass * 0.6);
+        _mainY[i] = midY + (w1 * 0.5 + w2 * 0.3 + w3 * 0.4) * amp * _edges[i];
         final ghost =
             math.sin(normX * 13.0 + _phase * 2.6) *
             math.cos(normX * 5.0 - _phase);
@@ -488,9 +489,7 @@ class _SpectrumBarsPainter extends CustomPainter {
     final startX = (size.width - totalW) * 0.5;
 
     final horizonPaint = Paint()
-      ..color = isLight
-          ? const Color(0x141F242D)
-          : const Color(0x0FFFFFFF);
+      ..color = isLight ? const Color(0x141F242D) : const Color(0x0FFFFFFF);
     canvas.drawRect(
       Rect.fromLTWH(startX, midY - 0.5, totalW, 1.0),
       horizonPaint,
@@ -598,9 +597,7 @@ class _LedMatrixPainter extends CustomPainter {
     final centerRow = (rows - 1) / 2;
 
     final unlitPaint = Paint()
-      ..color = isLight
-          ? const Color(0x1C1F242D)
-          : const Color(0x14FFFFFF)
+      ..color = isLight ? const Color(0x1C1F242D) : const Color(0x14FFFFFF)
       ..style = PaintingStyle.fill;
 
     for (var c = 0; c < cols; c++) {
@@ -623,10 +620,9 @@ class _LedMatrixPainter extends CustomPainter {
 
         final Paint paint;
         if (isLit || isPeak) {
-          final base =
-              (isPeak || distFromCenter >= centerRow) && !isLight
-                  ? Colors.white
-                  : accent;
+          final base = (isPeak || distFromCenter >= centerRow) && !isLight
+              ? Colors.white
+              : accent;
           final alpha = isPeak
               ? 0.92
               : (0.55 + (1 - distFromCenter / (centerRow + 1)) * 0.45);
@@ -698,9 +694,7 @@ class _RibbonPainter extends CustomPainter {
       Offset(0, midY),
       Offset(size.width, midY),
       Paint()
-        ..color = isLight
-            ? const Color(0x171F242D)
-            : const Color(0x12FFFFFF)
+        ..color = isLight ? const Color(0x171F242D) : const Color(0x12FFFFFF)
         ..strokeWidth = 1.0,
     );
 
@@ -721,9 +715,7 @@ class _RibbonPainter extends CustomPainter {
           accent.withValues(alpha: isLight ? 0.025 : 0.07),
           accent.withValues(alpha: 0.0),
         ],
-      ).createShader(
-        Rect.fromLTRB(0, gradTopY, size.width, size.height),
-      );
+      ).createShader(Rect.fromLTRB(0, gradTopY, size.width, size.height));
     canvas.drawPath(fillPath, fillPaint);
 
     final ghostPath = _traceSmoothWave(ghostY, step, size.width);

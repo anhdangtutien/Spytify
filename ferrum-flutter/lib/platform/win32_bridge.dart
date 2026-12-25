@@ -118,9 +118,7 @@ class Win32Bridge {
           trimmed,
         ], mode: ProcessStartMode.detached);
       } else if (Platform.isMacOS) {
-        await Process.start('open', [
-          trimmed,
-        ], mode: ProcessStartMode.detached);
+        await Process.start('open', [trimmed], mode: ProcessStartMode.detached);
       } else if (Platform.isLinux) {
         await Process.start('xdg-open', [
           trimmed,

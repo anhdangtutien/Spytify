@@ -1,4 +1,3 @@
-import 'package:material_ui/material_ui.dart';
 import 'package:spytify_ferrum/l10n/tr.dart';
 import 'package:spytify_ferrum/app_version.dart';
 import 'package:spytify_ferrum/l10n/app_strings.dart';
@@ -8,6 +7,7 @@ import 'package:spytify_ferrum/widgets/animated_popover.dart';
 import 'package:spytify_ferrum/widgets/shell_metrics.dart';
 import 'package:spytify_ferrum/widgets/spy_glass.dart';
 import 'package:spytify_ferrum/widgets/spy_icon.dart';
+import 'package:spytify_ferrum/widgets/spy_material.dart';
 
 /// Menu bên trái: một tấm kính nổi, thu gọn thành cột biểu tượng có nhãn hoặc
 /// mở rộng để thấy cả các mục trong kho nhạc.
@@ -284,7 +284,7 @@ class SpySidebar extends StatelessWidget {
         Padding(
           padding: const EdgeInsets.fromLTRB(20, 4, 20, 12),
           child: Text(
-            kSpytifyFerrumDisplayVersion,
+            kSpytifyVersionLabel,
             style: TextStyle(fontSize: 12, color: p.textMuted),
           ),
         ),

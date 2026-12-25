@@ -49,12 +49,17 @@ void main() {
     );
   });
 
-  testWidgets('picking a mood on Home plays that mood', (tester) async {
+  testWidgets('picking a mood on Home only plays when asked', (tester) async {
     final controller = await pump(tester, const Size(1440, 900));
     await tester.tap(find.text('Ballad'));
     await tester.pumpAndSettle();
 
     expect(controller.selectedMood, 'Ballad');
+    expect(controller.smartDjTracks, isNotEmpty);
+    expect(controller.snapshot.hasTrack, isFalse);
+
+    await tester.tap(find.text('Phát').first);
+    await tester.pumpAndSettle();
     expect(controller.snapshot.hasTrack, isTrue);
     expect(find.text('Tạm dừng'), findsWidgets);
   });

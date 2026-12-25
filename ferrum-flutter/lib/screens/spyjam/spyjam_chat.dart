@@ -60,6 +60,10 @@ class _ChatPaneState extends State<_ChatPane> {
   String get _roomKey =>
       '${widget.controller.activeServerId ?? ''}::${widget.channel?.id ?? ''}';
 
+  int _pick = 0;
+  String? _pickedText;
+  String? _dismissedText;
+
   @override
   void initState() {
     super.initState();
@@ -110,6 +114,120 @@ class _ChatPaneState extends State<_ChatPane> {
     _scrollCtrl.removeListener(_onScroll);
     _scrollCtrl.dispose();
     super.dispose();
+  }
+
+  _Suggestions? _suggestionsFor(String text) {
+    if (text == _dismissedText) return null;
+    final c = widget.controller;
+    final raw = text.trimLeft();
+    final prefix = [
+      c.customBotPrefix,
+      '/',
+    ].where((item) => item.isNotEmpty && raw.startsWith(item)).firstOrNull;
+    if (prefix == null) return null;
+    final typed = raw.substring(prefix.length);
+
+    final album = RegExp(
+      r'^(?:pa|playalbum)(?:\s+(.*))?$',
+      caseSensitive: false,
+    ).firstMatch(typed);
+    if (album != null) {
+      final filter = (album.group(1) ?? '').trim().toLowerCase();
+      return (
+        title: 'Chọn album để phát trong phòng thoại',
+        empty: c.albums.isEmpty
+            ? 'Chưa có album nào trong thư viện.'
+            : 'Không tìm thấy album phù hợp.',
+        items: [
+          for (final item in c.albums)
+            if (item.name.toLowerCase().contains(filter))
+              (
+                label: item.name,
+                args: '',
+                note: '${item.trackCount} bài',
+                command: null,
+                needsArg: false,
+                album: item,
+              ),
+        ],
+      );
+    }
+
+    // Gõ sang phần nội dung thì thôi gợi ý, để Enter gửi lệnh như thường.
+    if (typed.contains(RegExp(r'\s'))) return null;
+    final query = typed.toLowerCase();
+    final items = [
+      for (final (name, args, note) in _kBotCommands)
+        if (name.startsWith(query))
+          (
+            label: '$prefix$name',
+            args: args,
+            note: note,
+            command: '$prefix$name',
+            needsArg: args.isNotEmpty,
+            album: null,
+          ),
+    ];
+    if (items.isEmpty) return null;
+    return (title: 'Lệnh Bot phòng thoại', empty: '', items: items);
+  }
+
+  /// Dòng đang chọn; gõ thêm chữ thì quay về dòng đầu.
+  int _pickIn(String text, _Suggestions found) => text == _pickedText
+      ? _pick.clamp(0, math.max(0, found.items.length - 1))
+      : 0;
+
+  void _applySuggestion(_Suggestion item) {
+    final input = widget.msgCtrl;
+    if (item.album case final album?) {
+      input.clear();
+      unawaited(
+        widget.controller.playAlbumInVoiceBot(
+          album,
+          channelId: widget.controller.activeChannelId,
+        ),
+      );
+      return;
+    }
+    final text = item.needsArg ? '${item.command} ' : item.command!;
+    input.value = TextEditingValue(
+      text: text,
+      selection: TextSelection.collapsed(offset: text.length),
+    );
+    if (!item.needsArg) unawaited(widget.onSend());
+  }
+
+  bool _handleSuggestionKey(KeyEvent event) {
+    if (event is KeyUpEvent) return false;
+    final text = widget.msgCtrl.text;
+    final found = _suggestionsFor(text);
+    if (found == null) return false;
+    final key = event.logicalKey;
+    if (key == LogicalKeyboardKey.escape) {
+      setState(() => _dismissedText = text);
+      return true;
+    }
+    if (found.items.isEmpty) return false;
+    final current = _pickIn(text, found);
+    final step = switch (key) {
+      LogicalKeyboardKey.arrowDown => 1,
+      LogicalKeyboardKey.arrowUp => -1,
+      _ => 0,
+    };
+    if (step != 0) {
+      setState(() {
+        _pickedText = text;
+        _pick = (current + step) % found.items.length;
+      });
+      return true;
+    }
+    if (key == LogicalKeyboardKey.enter ||
+        key == LogicalKeyboardKey.numpadEnter ||
+        key == LogicalKeyboardKey.tab) {
+      if (event is KeyDownEvent) _applySuggestion(found.items[current]);
+      return true;
+    }
+    return false;
   }
 
   void _onScroll() {
@@ -406,359 +524,13 @@ class _ChatPaneState extends State<_ChatPane> {
         ValueListenableBuilder<TextEditingValue>(
           valueListenable: msgCtrl,
           builder: (context, value, _) {
-            final raw = value.text.trimLeft();
-            final lower = raw.toLowerCase();
-            final pfx = c.customBotPrefix;
-            String? filter;
-            if (lower == '${pfx}pa' ||
-                lower == '${pfx}playalbum' ||
-                lower == '/pa' ||
-                lower == '/playalbum') {
-              filter = '';
-            } else if (lower.startsWith('${pfx}pa ') ||
-                lower.startsWith('/pa ')) {
-              filter = raw.substring(4).trim().toLowerCase();
-            } else if (lower.startsWith('${pfx}playalbum ') ||
-                lower.startsWith('/playalbum ')) {
-              filter = raw.substring(11).trim().toLowerCase();
-            }
-            if (filter == null) {
-              final activePfx = lower.startsWith(pfx)
-                  ? pfx
-                  : (lower.startsWith('/') ? '/' : null);
-              if (activePfx == null) return const SizedBox.shrink();
-              final botCommands = [
-                (
-                  cmd: '${activePfx}p',
-                  args: '<tên bài / link YouTube>',
-                  desc: 'Phát bài hát trong phòng thoại',
-                  needsArg: true,
-                ),
-                (
-                  cmd: '${activePfx}play',
-                  args: '<tên bài / link YouTube>',
-                  desc: 'Phát nhạc trên YouTube trong phòng thoại',
-                  needsArg: true,
-                ),
-                (
-                  cmd: '${activePfx}pa',
-                  args: '<tên album>',
-                  desc: 'Mở danh sách & phát album của bạn',
-                  needsArg: true,
-                ),
-                (
-                  cmd: '${activePfx}playalbum',
-                  args: '<tên album>',
-                  desc: 'Phát toàn bộ album trong phòng thoại',
-                  needsArg: true,
-                ),
-                (
-                  cmd: '${activePfx}skip',
-                  args: '',
-                  desc: 'Chuyển sang bài tiếp theo trong hàng đợi',
-                  needsArg: false,
-                ),
-                (
-                  cmd: '${activePfx}queue',
-                  args: '',
-                  desc: 'Xem danh sách bài sắp phát của bot',
-                  needsArg: false,
-                ),
-                (
-                  cmd: '${activePfx}np',
-                  args: '',
-                  desc: 'Xem bài hát bot đang phát',
-                  needsArg: false,
-                ),
-                (
-                  cmd: '${activePfx}pause',
-                  args: '',
-                  desc: 'Tạm dừng nhạc bot',
-                  needsArg: false,
-                ),
-                (
-                  cmd: '${activePfx}resume',
-                  args: '',
-                  desc: 'Tiếp tục phát nhạc bot',
-                  needsArg: false,
-                ),
-                (
-                  cmd: '${activePfx}stop',
-                  args: '',
-                  desc: 'Dừng phát nhạc bot',
-                  needsArg: false,
-                ),
-                (
-                  cmd: '${activePfx}share',
-                  args: '',
-                  desc: 'Bật/tắt Bot chia sẻ màn hình luồng live',
-                  needsArg: false,
-                ),
-              ];
-              final cmdQuery = lower.split(RegExp(r'\s+')).first;
-              final matchedCmds = botCommands
-                  .where((item) => item.cmd.startsWith(cmdQuery))
-                  .toList();
-              if (matchedCmds.isEmpty) return const SizedBox.shrink();
-              return Container(
-                margin: const EdgeInsets.fromLTRB(20, 8, 8, 0),
-                decoration: BoxDecoration(
-                  color: p.dialogSurface,
-                  borderRadius: BorderRadius.circular(20),
-                  border: Border.all(color: p.borderStrong),
-                ),
-                clipBehavior: Clip.antiAlias,
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    Padding(
-                      padding: const EdgeInsets.fromLTRB(12, 8, 12, 6),
-                      child: Row(
-                        children: [
-                          Icon(
-                            Icons.terminal_rounded,
-                            size: 14,
-                            color: p.accent,
-                          ),
-                          const SizedBox(width: 6),
-                          Expanded(
-                            child: Text(
-                              'Lệnh Bot phòng thoại',
-                              style: TextStyle(
-                                fontSize: 15,
-                                fontWeight: FontWeight.w700,
-                                color: p.textPrimary,
-                              ),
-                            ),
-                          ),
-                          Text(
-                            '${matchedCmds.length} lệnh',
-                            style: TextStyle(fontSize: 14, color: p.textMuted),
-                          ),
-                        ],
-                      ),
-                    ),
-                    Divider(height: 1, color: p.border),
-                    ConstrainedBox(
-                      constraints: const BoxConstraints(maxHeight: 220),
-                      child: ListView.builder(
-                        shrinkWrap: true,
-                        padding: const EdgeInsets.symmetric(vertical: 4),
-                        itemCount: matchedCmds.length,
-                        itemBuilder: (ctx, idx) {
-                          final item = matchedCmds[idx];
-                          return InkWell(
-                            onTap: () {
-                              if (item.needsArg) {
-                                final next = '${item.cmd} ';
-                                msgCtrl.text = next;
-                                msgCtrl.selection = TextSelection.collapsed(
-                                  offset: next.length,
-                                );
-                              } else {
-                                msgCtrl.text = item.cmd;
-                                onSend();
-                              }
-                            },
-                            child: Padding(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 12,
-                                vertical: 7,
-                              ),
-                              child: Row(
-                                children: [
-                                  Container(
-                                    padding: const EdgeInsets.symmetric(
-                                      horizontal: 7,
-                                      vertical: 2,
-                                    ),
-                                    decoration: BoxDecoration(
-                                      color: p.accent.withValues(alpha: 0.14),
-                                      borderRadius: BorderRadius.circular(6),
-                                      border: Border.all(
-                                        color: p.accent.withValues(alpha: 0.35),
-                                      ),
-                                    ),
-                                    child: Text(
-                                      item.cmd,
-                                      style: TextStyle(
-                                        fontSize: 15,
-                                        fontWeight: FontWeight.w800,
-                                        color: p.accent,
-                                      ),
-                                    ),
-                                  ),
-                                  if (item.args.isNotEmpty) ...[
-                                    const SizedBox(width: 6),
-                                    Text(
-                                      item.args,
-                                      style: TextStyle(
-                                        fontSize: 14,
-                                        color: p.textSecondary,
-                                      ),
-                                    ),
-                                  ],
-                                  const SizedBox(width: 10),
-                                  Expanded(
-                                    child: Text(
-                                      item.desc,
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      textAlign: TextAlign.right,
-                                      style: TextStyle(
-                                        fontSize: 14,
-                                        color: p.textMuted,
-                                      ),
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
-                          );
-                        },
-                      ),
-                    ),
-                  ],
-                ),
-              );
-            }
-
-            final matches = filter.isEmpty
-                ? c.albums
-                : c.albums
-                      .where((a) => a.name.toLowerCase().contains(filter!))
-                      .toList();
-
-            return Container(
-              margin: const EdgeInsets.fromLTRB(20, 8, 8, 0),
-              decoration: BoxDecoration(
-                color: p.dialogSurface,
-                borderRadius: BorderRadius.circular(20),
-                border: Border.all(color: p.borderStrong),
-              ),
-              clipBehavior: Clip.antiAlias,
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(12, 8, 12, 6),
-                    child: Row(
-                      children: [
-                        Icon(Icons.album_rounded, size: 14, color: p.accent),
-                        const SizedBox(width: 6),
-                        Expanded(
-                          child: Text(
-                            'Chọn album để phát trong phòng thoại',
-                            style: TextStyle(
-                              fontSize: 15,
-                              fontWeight: FontWeight.w700,
-                              color: p.textPrimary,
-                            ),
-                          ),
-                        ),
-                        Text(
-                          '${matches.length} album',
-                          style: TextStyle(fontSize: 14, color: p.textMuted),
-                        ),
-                      ],
-                    ),
-                  ),
-                  Divider(height: 1, color: p.border),
-                  if (matches.isEmpty)
-                    Padding(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 12,
-                        vertical: 12,
-                      ),
-                      child: Text(
-                        c.albums.isEmpty
-                            ? 'Chưa có album nào trong thư viện.'
-                            : 'Không tìm thấy album phù hợp.',
-                        style: TextStyle(fontSize: 15, color: p.textMuted),
-                      ),
-                    )
-                  else
-                    ConstrainedBox(
-                      constraints: const BoxConstraints(maxHeight: 200),
-                      child: ListView.builder(
-                        shrinkWrap: true,
-                        padding: const EdgeInsets.symmetric(vertical: 4),
-                        itemCount: matches.length,
-                        itemBuilder: (ctx, idx) {
-                          final alb = matches[idx];
-                          return InkWell(
-                            onTap: () {
-                              msgCtrl.clear();
-                              unawaited(
-                                c.playAlbumInVoiceBot(
-                                  alb,
-                                  channelId: c.activeChannelId,
-                                ),
-                              );
-                            },
-                            child: Padding(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 12,
-                                vertical: 7,
-                              ),
-                              child: Row(
-                                children: [
-                                  Container(
-                                    width: 28,
-                                    height: 28,
-                                    decoration: BoxDecoration(
-                                      color: p.accent.withValues(alpha: 0.14),
-                                      borderRadius: BorderRadius.circular(7),
-                                    ),
-                                    alignment: Alignment.center,
-                                    child: Icon(
-                                      Icons.library_music_rounded,
-                                      size: 14,
-                                      color: p.accent,
-                                    ),
-                                  ),
-                                  const SizedBox(width: 10),
-                                  Expanded(
-                                    child: Column(
-                                      crossAxisAlignment:
-                                          CrossAxisAlignment.start,
-                                      children: [
-                                        Text(
-                                          alb.name,
-                                          maxLines: 1,
-                                          overflow: TextOverflow.ellipsis,
-                                          style: TextStyle(
-                                            fontSize: 15,
-                                            fontWeight: FontWeight.w600,
-                                            color: p.textPrimary,
-                                          ),
-                                        ),
-                                        Text(
-                                          '${alb.trackCount} bài',
-                                          style: TextStyle(
-                                            fontSize: 14,
-                                            color: p.textMuted,
-                                          ),
-                                        ),
-                                      ],
-                                    ),
-                                  ),
-                                  Icon(
-                                    Icons.play_arrow_rounded,
-                                    size: 18,
-                                    color: p.accent,
-                                  ),
-                                ],
-                              ),
-                            ),
-                          );
-                        },
-                      ),
-                    ),
-                ],
-              ),
+            final found = _suggestionsFor(value.text);
+            if (found == null) return const SizedBox.shrink();
+            return _SuggestionList(
+              palette: p,
+              suggestions: found,
+              selected: _pickIn(value.text, found),
+              onPick: _applySuggestion,
             );
           },
         ),
@@ -865,6 +637,9 @@ class _ChatPaneState extends State<_ChatPane> {
                 Expanded(
                   child: Focus(
                     onKeyEvent: (node, event) {
+                      if (_handleSuggestionKey(event)) {
+                        return KeyEventResult.handled;
+                      }
                       if (event is KeyDownEvent &&
                           event.logicalKey == LogicalKeyboardKey.keyV &&
                           HardwareKeyboard.instance.isControlPressed) {
@@ -950,6 +725,206 @@ class _ChannelWelcome extends StatelessWidget {
             ],
           );
         },
+      ),
+    );
+  }
+}
+
+const List<(String, String, String)> _kBotCommands = [
+  ('p', '<tên bài / link YouTube>', 'Phát bài hát trong phòng thoại'),
+  (
+    'play',
+    '<tên bài / link YouTube>',
+    'Phát nhạc trên YouTube trong phòng thoại',
+  ),
+  ('pa', '<tên album>', 'Mở danh sách và phát album của bạn'),
+  ('playalbum', '<tên album>', 'Phát toàn bộ album trong phòng thoại'),
+  ('skip', '', 'Chuyển sang bài tiếp theo trong hàng đợi'),
+  ('queue', '', 'Xem danh sách bài sắp phát của bot'),
+  ('np', '', 'Xem bài hát bot đang phát'),
+  ('pause', '', 'Tạm dừng nhạc bot'),
+  ('resume', '', 'Tiếp tục phát nhạc bot'),
+  ('stop', '', 'Dừng phát nhạc bot'),
+  ('share', '', 'Bật/tắt Bot chia sẻ màn hình luồng live'),
+];
+
+typedef _Suggestion = ({
+  String label,
+  String args,
+  String note,
+  String? command,
+  bool needsArg,
+  AlbumSummary? album,
+});
+
+typedef _Suggestions = ({String title, String empty, List<_Suggestion> items});
+
+/// Gợi ý lệnh bot và album phía trên ô nhắn tin, chọn bằng chuột hoặc bằng
+/// phím mũi tên, Enter và Tab.
+class _SuggestionList extends StatefulWidget {
+  const _SuggestionList({
+    required this.palette,
+    required this.suggestions,
+    required this.selected,
+    required this.onPick,
+  });
+
+  final SpyPalette palette;
+  final _Suggestions suggestions;
+  final int selected;
+  final ValueChanged<_Suggestion> onPick;
+
+  @override
+  State<_SuggestionList> createState() => _SuggestionListState();
+}
+
+class _SuggestionListState extends State<_SuggestionList> {
+  static const double _rowHeight = 46;
+  final ScrollController _scroll = ScrollController();
+
+  @override
+  void didUpdateWidget(_SuggestionList old) {
+    super.didUpdateWidget(old);
+    if (old.selected != widget.selected) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => _showSelected());
+    }
+  }
+
+  @override
+  void dispose() {
+    _scroll.dispose();
+    super.dispose();
+  }
+
+  void _showSelected() {
+    if (!mounted || !_scroll.hasClients) return;
+    final position = _scroll.position;
+    final top = widget.selected * _rowHeight;
+    final lowest = top + _rowHeight - position.viewportDimension;
+    if (position.pixels > top) {
+      _scroll.jumpTo(top);
+    } else if (position.pixels < lowest) {
+      _scroll.jumpTo(math.min(lowest, position.maxScrollExtent));
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final p = widget.palette;
+    final items = widget.suggestions.items;
+    return Container(
+      margin: const EdgeInsets.fromLTRB(20, 8, 8, 0),
+      decoration: BoxDecoration(
+        color: p.dialogSurface,
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(color: p.borderStrong),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: Material(
+        type: MaterialType.transparency,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 10, 16, 8),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      widget.suggestions.title,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 15,
+                        fontWeight: FontWeight.w700,
+                        color: p.textPrimary,
+                      ),
+                    ),
+                  ),
+                  Text(
+                    '↑ ↓ để chọn, Enter để dùng',
+                    style: TextStyle(fontSize: 14, color: p.textMuted),
+                  ),
+                ],
+              ),
+            ),
+            if (items.isEmpty)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 4, 16, 14),
+                child: Text(
+                  widget.suggestions.empty,
+                  style: TextStyle(fontSize: 15, color: p.textMuted),
+                ),
+              )
+            else
+              ConstrainedBox(
+                constraints: const BoxConstraints(maxHeight: _rowHeight * 5),
+                child: ListView.builder(
+                  controller: _scroll,
+                  shrinkWrap: true,
+                  padding: EdgeInsets.zero,
+                  itemExtent: _rowHeight,
+                  itemCount: items.length,
+                  itemBuilder: (context, index) => _buildRow(
+                    items[index],
+                    selected: index == widget.selected,
+                  ),
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildRow(_Suggestion item, {required bool selected}) {
+    final p = widget.palette;
+    return Semantics(
+      selected: selected,
+      child: InkWell(
+        onTap: () => widget.onPick(item),
+        child: ColoredBox(
+          color: selected
+              ? p.textPrimary.withValues(alpha: 0.12)
+              : Colors.transparent,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            child: Row(
+              children: [
+                Flexible(
+                  child: Text(
+                    item.label,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 15,
+                      fontWeight: FontWeight.w800,
+                      color: item.album == null ? p.accent : p.textPrimary,
+                    ),
+                  ),
+                ),
+                if (item.args.isNotEmpty) ...[
+                  const SizedBox(width: 8),
+                  Text(
+                    item.args,
+                    style: TextStyle(fontSize: 14, color: p.textSecondary),
+                  ),
+                ],
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Text(
+                    item.note,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    textAlign: TextAlign.right,
+                    style: TextStyle(fontSize: 14, color: p.textSecondary),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
       ),
     );
   }

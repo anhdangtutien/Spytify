@@ -4,6 +4,7 @@
 #include <string>
 #include <wrl/client.h>
 
+#include <flutter_windows.h>
 #include <mmsystem.h>
 #include <shobjidl.h>
 #include <windowsx.h>
@@ -340,7 +341,7 @@ void FlutterWindow::ShowTrayIcon(HWND hwnd) {
   tray_icon_.uCallbackMessage = kTrayCallbackMsg;
   tray_icon_.hIcon =
       LoadIcon(GetModuleHandle(nullptr), MAKEINTRESOURCE(IDI_APP_ICON));
-  wcscpy_s(tray_icon_.szTip, L"Spytify Ferrum");
+  wcscpy_s(tray_icon_.szTip, L"Spytify");
   if (Shell_NotifyIconW(NIM_ADD, &tray_icon_)) {
     tray_icon_visible_ = true;
   }
@@ -493,8 +494,6 @@ FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
     }
     case WM_GETMINMAXINFO: {
       MINMAXINFO* info = reinterpret_cast<MINMAXINFO*>(lparam);
-      info->ptMinTrackSize.x = g_floating_mini ? 360 : 1040;
-      info->ptMinTrackSize.y = g_floating_mini ? 60 : 640;
       HMONITOR monitor = MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST);
       MONITORINFO monitor_info{};
       monitor_info.cbSize = sizeof(monitor_info);
@@ -507,6 +506,25 @@ FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
             monitor_info.rcWork.right - monitor_info.rcWork.left;
         info->ptMaxSize.y =
             monitor_info.rcWork.bottom - monitor_info.rcWork.top;
+      }
+      if (g_floating_mini) {
+        info->ptMinTrackSize.x = 360;
+        info->ptMinTrackSize.y = 60;
+      } else {
+        // The layout needs 1040 x 640 logical pixels, so scale with the
+        // display, but never ask for more than the screen can show.
+        const int dpi =
+            static_cast<int>(FlutterDesktopGetDpiForMonitor(monitor));
+        info->ptMinTrackSize.x = MulDiv(1040, dpi, 96);
+        info->ptMinTrackSize.y = MulDiv(640, dpi, 96);
+        if (info->ptMaxSize.x > 0 &&
+            info->ptMinTrackSize.x > info->ptMaxSize.x) {
+          info->ptMinTrackSize.x = info->ptMaxSize.x;
+        }
+        if (info->ptMaxSize.y > 0 &&
+            info->ptMinTrackSize.y > info->ptMaxSize.y) {
+          info->ptMinTrackSize.y = info->ptMaxSize.y;
+        }
       }
       return 0;
     }

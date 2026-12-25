@@ -1,4 +1,3 @@
-import 'package:material_ui/material_ui.dart';
 import 'package:spytify_ferrum/l10n/tr.dart';
 import 'package:spytify_ferrum/app_version.dart';
 import 'package:spytify_ferrum/l10n/app_strings.dart';
@@ -14,6 +13,7 @@ import 'package:spytify_ferrum/widgets/queue_modal.dart';
 import 'package:spytify_ferrum/widgets/remote_modal.dart';
 import 'package:spytify_ferrum/widgets/spy_glass.dart';
 import 'package:spytify_ferrum/widgets/spy_icon.dart';
+import 'package:spytify_ferrum/widgets/spy_material.dart';
 import 'package:spytify_ferrum/widgets/theater_modal.dart';
 import 'package:spytify_ferrum/widgets/track_row.dart';
 import 'package:spytify_ferrum/widgets/track_table.dart';
@@ -88,7 +88,7 @@ class SpyMobileShell extends StatelessWidget {
                               style: spyDisplayStyle(p, size: 24),
                               children: [
                                 TextSpan(
-                                  text: '  $kSpytifyFerrumMobileBadge',
+                                  text: '  $kSpytifyVersionLabel',
                                   style: TextStyle(
                                     fontFamily: kSpyTextFont,
                                     fontSize: 13,
@@ -280,7 +280,12 @@ class _MobilePlayer extends StatelessWidget {
                               ),
                             ),
                             Text(
-                              snap.artist,
+                              c.playbackFailed
+                                  ? tr(
+                                      'Không phát được, bấm phát để thử lại',
+                                      'Could not play, press play to retry',
+                                    )
+                                  : snap.artist,
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                               style: TextStyle(

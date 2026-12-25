@@ -63,7 +63,11 @@ class VoiceSoundService {
 
     var cursor = 44;
     for (var i = 0; i < n1; i++) {
-      out.setInt16(cursor, (sampleAt(i, n1, freq1) * 32767).round(), Endian.little);
+      out.setInt16(
+        cursor,
+        (sampleAt(i, n1, freq1) * 32767).round(),
+        Endian.little,
+      );
       cursor += 2;
     }
     for (var i = 0; i < ng; i++) {
@@ -71,22 +75,28 @@ class VoiceSoundService {
       cursor += 2;
     }
     for (var i = 0; i < n2; i++) {
-      out.setInt16(cursor, (sampleAt(i, n2, freq2) * 32767).round(), Endian.little);
+      out.setInt16(
+        cursor,
+        (sampleAt(i, n2, freq2) * 32767).round(),
+        Endian.little,
+      );
       cursor += 2;
     }
 
     return out.buffer.asUint8List();
   }
 
-  static Future<String?> _ensureWav({
-    required bool isJoin,
-  }) async {
+  static Future<String?> _ensureWav({required bool isJoin}) async {
     if (kIsWeb || !Platform.isWindows) return null;
     final cached = isJoin ? _joinWavPath : _leaveWavPath;
     if (cached != null && await File(cached).exists()) return cached;
     try {
-      final name = isJoin ? 'spytify_voice_join.wav' : 'spytify_voice_leave.wav';
-      final file = File('${Directory.systemTemp.path}${Platform.pathSeparator}$name');
+      final name = isJoin
+          ? 'spytify_voice_join.wav'
+          : 'spytify_voice_leave.wav';
+      final file = File(
+        '${Directory.systemTemp.path}${Platform.pathSeparator}$name',
+      );
       final bytes = isJoin
           ? _buildDualToneWav(freq1: 523.25, freq2: 783.99, amplitude: 0.88)
           : _buildDualToneWav(freq1: 659.25, freq2: 392.00, amplitude: 0.88);

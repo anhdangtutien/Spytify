@@ -1,7 +1,6 @@
 import 'dart:async';
 import 'dart:math' as math;
 
-import 'package:material_ui/material_ui.dart';
 import 'package:spytify_ferrum/l10n/tr.dart';
 import 'package:spytify_ferrum/widgets/album_dialogs.dart';
 import 'package:spytify_ferrum/src/rust/models.dart';
@@ -15,6 +14,7 @@ import 'package:spytify_ferrum/widgets/queue_modal.dart';
 import 'package:spytify_ferrum/widgets/shell_metrics.dart';
 import 'package:spytify_ferrum/widgets/spy_glass.dart';
 import 'package:spytify_ferrum/widgets/spy_icon.dart';
+import 'package:spytify_ferrum/widgets/spy_material.dart';
 import 'package:spytify_ferrum/widgets/track_table.dart';
 
 class PlayerBar extends StatefulWidget {
@@ -444,10 +444,20 @@ class _PlayerBarState extends State<PlayerBar> {
                 ),
               if (snap.hasTrack)
                 Text(
-                  snap.artist,
+                  controller.playbackFailed
+                      ? tr(
+                          'Không phát được, bấm phát để thử lại',
+                          'Could not play, press play to retry',
+                        )
+                      : snap.artist,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: TextStyle(fontSize: 14, color: p.textSecondary),
+                  style: TextStyle(
+                    fontSize: 14,
+                    color: controller.playbackFailed
+                        ? p.accent
+                        : p.textSecondary,
+                  ),
                 ),
             ],
           ),

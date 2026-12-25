@@ -44,18 +44,21 @@ class MediaDecodeCache {
       return cached;
     }
     if (_existsInflight.add(clean)) {
-      File(clean).exists().then((exists) {
-        _existsInflight.remove(clean);
-        _existsCache[clean] = exists;
-        if (_existsCache.length > _maxExistsEntries) {
-          _existsCache.remove(_existsCache.keys.first);
-        }
-        onResolved?.call();
-      }).catchError((Object _) {
-        _existsInflight.remove(clean);
-        _existsCache[clean] = false;
-        onResolved?.call();
-      });
+      File(clean)
+          .exists()
+          .then((exists) {
+            _existsInflight.remove(clean);
+            _existsCache[clean] = exists;
+            if (_existsCache.length > _maxExistsEntries) {
+              _existsCache.remove(_existsCache.keys.first);
+            }
+            onResolved?.call();
+          })
+          .catchError((Object _) {
+            _existsInflight.remove(clean);
+            _existsCache[clean] = false;
+            onResolved?.call();
+          });
     }
     return null;
   }
@@ -85,18 +88,20 @@ class MediaDecodeCache {
     }
 
     if (_dataUriInflight.add(dataUri)) {
-      compute(_decodeBase64Payload, payload).then((bytes) {
-        _dataUriInflight.remove(dataUri);
-        if (bytes != null) {
-          _dataUriCache[dataUri] = bytes;
-          if (_dataUriCache.length > _maxImageEntries) {
-            _dataUriCache.remove(_dataUriCache.keys.first);
-          }
-          onDecoded?.call();
-        }
-      }).catchError((Object _) {
-        _dataUriInflight.remove(dataUri);
-      });
+      compute(_decodeBase64Payload, payload)
+          .then((bytes) {
+            _dataUriInflight.remove(dataUri);
+            if (bytes != null) {
+              _dataUriCache[dataUri] = bytes;
+              if (_dataUriCache.length > _maxImageEntries) {
+                _dataUriCache.remove(_dataUriCache.keys.first);
+              }
+              onDecoded?.call();
+            }
+          })
+          .catchError((Object _) {
+            _dataUriInflight.remove(dataUri);
+          });
     }
     return null;
   }

@@ -1,4 +1,3 @@
-import 'package:material_ui/material_ui.dart';
 import 'package:spytify_ferrum/l10n/tr.dart';
 import 'package:spytify_ferrum/platform/win32_bridge.dart';
 import 'package:spytify_ferrum/src/rust/library_db.dart';
@@ -13,6 +12,7 @@ import 'package:spytify_ferrum/widgets/spy_controls.dart';
 import 'package:spytify_ferrum/widgets/spy_dialog.dart';
 import 'package:spytify_ferrum/widgets/spy_glass.dart';
 import 'package:spytify_ferrum/widgets/spy_icon.dart';
+import 'package:spytify_ferrum/widgets/spy_material.dart';
 import 'package:spytify_ferrum/widgets/track_row.dart';
 
 /// Các mục của kho nhạc, `tab` khớp với [FerrumController.libraryTab].
@@ -564,8 +564,17 @@ class _TrackListPage extends StatefulWidget {
   State<_TrackListPage> createState() => _TrackListPageState();
 }
 
+/// Cửa sổ thấp hơn mức này thì dùng đầu trang gọn.
+const double _denseBelow = 820;
+
 class _TrackListPageState extends State<_TrackListPage> {
   final TextEditingController _searchCtrl = TextEditingController();
+  bool _searching = false;
+
+  void _toggleSearch() => setState(() {
+    _searching = !_searching;
+    _searchCtrl.clear();
+  });
 
   @override
   void dispose() {
@@ -679,6 +688,9 @@ class _TrackListPageState extends State<_TrackListPage> {
     );
     final note = album == null ? shelf.note : c.albumDescription(album.id);
     final title = album?.name ?? shelf.label;
+    if (!compact && MediaQuery.sizeOf(context).height < _denseBelow) {
+      return _denseHeader(tracks, title: title, note: note, count: count);
+    }
 
     final heading = Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -807,6 +819,178 @@ class _TrackListPageState extends State<_TrackListPage> {
           ),
         ],
       ],
+    );
+  }
+
+  /// Đầu trang gọn cho cửa sổ thấp, chừa chỗ cho danh sách bài.
+  Widget _denseHeader(
+    List<TrackItem> tracks, {
+    required String title,
+    required String note,
+    required String count,
+  }) {
+    final c = widget.controller;
+    final p = c.palette;
+    final shelf = widget.shelf;
+    final album = widget.album;
+    final folder = shelf == _Shelf.local ? c.localFolderPath : '';
+    Widget iconAction(String tooltip, IconData icon, VoidCallback onTap) =>
+        IconButton(
+          tooltip: tooltip,
+          onPressed: onTap,
+          color: p.textPrimary,
+          iconSize: 22,
+          constraints: const BoxConstraints(minWidth: 44, minHeight: 44),
+          icon: Icon(icon),
+        );
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        // Cột quá hẹp thì ô tìm chỉ hiện khi bấm nút, để tên không bị cắt.
+        final narrow = constraints.maxWidth < 640;
+        final showSearch = !narrow || _searching;
+        final showTitle = !narrow || !_searching;
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              children: [
+                SizedBox.square(
+                  dimension: 112,
+                  child: _Collage(palette: p, tracks: tracks, album: album),
+                ),
+                const SizedBox(width: 20),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          if (showTitle)
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    title,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: spyDisplayStyle(p, size: 34),
+                                  ),
+                                  const SizedBox(height: 2),
+                                  Tooltip(
+                                    message: folder.isEmpty ? note : folder,
+                                    child: Text(
+                                      folder.isEmpty
+                                          ? count
+                                          : '$count, $folder',
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: TextStyle(
+                                        fontSize: 15,
+                                        color: p.textSecondary,
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          if (showSearch && showTitle) ...[
+                            const SizedBox(width: 16),
+                            SizedBox(width: 200, child: _searchField()),
+                          ] else if (showSearch)
+                            Expanded(child: _searchField()),
+                        ],
+                      ),
+                      const SizedBox(height: 10),
+                      Wrap(
+                        spacing: narrow ? 2 : 8,
+                        runSpacing: 8,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        children: [
+                          SpyPillButton(
+                            palette: p,
+                            label: tr('Phát', 'Play'),
+                            icon: Icons.play_arrow_rounded,
+                            primary: true,
+                            height: 44,
+                            onTap: tracks.isEmpty
+                                ? null
+                                : () =>
+                                      c.playTrack(tracks.first, queue: tracks),
+                          ),
+                          if (narrow) ...[
+                            iconAction(
+                              tr('Trộn bài', 'Shuffle'),
+                              Icons.shuffle_rounded,
+                              () {
+                                if (tracks.isNotEmpty) _shuffle(tracks);
+                              },
+                            ),
+                            iconAction(
+                              tr('Tìm trong danh sách', 'Search this list'),
+                              _searching
+                                  ? Icons.close_rounded
+                                  : Icons.search_rounded,
+                              _toggleSearch,
+                            ),
+                          ] else
+                            SpyPillButton(
+                              palette: p,
+                              label: tr('Trộn bài', 'Shuffle'),
+                              icon: Icons.shuffle_rounded,
+                              height: 44,
+                              onTap: tracks.isEmpty
+                                  ? null
+                                  : () => _shuffle(tracks),
+                            ),
+                          if (album != null) ..._albumActions(album, tracks),
+                          if (shelf == _Shelf.local) ...[
+                            iconAction(
+                              folder.isEmpty
+                                  ? tr('Chọn thư mục', 'Choose folder')
+                                  : tr('Đổi thư mục', 'Change folder'),
+                              Icons.folder_open_rounded,
+                              _pickFolder,
+                            ),
+                            iconAction(
+                              tr('Mở một file nhạc', 'Open a music file'),
+                              Icons.audio_file_outlined,
+                              _pickFile,
+                            ),
+                            if (folder.isNotEmpty)
+                              iconAction(
+                                tr('Quét lại', 'Rescan'),
+                                Icons.refresh_rounded,
+                                () => c.scanLocalFolder(folder),
+                              ),
+                          ],
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+            if (shelf.genres.isNotEmpty) ...[
+              const SizedBox(height: 12),
+              SizedBox(
+                height: 44,
+                child: ListView.separated(
+                  scrollDirection: Axis.horizontal,
+                  itemCount: shelf.genres.length,
+                  separatorBuilder: (_, _) => const SizedBox(width: 8),
+                  itemBuilder: (context, index) => SpyPillButton(
+                    palette: p,
+                    label: shelf.genres[index],
+                    height: 44,
+                    onTap: () => _searchGenre(shelf.genres[index]),
+                  ),
+                ),
+              ),
+            ],
+          ],
+        );
+      },
     );
   }
 

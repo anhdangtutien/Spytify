@@ -255,8 +255,8 @@ void _showDiscordEntityContextMenu(
   VoidCallback? onMessage,
 }) {
   final screenSize = MediaQuery.sizeOf(context);
-  const menuWidth = 232.0;
-  const estHeight = 320.0;
+  const menuWidth = 272.0;
+  const estHeight = 380.0;
   final left = globalPosition.dx.clamp(
     8.0,
     (screenSize.width - menuWidth - 8.0).clamp(8.0, double.infinity),
@@ -276,8 +276,9 @@ void _showDiscordEntityContextMenu(
     barrierDismissible: true,
     barrierLabel: 'Đóng menu',
     barrierColor: Colors.transparent,
-    transitionDuration: const Duration(milliseconds: 110),
-    pageBuilder: (dialogCtx, _, _) {
+    transitionDuration: kGrainRevealIn,
+    transitionBuilder: (_, _, _, child) => child,
+    pageBuilder: (dialogCtx, animation, _) {
       return Stack(
         children: [
           Positioned(
@@ -305,16 +306,16 @@ void _showDiscordEntityContextMenu(
                   final fg = color ?? palette.textPrimary;
                   return InkWell(
                     onTap: onTap,
-                    borderRadius: BorderRadius.circular(6),
+                    borderRadius: BorderRadius.circular(14),
                     child: Padding(
                       padding: const EdgeInsets.symmetric(
                         horizontal: 10,
-                        vertical: 7,
+                        vertical: 9,
                       ),
                       child: Row(
                         children: [
                           if (icon != null) ...[
-                            Icon(icon, size: 15, color: fg),
+                            Icon(icon, size: 20, color: fg),
                             const SizedBox(width: 8),
                           ],
                           Expanded(
@@ -323,7 +324,7 @@ void _showDiscordEntityContextMenu(
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                               style: TextStyle(
-                                fontSize: 12.5,
+                                fontSize: 15,
                                 fontWeight: FontWeight.w500,
                                 color: fg,
                               ),
@@ -336,75 +337,247 @@ void _showDiscordEntityContextMenu(
                   );
                 }
 
-                return Material(
-                  color: Colors.transparent,
-                  child: Container(
-                    padding: const EdgeInsets.all(6),
-                    decoration: BoxDecoration(
-                      color: bg,
-                      borderRadius: BorderRadius.circular(10),
-                      border: Border.all(color: palette.borderStrong),
-                      boxShadow: [
-                        BoxShadow(
-                          color: Colors.black.withValues(alpha: 0.65),
-                          blurRadius: 24,
-                          offset: const Offset(0, 10),
-                        ),
-                      ],
-                    ),
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        if (onOpenProfile != null)
-                          menuItem(
-                            'Hồ sơ',
-                            icon: Icons.person_outline_rounded,
-                            onTap: () {
-                              Navigator.of(dialogCtx).pop();
-                              onOpenProfile();
-                            },
+                return SpyGrainReveal(
+                  animation: animation,
+                  palette: palette,
+                  origin: Alignment.topLeft,
+                  child: Material(
+                    color: Colors.transparent,
+                    child: Container(
+                      padding: const EdgeInsets.all(6),
+                      decoration: BoxDecoration(
+                        color: bg,
+                        borderRadius: BorderRadius.circular(20),
+                        border: Border.all(color: palette.borderStrong),
+                        boxShadow: [
+                          BoxShadow(
+                            color: Colors.black.withValues(alpha: 0.65),
+                            blurRadius: 24,
+                            offset: const Offset(0, 10),
                           ),
-                        if (!isBot && !isSelf && onMessage != null)
-                          menuItem(
-                            'Nhắn tin',
-                            icon: Icons.chat_bubble_outline_rounded,
-                            onTap: () {
-                              Navigator.of(dialogCtx).pop();
-                              onMessage();
-                            },
-                          ),
-                        if (!isBot &&
-                            !isSelf &&
-                            !inVoice &&
-                            controller.inVoiceCall)
-                          menuItem(
-                            'Mời vào phòng thoại',
-                            icon: Icons.person_add_alt_1_rounded,
-                            onTap: () {
-                              Navigator.of(dialogCtx).pop();
-                              final target =
-                                  controller.spyMembers
-                                      .where((m) => m.id == id)
-                                      .firstOrNull ??
-                                  SpyJamMember(
-                                    id: id,
-                                    username: displayName
-                                        .toLowerCase()
-                                        .replaceAll(RegExp(r'\s+'), ''),
-                                    displayName: displayName,
-                                  );
-                              unawaited(
-                                controller.sendVoiceInviteToMember(
-                                  target,
-                                  isVoice: true,
-                                  channelName: controller.voiceRoomName,
+                        ],
+                      ),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          if (onOpenProfile != null)
+                            menuItem(
+                              'Hồ sơ',
+                              icon: Icons.person_outline_rounded,
+                              onTap: () {
+                                Navigator.of(dialogCtx).pop();
+                                onOpenProfile();
+                              },
+                            ),
+                          if (!isBot && !isSelf && onMessage != null)
+                            menuItem(
+                              'Nhắn tin',
+                              icon: Icons.chat_bubble_outline_rounded,
+                              onTap: () {
+                                Navigator.of(dialogCtx).pop();
+                                onMessage();
+                              },
+                            ),
+                          if (!isBot &&
+                              !isSelf &&
+                              !inVoice &&
+                              controller.inVoiceCall)
+                            menuItem(
+                              'Mời vào phòng thoại',
+                              icon: Icons.person_add_alt_1_rounded,
+                              onTap: () {
+                                Navigator.of(dialogCtx).pop();
+                                final target =
+                                    controller.spyMembers
+                                        .where((m) => m.id == id)
+                                        .firstOrNull ??
+                                    SpyJamMember(
+                                      id: id,
+                                      username: displayName
+                                          .toLowerCase()
+                                          .replaceAll(RegExp(r'\s+'), ''),
+                                      displayName: displayName,
+                                    );
+                                unawaited(
+                                  controller.sendVoiceInviteToMember(
+                                    target,
+                                    isVoice: true,
+                                    channelName: controller.voiceRoomName,
+                                  ),
+                                );
+                                ScaffoldMessenger.maybeOf(
+                                  context,
+                                )?.showSnackBar(
+                                  SnackBar(
+                                    content: Text(
+                                      'Đã gửi lời mời vào phòng thoại tới $displayName.',
+                                      style: const TextStyle(fontSize: 12),
+                                    ),
+                                    duration: const Duration(seconds: 2),
+                                  ),
+                                );
+                              },
+                            ),
+                          if (!isSelf &&
+                              (inVoice ||
+                                  (isBot && controller.isRadioBotActive))) ...[
+                            if (onOpenProfile != null ||
+                                (!isBot && onMessage != null))
+                              Divider(height: 10, color: dividerColor),
+                            Padding(
+                              padding: const EdgeInsets.fromLTRB(10, 4, 10, 0),
+                              child: Row(
+                                children: [
+                                  Expanded(
+                                    child: Text(
+                                      isBot
+                                          ? 'Âm Lượng Bot'
+                                          : 'Âm Lượng Người Dùng',
+                                      style: TextStyle(
+                                        fontSize: 11.5,
+                                        fontWeight: FontWeight.w700,
+                                        color: palette.textSecondary,
+                                      ),
+                                    ),
+                                  ),
+                                  Text(
+                                    '$pct%',
+                                    style: TextStyle(
+                                      fontSize: 11,
+                                      fontWeight: FontWeight.w700,
+                                      color: muted
+                                          ? palette.danger
+                                          : palette.textPrimary,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                            SliderTheme(
+                              data: SliderTheme.of(ctx).copyWith(
+                                trackHeight: 4,
+                                thumbShape: const RoundSliderThumbShape(
+                                  enabledThumbRadius: 6,
                                 ),
-                              );
+                                overlayShape: const RoundSliderOverlayShape(
+                                  overlayRadius: 12,
+                                ),
+                              ),
+                              child: Slider(
+                                value: (muted ? 0.0 : vol).clamp(0.0, maxVol),
+                                min: 0.0,
+                                max: maxVol,
+                                activeColor: palette.accent,
+                                inactiveColor: Colors.white24,
+                                onChanged: (v) {
+                                  if (isBot) {
+                                    controller.setRadioBotVolume(v);
+                                  } else {
+                                    controller.setPeerVoiceVolume(id, v);
+                                  }
+                                  setMenuState(() {});
+                                },
+                              ),
+                            ),
+                            menuItem(
+                              'Tắt âm',
+                              onTap: () {
+                                if (isBot) {
+                                  controller.toggleRadioBotMute();
+                                } else {
+                                  controller.togglePeerMuted(id);
+                                }
+                                setMenuState(() {});
+                              },
+                              trailing: SizedBox(
+                                width: 18,
+                                height: 18,
+                                child: Checkbox(
+                                  value: muted,
+                                  activeColor: palette.accent,
+                                  onChanged: (_) {
+                                    if (isBot) {
+                                      controller.toggleRadioBotMute();
+                                    } else {
+                                      controller.togglePeerMuted(id);
+                                    }
+                                    setMenuState(() {});
+                                  },
+                                ),
+                              ),
+                            ),
+                          ],
+                          if (isBot && controller.isRadioBotActive)
+                            menuItem(
+                              controller.radioBotScreenSharing
+                                  ? 'Tắt chia sẻ màn hình Bot'
+                                  : 'Yêu cầu Bot chia sẻ màn hình',
+                              icon: controller.radioBotScreenSharing
+                                  ? Icons.stop_screen_share_outlined
+                                  : Icons.screen_share_outlined,
+                              onTap: () {
+                                Navigator.of(dialogCtx).pop();
+                                controller.toggleRadioBotScreenShare();
+                              },
+                            ),
+                          if (canMod) ...[
+                            if ((isBot &&
+                                    !isStationBot &&
+                                    controller.isRadioBotActive) ||
+                                !isBot)
+                              Divider(height: 10, color: dividerColor),
+                            if (isBot &&
+                                !isStationBot &&
+                                controller.isRadioBotActive)
+                              menuItem(
+                                'Ngắt kết nối Bot',
+                                icon: Icons.power_settings_new_rounded,
+                                color: const Color(0xFFF87171),
+                                onTap: () {
+                                  Navigator.of(dialogCtx).pop();
+                                  controller.stopRadioBot();
+                                },
+                              )
+                            else if (!isBot) ...[
+                              if (inVoice)
+                                menuItem(
+                                  'Đá khỏi phòng thoại',
+                                  icon: Icons.voice_over_off_rounded,
+                                  color: const Color(0xFFF87171),
+                                  onTap: () {
+                                    Navigator.of(dialogCtx).pop();
+                                    controller.kickMemberFromVoice(
+                                      id,
+                                      displayName,
+                                    );
+                                  },
+                                ),
+                              menuItem(
+                                'Đá khỏi máy chủ',
+                                icon: Icons.person_remove_rounded,
+                                color: const Color(0xFFF87171),
+                                onTap: () {
+                                  Navigator.of(dialogCtx).pop();
+                                  controller.kickMemberFromServer(
+                                    id,
+                                    displayName,
+                                  );
+                                },
+                              ),
+                            ],
+                          ],
+                          Divider(height: 10, color: dividerColor),
+                          menuItem(
+                            'Sao chép ID Người Dùng',
+                            icon: Icons.badge_outlined,
+                            onTap: () {
+                              Clipboard.setData(ClipboardData(text: id));
+                              Navigator.of(dialogCtx).pop();
                               ScaffoldMessenger.maybeOf(context)?.showSnackBar(
                                 SnackBar(
                                   content: Text(
-                                    'Đã gửi lời mời vào phòng thoại tới $displayName.',
+                                    'Đã sao chép ID: $id',
                                     style: const TextStyle(fontSize: 12),
                                   ),
                                   duration: const Duration(seconds: 2),
@@ -412,173 +585,8 @@ void _showDiscordEntityContextMenu(
                               );
                             },
                           ),
-                        if (!isSelf &&
-                            (inVoice ||
-                                (isBot && controller.isRadioBotActive))) ...[
-                          if (onOpenProfile != null ||
-                              (!isBot && onMessage != null))
-                            Divider(height: 10, color: dividerColor),
-                          Padding(
-                            padding: const EdgeInsets.fromLTRB(10, 4, 10, 0),
-                            child: Row(
-                              children: [
-                                Expanded(
-                                  child: Text(
-                                    isBot
-                                        ? 'Âm Lượng Bot'
-                                        : 'Âm Lượng Người Dùng',
-                                    style: TextStyle(
-                                      fontSize: 11.5,
-                                      fontWeight: FontWeight.w700,
-                                      color: palette.textSecondary,
-                                    ),
-                                  ),
-                                ),
-                                Text(
-                                  '$pct%',
-                                  style: TextStyle(
-                                    fontSize: 11,
-                                    fontWeight: FontWeight.w700,
-                                    color: muted
-                                        ? palette.danger
-                                        : palette.textPrimary,
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                          SliderTheme(
-                            data: SliderTheme.of(ctx).copyWith(
-                              trackHeight: 4,
-                              thumbShape: const RoundSliderThumbShape(
-                                enabledThumbRadius: 6,
-                              ),
-                              overlayShape: const RoundSliderOverlayShape(
-                                overlayRadius: 12,
-                              ),
-                            ),
-                            child: Slider(
-                              value: (muted ? 0.0 : vol).clamp(0.0, maxVol),
-                              min: 0.0,
-                              max: maxVol,
-                              activeColor: palette.accent,
-                              inactiveColor: Colors.white24,
-                              onChanged: (v) {
-                                if (isBot) {
-                                  controller.setRadioBotVolume(v);
-                                } else {
-                                  controller.setPeerVoiceVolume(id, v);
-                                }
-                                setMenuState(() {});
-                              },
-                            ),
-                          ),
-                          menuItem(
-                            'Tắt âm',
-                            onTap: () {
-                              if (isBot) {
-                                controller.toggleRadioBotMute();
-                              } else {
-                                controller.togglePeerMuted(id);
-                              }
-                              setMenuState(() {});
-                            },
-                            trailing: SizedBox(
-                              width: 18,
-                              height: 18,
-                              child: Checkbox(
-                                value: muted,
-                                activeColor: palette.accent,
-                                onChanged: (_) {
-                                  if (isBot) {
-                                    controller.toggleRadioBotMute();
-                                  } else {
-                                    controller.togglePeerMuted(id);
-                                  }
-                                  setMenuState(() {});
-                                },
-                              ),
-                            ),
-                          ),
                         ],
-                        if (isBot && controller.isRadioBotActive)
-                          menuItem(
-                            controller.radioBotScreenSharing
-                                ? 'Tắt chia sẻ màn hình Bot'
-                                : 'Yêu cầu Bot chia sẻ màn hình',
-                            icon: controller.radioBotScreenSharing
-                                ? Icons.stop_screen_share_outlined
-                                : Icons.screen_share_outlined,
-                            onTap: () {
-                              Navigator.of(dialogCtx).pop();
-                              controller.toggleRadioBotScreenShare();
-                            },
-                          ),
-                        if (canMod) ...[
-                          if ((isBot &&
-                                  !isStationBot &&
-                                  controller.isRadioBotActive) ||
-                              !isBot)
-                            Divider(height: 10, color: dividerColor),
-                          if (isBot &&
-                              !isStationBot &&
-                              controller.isRadioBotActive)
-                            menuItem(
-                              'Ngắt kết nối Bot',
-                              icon: Icons.power_settings_new_rounded,
-                              color: const Color(0xFFF87171),
-                              onTap: () {
-                                Navigator.of(dialogCtx).pop();
-                                controller.stopRadioBot();
-                              },
-                            )
-                          else if (!isBot) ...[
-                            if (inVoice)
-                              menuItem(
-                                'Đá khỏi phòng thoại',
-                                icon: Icons.voice_over_off_rounded,
-                                color: const Color(0xFFF87171),
-                                onTap: () {
-                                  Navigator.of(dialogCtx).pop();
-                                  controller.kickMemberFromVoice(
-                                    id,
-                                    displayName,
-                                  );
-                                },
-                              ),
-                            menuItem(
-                              'Đá khỏi máy chủ',
-                              icon: Icons.person_remove_rounded,
-                              color: const Color(0xFFF87171),
-                              onTap: () {
-                                Navigator.of(dialogCtx).pop();
-                                controller.kickMemberFromServer(
-                                  id,
-                                  displayName,
-                                );
-                              },
-                            ),
-                          ],
-                        ],
-                        Divider(height: 10, color: dividerColor),
-                        menuItem(
-                          'Sao chép ID Người Dùng',
-                          icon: Icons.badge_outlined,
-                          onTap: () {
-                            Clipboard.setData(ClipboardData(text: id));
-                            Navigator.of(dialogCtx).pop();
-                            ScaffoldMessenger.maybeOf(context)?.showSnackBar(
-                              SnackBar(
-                                content: Text(
-                                  'Đã sao chép ID: $id',
-                                  style: const TextStyle(fontSize: 12),
-                                ),
-                                duration: const Duration(seconds: 2),
-                              ),
-                            );
-                          },
-                        ),
-                      ],
+                      ),
                     ),
                   ),
                 );

@@ -2,14 +2,14 @@ $ErrorActionPreference = 'Stop'
 $env:Path = "C:\Users\scout\.cargo\bin;C:\src\flutter\bin;$env:Path"
 Set-Location -LiteralPath $PSScriptRoot
 
-$p = Get-Process spytify_ferrum -ErrorAction SilentlyContinue
+$p = Get-Process Spytify -ErrorAction SilentlyContinue
 if ($p) {
   Write-Host ""
-  Write-Host "Spytify Ferrum dang chay (PID: $($p.Id -join ', '))." -ForegroundColor Yellow
-  Write-Host "Hay DONG HAN cua so Spytify Ferrum (bam X), roi nhan Enter de build ban moi." -ForegroundColor Yellow
+  Write-Host "Spytify dang chay (PID: $($p.Id -join ', '))." -ForegroundColor Yellow
+  Write-Host "Hay DONG HAN cua so Spytify (bam X), roi nhan Enter de build ban moi." -ForegroundColor Yellow
   while ($true) {
     Read-Host "Dong app xong thi nhan Enter" | Out-Null
-    $p = Get-Process spytify_ferrum -ErrorAction SilentlyContinue
+    $p = Get-Process Spytify -ErrorAction SilentlyContinue
     if (-not $p) { break }
     Write-Host "App van dang chay (PID: $($p.Id -join ', ')). Hay dong han roi nhan Enter lai." -ForegroundColor Yellow
   }
@@ -23,7 +23,7 @@ if ($LASTEXITCODE -ne 0) {
   exit 1
 }
 
-$exe = Join-Path $PSScriptRoot 'build\windows\x64\runner\Debug\spytify_ferrum.exe'
+$exe = Join-Path $PSScriptRoot 'build\windows\x64\runner\Debug\Spytify.exe'
 if (-not (Test-Path -LiteralPath $exe)) {
   Write-Host "Khong tim thay exe sau khi build: $exe" -ForegroundColor Red
   exit 1

@@ -26,7 +26,8 @@ int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
 
   FlutterWindow window(project);
   Win32Window::Point origin(80, 48);
-  Win32Window::Size size(1180, 740);
+  // Create() shrinks this to the work area on smaller screens.
+  Win32Window::Size size(1440, 900);
   if (!window.Create(L"Spytify", origin, size)) {
     return EXIT_FAILURE;
   }

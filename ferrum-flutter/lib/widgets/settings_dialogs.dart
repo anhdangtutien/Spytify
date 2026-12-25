@@ -1,11 +1,11 @@
 import 'dart:io';
 
 import 'package:flutter/services.dart';
-import 'package:material_ui/material_ui.dart';
 import 'package:spytify_ferrum/state/ferrum_controller.dart';
 import 'package:spytify_ferrum/theme/spytify_theme.dart';
 import 'package:spytify_ferrum/widgets/spy_controls.dart';
 import 'package:spytify_ferrum/widgets/spy_dialog.dart';
+import 'package:spytify_ferrum/widgets/spy_material.dart';
 
 Future<void> showSupportTicketDialog(
   BuildContext context,
@@ -365,7 +365,7 @@ class _RestoreBackupDialogState extends State<_RestoreBackupDialog> {
             palette: p,
             controller: _pathCtrl,
             label: 'Đường dẫn file',
-            hint: r'C:\Users\...\spytify-ferrum-backup.json',
+            hint: r'C:\Users\...\spytify-backup.json',
           ),
           const SizedBox(height: 18),
           SpyField(

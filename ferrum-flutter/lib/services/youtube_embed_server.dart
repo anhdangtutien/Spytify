@@ -304,8 +304,10 @@ class YoutubeEmbedServer {
           return;
         }
         final start =
-            (int.tryParse(req.uri.queryParameters['start'] ?? '0') ?? 0)
-                .clamp(0, 86400);
+            (int.tryParse(req.uri.queryParameters['start'] ?? '0') ?? 0).clamp(
+              0,
+              86400,
+            );
         final muted = req.uri.queryParameters['muted'] != '0';
         final showControls = req.uri.queryParameters['controls'] == '1';
         req.response
@@ -333,8 +335,10 @@ class YoutubeEmbedServer {
         final rawId = req.uri.queryParameters['v'] ?? '';
         final videoId = _videoIdRegex.hasMatch(rawId) ? rawId : '';
         final start =
-            (int.tryParse(req.uri.queryParameters['start'] ?? '0') ?? 0)
-                .clamp(0, 86400);
+            (int.tryParse(req.uri.queryParameters['start'] ?? '0') ?? 0).clamp(
+              0,
+              86400,
+            );
         final muted = req.uri.queryParameters['muted'] != '0';
         final showControls = req.uri.queryParameters['controls'] == '1';
         final captions = req.uri.queryParameters['cc'] == '1';
@@ -410,7 +414,11 @@ class YoutubeEmbedServer {
     int end = totalLength > 0 ? totalLength - 1 : 0;
 
     if (rangeHeader != null && rangeHeader.startsWith('bytes=')) {
-      final spec = rangeHeader.substring('bytes='.length).split(',').first.trim();
+      final spec = rangeHeader
+          .substring('bytes='.length)
+          .split(',')
+          .first
+          .trim();
       final parts = spec.split('-');
       final startStr = parts.isNotEmpty ? parts[0].trim() : '';
       final endStr = parts.length > 1 ? parts[1].trim() : '';

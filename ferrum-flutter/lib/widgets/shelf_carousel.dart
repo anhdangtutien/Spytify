@@ -1,5 +1,5 @@
-import 'package:material_ui/material_ui.dart';
 import 'package:spytify_ferrum/theme/spytify_theme.dart';
+import 'package:spytify_ferrum/widgets/spy_material.dart';
 
 /// Horizontal shelf with the reference hover carousel arrows on both sides.
 class SpyShelf extends StatefulWidget {
