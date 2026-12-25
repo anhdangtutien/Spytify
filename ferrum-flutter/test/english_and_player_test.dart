@@ -54,7 +54,7 @@ void main() {
     showTheaterModal(tester.element(find.byType(Scaffold).first), controller);
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 400));
-    expect(find.byTooltip('Tách giọng ca sĩ'), findsOneWidget);
+    expect(find.text('Tách giọng'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 }

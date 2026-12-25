@@ -17,6 +17,7 @@ import 'package:spytify_ferrum/widgets/remote_modal.dart';
 import 'package:spytify_ferrum/widgets/shell_metrics.dart';
 import 'package:spytify_ferrum/widgets/spy_glass.dart';
 import 'package:spytify_ferrum/widgets/spy_icon.dart';
+import 'package:spytify_ferrum/widgets/window_controls.dart';
 
 class SpyTopBar extends StatefulWidget {
   const SpyTopBar({super.key, required this.controller});
@@ -35,7 +36,6 @@ class _SpyTopBarState extends State<SpyTopBar> {
   Timer? _suggestDebounce;
   List<String> _remoteSuggestions = [];
   int _highlightedSuggestIdx = -1;
-  bool _maximized = false;
 
   late String _syncedQuery;
 
@@ -57,11 +57,6 @@ class _SpyTopBarState extends State<SpyTopBar> {
     HardwareKeyboard.instance.addHandler(_handleShortcut);
     _searchFocus.addListener(_onFocusChanged);
     _searchFocus.onKeyEvent = _handleSearchKeyEvent;
-    Win32Bridge.isWindowMaximized().then((value) {
-      if (mounted && value != _maximized) {
-        setState(() => _maximized = value);
-      }
-    });
   }
 
   /// Ctrl K đưa con trỏ vào ô tìm kiếm từ bất kỳ trang nào.
@@ -70,6 +65,7 @@ class _SpyTopBarState extends State<SpyTopBar> {
         event.logicalKey != LogicalKeyboardKey.keyK ||
         !HardwareKeyboard.instance.isControlPressed ||
         !mounted ||
+        widget.controller.karaokeOpen ||
         !(ModalRoute.of(context)?.isCurrent ?? true)) {
       return false;
     }
@@ -462,13 +458,6 @@ class _SpyTopBarState extends State<SpyTopBar> {
     }
   }
 
-  Future<void> _toggleMaximize() async {
-    final maximized = await Win32Bridge.toggleMaximizeWindow();
-    if (mounted && maximized != _maximized) {
-      setState(() => _maximized = maximized);
-    }
-  }
-
   void _handleMenu(String action) {
     final c = widget.controller;
     switch (action) {
@@ -514,7 +503,7 @@ class _SpyTopBarState extends State<SpyTopBar> {
     return GestureDetector(
       behavior: HitTestBehavior.translucent,
       onPanStart: (_) => Win32Bridge.dragWindow(),
-      onDoubleTap: _toggleMaximize,
+      onDoubleTap: toggleWindowMaximized,
       child: Padding(
         padding: const EdgeInsets.only(
           top: ShellMetrics.margin,
@@ -765,33 +754,7 @@ class _SpyTopBarState extends State<SpyTopBar> {
                 ),
               ]),
               const SizedBox(width: 12),
-              capsule([
-                _WindowControlButton(
-                  palette: p,
-                  tooltip: tr('Thu nhỏ xuống khay (chạy nền)', 'Minimize to tray'),
-                  icon: 'minus',
-                  iconSize: 14,
-                  onTap: Win32Bridge.hideToTray,
-                ),
-                _WindowControlButton(
-                  palette: p,
-                  tooltip: _maximized ? tr('Khôi phục cửa sổ', 'Restore window') : tr('Phóng to', 'Maximize'),
-                  icon: _maximized ? 'copy' : 'square',
-                  iconSize: _maximized ? 12 : 12,
-                  rotation: _maximized ? 3.14159 : 0,
-                  onTap: _toggleMaximize,
-                ),
-                _WindowControlButton(
-                  palette: p,
-                  tooltip: c.minimizeToTray ? tr('Thu xuống nền', 'Hide to tray') : tr('Đóng ứng dụng', 'Close app'),
-                  icon: 'close',
-                  iconSize: 16,
-                  danger: true,
-                  onTap: () => c.minimizeToTray
-                      ? Win32Bridge.hideToTray()
-                      : Win32Bridge.closeWindow(),
-                ),
-              ]),
+              capsule([SpyWindowControls(controller: c)]),
             ],
           ),
         ),
@@ -1058,67 +1021,6 @@ class _TopCircleButtonState extends State<_TopCircleButton> {
                   size: widget.iconSize,
                   color: foreground,
                 ),
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _WindowControlButton extends StatefulWidget {
-  const _WindowControlButton({
-    required this.palette,
-    required this.tooltip,
-    required this.icon,
-    required this.onTap,
-    this.iconSize = 14,
-    this.rotation = 0,
-    this.danger = false,
-  });
-
-  final SpyPalette palette;
-  final String tooltip;
-  final String icon;
-  final Future<void> Function() onTap;
-  final double iconSize;
-  final double rotation;
-  final bool danger;
-
-  @override
-  State<_WindowControlButton> createState() => _WindowControlButtonState();
-}
-
-class _WindowControlButtonState extends State<_WindowControlButton> {
-  bool _hovered = false;
-
-  @override
-  Widget build(BuildContext context) {
-    final p = widget.palette;
-    return Tooltip(
-      message: widget.tooltip,
-      child: MouseRegion(
-        onEnter: (_) => setState(() => _hovered = true),
-        onExit: (_) => setState(() => _hovered = false),
-        child: InkWell(
-          onTap: () {
-            widget.onTap();
-          },
-          borderRadius: BorderRadius.circular(20),
-          hoverColor: widget.danger
-              ? const Color(0xFFE81123)
-              : (p.isLight ? const Color(0x14000000) : const Color(0x1AFFFFFF)),
-          child: Container(
-            width: 42,
-            height: 40,
-            alignment: Alignment.center,
-            child: Transform.rotate(
-              angle: widget.rotation,
-              child: SpyIcon(
-                widget.icon,
-                size: widget.iconSize,
-                color: _hovered && widget.danger ? Colors.white : p.textPrimary,
               ),
             ),
           ),

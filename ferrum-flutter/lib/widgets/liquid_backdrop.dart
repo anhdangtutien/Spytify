@@ -18,7 +18,9 @@ class LiquidBackdrop extends StatelessWidget {
           child: p.isGlass
               ? SpyGrainWave(
                   controller: controller,
-                  prominent: controller.section == NavSection.home,
+                  prominent:
+                      controller.karaokeOpen ||
+                      controller.section == NavSection.home,
                 )
               : const SizedBox.expand(),
         ),

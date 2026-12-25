@@ -38,13 +38,6 @@ class _PlayerBarState extends State<PlayerBar> {
   final GlobalKey _volumeButtonKey = GlobalKey();
   OverlayEntry? _volumeOverlay;
 
-  String _formatDuration(int totalSeconds) {
-    final safe = totalSeconds < 0 ? 0 : totalSeconds;
-    final m = safe ~/ 60;
-    final s = safe % 60;
-    return '$m:${s.toString().padLeft(2, '0')}';
-  }
-
   Widget _sourceBadgeIcon(
     String raw, {
     required double size,
@@ -517,10 +510,10 @@ class _PlayerBarState extends State<PlayerBar> {
         if (isLive)
           _buildLiveBadge()
         else
-          Text(_formatDuration(pos), style: timeStyle),
+          Text(formatTrackTime(pos), style: timeStyle),
         const SizedBox(width: 10),
         Expanded(
-          child: _SeekBar(
+          child: SpySeekBar(
             palette: p,
             progress: progress,
             durationSecs: dur,
@@ -530,7 +523,7 @@ class _PlayerBarState extends State<PlayerBar> {
         ),
         if (!isLive) ...[
           const SizedBox(width: 10),
-          Text(_formatDuration(dur), style: timeStyle),
+          Text(formatTrackTime(dur), style: timeStyle),
         ],
       ],
     );
@@ -700,8 +693,16 @@ class _PlayerBarState extends State<PlayerBar> {
   }
 }
 
-class _SeekBar extends StatefulWidget {
-  const _SeekBar({
+/// Đổi số giây thành dạng 3:06.
+String formatTrackTime(int totalSeconds) {
+  final safe = totalSeconds < 0 ? 0 : totalSeconds;
+  return '${safe ~/ 60}:${(safe % 60).toString().padLeft(2, '0')}';
+}
+
+/// Thanh tua dùng chung cho trình phát và karaoke.
+class SpySeekBar extends StatefulWidget {
+  const SpySeekBar({
+    super.key,
     required this.palette,
     required this.progress,
     required this.durationSecs,
@@ -716,10 +717,10 @@ class _SeekBar extends StatefulWidget {
   final ValueChanged<int> onSeek;
 
   @override
-  State<_SeekBar> createState() => _SeekBarState();
+  State<SpySeekBar> createState() => _SpySeekBarState();
 }
 
-class _SeekBarState extends State<_SeekBar> {
+class _SpySeekBarState extends State<SpySeekBar> {
   bool _hovering = false;
   double? _dragProgress;
 

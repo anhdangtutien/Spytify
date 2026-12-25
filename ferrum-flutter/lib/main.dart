@@ -312,15 +312,15 @@ class _FerrumShell extends StatelessWidget {
                 if (isMobile)
                   SpyMobileShell(controller: controller)
                 else
+                  // Karaoke phủ kín cửa sổ nên phần còn lại chỉ ẩn đi, giữ nguyên
+                  // trạng thái để quay về đúng chỗ.
                   SizedBox.expand(
-                    child: BackdropGroup(
-                      child: Row(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          // Karaoke phủ kín cửa sổ, chỉ chừa lại trình phát.
-                          if (controller.karaokeOpen)
-                            const SizedBox(width: ShellMetrics.margin)
-                          else
+                    child: Offstage(
+                      offstage: controller.karaokeOpen,
+                      child: BackdropGroup(
+                        child: Row(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
                             Padding(
                               padding: const EdgeInsets.all(
                                 ShellMetrics.margin,
@@ -335,133 +335,134 @@ class _FerrumShell extends StatelessWidget {
                                 ),
                               ),
                             ),
-                          Expanded(
-                            child: Column(
-                              children: [
-                                KeyedSubtree(
-                                  key: OnboardingTourTargets.topBar,
-                                  child: SpyTopBar(controller: controller),
-                                ),
-                                if (controller.section == NavSection.catalog &&
-                                    !(controller.catalogLoading &&
-                                        (controller.catalogOverview == null ||
-                                            (controller
-                                                        .catalogOverview!
-                                                        .artistsCount ==
-                                                    0 &&
-                                                controller
-                                                    .catalogOverview!
-                                                    .albums
-                                                    .isEmpty))))
-                                  Padding(
-                                    padding: const EdgeInsets.fromLTRB(
-                                      28,
-                                      20,
-                                      28,
-                                      14,
-                                    ),
-                                    child: VisualizerStrip(
-                                      controller: controller,
-                                    ),
+                            Expanded(
+                              child: Column(
+                                children: [
+                                  KeyedSubtree(
+                                    key: OnboardingTourTargets.topBar,
+                                    child: SpyTopBar(controller: controller),
                                   ),
-                                Expanded(
-                                  child: KeyedSubtree(
-                                    key: OnboardingTourTargets.mainContent,
-                                    child: Stack(
-                                      fit: StackFit.expand,
-                                      children: [
-                                        if (controller.section !=
-                                            NavSection.spyjam)
-                                          _buildActiveSection(),
-                                        if (controller.spyJamMounted ||
-                                            controller.section ==
-                                                NavSection.spyjam)
-                                          Offstage(
-                                            offstage:
-                                                controller.section !=
-                                                NavSection.spyjam,
-                                            child: Padding(
-                                              padding: const EdgeInsets.only(
-                                                right: ShellMetrics.margin,
-                                              ),
-                                              child: SpyJamScreen(
-                                                key: const ValueKey(
-                                                  'spyjam-screen',
-                                                ),
-                                                controller: controller,
-                                              ),
-                                            ),
-                                          ),
-                                      ],
-                                    ),
-                                  ),
-                                ),
-                                Padding(
-                                  padding: EdgeInsets.fromLTRB(
-                                    0,
-                                    playerInPanel ? 0 : 12,
-                                    ShellMetrics.margin,
-                                    ShellMetrics.margin,
-                                  ),
-                                  child: KeyedSubtree(
-                                    key: OnboardingTourTargets.playerBar,
-                                    child: AnimatedSwitcher(
-                                      duration: const Duration(
-                                        milliseconds: 260,
+                                  if (controller.section ==
+                                          NavSection.catalog &&
+                                      !(controller.catalogLoading &&
+                                          (controller.catalogOverview == null ||
+                                              (controller
+                                                          .catalogOverview!
+                                                          .artistsCount ==
+                                                      0 &&
+                                                  controller
+                                                      .catalogOverview!
+                                                      .albums
+                                                      .isEmpty))))
+                                    Padding(
+                                      padding: const EdgeInsets.fromLTRB(
+                                        28,
+                                        20,
+                                        28,
+                                        14,
                                       ),
-                                      switchInCurve: Curves.easeOutCubic,
-                                      switchOutCurve: Curves.easeInCubic,
-                                      transitionBuilder: (child, animation) =>
-                                          SizeTransition(
-                                            sizeFactor: animation,
-                                            alignment: Alignment.topCenter,
-                                            child: SlideTransition(
-                                              position: Tween<Offset>(
-                                                begin: const Offset(0, 1),
-                                                end: Offset.zero,
-                                              ).animate(animation),
-                                              child: FadeTransition(
-                                                opacity: animation,
-                                                child: child,
+                                      child: VisualizerStrip(
+                                        controller: controller,
+                                      ),
+                                    ),
+                                  Expanded(
+                                    child: KeyedSubtree(
+                                      key: OnboardingTourTargets.mainContent,
+                                      child: Stack(
+                                        fit: StackFit.expand,
+                                        children: [
+                                          if (controller.section !=
+                                              NavSection.spyjam)
+                                            _buildActiveSection(),
+                                          if (controller.spyJamMounted ||
+                                              controller.section ==
+                                                  NavSection.spyjam)
+                                            Offstage(
+                                              offstage:
+                                                  controller.section !=
+                                                  NavSection.spyjam,
+                                              child: Padding(
+                                                padding: const EdgeInsets.only(
+                                                  right: ShellMetrics.margin,
+                                                ),
+                                                child: SpyJamScreen(
+                                                  key: const ValueKey(
+                                                    'spyjam-screen',
+                                                  ),
+                                                  controller: controller,
+                                                ),
                                               ),
                                             ),
-                                          ),
-                                      child: showPlayerBar
-                                          ? KeyedSubtree(
-                                              key: const ValueKey(
-                                                'player-bar-open',
-                                              ),
-                                              child: PlayerBar(
-                                                controller: controller,
-                                                onOpenLocalPrompt: () =>
-                                                    _promptLocalFile(context),
-                                              ),
-                                            )
-                                          : playerInPanel
-                                          ? const SizedBox(
-                                              width: double.infinity,
-                                            )
-                                          : KeyedSubtree(
-                                              key: const ValueKey(
-                                                'player-bar-hidden',
-                                              ),
-                                              child: IdlePlayer(
-                                                controller: controller,
-                                              ),
-                                            ),
+                                        ],
+                                      ),
                                     ),
                                   ),
-                                ),
-                              ],
+                                  Padding(
+                                    padding: EdgeInsets.fromLTRB(
+                                      0,
+                                      playerInPanel ? 0 : 12,
+                                      ShellMetrics.margin,
+                                      ShellMetrics.margin,
+                                    ),
+                                    child: KeyedSubtree(
+                                      key: OnboardingTourTargets.playerBar,
+                                      child: AnimatedSwitcher(
+                                        duration: const Duration(
+                                          milliseconds: 260,
+                                        ),
+                                        switchInCurve: Curves.easeOutCubic,
+                                        switchOutCurve: Curves.easeInCubic,
+                                        transitionBuilder: (child, animation) =>
+                                            SizeTransition(
+                                              sizeFactor: animation,
+                                              alignment: Alignment.topCenter,
+                                              child: SlideTransition(
+                                                position: Tween<Offset>(
+                                                  begin: const Offset(0, 1),
+                                                  end: Offset.zero,
+                                                ).animate(animation),
+                                                child: FadeTransition(
+                                                  opacity: animation,
+                                                  child: child,
+                                                ),
+                                              ),
+                                            ),
+                                        child: showPlayerBar
+                                            ? KeyedSubtree(
+                                                key: const ValueKey(
+                                                  'player-bar-open',
+                                                ),
+                                                child: PlayerBar(
+                                                  controller: controller,
+                                                  onOpenLocalPrompt: () =>
+                                                      _promptLocalFile(context),
+                                                ),
+                                              )
+                                            : playerInPanel
+                                            ? const SizedBox(
+                                                width: double.infinity,
+                                              )
+                                            : KeyedSubtree(
+                                                key: const ValueKey(
+                                                  'player-bar-hidden',
+                                                ),
+                                                child: IdlePlayer(
+                                                  controller: controller,
+                                                ),
+                                              ),
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
                             ),
-                          ),
-                        ],
+                          ],
+                        ),
                       ),
                     ),
                   ),
                 if (!isMobile && controller.karaokeOpen)
                   Positioned.fill(
-                    bottom: playerBarHeight,
                     child: KaraokeOverlay(controller: controller),
                   ),
                 if (!isMobile &&
