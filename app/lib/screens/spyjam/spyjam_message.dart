@@ -125,7 +125,7 @@ class _MessageTileState extends State<_MessageTile> {
                             ],
                             const SizedBox(width: 8),
                             Text(
-                              message.createdAt,
+                              _chatTimeLabel(message.createdAt),
                               style: TextStyle(
                                 fontSize: 14,
                                 color: p.textSecondary,

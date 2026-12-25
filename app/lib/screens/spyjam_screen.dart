@@ -34,7 +34,12 @@ import 'package:spytify_ferrum/widgets/spyjam/server_icon.dart';
 import 'package:spytify_ferrum/widgets/spyjam/server_settings_dialog.dart';
 import 'package:spytify_ferrum/widgets/spyjam/screen_share_dialog.dart';
 import 'package:spytify_ferrum/widgets/spyjam/voice_video_dialog.dart';
+import 'package:spytify_ferrum/widgets/spyjam/option_card.dart';
+import 'package:spytify_ferrum/widgets/spyjam/profile_card.dart';
+import 'package:spytify_ferrum/widgets/spy_dialog.dart';
 import 'package:spytify_ferrum/widgets/spyjam_dialogs.dart';
+import 'package:spytify_ferrum/widgets/spyjam/member_profile_dialog.dart';
+import 'package:spytify_ferrum/widgets/spyjam/profile_editor_dialog.dart';
 import 'package:spytify_ferrum/widgets/track_table.dart';
 import 'package:webview_windows/webview_windows.dart';
 

@@ -317,15 +317,9 @@ class _MemberSidebar extends StatelessWidget {
         : () => showMemberProfileDialog(
             context,
             controller,
-            p,
             name: name,
             handle: handle,
-            role: switch (roleLabel) {
-              'CHỦ' => tr('Chủ server', 'Server owner'),
-              'MOD' => 'Mod',
-              'ADMIN' => 'Admin',
-              _ => tr('Thành viên', 'Member'),
-            },
+            role: _roleName(roleLabel),
             onMessage: () => onMessageMember?.call(name),
           );
     return _MemberHoverRow(
@@ -524,15 +518,7 @@ class _MemberHoverRowState extends State<_MemberHoverRow> {
                               child: Text(
                                 widget.isBot
                                     ? tr('Bot nhạc', 'Music bot')
-                                    : switch (widget.roleLabel) {
-                                        'CHỦ' => tr(
-                                          'Chủ server',
-                                          'Server owner',
-                                        ),
-                                        'MOD' => 'Mod',
-                                        'ADMIN' => 'Admin',
-                                        _ => tr('Thành viên', 'Member'),
-                                      },
+                                    : _roleName(widget.roleLabel),
                                 style: const TextStyle(
                                   fontSize: 9.5,
                                   fontWeight: FontWeight.w700,

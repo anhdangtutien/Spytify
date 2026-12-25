@@ -4357,6 +4357,7 @@ impl SseDecode for crate::spyjam::SpyJamMessageDto {
         let mut var_sharedAlbumCount = <u32>::sse_decode(deserializer);
         let mut var_imageUrl = <Option<String>>::sse_decode(deserializer);
         let mut var_createdAt = <String>::sse_decode(deserializer);
+        let mut var_senderId = <Option<String>>::sse_decode(deserializer);
         return crate::spyjam::SpyJamMessageDto {
             id: var_id,
             channel_id: var_channelId,
@@ -4369,6 +4370,7 @@ impl SseDecode for crate::spyjam::SpyJamMessageDto {
             shared_album_count: var_sharedAlbumCount,
             image_url: var_imageUrl,
             created_at: var_createdAt,
+            sender_id: var_senderId,
         };
     }
 }
@@ -5272,6 +5274,7 @@ impl flutter_rust_bridge::IntoDart for crate::spyjam::SpyJamMessageDto {
             self.shared_album_count.into_into_dart().into_dart(),
             self.image_url.into_into_dart().into_dart(),
             self.created_at.into_into_dart().into_dart(),
+            self.sender_id.into_into_dart().into_dart(),
         ]
         .into_dart()
     }
@@ -5980,6 +5983,7 @@ impl SseEncode for crate::spyjam::SpyJamMessageDto {
         <u32>::sse_encode(self.shared_album_count, serializer);
         <Option<String>>::sse_encode(self.image_url, serializer);
         <String>::sse_encode(self.created_at, serializer);
+        <Option<String>>::sse_encode(self.sender_id, serializer);
     }
 }
 

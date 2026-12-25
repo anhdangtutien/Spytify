@@ -1,5 +1,32 @@
 part of '../spyjam_screen.dart';
 
+/// Vai trò trong server, viết đủ chữ. Máy chủ lưu là `chủ`, `mod`, `admin`.
+String _roleName(String? role) => switch (role?.trim().toUpperCase()) {
+  'CHỦ' => tr('Chủ server', 'Server owner'),
+  'MOD' => 'Mod',
+  'ADMIN' => 'Admin',
+  _ => tr('Thành viên', 'Member'),
+};
+
+/// Giờ hiện cạnh tin nhắn: chỉ giờ trong hôm nay, có thêm ngày khi cũ hơn.
+String _chatTime(DateTime? time) {
+  if (time == null) return '';
+  final t = time.toLocal();
+  String two(int n) => n.toString().padLeft(2, '0');
+  final clock = '${two(t.hour)}:${two(t.minute)}';
+  final now = DateTime.now();
+  if (t.year == now.year && t.month == now.month && t.day == now.day) {
+    return clock;
+  }
+  return '$clock, ${two(t.day)}/${two(t.month)}/${t.year}';
+}
+
+/// Máy chủ trả giờ dạng ISO; nhãn có sẵn như "Vừa xong" thì giữ nguyên.
+String _chatTimeLabel(String raw) {
+  final time = DateTime.tryParse(raw);
+  return time == null ? raw : _chatTime(time);
+}
+
 final Map<String, Uint8List> _spyJamAvatarDataUriCache = {};
 
 final RegExp _chatImageUrlRegex = RegExp(

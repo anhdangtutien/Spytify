@@ -322,8 +322,8 @@ class _EqualizerDialogState extends State<_EqualizerDialog> {
                   Row(
                     children: [
                       for (final opt in [
-                        (tr('Chuẩn 1.0x', 'Normal 1.0x'), 1.0),
-                        ('Nightcore 1.2x', 1.2),
+                        (tr('Chuẩn', 'Normal'), 1.0),
+                        ('Nightcore', 1.2),
                         ('Slowed', 0.85),
                       ])
                         Expanded(
@@ -347,19 +347,22 @@ class _EqualizerDialogState extends State<_EqualizerDialog> {
                                   border: Border.all(color: p.border),
                                 ),
                                 alignment: Alignment.center,
-                                child: Text(
-                                  opt.$1,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: TextStyle(
-                                    fontSize: 13,
-                                    fontWeight:
-                                        (_dspSpeed - opt.$2).abs() < 0.02
-                                        ? FontWeight.w700
-                                        : FontWeight.w500,
-                                    color: (_dspSpeed - opt.$2).abs() < 0.02
-                                        ? (p.canvas)
-                                        : p.textSecondary,
+                                child: FittedBox(
+                                  fit: BoxFit.scaleDown,
+                                  child: Text(
+                                    opt.$1,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: TextStyle(
+                                      fontSize: 13,
+                                      fontWeight:
+                                          (_dspSpeed - opt.$2).abs() < 0.02
+                                          ? FontWeight.w700
+                                          : FontWeight.w500,
+                                      color: (_dspSpeed - opt.$2).abs() < 0.02
+                                          ? (p.canvas)
+                                          : p.textSecondary,
+                                    ),
                                   ),
                                 ),
                               ),
@@ -1113,14 +1116,17 @@ class _SleepChip extends StatelessWidget {
           borderRadius: BorderRadius.circular(14),
           border: Border.all(color: selected ? palette.accent : palette.border),
         ),
-        child: Text(
-          label,
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-          style: TextStyle(
-            fontSize: 13,
-            fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
-            color: selected ? palette.accent : palette.textPrimary,
+        child: FittedBox(
+          fit: BoxFit.scaleDown,
+          child: Text(
+            label,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+              fontSize: 13,
+              fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+              color: selected ? palette.accent : palette.textPrimary,
+            ),
           ),
         ),
       ),

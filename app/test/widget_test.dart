@@ -16,6 +16,8 @@ import 'package:spytify_ferrum/widgets/shelf_carousel.dart';
 import 'package:spytify_ferrum/widgets/mini_player.dart';
 import 'package:spytify_ferrum/widgets/spyjam/voice_video_dialog.dart';
 import 'package:spytify_ferrum/widgets/spyjam_dialogs.dart';
+import 'package:spytify_ferrum/widgets/spyjam/bot_dialog.dart';
+import 'package:spytify_ferrum/widgets/spyjam/member_profile_dialog.dart';
 
 void main() {
   testWidgets(
@@ -392,7 +394,7 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.text('Chia sẻ Album'));
       await tester.pumpAndSettle();
-      expect(find.text('Chọn Album để chia sẻ'), findsOneWidget);
+      expect(find.text('Chia sẻ album'), findsOneWidget);
       await tester.tap(find.text('Midnight Drive'));
       await tester.pumpAndSettle();
       expect(find.textContaining('Midnight Drive (0 bài)'), findsOneWidget);
@@ -604,12 +606,12 @@ void main() {
       await tester.pumpAndSettle();
 
       // 3. Bot Customizer dialog
-      showBotCustomizerDialog(rootCtx, controller, controller.palette);
+      showBotCustomizerDialog(rootCtx, controller);
       await tester.pumpAndSettle();
-      expect(find.text('Tạo / Tùy biến Bot'), findsOneWidget);
-      await tester.tap(find.text('Lưu cấu hình Bot'));
+      expect(find.text('Bot nhạc'), findsOneWidget);
+      await tester.tap(find.text('Lưu bot'));
       await tester.pumpAndSettle();
-      expect(find.text('Tạo / Tùy biến Bot'), findsNothing);
+      expect(find.text('Bot nhạc'), findsNothing);
 
       // 4. SpyJam Invite Chat & Voice dialogs
       showSpyJamInviteDialog(
@@ -667,7 +669,6 @@ void main() {
       showMemberProfileDialog(
         rootCtx,
         controller,
-        controller.palette,
         name: 'N Ddawng!',
         handle: 'nguyenhuynhdang000',
       );

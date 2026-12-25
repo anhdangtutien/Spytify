@@ -966,7 +966,7 @@ export default async function handler(req, res) {
         : (rawSentAt || nowIso);
       const resolvedCreatedAt = isOfficialWelcomeSeed
         ? (rawCreatedAt && rawCreatedAt !== LEGACY_OFFICIAL_WELCOME_TS ? rawCreatedAt : sentAt)
-        : rawCreatedAt;
+        : (rawCreatedAt || sentAt);
       const rawContent = typeof body?.encodedContent === 'string'
         ? body.encodedContent.slice(0, MAX_CONTENT_LEN)
         : typeof msg?.content === 'string'

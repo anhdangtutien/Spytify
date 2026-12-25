@@ -57,7 +57,9 @@ pub struct SpyJamMessageDto {
     pub shared_album_title: Option<String>,
     pub shared_album_count: u32,
     pub image_url: Option<String>,
+    /// Giờ gửi dạng ISO 8601; trống khi máy chủ không có.
     pub created_at: String,
+    pub sender_id: Option<String>,
 }
 
 pub fn encode_message_envelope_v2(
@@ -132,6 +134,7 @@ pub fn decode_message_envelope_v2(raw: &str) -> SpyJamMessageDto {
         shared_album_count: 0,
         image_url: None,
         created_at: String::new(),
+        sender_id: None,
     };
 
     let Some(json_str) = raw.strip_prefix(MESSAGE_ENVELOPE_V2_PREFIX) else {
@@ -776,6 +779,31 @@ pub fn build_send_message_payload(
     })
 }
 
+/// Giờ gửi của một tin. `sent_at` luôn có, còn `created_at` có thể trống.
+fn row_time(row: &Value) -> Option<String> {
+    ["sent_at", "created_at"].iter().find_map(|key| {
+        let value = row.get(*key)?;
+        value
+            .as_str()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_string)
+            .or_else(|| value.as_i64().map(|n| n.to_string()))
+    })
+}
+
+/// Người còn lại trong phòng nhắn riêng `dm_{id1}_{id2}`.
+fn dm_peer<'a>(room_id: &'a str, user_id: &str) -> Option<&'a str> {
+    let ids = room_id.strip_prefix("dm_")?;
+    ids.strip_prefix(user_id)
+        .and_then(|rest| rest.strip_prefix('_'))
+        .or_else(|| {
+            ids.strip_suffix(user_id)
+                .and_then(|rest| rest.strip_suffix('_'))
+        })
+        .filter(|peer| !peer.is_empty())
+}
+
 pub async fn fetch_spyjam_messages(channel_id: &str) -> Result<Vec<SpyJamMessageDto>, String> {
     let is_dm = channel_id.starts_with("dm::");
     let (room_id, clean_channel) = if is_dm {
@@ -792,9 +820,10 @@ pub async fn fetch_spyjam_messages(channel_id: &str) -> Result<Vec<SpyJamMessage
     };
 
     let (comm_rows, leg_rows) = {
+        // Tin nhắn riêng được báo ngay khi có tin mới nên phải luôn tải lại.
         let cached = room_messages_cache().lock().ok().and_then(|guard| {
             let (ts, comm, leg) = guard.get(&room_id)?;
-            if ts.elapsed() < ROOM_CACHE_TTL {
+            if !is_dm && ts.elapsed() < ROOM_CACHE_TTL {
                 Some((comm.clone(), leg.clone()))
             } else {
                 None
@@ -928,12 +957,7 @@ pub async fn fetch_spyjam_messages(channel_id: &str) -> Result<Vec<SpyJamMessage
                         .or_else(|| v.as_str().and_then(|s| s.parse::<i64>().ok()))
                 })
                 .unwrap_or(0);
-            let sort_str = r
-                .get("created_at")
-                .or_else(|| r.get("sent_at"))
-                .and_then(|v| v.as_str())
-                .unwrap_or("")
-                .to_string();
+            let sort_str = row_time(r).unwrap_or_default();
             dedup.insert(msg_id, (sort_num, sort_str, r.clone()));
         }
     };
@@ -992,15 +1016,11 @@ pub async fn fetch_spyjam_messages(channel_id: &str) -> Result<Vec<SpyJamMessage
                     }
                 }
             }
-            decoded.created_at = r
-                .get("created_at")
-                .or_else(|| r.get("sent_at"))
-                .and_then(|v| {
-                    v.as_str()
-                        .map(str::to_string)
-                        .or_else(|| v.as_i64().map(|n| n.to_string()))
-                })
-                .unwrap_or_default();
+            decoded.created_at = row_time(&r).unwrap_or_default();
+            decoded.sender_id = r
+                .get("sender_id")
+                .and_then(|v| v.as_str())
+                .map(str::to_string);
             decoded
         })
         .collect())
@@ -1018,7 +1038,7 @@ pub async fn send_spyjam_message(
     file_url: Option<&str>,
 ) -> Result<SpyJamMessageDto, String> {
     let is_dm = channel_id.starts_with("dm::");
-    let (room_id, clean_channel, receiver_id) = if is_dm {
+    let (room_id, clean_channel, channel_receiver) = if is_dm {
         let dm_room = &channel_id[4..];
         (dm_room.to_string(), dm_room, "")
     } else {
@@ -1027,8 +1047,13 @@ pub async fn send_spyjam_message(
             .unwrap_or((OFFICIAL_SERVER_ID, channel_id));
         (format!("spytify_srv_chat_{server_id}"), ch, ch)
     };
-    let Some((mut token, _, display_name)) = load_access_token() else {
+    let Some((mut token, user_id, display_name)) = load_access_token() else {
         return Err("Cần đăng nhập tài khoản để gửi tin nhắn Spy Jam.".to_string());
+    };
+    let receiver_id = if is_dm {
+        dm_peer(&room_id, &user_id).unwrap_or("")
+    } else {
+        channel_receiver
     };
 
     let clean_img = image_url
@@ -1075,7 +1100,8 @@ pub async fn send_spyjam_message(
             }
         }
     }
-    local_msg.created_at = "Vừa xong".to_string();
+    local_msg.created_at = String::new();
+    local_msg.sender_id = Some(user_id.clone());
 
     let payload = build_send_message_payload(
         &local_msg.id,
@@ -1156,6 +1182,21 @@ mod tests {
         assert_eq!(decoded.reactions.len(), MAX_REACTION_EMOJIS);
         assert_eq!(decoded.shared_album_title.as_deref(), Some("Midnight Drive"));
         assert_eq!(decoded.shared_album_count, MAX_SHARED_ALBUM_TRACKS as u32);
+    }
+
+    #[test]
+    fn dm_peer_is_the_other_person() {
+        assert_eq!(dm_peer("dm_usr_a_usr_b", "usr_a"), Some("usr_b"));
+        assert_eq!(dm_peer("dm_usr_a_usr_b", "usr_b"), Some("usr_a"));
+        assert_eq!(dm_peer("dm_usr_a_usr_b", "usr_c"), None);
+        assert_eq!(dm_peer("usr_a_usr_b", "usr_a"), None);
+    }
+
+    #[test]
+    fn row_time_skips_blank_created_at() {
+        let row = json!({ "created_at": "", "sent_at": "2026-12-25T18:00:00Z" });
+        assert_eq!(row_time(&row).as_deref(), Some("2026-12-25T18:00:00Z"));
+        assert_eq!(row_time(&json!({ "created_at": "" })), None);
     }
 
     #[test]

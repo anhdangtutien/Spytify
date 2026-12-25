@@ -773,7 +773,6 @@ class _VoiceRoomCard extends StatelessWidget {
                             onTap: () => _showEditRadioStationDialog(
                               context,
                               c,
-                              p,
                               serverId: serverId,
                               channel: channel,
                               meta: station,
@@ -1112,7 +1111,6 @@ class _VoiceProfileCardState extends State<_VoiceProfileCard> {
                                               showSpyJamProfileEditorDialog(
                                                 context,
                                                 c,
-                                                p,
                                               );
                                             },
                                             borderRadius:

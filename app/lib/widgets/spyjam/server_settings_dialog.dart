@@ -11,8 +11,7 @@ import 'package:spytify_ferrum/widgets/spy_invite_panel.dart';
 import 'package:spytify_ferrum/widgets/spy_material.dart';
 import 'package:spytify_ferrum/widgets/spyjam/option_card.dart';
 import 'package:spytify_ferrum/widgets/spyjam/server_icon.dart';
-import 'package:spytify_ferrum/widgets/spyjam_dialogs.dart'
-    show showBotCustomizerDialog;
+import 'package:spytify_ferrum/widgets/spyjam/bot_dialog.dart';
 
 Future<void> showSpyJamServerSettingsDialog(
   BuildContext context,
@@ -383,9 +382,7 @@ class _ServerSettingsDialogState extends State<_ServerSettingsDialog> {
                 ),
               ),
               Text(
-                m.roleLabel == null
-                    ? '@${m.username}'
-                    : trRole(m.roleLabel!),
+                m.roleLabel == null ? '@${m.username}' : trRole(m.roleLabel!),
                 style: TextStyle(fontSize: 14, color: p.textSecondary),
               ),
             ],
@@ -398,7 +395,7 @@ class _ServerSettingsDialogState extends State<_ServerSettingsDialog> {
           child: SpyPillButton(
             palette: p,
             label: tr('Chỉnh bot nhạc', 'Edit music bot'),
-            onTap: () => showBotCustomizerDialog(context, _c, p),
+            onTap: () => showBotCustomizerDialog(context, _c),
           ),
         ),
       ],

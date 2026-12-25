@@ -1,21 +1,44 @@
 part of '../spyjam_screen.dart';
 
-typedef _DmLine = ({String sender, String text, String time});
+class _DmLine {
+  _DmLine({required this.text, required this.mine, required this.sentAt});
 
-/// Các đoạn tin nhắn riêng, dùng chung cho danh sách bên trái và khung chat.
+  final String text;
+  final bool mine;
+  final DateTime? sentAt;
+
+  /// Tin chưa lên được máy chủ.
+  bool failed = false;
+  bool sending = false;
+}
+
+/// Các đoạn chat riêng đang có và đoạn đang mở.
 class _DirectMessages extends ChangeNotifier {
-  _DirectMessages(this.controller);
+  _DirectMessages(this.controller) {
+    controller.addListener(_onController);
+  }
 
   final FerrumController controller;
   final Map<String, List<_DmLine>> threads = {};
   String? activeFriend;
+
+  /// Giờ tự hủy của đoạn đang mở: 0 là tắt, -1 là 30 giây.
+  int autoDeleteHours = 0;
+  Timer? _timer;
+  bool _refreshing = false;
+  bool _refreshAgain = false;
   bool _disposed = false;
 
   @override
   void dispose() {
     _disposed = true;
+    _timer?.cancel();
+    controller.removeListener(_onController);
     super.dispose();
   }
+
+  bool get _online =>
+      controller.authSession.authenticated && controller.rustReady;
 
   SpyJamMember? memberFor(String friend) {
     final clean = friend.trim().toLowerCase();
@@ -28,58 +51,149 @@ class _DirectMessages extends ChangeNotifier {
         .firstOrNull;
   }
 
+  bool unreadFrom(SpyJamMember? member) =>
+      member != null && controller.unreadDmUserIds.contains(member.id);
+
+  void _onController() {
+    final friend = activeFriend;
+    if (friend == null) return;
+    final target = memberFor(friend);
+    if (target != null && controller.unreadDmUserIds.remove(target.id)) {
+      unawaited(refresh());
+    }
+  }
+
   void open(String friend) {
     activeFriend = friend;
+    autoDeleteHours = 0;
+    _timer?.cancel();
     notifyListeners();
-    final c = controller;
     final target = memberFor(friend);
-    if (target == null || !c.authSession.authenticated || !c.rustReady) return;
+    if (target == null || !_online) return;
+    controller.unreadDmUserIds.remove(target.id);
+    // Phòng khi thông báo tin mới bị lỡ, và để dọn tin hết hạn.
+    _timer = Timer.periodic(const Duration(seconds: 15), (_) => refresh());
+    unawaited(refresh());
     unawaited(
-      c.fetchDmMessages(target.id).then((messages) {
-        if (_disposed || messages.isEmpty) return;
-        final self = c.authSession.displayName.trim().toLowerCase();
-        threads[friend] = [
-          for (final m in messages)
-            (
-              sender: m.senderName.trim().toLowerCase() == self
-                  ? 'Bạn'
-                  : m.senderName,
-              text: m.body,
-              time: m.createdAt,
-            ),
-        ];
+      controller.fetchDmAutoDelete(target.id).then((hours) {
+        if (_disposed || hours == null || activeFriend != friend) return;
+        autoDeleteHours = hours;
         notifyListeners();
+        if (hours != 0) unawaited(refresh());
       }),
     );
   }
 
+  /// Tải lại đoạn đang mở và bỏ những tin đã hết hạn.
+  Future<void> refresh() async {
+    final friend = activeFriend;
+    final target = friend == null ? null : memberFor(friend);
+    if (friend == null || target == null || !_online) return;
+    if (_refreshing) {
+      _refreshAgain = true;
+      return;
+    }
+    _refreshing = true;
+    try {
+      final messages = await controller.fetchDmMessages(target.id);
+      if (_disposed || messages == null) return;
+      final cutoff = activeFriend == friend ? _cutoff : null;
+      var expired = false;
+      final lines = <_DmLine>[];
+      for (final m in messages) {
+        final sentAt = DateTime.tryParse(m.createdAt)?.toLocal();
+        if (cutoff != null && sentAt != null && sentAt.isBefore(cutoff)) {
+          expired = true;
+          continue;
+        }
+        lines.add(
+          _DmLine(
+            text: m.body,
+            mine: m.senderId == controller.authSession.userId,
+            sentAt: sentAt,
+          ),
+        );
+      }
+      threads[friend] = [
+        ...lines,
+        ...?threads[friend]?.where((l) => l.sending || l.failed),
+      ];
+      notifyListeners();
+      if (expired) {
+        unawaited(controller.purgeDmMessages(target.id, cutoff!));
+      }
+    } finally {
+      _refreshing = false;
+      if (_refreshAgain && !_disposed) {
+        _refreshAgain = false;
+        unawaited(refresh());
+      }
+    }
+  }
+
+  DateTime? get _cutoff => switch (autoDeleteHours) {
+    0 => null,
+    -1 => DateTime.now().subtract(const Duration(seconds: 30)),
+    final hours => DateTime.now().subtract(Duration(hours: hours)),
+  };
+
   void close() {
     if (activeFriend == null) return;
     activeFriend = null;
+    _timer?.cancel();
     notifyListeners();
   }
 
-  void clear(String friend) {
+  Future<bool> setAutoDelete(int hours) async {
+    final target = memberFor(activeFriend ?? '');
+    if (target == null || !_online) return false;
+    final before = autoDeleteHours;
+    autoDeleteHours = hours;
+    notifyListeners();
+    final ok = await controller.setDmAutoDelete(target.id, hours);
+    if (_disposed) return ok;
+    if (ok) {
+      unawaited(refresh());
+    } else {
+      autoDeleteHours = before;
+      notifyListeners();
+    }
+    return ok;
+  }
+
+  Future<bool> clear(String friend) async {
+    final target = memberFor(friend);
+    final ok =
+        target == null ||
+        !_online ||
+        await controller.clearDmMessages(target.id);
+    if (_disposed || !ok) return ok;
     threads[friend]?.clear();
     notifyListeners();
+    return ok;
   }
 
-  void send(String friend, String text) {
-    final now = TimeOfDay.now();
-    final stamp =
-        '${now.hour.toString().padLeft(2, '0')}:${now.minute.toString().padLeft(2, '0')}';
-    threads.putIfAbsent(friend, () => []).add((
-      sender: 'Bạn',
-      text: text,
-      time: stamp,
-    ));
+  Future<void> send(String friend, String text) =>
+      _deliver(friend, _DmLine(text: text, mine: true, sentAt: DateTime.now()));
+
+  Future<void> retry(String friend, _DmLine line) {
+    threads[friend]?.remove(line);
+    return send(friend, line.text);
+  }
+
+  Future<void> _deliver(String friend, _DmLine line) async {
+    line.sending = true;
+    threads.putIfAbsent(friend, () => []).add(line);
     notifyListeners();
     final target = memberFor(friend);
-    if (target != null &&
-        controller.authSession.authenticated &&
-        controller.rustReady) {
-      unawaited(controller.sendDmMessage(target.id, text));
-    }
+    final ok =
+        target != null &&
+        _online &&
+        await controller.sendDmMessage(target.id, line.text);
+    if (_disposed) return;
+    line.sending = false;
+    line.failed = !ok;
+    notifyListeners();
   }
 }
 
@@ -163,6 +277,19 @@ class _DmList extends StatelessWidget {
                   ),
                 ),
               ),
+              if (messages.unreadFrom(member))
+                Semantics(
+                  label: tr('Có tin mới', 'New message'),
+                  child: Container(
+                    width: 10,
+                    height: 10,
+                    margin: const EdgeInsets.only(right: 6),
+                    decoration: BoxDecoration(
+                      color: p.accent,
+                      shape: BoxShape.circle,
+                    ),
+                  ),
+                ),
             ],
           ),
         ),
@@ -1023,7 +1150,6 @@ class _DmConversation extends StatefulWidget {
 
 class _DmConversationState extends State<_DmConversation> {
   final TextEditingController _input = TextEditingController();
-  String _autoDeleteMode = 'off';
 
   _DirectMessages get _dm => widget.messages;
 
@@ -1037,7 +1163,36 @@ class _DmConversationState extends State<_DmConversation> {
     final text = _input.text.trim();
     if (text.isEmpty) return;
     _input.clear();
-    _dm.send(widget.friend, text);
+    unawaited(_dm.send(widget.friend, text));
+  }
+
+  static const _clearChat = 1000;
+
+  void _notify(String text) {
+    if (!mounted) return;
+    ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+      SnackBar(content: Text(text, style: const TextStyle(fontSize: 14))),
+    );
+  }
+
+  Future<void> _confirmClear() async {
+    final sure = await showSpyConfirm(
+      context,
+      palette: widget.palette,
+      title: tr('Xóa toàn bộ tin nhắn?', 'Delete all messages?'),
+      message: tr(
+        'Tin nhắn sẽ bị xóa cho cả bạn và ${widget.friend}, không lấy lại được.',
+        "Messages will be deleted for you and ${widget.friend}. This can't be undone.",
+      ),
+      confirmLabel: tr('Xóa tất cả', 'Delete all'),
+    );
+    if (!sure || await _dm.clear(widget.friend)) return;
+    _notify(
+      tr(
+        'Chưa xóa được. Kiểm tra mạng rồi thử lại.',
+        "Couldn't delete the messages. Check your connection and try again.",
+      ),
+    );
   }
 
   @override
@@ -1171,7 +1326,7 @@ class _DmConversationState extends State<_DmConversation> {
             constraints: const BoxConstraints(minWidth: 44, minHeight: 44),
             icon: Icon(Icons.settings_outlined, size: 21, color: p.textPrimary),
             onPressed: () async {
-              final picked = await showSpyAnchoredPopover<String>(
+              final picked = await showSpyAnchoredPopover<int>(
                 anchorContext: anchor,
                 palette: p,
                 alignRight: true,
@@ -1182,23 +1337,20 @@ class _DmConversationState extends State<_DmConversation> {
                     tr('Tự động hủy tin nhắn', 'Disappearing messages'),
                   ),
                   for (final (id, label) in [
-                    ('off', tr('Tắt (Giữ vĩnh viễn)', 'Off (keep forever)')),
-                    ('30s', tr('Tự hủy tức thì (30 giây)', 'After 30 seconds')),
-                    ('6h', tr('Tự hủy sau 6 tiếng', 'After 6 hours')),
-                    ('12h', tr('Tự hủy sau 12 tiếng', 'After 12 hours')),
-                    (
-                      '24h',
-                      tr('Tự hủy sau 24 tiếng (1 ngày)', 'After 24 hours'),
-                    ),
+                    (0, tr('Tắt (Giữ vĩnh viễn)', 'Off (keep forever)')),
+                    (-1, tr('Tự hủy tức thì (30 giây)', 'After 30 seconds')),
+                    (6, tr('Tự hủy sau 6 tiếng', 'After 6 hours')),
+                    (12, tr('Tự hủy sau 12 tiếng', 'After 12 hours')),
+                    (24, tr('Tự hủy sau 24 tiếng (1 ngày)', 'After 24 hours')),
                   ])
                     SpyPopoverItem(
                       value: id,
                       label: label,
-                      selected: _autoDeleteMode == id,
+                      selected: _dm.autoDeleteHours == id,
                     ),
                   const SpyPopoverItem.divider(),
                   SpyPopoverItem(
-                    value: 'clear',
+                    value: _clearChat,
                     label: tr('Xóa toàn bộ tin nhắn', 'Delete all messages'),
                     icon: Icons.delete_outline_rounded,
                     danger: true,
@@ -1206,10 +1358,15 @@ class _DmConversationState extends State<_DmConversation> {
                 ],
               );
               if (picked == null || !mounted) return;
-              if (picked == 'clear') {
-                _dm.clear(friend);
-              } else {
-                setState(() => _autoDeleteMode = picked);
+              if (picked == _clearChat) {
+                await _confirmClear();
+              } else if (!await _dm.setAutoDelete(picked)) {
+                _notify(
+                  tr(
+                    'Chưa đổi được giờ tự hủy. Kiểm tra mạng rồi thử lại.',
+                    "Couldn't change disappearing messages. Check your connection and try again.",
+                  ),
+                );
               }
             },
           ),
@@ -1369,12 +1526,12 @@ class _DmConversationState extends State<_DmConversation> {
       itemCount: lines.length,
       itemBuilder: (context, idx) {
         final line = lines[lines.length - 1 - idx];
-        final mine = line.sender == 'Bạn';
+        final mine = line.mine;
         final image = _extractChatImageUrl(line.text);
         return Align(
           alignment: mine ? Alignment.centerRight : Alignment.centerLeft,
           child: Tooltip(
-            message: line.time,
+            message: _chatTime(line.sentAt),
             child: Container(
               constraints: const BoxConstraints(maxWidth: 420),
               margin: EdgeInsets.only(
@@ -1401,6 +1558,27 @@ class _DmConversationState extends State<_DmConversation> {
                       color: mine ? p.canvas : p.textPrimary,
                     ),
                   ),
+                  if (line.failed)
+                    Semantics(
+                      button: true,
+                      child: InkWell(
+                        onTap: () => _dm.retry(widget.friend, line),
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(vertical: 6),
+                          child: Text(
+                            tr(
+                              'Chưa gửi được. Bấm để gửi lại.',
+                              'Not sent. Tap to try again.',
+                            ),
+                            style: TextStyle(
+                              fontSize: 14,
+                              fontWeight: FontWeight.w700,
+                              color: mine ? p.canvas : p.danger,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
                   if (image != null)
                     Padding(
                       padding: const EdgeInsets.only(top: 6),

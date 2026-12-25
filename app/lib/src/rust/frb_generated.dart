@@ -4226,8 +4226,8 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   SpyJamMessageDto dco_decode_spy_jam_message_dto(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 11)
-      throw Exception('unexpected arr length: expect 11 but see ${arr.length}');
+    if (arr.length != 12)
+      throw Exception('unexpected arr length: expect 12 but see ${arr.length}');
     return SpyJamMessageDto(
       id: dco_decode_String(arr[0]),
       channelId: dco_decode_String(arr[1]),
@@ -4240,6 +4240,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       sharedAlbumCount: dco_decode_u_32(arr[8]),
       imageUrl: dco_decode_opt_String(arr[9]),
       createdAt: dco_decode_String(arr[10]),
+      senderId: dco_decode_opt_String(arr[11]),
     );
   }
 
@@ -5188,6 +5189,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     var var_sharedAlbumCount = sse_decode_u_32(deserializer);
     var var_imageUrl = sse_decode_opt_String(deserializer);
     var var_createdAt = sse_decode_String(deserializer);
+    var var_senderId = sse_decode_opt_String(deserializer);
     return SpyJamMessageDto(
       id: var_id,
       channelId: var_channelId,
@@ -5200,6 +5202,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       sharedAlbumCount: var_sharedAlbumCount,
       imageUrl: var_imageUrl,
       createdAt: var_createdAt,
+      senderId: var_senderId,
     );
   }
 
@@ -6011,6 +6014,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_u_32(self.sharedAlbumCount, serializer);
     sse_encode_opt_String(self.imageUrl, serializer);
     sse_encode_String(self.createdAt, serializer);
+    sse_encode_opt_String(self.senderId, serializer);
   }
 
   @protected

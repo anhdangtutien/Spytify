@@ -4,456 +4,284 @@ Future<void> _showPinnedMessagesDialog(
   BuildContext context,
   FerrumController controller,
   SpyPalette p,
-) async {
-  final pinned = controller.spyMessages
-      .where((m) => controller.pinnedMessageIds.contains(m.id))
-      .toList();
-  await showDialog<void>(
-    context: context,
-    useRootNavigator: true,
-    builder: (ctx) => AlertDialog(
-      title: Row(
-        children: [
-          Icon(Icons.push_pin_rounded, size: 17, color: p.accent),
-          const SizedBox(width: 8),
-          Text(
-            tr(
-              'Tin nhắn đã ghim (${pinned.length})',
-              'Pinned messages (${pinned.length})',
-            ),
-            style: TextStyle(
-              fontSize: 15,
-              fontWeight: FontWeight.w800,
-              color: p.textPrimary,
-            ),
-          ),
-        ],
-      ),
-      content: SizedBox(
-        width: 400,
-        child: pinned.isEmpty
-            ? Padding(
-                padding: const EdgeInsets.symmetric(vertical: 14),
-                child: Text(
-                  tr(
-                    'Chưa có tin nhắn nào được ghim trong kênh này. Rê chuột vào tin nhắn và bấm biểu tượng ghim để lưu lại.',
-                    'No pinned messages in this channel yet. Hover over a message and press the pin icon to keep it here.',
-                  ),
-                  style: TextStyle(fontSize: 14, color: p.textSecondary),
-                ),
+) => showDialog<void>(
+  context: context,
+  builder: (_) => ListenableBuilder(
+    listenable: controller,
+    builder: (_, _) {
+      final pinned = controller.spyMessages
+          .where((m) => controller.pinnedMessageIds.contains(m.id))
+          .toList();
+      return SpyDialog(
+        palette: p,
+        title: tr('Tin nhắn đã ghim', 'Pinned messages'),
+        subtitle: pinned.isEmpty
+            ? tr(
+                'Kênh này chưa có tin nào được ghim. Rê chuột vào một tin nhắn và bấm biểu tượng ghim để giữ lại ở đây.',
+                'No pinned messages in this channel yet. Hover over a message and press the pin icon to keep it here.',
               )
-            : ConstrainedBox(
-                constraints: const BoxConstraints(maxHeight: 340),
-                child: ListView.separated(
-                  shrinkWrap: true,
-                  itemCount: pinned.length,
-                  separatorBuilder: (_, _) => const SizedBox(height: 8),
-                  itemBuilder: (_, idx) {
-                    final m = pinned[idx];
-                    return Container(
-                      padding: const EdgeInsets.all(10),
+            : null,
+        body: pinned.isEmpty
+            ? null
+            : Column(
+                children: [
+                  for (final m in pinned)
+                    Container(
+                      margin: const EdgeInsets.only(bottom: 8),
+                      padding: const EdgeInsets.fromLTRB(16, 8, 4, 12),
                       decoration: BoxDecoration(
-                        color: p.surfaceElevated.withValues(alpha: 0.45),
-                        borderRadius: BorderRadius.circular(14),
-                        border: Border.all(color: p.border),
+                        color: p.surfaceElevated,
+                        borderRadius: BorderRadius.circular(18),
                       ),
                       child: Row(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  '${m.senderName} · ${m.createdAt}',
-                                  style: TextStyle(
-                                    fontSize: 13,
-                                    fontWeight: FontWeight.w700,
-                                    color: p.textPrimary,
+                            child: Padding(
+                              padding: const EdgeInsets.only(top: 6),
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    m.senderName,
+                                    style: TextStyle(
+                                      fontSize: 15,
+                                      fontWeight: FontWeight.w700,
+                                      color: p.textPrimary,
+                                    ),
                                   ),
-                                ),
-                                const SizedBox(height: 3),
-                                Text(
-                                  m.body,
-                                  style: TextStyle(
-                                    fontSize: 14,
-                                    color: p.textSecondary,
+                                  Text(
+                                    _chatTimeLabel(m.createdAt),
+                                    style: TextStyle(
+                                      fontSize: 14,
+                                      color: p.textSecondary,
+                                    ),
                                   ),
-                                ),
-                              ],
+                                  const SizedBox(height: 6),
+                                  Text(
+                                    m.body,
+                                    style: TextStyle(
+                                      fontSize: 15,
+                                      height: 1.45,
+                                      color: p.textPrimary,
+                                    ),
+                                  ),
+                                ],
+                              ),
                             ),
                           ),
                           IconButton(
                             tooltip: tr('Bỏ ghim', 'Unpin'),
-                            onPressed: () {
-                              controller.togglePinSpyJamMessage(m.id);
-                              Navigator.of(ctx).pop();
-                            },
-                            iconSize: 15,
-                            color: p.textMuted,
-                            icon: const Icon(Icons.close_rounded),
+                            onPressed: () =>
+                                controller.togglePinSpyJamMessage(m.id),
+                            iconSize: 20,
+                            color: p.textSecondary,
+                            icon: const Icon(Icons.push_pin_rounded),
                           ),
                         ],
                       ),
-                    );
-                  },
-                ),
+                    ),
+                ],
               ),
-      ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.of(ctx).pop(),
-          child: Text(tr('Đóng', 'Close')),
-        ),
-      ],
-    ),
-  );
-}
+      );
+    },
+  ),
+);
 
 Future<void> _showEditRadioStationDialog(
   BuildContext context,
-  FerrumController controller,
-  SpyPalette p, {
+  FerrumController controller, {
   required String serverId,
   required SpyJamChannelDto channel,
   required SpyJamChannelMeta meta,
-}) async {
-  final botNameCtrl = TextEditingController(text: meta.resolvedBotName);
-  final streamUrlCtrl = TextEditingController(text: meta.streamUrl ?? '');
-  final streamTitleCtrl = TextEditingController(text: meta.streamTitle ?? '');
-  final backupCtrl = TextEditingController(text: meta.backupStreams.join('\n'));
-  var currentBotAvatar = meta.botAvatar;
-  var uploadingAvatar = false;
-  var saving = false;
+}) => showDialog<void>(
+  context: context,
+  builder: (_) => _RadioStationDialog(
+    controller: controller,
+    serverId: serverId,
+    channel: channel,
+    meta: meta,
+  ),
+);
 
-  InputDecoration fieldDeco(
-    SpyPalette p, {
-    required String label,
-    String? hint,
-    required IconData icon,
-  }) => InputDecoration(
-    labelText: label,
-    hintText: hint,
-    labelStyle: TextStyle(fontSize: 14, color: p.textSecondary),
-    hintStyle: TextStyle(fontSize: 14, color: p.textMuted),
-    prefixIcon: Icon(icon, size: 16, color: p.textMuted),
-    isDense: true,
-    filled: true,
-    fillColor: p.surfaceElevated,
-    enabledBorder: OutlineInputBorder(
-      borderRadius: BorderRadius.circular(14),
-      borderSide: BorderSide(color: p.border),
-    ),
-    focusedBorder: OutlineInputBorder(
-      borderRadius: BorderRadius.circular(14),
-      borderSide: BorderSide(color: p.accent, width: 1.3),
-    ),
+class _RadioStationDialog extends StatefulWidget {
+  const _RadioStationDialog({
+    required this.controller,
+    required this.serverId,
+    required this.channel,
+    required this.meta,
+  });
+
+  final FerrumController controller;
+  final String serverId;
+  final SpyJamChannelDto channel;
+  final SpyJamChannelMeta meta;
+
+  @override
+  State<_RadioStationDialog> createState() => _RadioStationDialogState();
+}
+
+class _RadioStationDialogState extends State<_RadioStationDialog> {
+  late final _botName = TextEditingController(
+    text: widget.meta.resolvedBotName,
   );
+  late final _url = TextEditingController(text: widget.meta.streamUrl ?? '');
+  late final _title = TextEditingController(
+    text: widget.meta.streamTitle ?? '',
+  );
+  late final _backups = TextEditingController(
+    text: widget.meta.backupStreams.join('\n'),
+  );
+  late String? _avatar = widget.meta.botAvatar;
+  bool _uploading = false;
+  bool _saving = false;
+  String? _error;
 
-  await showDialog<void>(
-    context: context,
-    useRootNavigator: true,
-    barrierColor: Colors.black.withValues(alpha: 0.68),
-    builder: (ctx) => StatefulBuilder(
-      builder: (ctx, setDlg) => Dialog(
-        backgroundColor: p.dialogSurface,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(28),
-          side: BorderSide(color: p.borderStrong),
-        ),
-        child: SizedBox(
-          width: 440,
-          child: SingleChildScrollView(
-            padding: const EdgeInsets.all(20),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Row(
-                  children: [
-                    Container(
-                      width: 36,
-                      height: 36,
-                      decoration: BoxDecoration(
-                        color: p.success.withValues(alpha: 0.14),
-                        borderRadius: BorderRadius.circular(14),
-                        border: Border.all(
-                          color: p.success.withValues(alpha: 0.4),
-                        ),
-                      ),
-                      alignment: Alignment.center,
-                      child: Icon(
-                        Icons.sensors_rounded,
-                        size: 18,
-                        color: p.success,
-                      ),
-                    ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            tr('Chỉnh sửa trạm Radio', 'Edit radio station'),
-                            style: TextStyle(
-                              fontSize: 15,
-                              fontWeight: FontWeight.w800,
-                              color: p.textPrimary,
-                            ),
-                          ),
-                          Text(
-                            channel.name,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(fontSize: 13, color: p.textMuted),
-                          ),
-                        ],
-                      ),
-                    ),
-                    IconButton(
-                      onPressed: saving ? null : () => Navigator.of(ctx).pop(),
-                      iconSize: 18,
-                      constraints: const BoxConstraints(
-                        minWidth: 30,
-                        minHeight: 30,
-                      ),
-                      padding: EdgeInsets.zero,
-                      icon: Icon(Icons.close_rounded, color: p.textMuted),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 16),
-                Container(
-                  padding: const EdgeInsets.all(12),
-                  decoration: BoxDecoration(
-                    color: p.surfaceElevated,
-                    borderRadius: BorderRadius.circular(18),
-                    border: Border.all(color: p.border),
-                  ),
-                  child: Row(
-                    children: [
-                      Container(
-                        width: 56,
-                        height: 56,
-                        padding: const EdgeInsets.all(2),
-                        decoration: BoxDecoration(
-                          shape: BoxShape.circle,
-                          border: Border.all(color: p.success, width: 1.8),
-                        ),
-                        child: ClipOval(
-                          child: _buildSpyJamAvatarImage(
-                            currentBotAvatar,
-                            size: 52,
-                            fallback: ColoredBox(
-                              color: p.success.withValues(alpha: 0.16),
-                              child: Icon(
-                                Icons.music_note_rounded,
-                                size: 22,
-                                color: p.success,
-                              ),
-                            ),
-                          ),
-                        ),
-                      ),
-                      const SizedBox(width: 14),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              tr('Ảnh đại diện DJ Bot', 'DJ bot picture'),
-                              style: TextStyle(
-                                fontSize: 14,
-                                fontWeight: FontWeight.w700,
-                                color: p.textPrimary,
-                              ),
-                            ),
-                            const SizedBox(height: 2),
-                            Text(
-                              tr(
-                                'Tải ảnh PNG/JPG/WebP lên Cloud R2',
-                                'Upload a PNG/JPG/WebP image to Cloud R2',
-                              ),
-                              style: TextStyle(
-                                fontSize: 13,
-                                color: p.textMuted,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                      OutlinedButton.icon(
-                        onPressed: uploadingAvatar
-                            ? null
-                            : () async {
-                                final picked =
-                                    await Win32Bridge.pickImageFile();
-                                if (picked == null || picked.isEmpty) return;
-                                setDlg(() => uploadingAvatar = true);
-                                final cdnUrl = await controller.uploadImageToR2(
-                                  folder: 'avatars',
-                                  scope: 'bot_${channel.id}',
-                                  filePath: picked,
-                                );
-                                if (!ctx.mounted) return;
-                                setDlg(() {
-                                  currentBotAvatar = cdnUrl ?? picked;
-                                  uploadingAvatar = false;
-                                });
-                              },
-                        style: OutlinedButton.styleFrom(
-                          foregroundColor: p.textPrimary,
-                          side: BorderSide(color: p.borderStrong),
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 10,
-                            vertical: 8,
-                          ),
-                          shape: const StadiumBorder(),
-                        ),
-                        icon: uploadingAvatar
-                            ? const SizedBox(
-                                width: 13,
-                                height: 13,
-                                child: CircularProgressIndicator(
-                                  strokeWidth: 1.8,
-                                ),
-                              )
-                            : const Icon(Icons.photo_camera_outlined, size: 15),
-                        label: Text(
-                          uploadingAvatar
-                              ? tr('Đang tải...', 'Uploading...')
-                              : tr('Đổi ảnh đại diện', 'Change picture'),
-                          style: const TextStyle(fontSize: 13),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                const SizedBox(height: 14),
-                TextField(
-                  controller: botNameCtrl,
-                  style: TextStyle(fontSize: 14, color: p.textPrimary),
-                  decoration: fieldDeco(
-                    p,
-                    label: tr('Tên DJ Bot', 'DJ bot name'),
-                    icon: Icons.smart_toy_outlined,
-                  ),
-                ),
-                const SizedBox(height: 11),
-                TextField(
-                  controller: streamUrlCtrl,
-                  style: TextStyle(fontSize: 14, color: p.textPrimary),
-                  decoration: fieldDeco(
-                    p,
-                    label: 'Link YouTube / Video ID',
-                    hint: 'https://www.youtube.com/watch?v=...',
-                    icon: Icons.link_rounded,
-                  ),
-                ),
-                const SizedBox(height: 11),
-                TextField(
-                  controller: streamTitleCtrl,
-                  style: TextStyle(fontSize: 14, color: p.textPrimary),
-                  decoration: fieldDeco(
-                    p,
-                    label: tr('Tên hiển thị luồng phát', 'Stream display name'),
-                    icon: Icons.title_rounded,
-                  ),
-                ),
-                const SizedBox(height: 11),
-                TextField(
-                  controller: backupCtrl,
-                  minLines: 2,
-                  maxLines: 3,
-                  style: TextStyle(fontSize: 14, color: p.textPrimary),
-                  decoration: fieldDeco(
-                    p,
-                    label: tr(
-                      'Luồng dự phòng 24/7 (mỗi dòng 1 URL)',
-                      '24/7 backup streams (one URL per line)',
-                    ),
-                    icon: Icons.queue_music_rounded,
-                  ),
-                ),
-                const SizedBox(height: 18),
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.end,
-                  children: [
-                    TextButton(
-                      onPressed: saving ? null : () => Navigator.of(ctx).pop(),
-                      child: Text(tr('Hủy', 'Cancel')),
-                    ),
-                    const SizedBox(width: 8),
-                    FilledButton(
-                      onPressed: (saving || uploadingAvatar)
-                          ? null
-                          : () async {
-                              setDlg(() => saving = true);
-                              final backups = backupCtrl.text
-                                  .split('\n')
-                                  .map((s) => s.trim())
-                                  .where((s) => s.isNotEmpty)
-                                  .toList();
-                              final ok = await controller
-                                  .updateRadioStationChannel(
-                                    serverId: serverId,
-                                    channelId: channel.id,
-                                    channelName: channel.name,
-                                    botName: botNameCtrl.text.trim(),
-                                    botAvatar: currentBotAvatar,
-                                    streamUrl: streamUrlCtrl.text.trim(),
-                                    streamTitle: streamTitleCtrl.text.trim(),
-                                    backupStreams: backups,
-                                  );
-                              if (ctx.mounted) Navigator.of(ctx).pop();
-                              if (context.mounted) {
-                                ScaffoldMessenger.of(context).showSnackBar(
-                                  SnackBar(
-                                    content: Text(
-                                      ok
-                                          ? tr(
-                                              'Đã lưu cấu hình trạm Radio lên Cloud.',
-                                              'Radio station saved to the Cloud.',
-                                            )
-                                          : tr(
-                                              'Đã cập nhật cục bộ (cần quyền chủ/mod để lưu lên Cloud).',
-                                              'Updated on this device (only the owner or a Mod can save to the Cloud).',
-                                            ),
-                                      style: const TextStyle(fontSize: 14),
-                                    ),
-                                    duration: const Duration(seconds: 2),
-                                  ),
-                                );
-                              }
-                            },
-                      style: FilledButton.styleFrom(
-                        backgroundColor: p.accent,
-                        foregroundColor: p.onAccent,
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 18,
-                          vertical: 11,
-                        ),
-                        shape: const StadiumBorder(),
-                      ),
-                      child: Text(
-                        saving
-                            ? tr('Đang lưu...', 'Saving...')
-                            : tr('Lưu trạm', 'Save station'),
-                      ),
-                    ),
-                  ],
-                ),
-              ],
-            ),
+  @override
+  void dispose() {
+    _botName.dispose();
+    _url.dispose();
+    _title.dispose();
+    _backups.dispose();
+    super.dispose();
+  }
+
+  Future<void> _pickPicture() async {
+    final path = await Win32Bridge.pickImageFile();
+    if (path == null || path.isEmpty || !mounted) return;
+    setState(() {
+      _uploading = true;
+      _error = null;
+    });
+    final url = await widget.controller.uploadImageToR2(
+      folder: 'avatars',
+      scope: 'bot_${widget.channel.id}',
+      filePath: path,
+    );
+    if (!mounted) return;
+    setState(() {
+      _uploading = false;
+      if (url == null) {
+        _error = tr(
+          'Chưa tải được ảnh lên. Kiểm tra mạng rồi thử lại.',
+          "Couldn't upload the picture. Check your connection and try again.",
+        );
+      } else {
+        _avatar = url;
+      }
+    });
+  }
+
+  Future<void> _save() async {
+    setState(() {
+      _saving = true;
+      _error = null;
+    });
+    final ok = await widget.controller.updateRadioStationChannel(
+      serverId: widget.serverId,
+      channelId: widget.channel.id,
+      channelName: widget.channel.name,
+      botName: _botName.text.trim(),
+      botAvatar: _avatar,
+      streamUrl: _url.text.trim(),
+      streamTitle: _title.text.trim(),
+      backupStreams: [
+        for (final line in _backups.text.split('\n'))
+          if (line.trim().isNotEmpty) line.trim(),
+      ],
+    );
+    if (!mounted) return;
+    if (ok) {
+      Navigator.of(context).pop();
+      return;
+    }
+    setState(() {
+      _saving = false;
+      _error = tr(
+        'Mới đổi trên máy này. Chỉ chủ server hoặc Mod lưu được cho mọi người, hoặc mạng đang lỗi.',
+        'Changed on this device only. Saving for everyone needs the owner or a Mod, or the connection failed.',
+      );
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final p = widget.controller.palette;
+    final busy = _uploading || _saving;
+    return SpyDialog(
+      palette: p,
+      title: tr('Trạm radio', 'Radio station'),
+      subtitle: widget.channel.name,
+      dismissible: !busy,
+      body: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              SpyProfileAvatar(
+                palette: p,
+                name: _botName.text.trim(),
+                image: _avatar,
+                size: 72,
+              ),
+              const SizedBox(width: 16),
+              SpyPillButton(
+                palette: p,
+                label: tr('Đổi ảnh', 'Change picture'),
+                height: 44,
+                busy: _uploading,
+                onTap: busy ? null : _pickPicture,
+              ),
+            ],
           ),
-        ),
+          const SizedBox(height: 20),
+          SpyField(
+            palette: p,
+            controller: _botName,
+            label: tr('Tên DJ', 'DJ name'),
+            enabled: !_saving,
+          ),
+          const SizedBox(height: 16),
+          SpyField(
+            palette: p,
+            controller: _url,
+            label: tr('Link YouTube', 'YouTube link'),
+            hint: 'https://www.youtube.com/watch?v=...',
+            keyboardType: TextInputType.url,
+            enabled: !_saving,
+          ),
+          const SizedBox(height: 16),
+          SpyField(
+            palette: p,
+            controller: _title,
+            label: tr('Tên luồng phát', 'Stream title'),
+            enabled: !_saving,
+          ),
+          const SizedBox(height: 16),
+          SpyField(
+            palette: p,
+            controller: _backups,
+            label: tr(
+              'Link dự phòng, mỗi dòng một link',
+              'Backup links, one per line',
+            ),
+            maxLines: 3,
+            enabled: !_saving,
+          ),
+          if (_error != null) SpyDialogError(palette: p, message: _error!),
+        ],
       ),
-    ),
-  );
-  botNameCtrl.dispose();
-  streamUrlCtrl.dispose();
-  streamTitleCtrl.dispose();
-  backupCtrl.dispose();
+      actions: [
+        SpyPillButton(
+          palette: p,
+          label: tr('Lưu trạm', 'Save station'),
+          primary: true,
+          busy: _saving,
+          onTap: busy ? null : _save,
+        ),
+      ],
+    );
+  }
 }
 
 Future<void> _showShareAlbumPicker(
@@ -477,62 +305,46 @@ Future<void> _showShareAlbumPicker(
     );
     return;
   }
-  await showDialog<void>(
+  final picked = await showDialog<AlbumSummary>(
     context: context,
-    builder: (ctx) => AlertDialog(
-      title: Text(
-        tr('Chọn Album để chia sẻ', 'Choose an album to share'),
-        style: TextStyle(
-          fontSize: 15,
-          fontWeight: FontWeight.w700,
-          color: p.textPrimary,
-        ),
+    builder: (ctx) => SpyDialog(
+      palette: p,
+      title: tr('Chia sẻ album', 'Share an album'),
+      scrollable: false,
+      body: ListView.builder(
+        shrinkWrap: true,
+        itemCount: controller.albums.length,
+        itemBuilder: (_, index) {
+          final album = controller.albums[index];
+          return ListTile(
+            contentPadding: const EdgeInsets.symmetric(horizontal: 12),
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(16),
+            ),
+            leading: Icon(
+              Icons.album_outlined,
+              color: p.textSecondary,
+              size: 24,
+            ),
+            title: Text(
+              album.name,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                fontSize: 16,
+                fontWeight: FontWeight.w600,
+                color: p.textPrimary,
+              ),
+            ),
+            subtitle: Text(
+              tr('${album.trackCount} bài', '${album.trackCount} songs'),
+              style: TextStyle(fontSize: 14, color: p.textSecondary),
+            ),
+            onTap: () => Navigator.of(ctx).pop(album),
+          );
+        },
       ),
-      content: SizedBox(
-        width: 360,
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxHeight: 360),
-          child: ListView.builder(
-            shrinkWrap: true,
-            itemCount: controller.albums.length,
-            itemBuilder: (itemCtx, idx) {
-              final alb = controller.albums[idx];
-              return ListTile(
-                dense: true,
-                contentPadding: const EdgeInsets.symmetric(horizontal: 6),
-                leading: Icon(Icons.album_rounded, color: p.accent, size: 18),
-                title: Text(
-                  alb.name,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontSize: 14,
-                    fontWeight: FontWeight.w600,
-                    color: p.textPrimary,
-                  ),
-                ),
-                subtitle: Text(
-                  tr('${alb.trackCount} bài hát', '${alb.trackCount} songs'),
-                  style: TextStyle(fontSize: 13, color: p.textMuted),
-                ),
-                onTap: () {
-                  Navigator.of(ctx).pop();
-                  onPick(alb);
-                },
-              );
-            },
-          ),
-        ),
-      ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.of(ctx).pop(),
-          child: Text(
-            tr('Đóng', 'Close'),
-            style: TextStyle(color: p.textSecondary),
-          ),
-        ),
-      ],
     ),
   );
+  if (picked != null) onPick(picked);
 }

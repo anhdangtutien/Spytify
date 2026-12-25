@@ -321,9 +321,11 @@ class SavedAccountEntry {
 class FerrumController extends ChangeNotifier {
   FerrumController({this.rustReady = false, String? initError}) {
     spyLanguage = _locale;
+    if (rustReady) _loadCustomBot();
     _presenceService.onPresenceChanged = _refreshMemberOnlineStates;
     _presenceService.onVoiceInviteReceived = _handleIncomingVoiceInvite;
     _presenceService.onVoiceInviteCancelled = _handleIncomingVoiceCancel;
+    _presenceService.onDirectMessage = _handleDirectMessage;
     if (!rustReady && initError != null && initError.isNotEmpty) {
       statusNotice = tr(
         'Chế độ xem trước (chưa nạp được lõi Rust): $initError',
@@ -5127,16 +5129,17 @@ class FerrumController extends ChangeNotifier {
 
   String dmRoomIdFor(String otherUserId) {
     final ids = [authSession.userId.trim(), otherUserId.trim()]..sort();
-    return 'dm::${ids[0]}_${ids[1]}';
+    return 'dm::dm_${ids[0]}_${ids[1]}';
   }
 
-  Future<List<SpyJamMessageDto>> fetchDmMessages(String otherUserId) async {
-    if (!rustReady || !authSession.authenticated) return const [];
+  /// Trả về `null` khi không tải được.
+  Future<List<SpyJamMessageDto>?> fetchDmMessages(String otherUserId) async {
+    if (!rustReady || !authSession.authenticated) return null;
     final roomId = dmRoomIdFor(otherUserId);
     try {
       return await rust.spyjamFetchMessages(channelId: roomId);
     } catch (_) {
-      return const [];
+      return null;
     }
   }
 
@@ -5150,11 +5153,63 @@ class FerrumController extends ChangeNotifier {
         body: clean,
         sharedAlbumCount: 0,
       );
+      _presenceService.sendDirectMessageNotice(
+        targetUserId: otherUserId,
+        roomId: roomId.substring('dm::'.length),
+      );
       return true;
     } catch (_) {
       return false;
     }
   }
+
+  /// Người vừa nhắn riêng mà mình chưa mở đoạn chat.
+  final Set<String> unreadDmUserIds = {};
+
+  void _handleDirectMessage(String senderId) {
+    unreadDmUserIds.add(senderId);
+    notifyListeners();
+  }
+
+  Future<Map<String, dynamic>?> _postDmAction(
+    String action,
+    String otherUserId, [
+    Map<String, dynamic> extra = const {},
+  ]) async {
+    if (!authSession.authenticated) return null;
+    final res = await _postSignedApi('/api/community', {
+      'action': action,
+      'roomId': dmRoomIdFor(otherUserId).substring('dm::'.length),
+      ...extra,
+    });
+    return res == null || res['_httpError'] == true || res['ok'] != true
+        ? null
+        : res;
+  }
+
+  /// Giờ tự hủy của đoạn chat riêng, dùng chung cho cả hai người: 0 là tắt,
+  /// -1 là 30 giây. Trả về `null` khi không đọc được.
+  Future<int?> fetchDmAutoDelete(String otherUserId) async {
+    final res = await _postDmAction('get_dm_auto_delete', otherUserId);
+    return (res?['hours'] as num?)?.toInt();
+  }
+
+  Future<bool> setDmAutoDelete(String otherUserId, int hours) async =>
+      await _postDmAction('set_dm_auto_delete', otherUserId, {
+        'hours': hours,
+      }) !=
+      null;
+
+  /// Xóa mọi tin của đoạn chat trên máy chủ, cho cả hai người.
+  Future<bool> clearDmMessages(String otherUserId) async =>
+      await _postDmAction('clear_dm', otherUserId) != null;
+
+  /// Xóa các tin gửi trước [before] khỏi máy chủ.
+  Future<bool> purgeDmMessages(String otherUserId, DateTime before) async =>
+      await _postDmAction('purge_expired_messages', otherUserId, {
+        'thresholdIso': before.toUtc().toIso8601String(),
+      }) !=
+      null;
 
   Future<String?> submitArtistProfile({
     required String stageName,
@@ -5418,6 +5473,35 @@ class FerrumController extends ChangeNotifier {
       }
     }
     notifyListeners();
+    try {
+      final file = AppPaths.dataFile('bot.json');
+      if (file == null) return;
+      file.parent.createSync(recursive: true);
+      file.writeAsStringSync(
+        jsonEncode({
+          'name': customBotName,
+          'prefix': customBotPrefix,
+          'avatar': customBotAvatarUrl,
+        }),
+      );
+    } catch (_) {}
+  }
+
+  void _loadCustomBot() {
+    try {
+      final file = AppPaths.dataFile('bot.json');
+      if (file == null || !file.existsSync()) return;
+      final saved = jsonDecode(file.readAsStringSync());
+      if (saved is! Map) return;
+      final name = saved['name'];
+      final prefix = saved['prefix'];
+      final avatar = saved['avatar'];
+      if (name is String && name.trim().isNotEmpty) customBotName = name.trim();
+      if (const ['/', '!', '.'].contains(prefix)) {
+        customBotPrefix = prefix as String;
+      }
+      if (avatar is String && avatar.isNotEmpty) customBotAvatarUrl = avatar;
+    } catch (_) {}
   }
 
   void toggleCamera() {
@@ -6833,6 +6917,7 @@ class FerrumController extends ChangeNotifier {
                   sharedAlbumCount: m.sharedAlbumCount,
                   imageUrl: m.imageUrl,
                   createdAt: m.createdAt,
+                  senderId: m.senderId,
                 )
               : m,
         )

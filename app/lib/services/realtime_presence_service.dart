@@ -139,6 +139,9 @@ class RealtimePresenceService {
   ValueChanged<IncomingVoiceInvite>? onVoiceInviteReceived;
   ValueChanged<String>? onVoiceInviteCancelled;
 
+  /// Có người vừa nhắn riêng cho mình, kèm id người gửi.
+  ValueChanged<String>? onDirectMessage;
+
   PeerPresenceState? peerPresence(String userId, {String? username}) {
     final now = DateTime.now();
     final cleanId = userId.trim();
@@ -291,6 +294,7 @@ class RealtimePresenceService {
     onPresenceChanged = null;
     onVoiceInviteReceived = null;
     onVoiceInviteCancelled = null;
+    onDirectMessage = null;
     stop();
   }
 
@@ -324,6 +328,29 @@ class RealtimePresenceService {
           'channelName': channelName,
           'isVoice': isVoice,
           'isDmCall': isDmCall,
+        },
+      },
+      'ref': '${_refSeq++}',
+    });
+  }
+
+  /// Báo cho người nhận là có tin mới. Kênh này ai đăng nhập cũng nghe được
+  /// nên chỉ gửi id, không gửi nội dung.
+  void sendDirectMessageNotice({
+    required String targetUserId,
+    required String roomId,
+  }) {
+    if (_userId.isEmpty || targetUserId.trim().isEmpty) return;
+    _sendJson({
+      'topic': _topic,
+      'event': 'broadcast',
+      'payload': {
+        'type': 'broadcast',
+        'event': 'dm_message_notify',
+        'payload': {
+          'roomId': roomId,
+          'senderId': _userId,
+          'receiverId': targetUserId.trim(),
         },
       },
       'ref': '${_refSeq++}',
@@ -607,6 +634,13 @@ class RealtimePresenceService {
             receivedAt: DateTime.now(),
           );
           onVoiceInviteReceived?.call(invite);
+        }
+      } else if (bEvent == 'dm_message_notify') {
+        final senderId = inner['senderId']?.toString().trim() ?? '';
+        if (_userId.isNotEmpty &&
+            inner['receiverId']?.toString().trim() == _userId &&
+            senderId.isNotEmpty) {
+          onDirectMessage?.call(senderId);
         }
       } else if (bEvent == 'voice_call_cancel' || bEvent == 'dm_call_ended') {
         final targetId = inner['targetUserId']?.toString().trim() ?? '';

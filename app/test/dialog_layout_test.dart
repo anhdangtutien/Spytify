@@ -14,7 +14,7 @@ import 'package:spytify_ferrum/widgets/spyjam/screen_share_dialog.dart';
 import 'package:spytify_ferrum/widgets/spyjam/voice_video_dialog.dart';
 import 'package:spytify_ferrum/widgets/spyjam/create_server_dialog.dart';
 import 'package:spytify_ferrum/widgets/spyjam/server_settings_dialog.dart';
-import 'package:spytify_ferrum/widgets/spyjam_dialogs.dart';
+import 'package:spytify_ferrum/widgets/spyjam/profile_editor_dialog.dart';
 
 typedef _Open = Future<void> Function(BuildContext, FerrumController);
 
@@ -45,7 +45,7 @@ void main() {
         showSpyJamServerSettingsDialog(x, c, serverId: 'a'),
     'voice settings': (x, c) => showVoiceVideoSettingsDialog(x, c),
     'screen share': (x, c) => showScreenSharePickerDialog(x, c),
-    'edit profile': (x, c) => showSpyJamProfileEditorDialog(x, c, c.palette),
+    'edit profile': (x, c) => showSpyJamProfileEditorDialog(x, c),
   };
 
   for (final size in const [Size(390, 844), Size(1040, 640)]) {
