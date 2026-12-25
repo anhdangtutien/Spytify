@@ -1,0 +1,72 @@
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:spytify_ferrum/main.dart';
+import 'package:spytify_ferrum/src/rust/spyjam.dart';
+import 'package:spytify_ferrum/state/ferrum_controller.dart';
+import 'package:spytify_ferrum/theme/spytify_theme.dart';
+import 'package:spytify_ferrum/widgets/album_dialogs.dart';
+import 'package:spytify_ferrum/widgets/auth_modal.dart';
+import 'package:spytify_ferrum/widgets/recap_modal.dart';
+import 'package:spytify_ferrum/widgets/remote_modal.dart';
+import 'package:spytify_ferrum/widgets/settings_dialogs.dart';
+import 'package:spytify_ferrum/widgets/spyjam_dialogs.dart';
+
+typedef _Open = Future<void> Function(BuildContext, FerrumController);
+
+void main() {
+  setUpAll(() async {
+    // Font thử nghiệm mặc định rộng hơn font thật nên phải nạp font của app.
+    for (final (family, files) in [
+      (kSpyTextFont, ['BeVietnamPro-Regular', 'BeVietnamPro-Bold']),
+      (kSpyDisplayFont, ['Phudu-Bold']),
+    ]) {
+      final loader = FontLoader(family);
+      for (final file in files) {
+        loader.addFont(rootBundle.load('assets/fonts/$file.ttf'));
+      }
+      await loader.load();
+    }
+  });
+
+  final dialogs = <String, _Open>{
+    'create album': showCreateAlbumDialog,
+    'import album': showImportAlbumDialog,
+    'sign in': showAuthModal,
+    'recap': showRecapModal,
+    'remote': showRemoteModal,
+    'change password': showChangePasswordDialog,
+    'create server': (x, c) => showCreateSpyJamServerDialog(x, c, c.palette),
+    'server settings': (x, c) =>
+        showSpyJamServerSettingsDialog(x, c, c.palette, serverId: 'a'),
+    'voice settings': (x, c) => showVoiceVideoSettingsDialog(x, c, c.palette),
+    'screen share': (x, c) => showScreenSharePickerDialog(x, c, c.palette),
+    'edit profile': (x, c) => showSpyJamProfileEditorDialog(x, c, c.palette),
+  };
+
+  for (final size in const [Size(390, 844), Size(1040, 640)]) {
+    testWidgets('dialogs fit a ${size.width.toInt()} wide window', (
+      tester,
+    ) async {
+      tester.view.physicalSize = size;
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final controller = FerrumController(rustReady: false);
+      await tester.pumpWidget(SpytifyFerrumApp(controller: controller));
+      await tester.pumpAndSettle();
+      controller.spyServers = const [
+        SpyJamServerDto(id: 'a', name: 'Cộng đồng Spytify', iconText: 'CD'),
+      ];
+
+      for (final MapEntry(key: name, value: open) in dialogs.entries) {
+        final context = tester.element(find.byType(Scaffold).first);
+        open(context, controller);
+        await tester.pumpAndSettle();
+        expect(find.byType(Dialog), findsOneWidget, reason: name);
+        expect(tester.takeException(), isNull, reason: name);
+        Navigator.of(context, rootNavigator: true).pop();
+        await tester.pumpAndSettle();
+      }
+    });
+  }
+}

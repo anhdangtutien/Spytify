@@ -2,20 +2,19 @@ import 'package:material_ui/material_ui.dart';
 import 'package:spytify_ferrum/app_version.dart';
 import 'package:spytify_ferrum/l10n/app_strings.dart';
 import 'package:spytify_ferrum/screens/home_screen.dart';
+import 'package:spytify_ferrum/screens/library_screen.dart';
 import 'package:spytify_ferrum/screens/search_screen.dart';
+import 'package:spytify_ferrum/screens/settings_screen.dart';
 import 'package:spytify_ferrum/screens/spyjam_screen.dart';
-import 'package:spytify_ferrum/src/rust/models.dart';
 import 'package:spytify_ferrum/state/ferrum_controller.dart';
 import 'package:spytify_ferrum/theme/spytify_theme.dart';
 import 'package:spytify_ferrum/widgets/appearance_picker.dart';
-import 'package:spytify_ferrum/widgets/auth_modal.dart';
-import 'package:spytify_ferrum/widgets/onboarding_modal.dart';
 import 'package:spytify_ferrum/widgets/queue_modal.dart';
-import 'package:spytify_ferrum/widgets/recap_modal.dart';
 import 'package:spytify_ferrum/widgets/remote_modal.dart';
 import 'package:spytify_ferrum/widgets/spy_glass.dart';
 import 'package:spytify_ferrum/widgets/spy_icon.dart';
 import 'package:spytify_ferrum/widgets/theater_modal.dart';
+import 'package:spytify_ferrum/widgets/track_row.dart';
 import 'package:spytify_ferrum/widgets/track_table.dart';
 
 /// Chừa chỗ cuối trang cho menu và trình phát nổi.
@@ -34,11 +33,11 @@ class SpyMobileShell extends StatelessWidget {
       case NavSection.search:
         return SearchScreen(controller: controller, compact: true);
       case NavSection.library:
-        return _MobileLibraryBody(controller: controller);
+        return LibraryScreen(controller: controller, compact: true);
       case NavSection.spyjam:
         return SpyJamScreen(controller: controller, compact: true);
       case NavSection.settings:
-        return _MobileProfileBody(controller: controller);
+        return SettingsScreen(controller: controller, compact: true);
       case NavSection.catalog:
         return _MobileCatalogBody(controller: controller);
     }
@@ -325,254 +324,6 @@ class _MobilePlayer extends StatelessWidget {
   }
 }
 
-class _MobileLibraryBody extends StatelessWidget {
-  const _MobileLibraryBody({required this.controller});
-
-  final FerrumController controller;
-
-  @override
-  Widget build(BuildContext context) {
-    final c = controller;
-    final p = c.palette;
-    final tracks = switch (c.libraryTab) {
-      2 => c.localTracks,
-      0 => c.favorites,
-      _ => c.favorites.isNotEmpty ? c.favorites : c.smartDjTracks,
-    };
-
-    return ListView(
-      padding: _bodyPadding(context),
-      children: [
-        Text(
-          'Kho nhạc',
-          style: TextStyle(
-            fontSize: 18,
-            fontWeight: FontWeight.w800,
-            color: p.textPrimary,
-          ),
-        ),
-        const SizedBox(height: 10),
-        SingleChildScrollView(
-          scrollDirection: Axis.horizontal,
-          child: Row(
-            children: [
-              for (final tab in const [
-                (3, 'Album của bạn'),
-                (0, 'Yêu thích'),
-                (2, 'Nhạc trên máy'),
-                (4, 'YouTube'),
-              ])
-                Padding(
-                  padding: const EdgeInsets.only(right: 6),
-                  child: ChoiceChip(
-                    label: Text(tab.$2, style: const TextStyle(fontSize: 11)),
-                    selected: c.libraryTab == tab.$1,
-                    onSelected: (_) => c.setLibraryTab(tab.$1),
-                  ),
-                ),
-            ],
-          ),
-        ),
-        const SizedBox(height: 12),
-        if (c.libraryTab == 3 && c.albums.isNotEmpty)
-          for (final alb in c.albums)
-            Container(
-              margin: const EdgeInsets.only(bottom: 8),
-              padding: const EdgeInsets.all(12),
-              decoration: BoxDecoration(
-                color: p.surface,
-                borderRadius: BorderRadius.circular(12),
-                border: Border.all(color: p.border),
-              ),
-              child: Row(
-                children: [
-                  Icon(Icons.album_rounded, color: p.accent, size: 22),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          alb.name,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            fontSize: 13,
-                            fontWeight: FontWeight.w700,
-                            color: p.textPrimary,
-                          ),
-                        ),
-                        Text(
-                          '${alb.trackCount} bài hát',
-                          style: TextStyle(fontSize: 11, color: p.textMuted),
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
-              ),
-            )
-        else if (tracks.isEmpty)
-          Padding(
-            padding: const EdgeInsets.symmetric(vertical: 28),
-            child: Center(
-              child: Text(
-                'Chưa có bài hát trong mục này.',
-                style: TextStyle(fontSize: 12, color: p.textMuted),
-              ),
-            ),
-          )
-        else
-          for (final t in tracks)
-            _MobileTrackTile(controller: c, track: t, queue: tracks),
-      ],
-    );
-  }
-}
-
-class _MobileProfileBody extends StatelessWidget {
-  const _MobileProfileBody({required this.controller});
-
-  final FerrumController controller;
-
-  @override
-  Widget build(BuildContext context) {
-    final c = controller;
-    final p = c.palette;
-    final sess = c.authSession;
-    final name = sess.authenticated && sess.displayName.trim().isNotEmpty
-        ? sess.displayName.trim()
-        : 'Khách';
-
-    return ListView(
-      padding: _bodyPadding(context),
-      children: [
-        Container(
-          padding: const EdgeInsets.all(14),
-          decoration: BoxDecoration(
-            color: p.surface,
-            borderRadius: BorderRadius.circular(14),
-            border: Border.all(color: p.border),
-          ),
-          child: Row(
-            children: [
-              CircleAvatar(
-                radius: 22,
-                backgroundColor: p.accent,
-                child: Text(
-                  name[0].toUpperCase(),
-                  style: TextStyle(
-                    fontSize: 16,
-                    fontWeight: FontWeight.w800,
-                    color: p.onAccent,
-                  ),
-                ),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      name,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        fontSize: 14,
-                        fontWeight: FontWeight.w800,
-                        color: p.textPrimary,
-                      ),
-                    ),
-                    Text(
-                      sess.authenticated ? sess.email : 'Chế độ cục bộ',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(fontSize: 11, color: p.textMuted),
-                    ),
-                  ],
-                ),
-              ),
-              OutlinedButton(
-                onPressed: () {
-                  if (sess.authenticated) {
-                    c.signOut();
-                  } else {
-                    showAuthModal(context, c);
-                  }
-                },
-                child: Text(
-                  sess.authenticated ? 'Đăng xuất' : 'Đăng nhập',
-                  style: const TextStyle(fontSize: 11.5),
-                ),
-              ),
-            ],
-          ),
-        ),
-        const SizedBox(height: 16),
-        Text(
-          'Giao diện & Chủ đề',
-          style: TextStyle(
-            fontSize: 13,
-            fontWeight: FontWeight.w700,
-            color: p.textPrimary,
-          ),
-        ),
-        const SizedBox(height: 8),
-        SpyAppearancePicker(controller: c),
-        const SizedBox(height: 16),
-        Text(
-          'Crossfade (${c.crossfadeSecs}s)',
-          style: TextStyle(
-            fontSize: 13,
-            fontWeight: FontWeight.w700,
-            color: p.textPrimary,
-          ),
-        ),
-        const SizedBox(height: 8),
-        Wrap(
-          spacing: 8,
-          children: [
-            for (final sec in const [0, 3, 5, 8, 12])
-              ChoiceChip(
-                label: Text('${sec}s', style: const TextStyle(fontSize: 11)),
-                selected: c.crossfadeSecs == sec,
-                onSelected: (_) => c.setCrossfadeSecs(sec),
-              ),
-          ],
-        ),
-        const SizedBox(height: 16),
-        Wrap(
-          spacing: 8,
-          runSpacing: 8,
-          children: [
-            OutlinedButton.icon(
-              onPressed: () => c.setLocale(c.locale == 'vi' ? 'en' : 'vi'),
-              icon: const Icon(Icons.public_rounded, size: 15),
-              label: Text(
-                c.locale == 'vi' ? 'Tiếng Việt' : 'English',
-                style: const TextStyle(fontSize: 11.5),
-              ),
-            ),
-            OutlinedButton.icon(
-              onPressed: () => showRecapModal(context, c),
-              icon: const Icon(Icons.auto_awesome_rounded, size: 15),
-              label: const Text(
-                'Spytify Recap',
-                style: TextStyle(fontSize: 11.5),
-              ),
-            ),
-            OutlinedButton.icon(
-              onPressed: () => showOnboardingModal(context, c),
-              icon: const Icon(Icons.explore_outlined, size: 15),
-              label: const Text('Hướng dẫn', style: TextStyle(fontSize: 11.5)),
-            ),
-          ],
-        ),
-      ],
-    );
-  }
-}
-
 class _MobileCatalogBody extends StatelessWidget {
   const _MobileCatalogBody({required this.controller});
 
@@ -587,114 +338,17 @@ class _MobileCatalogBody extends StatelessWidget {
     return ListView(
       padding: _bodyPadding(context),
       children: [
-        Text(
-          'Spytify Artist',
-          style: TextStyle(
-            fontSize: 18,
-            fontWeight: FontWeight.w800,
-            color: p.textPrimary,
-          ),
-        ),
+        Text('Spytify Artist', style: spyDisplayStyle(p, size: 30)),
         const SizedBox(height: 10),
-        for (final t in tracks)
-          _MobileTrackTile(controller: c, track: t, queue: tracks),
+        for (final (index, track) in tracks.indexed)
+          SpyTrackRow(
+            controller: c,
+            track: track,
+            number: index + 1,
+            compact: true,
+            onPlay: () => c.playTrack(track, queue: tracks),
+          ),
       ],
-    );
-  }
-}
-
-class _MobileTrackTile extends StatelessWidget {
-  const _MobileTrackTile({
-    required this.controller,
-    required this.track,
-    required this.queue,
-  });
-
-  final FerrumController controller;
-  final TrackItem track;
-  final List<TrackItem> queue;
-
-  @override
-  Widget build(BuildContext context) {
-    final p = controller.palette;
-    final isFav = controller.favoriteIds.contains(track.id);
-    final isPlaying = controller.snapshot.trackId == track.id;
-    final badgeColor = sourceBadgeColor(track.source, p);
-
-    return InkWell(
-      onTap: () => controller.playTrack(track, queue: queue),
-      borderRadius: BorderRadius.circular(10),
-      child: Container(
-        margin: const EdgeInsets.only(bottom: 8),
-        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-        decoration: BoxDecoration(
-          color: isPlaying ? p.accent.withValues(alpha: 0.1) : p.surface,
-          borderRadius: BorderRadius.circular(10),
-          border: Border.all(color: p.border),
-        ),
-        child: Row(
-          children: [
-            buildTrackArtwork(
-              url: track.coverArt,
-              palette: p,
-              size: 40,
-              radius: 7,
-              active: isPlaying,
-            ),
-            const SizedBox(width: 10),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    track.title,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      fontSize: 12.5,
-                      fontWeight: FontWeight.w700,
-                      color: isPlaying ? p.accent : p.textPrimary,
-                    ),
-                  ),
-                  const SizedBox(height: 2),
-                  Text(
-                    track.artist,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(fontSize: 11, color: p.textMuted),
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(width: 6),
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-              decoration: BoxDecoration(
-                color: badgeColor.withValues(alpha: 0.14),
-                borderRadius: BorderRadius.circular(5),
-              ),
-              child: Text(
-                sourceBadgeText(track.source, album: track.album),
-                style: TextStyle(
-                  fontSize: 9,
-                  fontWeight: FontWeight.w800,
-                  color: badgeColor,
-                ),
-              ),
-            ),
-            IconButton(
-              onPressed: () => controller.toggleFavorite(track),
-              iconSize: 16,
-              padding: EdgeInsets.zero,
-              constraints: const BoxConstraints(minWidth: 28, minHeight: 28),
-              icon: Icon(
-                isFav ? Icons.favorite_rounded : Icons.favorite_border_rounded,
-                color: isFav ? p.accent : p.textMuted,
-              ),
-            ),
-          ],
-        ),
-      ),
     );
   }
 }

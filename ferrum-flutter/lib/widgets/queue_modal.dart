@@ -136,9 +136,7 @@ class _QueueDialogState extends State<_QueueDialog> {
         return Dialog(
           alignment: Alignment.centerRight,
           insetPadding: const EdgeInsets.only(left: 24, top: 8, bottom: 8),
-          backgroundColor: p.isLight
-              ? const Color(0xFFFAFAFC)
-              : const Color(0xFF0E0E13),
+          backgroundColor: p.dialogSurface,
           surfaceTintColor: Colors.transparent,
           shape: RoundedRectangleBorder(
             borderRadius: const BorderRadius.horizontal(
@@ -161,7 +159,7 @@ class _QueueDialogState extends State<_QueueDialog> {
                         height: 30,
                         decoration: BoxDecoration(
                           color: p.surfaceElevated,
-                          borderRadius: BorderRadius.circular(8),
+                          borderRadius: BorderRadius.circular(14),
                           border: Border.all(color: p.border),
                         ),
                         alignment: Alignment.center,
@@ -177,19 +175,15 @@ class _QueueDialogState extends State<_QueueDialog> {
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             Text(
-                              'Hàng đợi & Smart DJ',
+                              'Hàng chờ',
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
-                              style: TextStyle(
-                                fontSize: 13.5,
-                                fontWeight: FontWeight.w800,
-                                color: p.textPrimary,
-                              ),
+                              style: spyDisplayStyle(p, size: 24),
                             ),
                             Text(
                               'Smart DJ tự động nối tiếp · ${items.length} bài trong hàng đợi',
                               style: TextStyle(
-                                fontSize: 11,
+                                fontSize: 13,
                                 color: p.textMuted,
                               ),
                             ),
@@ -216,7 +210,7 @@ class _QueueDialogState extends State<_QueueDialog> {
                           child: Text(
                             'FRESH',
                             style: TextStyle(
-                              fontSize: 10,
+                              fontSize: 13,
                               fontWeight: FontWeight.w800,
                               color: snap.shuffle ? p.accent : p.textSecondary,
                             ),
@@ -273,9 +267,9 @@ class _QueueDialogState extends State<_QueueDialog> {
                               const SizedBox(width: 6),
                               Expanded(
                                 child: Text(
-                                  'TIẾP THEO TRONG: KHÁM PHÁ BÀI MỚI (${items.length})',
+                                  'Tiếp theo (${items.length})',
                                   style: TextStyle(
-                                    fontSize: 10.5,
+                                    fontSize: 13,
                                     fontWeight: FontWeight.w800,
                                     letterSpacing: 0.6,
                                     color: p.textSecondary,
@@ -293,7 +287,7 @@ class _QueueDialogState extends State<_QueueDialog> {
                                   child: Text(
                                     repeatLabel,
                                     style: TextStyle(
-                                      fontSize: 10.5,
+                                      fontSize: 13,
                                       fontWeight: FontWeight.w600,
                                       color: snap.repeatMode == 'off'
                                           ? p.textMuted
@@ -313,14 +307,12 @@ class _QueueDialogState extends State<_QueueDialog> {
                                     horizontal: 10,
                                   ),
                                   side: BorderSide(color: p.borderStrong),
-                                  shape: RoundedRectangleBorder(
-                                    borderRadius: BorderRadius.circular(8),
-                                  ),
+                                  shape: const StadiumBorder(),
                                 ),
                                 child: Text(
                                   'Xoá hết',
                                   style: TextStyle(
-                                    fontSize: 10.5,
+                                    fontSize: 13,
                                     fontWeight: FontWeight.w600,
                                     color: canClearQueue
                                         ? p.textPrimary
@@ -398,9 +390,7 @@ class _QueueDialogState extends State<_QueueDialog> {
                                   alpha: 0.45,
                                 ),
                                 side: BorderSide(color: p.borderStrong),
-                                shape: RoundedRectangleBorder(
-                                  borderRadius: BorderRadius.circular(10),
-                                ),
+                                shape: const StadiumBorder(),
                               ),
                               icon: Icon(
                                 Icons.create_new_folder_outlined,
@@ -412,7 +402,7 @@ class _QueueDialogState extends State<_QueueDialog> {
                               label: Text(
                                 'Tạo album',
                                 style: TextStyle(
-                                  fontSize: 11,
+                                  fontSize: 13,
                                   fontWeight: FontWeight.w700,
                                   color: filteredEntries.isEmpty
                                       ? p.textMuted
@@ -432,12 +422,12 @@ class _QueueDialogState extends State<_QueueDialog> {
                           ),
                           decoration: BoxDecoration(
                             color: p.background.withValues(alpha: 0.55),
-                            borderRadius: BorderRadius.circular(12),
+                            borderRadius: BorderRadius.circular(18),
                             border: Border.all(color: p.border),
                           ),
                           child: Text(
                             'Đã phát hết bài trong album này. Smart DJ sẽ phát tiếp bài gợi ý bên dưới.',
-                            style: TextStyle(fontSize: 12, color: p.textMuted),
+                            style: TextStyle(fontSize: 14, color: p.textMuted),
                           ),
                         )
                       else if (filteredEntries.isEmpty)
@@ -448,19 +438,19 @@ class _QueueDialogState extends State<_QueueDialog> {
                           ),
                           decoration: BoxDecoration(
                             color: p.background.withValues(alpha: 0.55),
-                            borderRadius: BorderRadius.circular(12),
+                            borderRadius: BorderRadius.circular(18),
                             border: Border.all(color: p.border),
                           ),
                           child: Text(
                             'Không có bài hát nào thuộc nguồn đã chọn.',
-                            style: TextStyle(fontSize: 12, color: p.textMuted),
+                            style: TextStyle(fontSize: 14, color: p.textMuted),
                           ),
                         )
                       else
                         Container(
                           decoration: BoxDecoration(
                             color: p.background.withValues(alpha: 0.45),
-                            borderRadius: BorderRadius.circular(12),
+                            borderRadius: BorderRadius.circular(18),
                             border: Border.all(color: p.border),
                           ),
                           child: ReorderableListView.builder(
@@ -515,7 +505,7 @@ class _QueueDialogState extends State<_QueueDialog> {
                                               : Text(
                                                   '${origIndex + 1}',
                                                   style: TextStyle(
-                                                    fontSize: 11,
+                                                    fontSize: 13,
                                                     color: p.textMuted,
                                                   ),
                                                 ),
@@ -534,7 +524,7 @@ class _QueueDialogState extends State<_QueueDialog> {
                                   title: Text(
                                     track.title,
                                     style: TextStyle(
-                                      fontSize: 12.5,
+                                      fontSize: 14,
                                       fontWeight: active
                                           ? FontWeight.w700
                                           : FontWeight.w500,
@@ -545,7 +535,7 @@ class _QueueDialogState extends State<_QueueDialog> {
                                   subtitle: Text(
                                     '${track.artist} · ${sourceBadgeText(track.source, album: track.album)}',
                                     style: TextStyle(
-                                      fontSize: 11,
+                                      fontSize: 13,
                                       color: p.textSecondary,
                                     ),
                                     overflow: TextOverflow.ellipsis,
@@ -592,9 +582,9 @@ class _QueueDialogState extends State<_QueueDialog> {
                           const SizedBox(width: 6),
                           Expanded(
                             child: Text(
-                              'SMART DJ GỢI Ý BÀI TIẾP THEO',
+                              'Smart DJ gợi ý',
                               style: TextStyle(
-                                fontSize: 10.5,
+                                fontSize: 13,
                                 fontWeight: FontWeight.w800,
                                 letterSpacing: 0.6,
                                 color: p.textSecondary,
@@ -618,7 +608,7 @@ class _QueueDialogState extends State<_QueueDialog> {
                               ),
                               child: const Text(
                                 '+ Thêm tất cả',
-                                style: TextStyle(fontSize: 11),
+                                style: TextStyle(fontSize: 13),
                               ),
                             ),
                         ],
@@ -629,7 +619,7 @@ class _QueueDialogState extends State<_QueueDialog> {
                           padding: const EdgeInsets.all(12),
                           decoration: BoxDecoration(
                             color: p.surfaceElevated.withValues(alpha: 0.45),
-                            borderRadius: BorderRadius.circular(14),
+                            borderRadius: BorderRadius.circular(18),
                             border: Border.all(color: p.border),
                           ),
                           child: Column(
@@ -637,7 +627,7 @@ class _QueueDialogState extends State<_QueueDialog> {
                               Row(
                                 children: [
                                   ClipRRect(
-                                    borderRadius: BorderRadius.circular(10),
+                                    borderRadius: BorderRadius.circular(14),
                                     child: SizedBox(
                                       width: 48,
                                       height: 48,
@@ -679,7 +669,7 @@ class _QueueDialogState extends State<_QueueDialog> {
                                           child: Text(
                                             'Smart DJ Selection',
                                             style: TextStyle(
-                                              fontSize: 9.5,
+                                              fontSize: 13,
                                               fontWeight: FontWeight.w600,
                                               color: p.textSecondary,
                                             ),
@@ -691,7 +681,7 @@ class _QueueDialogState extends State<_QueueDialog> {
                                           maxLines: 1,
                                           overflow: TextOverflow.ellipsis,
                                           style: TextStyle(
-                                            fontSize: 13.5,
+                                            fontSize: 15,
                                             fontWeight: FontWeight.w800,
                                             color: p.textPrimary,
                                           ),
@@ -701,7 +691,7 @@ class _QueueDialogState extends State<_QueueDialog> {
                                           maxLines: 1,
                                           overflow: TextOverflow.ellipsis,
                                           style: TextStyle(
-                                            fontSize: 11.5,
+                                            fontSize: 13,
                                             color: p.textMuted,
                                           ),
                                         ),
@@ -720,12 +710,8 @@ class _QueueDialogState extends State<_QueueDialog> {
                                         queue: suggestions,
                                       ),
                                       style: FilledButton.styleFrom(
-                                        backgroundColor: p.isLight
-                                            ? const Color(0xFF111827)
-                                            : Colors.white,
-                                        foregroundColor: p.isLight
-                                            ? Colors.white
-                                            : const Color(0xFF09090B),
+                                        backgroundColor: p.textPrimary,
+                                        foregroundColor: p.canvas,
                                         shape: RoundedRectangleBorder(
                                           borderRadius: BorderRadius.circular(
                                             10,
@@ -739,7 +725,7 @@ class _QueueDialogState extends State<_QueueDialog> {
                                       label: const Text(
                                         'Phát ngay',
                                         style: TextStyle(
-                                          fontSize: 12,
+                                          fontSize: 14,
                                           fontWeight: FontWeight.w700,
                                         ),
                                       ),
@@ -760,7 +746,7 @@ class _QueueDialogState extends State<_QueueDialog> {
                                       ),
                                       child: const Text(
                                         '+ Thêm vào hàng đợi',
-                                        style: TextStyle(fontSize: 12),
+                                        style: TextStyle(fontSize: 14),
                                       ),
                                     ),
                                   ),
@@ -773,9 +759,9 @@ class _QueueDialogState extends State<_QueueDialog> {
                       ],
                       if (restSuggestions.isNotEmpty) ...[
                         Text(
-                          'GỢI Ý TƯƠNG TỰ CHO GU NHẠC CỦA BẠN:',
+                          'Hợp gu của bạn',
                           style: TextStyle(
-                            fontSize: 10,
+                            fontSize: 13,
                             fontWeight: FontWeight.w700,
                             letterSpacing: 0.7,
                             color: p.textMuted,
@@ -788,7 +774,7 @@ class _QueueDialogState extends State<_QueueDialog> {
                               (track) => InkWell(
                                 onTap: () =>
                                     c.playTrack(track, queue: suggestions),
-                                borderRadius: BorderRadius.circular(10),
+                                borderRadius: BorderRadius.circular(14),
                                 child: Padding(
                                   padding: const EdgeInsets.symmetric(
                                     vertical: 6,
@@ -797,7 +783,7 @@ class _QueueDialogState extends State<_QueueDialog> {
                                   child: Row(
                                     children: [
                                       ClipRRect(
-                                        borderRadius: BorderRadius.circular(8),
+                                        borderRadius: BorderRadius.circular(14),
                                         child: SizedBox(
                                           width: 34,
                                           height: 34,
@@ -829,7 +815,7 @@ class _QueueDialogState extends State<_QueueDialog> {
                                               maxLines: 1,
                                               overflow: TextOverflow.ellipsis,
                                               style: TextStyle(
-                                                fontSize: 12.5,
+                                                fontSize: 14,
                                                 fontWeight: FontWeight.w600,
                                                 color: p.textPrimary,
                                               ),
@@ -839,7 +825,7 @@ class _QueueDialogState extends State<_QueueDialog> {
                                               maxLines: 1,
                                               overflow: TextOverflow.ellipsis,
                                               style: TextStyle(
-                                                fontSize: 11,
+                                                fontSize: 13,
                                                 color: p.textMuted,
                                               ),
                                             ),
@@ -862,7 +848,7 @@ class _QueueDialogState extends State<_QueueDialog> {
                                               child: const Text(
                                                 'LIVE',
                                                 style: TextStyle(
-                                                  fontSize: 9.5,
+                                                  fontSize: 13,
                                                   fontWeight: FontWeight.w800,
                                                   letterSpacing: 0.4,
                                                   color: Colors.white,
@@ -873,7 +859,7 @@ class _QueueDialogState extends State<_QueueDialog> {
                                           : Text(
                                               _fmtDuration(track.durationSecs),
                                               style: TextStyle(
-                                                fontSize: 11,
+                                                fontSize: 13,
                                                 color: p.textMuted,
                                               ),
                                             ),
@@ -966,7 +952,7 @@ class _CreateAlbumFromQueueDialogState
       SnackBar(
         content: Text(
           'Đã tạo Album "$name" với ${widget.tracks.length} bài hát.',
-          style: const TextStyle(fontSize: 12),
+          style: const TextStyle(fontSize: 14),
         ),
         duration: const Duration(seconds: 2),
       ),
@@ -976,28 +962,26 @@ class _CreateAlbumFromQueueDialogState
   @override
   Widget build(BuildContext context) {
     final p = widget.controller.palette;
-    final bg = p.isLight ? Colors.white : const Color(0xFF101015);
-    final inputFill = p.isLight
-        ? const Color(0xFFF3F4F7)
-        : const Color(0xFF181820);
+    final bg = p.dialogSurface;
+    final inputFill = p.surfaceElevated;
 
     InputDecoration fieldDecoration(String hint) => InputDecoration(
       hintText: hint,
-      hintStyle: TextStyle(fontSize: 12.5, color: p.textMuted),
+      hintStyle: TextStyle(fontSize: 14, color: p.textMuted),
       filled: true,
       fillColor: inputFill,
       isDense: true,
       contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
       border: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(12),
+        borderRadius: BorderRadius.circular(18),
         borderSide: BorderSide(color: p.border),
       ),
       enabledBorder: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(12),
+        borderRadius: BorderRadius.circular(18),
         borderSide: BorderSide(color: p.border),
       ),
       focusedBorder: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(12),
+        borderRadius: BorderRadius.circular(18),
         borderSide: BorderSide(color: p.accent, width: 1.4),
       ),
     );
@@ -1010,7 +994,7 @@ class _CreateAlbumFromQueueDialogState
           margin: const EdgeInsets.all(24),
           decoration: BoxDecoration(
             color: bg,
-            borderRadius: BorderRadius.circular(20),
+            borderRadius: BorderRadius.circular(28),
             border: Border.all(color: p.borderStrong),
             boxShadow: const [
               BoxShadow(
@@ -1045,7 +1029,7 @@ class _CreateAlbumFromQueueDialogState
                         height: 34,
                         decoration: BoxDecoration(
                           color: p.accent.withValues(alpha: 0.16),
-                          borderRadius: BorderRadius.circular(10),
+                          borderRadius: BorderRadius.circular(14),
                           border: Border.all(
                             color: p.accent.withValues(alpha: 0.35),
                           ),
@@ -1065,7 +1049,7 @@ class _CreateAlbumFromQueueDialogState
                             Text(
                               'Tạo Album từ hàng đợi',
                               style: TextStyle(
-                                fontSize: 15.5,
+                                fontSize: 16,
                                 fontWeight: FontWeight.w800,
                                 color: p.textPrimary,
                               ),
@@ -1083,7 +1067,7 @@ class _CreateAlbumFromQueueDialogState
                               child: Text(
                                 '${widget.tracks.length} bài hát sẽ được lưu',
                                 style: TextStyle(
-                                  fontSize: 10.5,
+                                  fontSize: 13,
                                   fontWeight: FontWeight.w700,
                                   color: p.accent,
                                 ),
@@ -1115,7 +1099,7 @@ class _CreateAlbumFromQueueDialogState
                       Text(
                         'Tên Album *',
                         style: TextStyle(
-                          fontSize: 11.5,
+                          fontSize: 13,
                           fontWeight: FontWeight.w700,
                           color: p.textSecondary,
                         ),
@@ -1123,14 +1107,14 @@ class _CreateAlbumFromQueueDialogState
                       const SizedBox(height: 6),
                       TextField(
                         controller: _nameCtrl,
-                        style: TextStyle(fontSize: 13, color: p.textPrimary),
+                        style: TextStyle(fontSize: 14, color: p.textPrimary),
                         decoration: fieldDecoration('Nhập tên Album...'),
                       ),
                       const SizedBox(height: 14),
                       Text(
                         'Mô tả (Tùy chọn)',
                         style: TextStyle(
-                          fontSize: 11.5,
+                          fontSize: 13,
                           fontWeight: FontWeight.w700,
                           color: p.textSecondary,
                         ),
@@ -1140,7 +1124,7 @@ class _CreateAlbumFromQueueDialogState
                         controller: _descCtrl,
                         maxLines: 3,
                         minLines: 2,
-                        style: TextStyle(fontSize: 13, color: p.textPrimary),
+                        style: TextStyle(fontSize: 14, color: p.textPrimary),
                         decoration: fieldDecoration(
                           'Danh sách phát từ hàng đợi Smart DJ...',
                         ),
@@ -1230,12 +1214,10 @@ class _QueueSourceFilterChip extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final p = palette;
-    final fg = selected
-        ? p.textPrimary
-        : p.textMuted;
+    final fg = selected ? p.textPrimary : p.textMuted;
     return InkWell(
       onTap: onTap,
-      borderRadius: BorderRadius.circular(10),
+      borderRadius: BorderRadius.circular(14),
       child: AnimatedContainer(
         duration: const Duration(milliseconds: 140),
         padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5.5),
@@ -1243,10 +1225,8 @@ class _QueueSourceFilterChip extends StatelessWidget {
           color: selected
               ? p.surfaceElevated.withValues(alpha: 0.55)
               : p.background.withValues(alpha: 0.35),
-          borderRadius: BorderRadius.circular(10),
-          border: Border.all(
-            color: selected ? p.borderStrong : p.border,
-          ),
+          borderRadius: BorderRadius.circular(14),
+          border: Border.all(color: selected ? p.borderStrong : p.border),
         ),
         child: Row(
           mainAxisSize: MainAxisSize.min,
@@ -1271,7 +1251,7 @@ class _QueueSourceFilterChip extends StatelessWidget {
                   ? Icon(
                       Icons.check_rounded,
                       size: 11,
-                      color: p.isLight ? Colors.white : const Color(0xFF0A0A0C),
+                      color: p.surfaceElevated,
                     )
                   : null,
             ),
@@ -1281,7 +1261,7 @@ class _QueueSourceFilterChip extends StatelessWidget {
             Text(
               label,
               style: TextStyle(
-                fontSize: 11,
+                fontSize: 13,
                 fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
                 color: fg,
               ),
@@ -1290,7 +1270,7 @@ class _QueueSourceFilterChip extends StatelessWidget {
             Text(
               '($count)',
               style: TextStyle(
-                fontSize: 10.5,
+                fontSize: 13,
                 color: selected ? p.textSecondary : p.textMuted,
               ),
             ),

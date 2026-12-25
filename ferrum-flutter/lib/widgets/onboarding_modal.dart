@@ -65,16 +65,14 @@ final _onboardingSteps = <_OnboardingStep>[
     icon: Icons.auto_awesome_rounded,
     tag: 'KHỞI ĐẦU',
     title: 'Chào mừng đến Spytify Ferrum',
-    description:
-        'Kiến trúc lai giữa giao diện Flutter mượt mà và lõi âm thanh Rust hiệu năng cao, tối ưu RAM/CPU/GPU.',
+    description: 'Kiến trúc lai giữa giao diện Flutter mượt mà và lõi âm thanh Rust hiệu năng cao, tối ưu RAM/CPU/GPU.',
     tip: 'Dùng phím mũi tên ← / → hoặc nhấn vào thanh tiến trình bên trên để nhảy nhanh tới bất kỳ bước nào.',
   ),
   _OnboardingStep(
     icon: Icons.headphones_rounded,
     tag: 'SMART DJ',
     title: 'Trang chủ & Smart DJ',
-    description:
-        'Khám phá các bản Mix theo nghệ sĩ bạn hay nghe và danh sách gợi ý Smart DJ cùng thể loại.',
+    description: 'Khám phá các bản Mix theo nghệ sĩ bạn hay nghe và danh sách gợi ý Smart DJ cùng thể loại.',
     tip: 'Bấm vào bài hát hoặc nghệ sĩ để phát và tự động tạo luồng gợi ý tiếp theo.',
     actionLabel: 'Thử Smart DJ ngay',
     targetKey: OnboardingTourTargets.mainContent,
@@ -85,8 +83,7 @@ final _onboardingSteps = <_OnboardingStep>[
     icon: Icons.search_rounded,
     tag: 'ĐA NGUỒN',
     title: 'Tìm kiếm đa nguồn',
-    description:
-        'Tìm kiếm và phát ngay từ YouTube Stream, SoundCloud, Audius Hi-Fi, Spytify Artist hoặc Bộ nhớ máy.',
+    description: 'Tìm kiếm và phát ngay từ YouTube Stream, SoundCloud, Audius Hi-Fi, Spytify Artist hoặc Bộ nhớ máy.',
     tip: 'Bấm kính lúp trên thanh tiêu đề hoặc nhấn Ctrl + K để mở nhanh ô tìm kiếm.',
     actionLabel: 'Mở trang Tìm kiếm',
     targetKey: OnboardingTourTargets.topBar,
@@ -96,8 +93,7 @@ final _onboardingSteps = <_OnboardingStep>[
     icon: Icons.library_music_rounded,
     tag: 'THƯ VIỆN',
     title: 'Thư viện & Album cá nhân',
-    description:
-        'Quản lý bài hát yêu thích, tạo Album riêng, nhập playlist từ URL ngoài hoặc lưu trực tiếp từ hàng đợi.',
+    description: 'Quản lý bài hát yêu thích, tạo Album riêng, nhập playlist từ URL ngoài hoặc lưu trực tiếp từ hàng đợi.',
     tip: 'Dùng thanh bên trái để chuyển nhanh giữa Yêu thích, Album và các nguồn nhạc.',
     actionLabel: 'Mở Album của bạn',
     targetKey: OnboardingTourTargets.sidebar,
@@ -108,9 +104,9 @@ final _onboardingSteps = <_OnboardingStep>[
     icon: Icons.album_rounded,
     tag: 'LOSSLESS',
     title: 'Nhạc Lossless & Bộ nhớ máy',
-    description:
-        'Quét thư mục nhạc FLAC/WAV/MP3/MP4 trên máy, hỗ trợ tải nhạc offline (.m4a) và video MP4 theo độ phân giải.',
-    tip: 'Nhấn vào tick xanh trên bài local để tải lại MP4 ở độ phân giải khác.',
+    description: 'Quét thư mục nhạc FLAC/WAV/MP3/MP4 trên máy, hỗ trợ tải nhạc offline (.m4a) và video MP4 theo độ phân giải.',
+    tip:
+        'Nhấn vào tick xanh trên bài local để tải lại MP4 ở độ phân giải khác.',
     actionLabel: 'Mở nhạc trên máy',
     targetKey: OnboardingTourTargets.mainContent,
     requiredSection: NavSection.library,
@@ -121,8 +117,7 @@ final _onboardingSteps = <_OnboardingStep>[
     icon: Icons.graphic_eq_rounded,
     tag: 'ÂM THANH DSP',
     title: 'Equalizer 10-band & Crossfade DSP',
-    description:
-        'Tinh chỉnh 10 dải tần (32Hz–16kHz), Bass Boost, âm thanh 3D, Crossfade 0–12s và Hẹn giờ tắt nhạc.',
+    description: 'Tinh chỉnh 10 dải tần (32Hz–16kHz), Bass Boost, âm thanh 3D, Crossfade 0–12s và Hẹn giờ tắt nhạc.',
     tip: 'Biểu tượng EQ trên thanh phát nhạc bên dưới hiển thị luôn số giây Crossfade đang bật.',
     actionLabel: 'Mở Equalizer',
     targetKey: OnboardingTourTargets.playerBar,
@@ -131,8 +126,7 @@ final _onboardingSteps = <_OnboardingStep>[
     icon: Icons.lyrics_rounded,
     tag: 'KARAOKE',
     title: 'Karaoke & Lời bài hát đồng bộ',
-    description:
-        'Tự động tải lời đồng bộ từ LRCLIB, hỗ trợ tách giọng ca sĩ (Vocal Cut) và Chế độ Rạp hát (Theater).',
+    description: 'Tự động tải lời đồng bộ từ LRCLIB, hỗ trợ tách giọng ca sĩ (Vocal Cut) và Chế độ Rạp hát (Theater).',
     tip: 'Nhấn nút micro Karaoke trên thanh phát nhạc để mở sân khấu lời bài hát.',
     actionLabel: 'Bật Karaoke ngay',
     targetKey: OnboardingTourTargets.playerBar,
@@ -141,9 +135,9 @@ final _onboardingSteps = <_OnboardingStep>[
     icon: Icons.phonelink_rounded,
     tag: 'LAN REMOTE',
     title: 'Spytify Remote qua mạng LAN',
-    description:
-        'Điều khiển phát/tạm dừng, chuyển bài, âm lượng trực tiếp từ trình duyệt điện thoại trong cùng Wi-Fi.',
-    tip: 'Nhấn nút Remote trên thanh tiêu đề để sao chép địa chỉ LAN và mã PIN.',
+    description: 'Điều khiển phát/tạm dừng, chuyển bài, âm lượng trực tiếp từ trình duyệt điện thoại trong cùng Wi-Fi.',
+    tip:
+        'Nhấn nút Remote trên thanh tiêu đề để sao chép địa chỉ LAN và mã PIN.',
     actionLabel: 'Mở LAN Remote',
     targetKey: OnboardingTourTargets.topBar,
   ),
@@ -151,8 +145,7 @@ final _onboardingSteps = <_OnboardingStep>[
     icon: Icons.groups_rounded,
     tag: 'SPY JAM',
     title: 'Phòng nghe chung Spy Jam',
-    description:
-        'Tham gia máy chủ cộng đồng, trò chuyện trong kênh chat, xem thành viên trực tuyến và nghe nhạc đồng bộ.',
+    description: 'Tham gia máy chủ cộng đồng, trò chuyện trong kênh chat, xem thành viên trực tuyến và nghe nhạc đồng bộ.',
     tip: 'Bấm biểu tượng Spy Jam bên thanh trái để chuyển sang không gian cộng đồng.',
     actionLabel: 'Mở Spy Jam',
     targetKey: OnboardingTourTargets.sidebar,
@@ -162,8 +155,7 @@ final _onboardingSteps = <_OnboardingStep>[
     icon: Icons.forum_rounded,
     tag: 'DM & LIVEKIT',
     title: 'Trò chuyện riêng & Phòng thoại LiveKit',
-    description:
-        'Nhắn tin riêng (DM) với bạn bè và tham gia phòng thoại độ trễ thấp tích hợp sẵn ngay trong Spy Jam.',
+    description: 'Nhắn tin riêng (DM) với bạn bè và tham gia phòng thoại độ trễ thấp tích hợp sẵn ngay trong Spy Jam.',
     tip: 'Khi rời Spy Jam quá 60s, ứng dụng tự giải phóng dữ liệu nặng và vẫn giữ trạng thái nghe nhạc.',
     actionLabel: 'Vào Spy Jam',
     targetKey: OnboardingTourTargets.mainContent,
@@ -174,8 +166,7 @@ final _onboardingSteps = <_OnboardingStep>[
     icon: Icons.palette_rounded,
     tag: 'CÁ NHÂN HÓA',
     title: 'Hồ sơ, Sáng/Tối & Giáng sinh',
-    description:
-        'Tùy chỉnh ảnh bìa, ảnh đại diện, chủ đề Kính tối / Tối / Sáng và hiệu ứng tuyết rơi Giáng sinh.',
+    description: 'Tùy chỉnh ảnh bìa, ảnh đại diện, chủ đề Kính tối / Tối / Sáng và hiệu ứng tuyết rơi Giáng sinh.',
     tip: 'Mọi thay đổi hồ sơ & ngôn ngữ tự động đồng bộ ngược lên tài khoản Spytify Cloud.',
     targetKey: OnboardingTourTargets.mainContent,
     requiredSection: NavSection.settings,
@@ -185,8 +176,7 @@ final _onboardingSteps = <_OnboardingStep>[
     icon: Icons.celebration_rounded,
     tag: 'HOÀN TẤT',
     title: 'Sẵn sàng thưởng thức âm nhạc!',
-    description:
-        'Mọi tính năng đã sẵn sàng. Chúc bạn có những giờ phút nghe nhạc tuyệt vời cùng Spytify Ferrum.',
+    description: 'Mọi tính năng đã sẵn sàng. Chúc bạn có những giờ phút nghe nhạc tuyệt vời cùng Spytify Ferrum.',
     tip: 'Bạn có thể mở lại hướng dẫn này bất kỳ lúc nào trong Cài đặt → Hỗ trợ & Liên hệ.',
   ),
 ];
@@ -456,21 +446,19 @@ class _OnboardingDialogState extends State<_OnboardingDialog> {
     required bool isLast,
     required double width,
   }) {
-    final bg = p.isLight ? Colors.white : const Color(0xFF12131B);
-    final innerBg = p.isLight
-        ? const Color(0xFFF6F7F9)
-        : const Color(0xFF191B24);
+    final bg = p.dialogSurface;
+    final innerBg = p.surfaceElevated;
 
     return Material(
       color: bg,
       elevation: 18,
       shadowColor: Colors.black.withValues(alpha: 0.55),
-      borderRadius: BorderRadius.circular(20),
+      borderRadius: BorderRadius.circular(28),
       child: Container(
         width: width,
         padding: const EdgeInsets.fromLTRB(20, 18, 20, 18),
         decoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(20),
+          borderRadius: BorderRadius.circular(28),
           border: Border.all(
             color: p.isLight ? p.border : Colors.white.withValues(alpha: 0.12),
           ),
@@ -495,7 +483,7 @@ class _OnboardingDialogState extends State<_OnboardingDialog> {
                   child: Text(
                     'Bước ${_stepIndex + 1}/$total • ${step.tag}',
                     style: TextStyle(
-                      fontSize: 10.5,
+                      fontSize: 13,
                       fontWeight: FontWeight.w800,
                       letterSpacing: 0.3,
                       color: p.accent,
@@ -516,7 +504,7 @@ class _OnboardingDialogState extends State<_OnboardingDialog> {
                   ),
                   child: const Text(
                     'Bỏ qua',
-                    style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
+                    style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
                   ),
                 ),
               ],
@@ -559,7 +547,7 @@ class _OnboardingDialogState extends State<_OnboardingDialog> {
               padding: const EdgeInsets.all(14),
               decoration: BoxDecoration(
                 color: innerBg,
-                borderRadius: BorderRadius.circular(14),
+                borderRadius: BorderRadius.circular(18),
                 border: Border.all(color: p.border),
               ),
               child: Column(
@@ -572,7 +560,7 @@ class _OnboardingDialogState extends State<_OnboardingDialog> {
                         height: 36,
                         decoration: BoxDecoration(
                           color: p.accent.withValues(alpha: 0.14),
-                          borderRadius: BorderRadius.circular(10),
+                          borderRadius: BorderRadius.circular(14),
                           border: Border.all(
                             color: p.accent.withValues(alpha: 0.28),
                           ),
@@ -585,7 +573,7 @@ class _OnboardingDialogState extends State<_OnboardingDialog> {
                         child: Text(
                           step.title,
                           style: TextStyle(
-                            fontSize: 15.5,
+                            fontSize: 16,
                             fontWeight: FontWeight.w800,
                             color: p.textPrimary,
                           ),
@@ -597,7 +585,7 @@ class _OnboardingDialogState extends State<_OnboardingDialog> {
                   Text(
                     step.description,
                     style: TextStyle(
-                      fontSize: 12.5,
+                      fontSize: 14,
                       height: 1.5,
                       color: p.textSecondary,
                     ),
@@ -610,7 +598,7 @@ class _OnboardingDialogState extends State<_OnboardingDialog> {
                     ),
                     decoration: BoxDecoration(
                       color: bg,
-                      borderRadius: BorderRadius.circular(10),
+                      borderRadius: BorderRadius.circular(14),
                       border: Border.all(color: p.border),
                     ),
                     child: Row(
@@ -626,7 +614,7 @@ class _OnboardingDialogState extends State<_OnboardingDialog> {
                           child: Text(
                             step.tip,
                             style: TextStyle(
-                              fontSize: 11.5,
+                              fontSize: 13,
                               height: 1.38,
                               color: p.textSecondary,
                             ),
@@ -651,15 +639,13 @@ class _OnboardingDialogState extends State<_OnboardingDialog> {
                             vertical: 7,
                           ),
                           minimumSize: Size.zero,
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(10),
-                          ),
+                          shape: const StadiumBorder(),
                         ),
                         icon: const Icon(Icons.open_in_new_rounded, size: 14),
                         label: Text(
                           step.actionLabel!,
                           style: const TextStyle(
-                            fontSize: 12,
+                            fontSize: 14,
                             fontWeight: FontWeight.w700,
                           ),
                         ),
@@ -691,7 +677,7 @@ class _OnboardingDialogState extends State<_OnboardingDialog> {
                   ),
                   child: const Text(
                     'Quay lại',
-                    style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600),
+                    style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
                   ),
                 ),
                 const Spacer(),
@@ -717,7 +703,7 @@ class _OnboardingDialogState extends State<_OnboardingDialog> {
                   label: Text(
                     isLast ? 'Bắt đầu ngay' : 'Tiếp theo',
                     style: const TextStyle(
-                      fontSize: 12.5,
+                      fontSize: 14,
                       fontWeight: FontWeight.w700,
                     ),
                   ),

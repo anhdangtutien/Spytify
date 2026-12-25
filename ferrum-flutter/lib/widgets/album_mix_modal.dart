@@ -124,7 +124,7 @@ class _AlbumMixDialogState extends State<_AlbumMixDialog> {
         SnackBar(
           content: Text(
             'Đã lưu "${widget.title}" (${_tracks.length} bài) vào Album của bạn.',
-            style: const TextStyle(fontSize: 12),
+            style: const TextStyle(fontSize: 14),
           ),
           duration: const Duration(seconds: 2),
         ),
@@ -156,7 +156,7 @@ class _AlbumMixDialogState extends State<_AlbumMixDialog> {
         return Dialog(
           backgroundColor: p.dialogSurface,
           shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(18),
+            borderRadius: BorderRadius.circular(28),
             side: BorderSide(color: p.borderStrong),
           ),
           child: ConstrainedBox(
@@ -176,7 +176,7 @@ class _AlbumMixDialogState extends State<_AlbumMixDialog> {
                             width: 176,
                             height: 176,
                             decoration: BoxDecoration(
-                              borderRadius: BorderRadius.circular(16),
+                              borderRadius: BorderRadius.circular(28),
                               border: Border.all(color: p.border),
                             ),
                             clipBehavior: Clip.antiAlias,
@@ -261,7 +261,7 @@ class _AlbumMixDialogState extends State<_AlbumMixDialog> {
                                             maxLines: 1,
                                             overflow: TextOverflow.ellipsis,
                                             style: const TextStyle(
-                                              fontSize: 10.5,
+                                              fontSize: 13,
                                               fontWeight: FontWeight.w900,
                                               color: Color(0xFF09090D),
                                             ),
@@ -285,7 +285,7 @@ class _AlbumMixDialogState extends State<_AlbumMixDialog> {
                                       child: Text(
                                         widget.badgeLabel.toUpperCase(),
                                         style: TextStyle(
-                                          fontSize: 10.5,
+                                          fontSize: 13,
                                           fontWeight: FontWeight.w700,
                                           letterSpacing: 1.0,
                                           color: p.textMuted,
@@ -326,7 +326,7 @@ class _AlbumMixDialogState extends State<_AlbumMixDialog> {
                                   maxLines: 2,
                                   overflow: TextOverflow.ellipsis,
                                   style: TextStyle(
-                                    fontSize: 12.5,
+                                    fontSize: 14,
                                     color: p.textSecondary,
                                   ),
                                 ),
@@ -339,7 +339,7 @@ class _AlbumMixDialogState extends State<_AlbumMixDialog> {
                                         maxLines: 1,
                                         overflow: TextOverflow.ellipsis,
                                         style: TextStyle(
-                                          fontSize: 11.5,
+                                          fontSize: 13,
                                           fontWeight: FontWeight.w600,
                                           color: p.textMuted,
                                         ),
@@ -353,8 +353,12 @@ class _AlbumMixDialogState extends State<_AlbumMixDialog> {
                                           vertical: 3,
                                         ),
                                         decoration: BoxDecoration(
-                                          color: p.accent.withValues(alpha: 0.14),
-                                          borderRadius: BorderRadius.circular(999),
+                                          color: p.accent.withValues(
+                                            alpha: 0.14,
+                                          ),
+                                          borderRadius: BorderRadius.circular(
+                                            999,
+                                          ),
                                         ),
                                         child: Row(
                                           mainAxisSize: MainAxisSize.min,
@@ -371,7 +375,7 @@ class _AlbumMixDialogState extends State<_AlbumMixDialog> {
                                             Text(
                                               'Đang gợi ý thêm bài hát...',
                                               style: TextStyle(
-                                                fontSize: 10,
+                                                fontSize: 13,
                                                 fontWeight: FontWeight.w600,
                                                 color: p.accent,
                                               ),
@@ -395,13 +399,13 @@ class _AlbumMixDialogState extends State<_AlbumMixDialog> {
                           _HoverScaleButton(
                             scale: 1.05,
                             child: FilledButton.icon(
-                              onPressed: tracks.isEmpty ? null : () => _playAll(),
+                              onPressed: tracks.isEmpty
+                                  ? null
+                                  : () => _playAll(),
                               style: FilledButton.styleFrom(
                                 backgroundColor: p.accent,
                                 foregroundColor: p.onAccent,
-                                shape: RoundedRectangleBorder(
-                                  borderRadius: BorderRadius.circular(10),
-                                ),
+                                shape: const StadiumBorder(),
                                 padding: const EdgeInsets.symmetric(
                                   horizontal: 16,
                                   vertical: 10,
@@ -414,7 +418,7 @@ class _AlbumMixDialogState extends State<_AlbumMixDialog> {
                               label: const Text(
                                 'Phát Album Mix',
                                 style: TextStyle(
-                                  fontSize: 12.5,
+                                  fontSize: 14,
                                   fontWeight: FontWeight.w700,
                                 ),
                               ),
@@ -427,9 +431,7 @@ class _AlbumMixDialogState extends State<_AlbumMixDialog> {
                             style: OutlinedButton.styleFrom(
                               foregroundColor: p.textPrimary,
                               side: BorderSide(color: p.border),
-                              shape: RoundedRectangleBorder(
-                                borderRadius: BorderRadius.circular(10),
-                              ),
+                              shape: const StadiumBorder(),
                               padding: const EdgeInsets.symmetric(
                                 horizontal: 14,
                                 vertical: 10,
@@ -439,7 +441,7 @@ class _AlbumMixDialogState extends State<_AlbumMixDialog> {
                             label: const Text(
                               'Xáo trộn',
                               style: TextStyle(
-                                fontSize: 12.5,
+                                fontSize: 14,
                                 fontWeight: FontWeight.w600,
                               ),
                             ),
@@ -451,9 +453,7 @@ class _AlbumMixDialogState extends State<_AlbumMixDialog> {
                             style: OutlinedButton.styleFrom(
                               foregroundColor: p.textPrimary,
                               side: BorderSide(color: p.border),
-                              shape: RoundedRectangleBorder(
-                                borderRadius: BorderRadius.circular(10),
-                              ),
+                              shape: const StadiumBorder(),
                               padding: const EdgeInsets.symmetric(
                                 horizontal: 14,
                                 vertical: 10,
@@ -466,7 +466,7 @@ class _AlbumMixDialogState extends State<_AlbumMixDialog> {
                             label: const Text(
                               'Thêm vào Album',
                               style: TextStyle(
-                                fontSize: 12.5,
+                                fontSize: 14,
                                 fontWeight: FontWeight.w600,
                               ),
                             ),
@@ -485,7 +485,7 @@ class _AlbumMixDialogState extends State<_AlbumMixDialog> {
                         child: Text(
                           '#',
                           style: TextStyle(
-                            fontSize: 11,
+                            fontSize: 13,
                             fontWeight: FontWeight.w600,
                             color: p.textMuted,
                           ),
@@ -495,7 +495,7 @@ class _AlbumMixDialogState extends State<_AlbumMixDialog> {
                         child: Text(
                           'TIÊU ĐỀ',
                           style: TextStyle(
-                            fontSize: 10.5,
+                            fontSize: 13,
                             fontWeight: FontWeight.w700,
                             letterSpacing: 0.7,
                             color: p.textMuted,
@@ -517,7 +517,7 @@ class _AlbumMixDialogState extends State<_AlbumMixDialog> {
                           child: Text(
                             'Chưa có bài hát trong tuyển tập này.',
                             style: TextStyle(
-                              fontSize: 13,
+                              fontSize: 14,
                               color: p.textSecondary,
                             ),
                           ),
@@ -530,7 +530,7 @@ class _AlbumMixDialogState extends State<_AlbumMixDialog> {
                             final playing = track.id == activeId;
                             return InkWell(
                               onTap: () => c.playTrack(track, queue: tracks),
-                              borderRadius: BorderRadius.circular(10),
+                              borderRadius: BorderRadius.circular(14),
                               child: Container(
                                 padding: const EdgeInsets.symmetric(
                                   horizontal: 10,
@@ -540,7 +540,7 @@ class _AlbumMixDialogState extends State<_AlbumMixDialog> {
                                   color: playing
                                       ? p.accent.withValues(alpha: 0.12)
                                       : Colors.transparent,
-                                  borderRadius: BorderRadius.circular(10),
+                                  borderRadius: BorderRadius.circular(14),
                                 ),
                                 child: Row(
                                   children: [
@@ -549,7 +549,7 @@ class _AlbumMixDialogState extends State<_AlbumMixDialog> {
                                       child: Text(
                                         (idx + 1).toString().padLeft(2, '0'),
                                         style: TextStyle(
-                                          fontSize: 12,
+                                          fontSize: 14,
                                           fontWeight: playing
                                               ? FontWeight.w800
                                               : FontWeight.w600,
@@ -577,7 +577,7 @@ class _AlbumMixDialogState extends State<_AlbumMixDialog> {
                                             maxLines: 1,
                                             overflow: TextOverflow.ellipsis,
                                             style: TextStyle(
-                                              fontSize: 13,
+                                              fontSize: 14,
                                               fontWeight: FontWeight.w700,
                                               color: playing
                                                   ? p.accent
@@ -590,7 +590,7 @@ class _AlbumMixDialogState extends State<_AlbumMixDialog> {
                                             maxLines: 1,
                                             overflow: TextOverflow.ellipsis,
                                             style: TextStyle(
-                                              fontSize: 11.5,
+                                              fontSize: 13,
                                               color: p.textSecondary,
                                             ),
                                           ),
@@ -603,7 +603,7 @@ class _AlbumMixDialogState extends State<_AlbumMixDialog> {
                                         track.durationSecs.toInt(),
                                       ),
                                       style: TextStyle(
-                                        fontSize: 12,
+                                        fontSize: 14,
                                         color: p.textMuted,
                                       ),
                                     ),

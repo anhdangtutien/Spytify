@@ -1,369 +1,152 @@
-import 'dart:math' as math;
-import 'dart:ui' as ui;
-
 import 'package:material_ui/material_ui.dart';
 import 'package:spytify_ferrum/platform/win32_bridge.dart';
-import 'package:spytify_ferrum/screens/library_source_screen.dart';
 import 'package:spytify_ferrum/src/rust/library_db.dart';
 import 'package:spytify_ferrum/src/rust/models.dart';
 import 'package:spytify_ferrum/state/ferrum_controller.dart';
+import 'package:spytify_ferrum/theme/ref_art.dart';
 import 'package:spytify_ferrum/theme/spytify_theme.dart';
-import 'package:spytify_ferrum/widgets/album_detail.dart';
-import 'package:spytify_ferrum/widgets/avatar_crop_dialog.dart';
-import 'package:spytify_ferrum/widgets/cover_image.dart';
+import 'package:spytify_ferrum/widgets/album_dialogs.dart';
 import 'package:spytify_ferrum/widgets/download_options_modal.dart';
+import 'package:spytify_ferrum/widgets/shell_metrics.dart';
+import 'package:spytify_ferrum/widgets/spy_controls.dart';
+import 'package:spytify_ferrum/widgets/spy_dialog.dart';
+import 'package:spytify_ferrum/widgets/spy_glass.dart';
 import 'package:spytify_ferrum/widgets/spy_icon.dart';
-import 'package:spytify_ferrum/widgets/track_table.dart';
+import 'package:spytify_ferrum/widgets/track_row.dart';
 
-Future<void> showAddToAlbumDialog(
-  BuildContext context,
-  FerrumController controller,
-  TrackItem track,
-) async {
-  if (controller.albums.isEmpty) {
-    await controller.loadAlbums();
-  }
-  if (!context.mounted) return;
-  final nameCtrl = TextEditingController();
-  final p = controller.palette;
-  await showDialog<void>(
-    context: context,
-    builder: (ctx) => AlertDialog(
-      backgroundColor: p.isLight ? Colors.white : const Color(0xFF111114),
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(14),
-        side: BorderSide(color: p.borderStrong),
-      ),
-      title: Text(
-        'Thêm "${track.title}" vào Album',
-        style: TextStyle(fontSize: 15, color: p.textPrimary),
-      ),
-      content: SizedBox(
-        width: 360,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            if (controller.albums.isEmpty)
-              Padding(
-                padding: const EdgeInsets.only(bottom: 12),
-                child: Text(
-                  'Chưa có Album nào. Tạo nhanh bên dưới:',
-                  style: TextStyle(fontSize: 12, color: p.textSecondary),
-                ),
-              )
-            else
-              ...controller.albums
-                  .take(6)
-                  .map(
-                    (alb) => ListTile(
-                      dense: true,
-                      leading: Icon(
-                        Icons.album_rounded,
-                        color: p.accent,
-                        size: 18,
-                      ),
-                      title: Text(
-                        alb.name,
-                        style: TextStyle(fontSize: 13, color: p.textPrimary),
-                      ),
-                      subtitle: Text(
-                        '${alb.trackCount} bài',
-                        style: TextStyle(fontSize: 11, color: p.textMuted),
-                      ),
-                      onTap: () async {
-                        Navigator.of(ctx).pop();
-                        await controller.addTrackToAlbum(alb.id, track);
-                      },
-                    ),
-                  ),
-            const SizedBox(height: 8),
-            Row(
-              children: [
-                Expanded(
-                  child: TextField(
-                    controller: nameCtrl,
-                    style: TextStyle(fontSize: 12, color: p.textPrimary),
-                    decoration: InputDecoration(
-                      hintText: 'Tên Album mới...',
-                      isDense: true,
-                      filled: true,
-                      fillColor: p.background,
-                      border: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(8),
-                      ),
-                    ),
-                  ),
-                ),
-                const SizedBox(width: 8),
-                FilledButton(
-                  onPressed: () async {
-                    final raw = nameCtrl.text.trim();
-                    if (raw.isEmpty) return;
-                    await controller.createAlbum(raw);
-                    if (controller.selectedAlbumId != null) {
-                      await controller.addTrackToAlbum(
-                        controller.selectedAlbumId!,
-                        track,
-                      );
-                    }
-                    if (ctx.mounted) Navigator.of(ctx).pop();
-                  },
-                  style: FilledButton.styleFrom(
-                    backgroundColor: p.accent,
-                    foregroundColor: p.onAccent,
-                  ),
-                  child: const Text('Tạo & Thêm'),
-                ),
-              ],
-            ),
-          ],
-        ),
-      ),
-    ),
-  );
+/// Các mục của kho nhạc, `tab` khớp với [FerrumController.libraryTab].
+enum _Shelf {
+  favorites(0, 'Bài hát yêu thích', 'heart'),
+  history(1, 'Nghe gần đây', 'audio-lines'),
+  local(2, 'Nhạc trên máy', 'hard-drive'),
+  albums(3, 'Album của bạn', 'layers'),
+  youTube(4, 'YouTube', 'youtube'),
+  soundCloud(5, 'SoundCloud', 'soundcloud'),
+  audius(6, 'Audius', 'audius');
+
+  const _Shelf(this.tab, this.label, this.icon);
+
+  final int tab;
+  final String label;
+  final String icon;
+
+  static _Shelf ofTab(int tab) =>
+      values.firstWhere((s) => s.tab == tab, orElse: () => favorites);
+
+  TrackSource? get source => switch (this) {
+    youTube => TrackSource.youTube,
+    soundCloud => TrackSource.soundCloud,
+    audius => TrackSource.audius,
+    _ => null,
+  };
+
+  String get note => switch (this) {
+    favorites => 'Những bài bạn đã thả tim.',
+    history => 'Những bài bạn nghe gần đây.',
+    local => 'Nhạc lấy từ thư mục trên máy của bạn.',
+    albums => 'Những danh sách bạn tự tạo hoặc nhập từ link.',
+    youTube => 'Những bài YouTube bạn đã nghe hoặc thả tim.',
+    soundCloud => 'Những bài SoundCloud bạn đã nghe hoặc thả tim.',
+    audius => 'Những bài Audius bạn đã nghe hoặc thả tim.',
+  };
+
+  String get emptyText => switch (this) {
+    favorites => 'Chưa có bài yêu thích. Bấm hình trái tim ở bất kỳ bài nào.',
+    history => 'Chưa có gì ở đây. Nghe một bài là bài đó sẽ hiện ra.',
+    local => 'Chọn thư mục chứa nhạc FLAC, MP3 hoặc WAV để bắt đầu.',
+    albums => 'Album này chưa có bài hát nào.',
+    _ => 'Chưa có bài nào từ $label. Chọn một thể loại để tìm nhạc.',
+  };
+
+  /// Gợi ý tìm kiếm nhanh cho từng nguồn nhạc.
+  List<String> get genres => switch (this) {
+    youTube => const [
+      'Thịnh hành YouTube',
+      'V-Pop Thịnh Hành',
+      'US/UK Pop',
+      'K-Pop Viral',
+      'J-Pop & Anime',
+      'Lo-Fi & Chill',
+      'Hip-Hop & R&B',
+    ],
+    soundCloud => const [
+      'Thịnh hành SoundCloud',
+      'Remix & Mashup',
+      'Indie & Chill',
+      'Rap & Underground',
+      'Lo-Fi Beats',
+      'Deep House Mix',
+      'Acoustic & Cover',
+    ],
+    audius => const [
+      'Thịnh hành Audius',
+      'EDM & Festival',
+      'House & Techno',
+      'Future Bass & Trap',
+      'Synthwave Đêm',
+      'Phonk & Bass',
+      'Lo-Fi & Ambient',
+    ],
+    _ => const [],
+  };
 }
 
-Future<void> _showCreateAlbumDialog(
-  BuildContext context,
-  FerrumController controller,
-) async {
-  await showDialog<void>(
-    context: context,
-    builder: (ctx) => _CreateAlbumDialog(controller: controller),
-  );
+List<TrackItem> _shelfTracks(FerrumController c, _Shelf shelf) {
+  final source = shelf.source;
+  if (source == null) {
+    return switch (shelf) {
+      _Shelf.history => c.history,
+      _Shelf.local => c.localTracks,
+      _Shelf.albums => c.selectedAlbumTracks,
+      _ => c.favorites,
+    };
+  }
+  final seen = <String>{};
+  List<TrackItem> pick(Iterable<TrackItem> tracks) => [
+    for (final t in tracks)
+      if (t.source == source && seen.add(t.id)) t,
+  ];
+  final own = pick([...c.favorites, ...c.history]);
+  return own.isNotEmpty ? own : pick([...c.smartDjTracks, ...c.searchResults]);
 }
 
-class _CreateAlbumDialog extends StatefulWidget {
-  const _CreateAlbumDialog({required this.controller});
+AlbumSummary? _openedAlbum(FerrumController c) => c.selectedAlbumId == null
+    ? null
+    : c.albums.where((a) => a.id == c.selectedAlbumId).firstOrNull;
 
-  final FerrumController controller;
-
-  @override
-  State<_CreateAlbumDialog> createState() => _CreateAlbumDialogState();
+void _openShelf(FerrumController c, _Shelf shelf) {
+  if (shelf == _Shelf.albums) c.closeAlbum();
+  c.setLibraryTab(shelf.tab);
 }
 
-class _CreateAlbumDialogState extends State<_CreateAlbumDialog> {
-  final TextEditingController _nameCtrl = TextEditingController();
-  final TextEditingController _descCtrl = TextEditingController();
-  final TextEditingController _playlistCtrl = TextEditingController();
+void _openAlbum(FerrumController c, AlbumSummary album) {
+  c.setLibraryTab(_Shelf.albums.tab);
+  c.openAlbum(album.id);
+}
 
-  @override
-  void dispose() {
-    _nameCtrl.dispose();
-    _descCtrl.dispose();
-    _playlistCtrl.dispose();
-    super.dispose();
-  }
+Future<void> _createAlbum(BuildContext context, FerrumController c) async {
+  final before = c.selectedAlbumId;
+  await showCreateAlbumDialog(context, c);
+  if (c.selectedAlbumId != before) c.setLibraryTab(_Shelf.albums.tab);
+}
 
-  @override
-  Widget build(BuildContext context) {
-    final c = widget.controller;
-    final p = c.palette;
-    final hasName = _nameCtrl.text.trim().isNotEmpty ||
-        _playlistCtrl.text.trim().isNotEmpty;
-
-    return Dialog(
-      backgroundColor: p.isLight ? Colors.white : const Color(0xFF111114),
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(18),
-        side: BorderSide(color: p.borderStrong),
-      ),
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 420),
-        child: SingleChildScrollView(
-          padding: const EdgeInsets.all(20),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                children: [
-                  Container(
-                    width: 34,
-                    height: 34,
-                    decoration: BoxDecoration(
-                      color: p.surfaceElevated,
-                      borderRadius: BorderRadius.circular(10),
-                      border: Border.all(color: p.border),
-                    ),
-                    alignment: Alignment.center,
-                    child: Icon(
-                      Icons.create_new_folder_outlined,
-                      size: 17,
-                      color: p.textPrimary,
-                    ),
-                  ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          'Tạo Album Mới',
-                          style: TextStyle(
-                            fontSize: 15,
-                            fontWeight: FontWeight.w800,
-                            color: p.textPrimary,
-                          ),
-                        ),
-                        Text(
-                          'Tự lập danh sách phát theo sở thích cá nhân',
-                          style: TextStyle(fontSize: 11.5, color: p.textMuted),
-                        ),
-                      ],
-                    ),
-                  ),
-                  IconButton(
-                    onPressed: () => Navigator.of(context).pop(),
-                    icon: Icon(
-                      Icons.close_rounded,
-                      size: 17,
-                      color: p.textSecondary,
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 16),
-              Text.rich(
-                TextSpan(
-                  style: TextStyle(
-                    fontSize: 12,
-                    fontWeight: FontWeight.w700,
-                    color: p.textPrimary,
-                  ),
-                  children: [
-                    const TextSpan(text: 'Tên Album '),
-                    TextSpan(
-                      text: '*',
-                      style: TextStyle(color: p.accent),
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(height: 6),
-              TextField(
-                controller: _nameCtrl,
-                autofocus: true,
-                onChanged: (_) => setState(() {}),
-                style: TextStyle(fontSize: 13, color: p.textPrimary),
-                decoration: InputDecoration(
-                  hintText: 'Ví dụ: Nhạc Tập Trung Làm Việc, V-Pop Chill...',
-                  hintStyle: TextStyle(fontSize: 12, color: p.textMuted),
-                  isDense: true,
-                  filled: true,
-                  fillColor: p.background,
-                  enabledBorder: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(10),
-                    borderSide: BorderSide(color: p.border),
-                  ),
-                  focusedBorder: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(10),
-                    borderSide: BorderSide(color: p.accent),
-                  ),
-                ),
-              ),
-              const SizedBox(height: 12),
-              Text(
-                'Mô tả (Tùy chọn)',
-                style: TextStyle(
-                  fontSize: 12,
-                  fontWeight: FontWeight.w700,
-                  color: p.textPrimary,
-                ),
-              ),
-              const SizedBox(height: 6),
-              TextField(
-                controller: _descCtrl,
-                maxLines: 3,
-                style: TextStyle(fontSize: 12.5, color: p.textPrimary),
-                decoration: InputDecoration(
-                  hintText: 'Mô tả cảm xúc hoặc thể loại của album này...',
-                  hintStyle: TextStyle(fontSize: 12, color: p.textMuted),
-                  isDense: true,
-                  filled: true,
-                  fillColor: p.background,
-                  enabledBorder: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(10),
-                    borderSide: BorderSide(color: p.border),
-                  ),
-                  focusedBorder: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(10),
-                    borderSide: BorderSide(color: p.accent),
-                  ),
-                ),
-              ),
-              const SizedBox(height: 10),
-              TextField(
-                controller: _playlistCtrl,
-                onChanged: (_) => setState(() {}),
-                style: TextStyle(fontSize: 12, color: p.textPrimary),
-                decoration: InputDecoration(
-                  hintText:
-                      'Hoặc nhập link Playlist (YouTube / SoundCloud / Audius)',
-                  hintStyle: TextStyle(fontSize: 11.5, color: p.textMuted),
-                  isDense: true,
-                  filled: true,
-                  fillColor: p.background,
-                  enabledBorder: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(10),
-                    borderSide: BorderSide(color: p.border),
-                  ),
-                  focusedBorder: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(10),
-                    borderSide: BorderSide(color: p.accent),
-                  ),
-                ),
-              ),
-              const SizedBox(height: 16),
-              Row(
-                mainAxisAlignment: MainAxisAlignment.end,
-                children: [
-                  TextButton(
-                    onPressed: () => Navigator.of(context).pop(),
-                    child: Text('Hủy', style: TextStyle(color: p.textSecondary)),
-                  ),
-                  const SizedBox(width: 8),
-                  FilledButton(
-                    onPressed: !hasName
-                        ? null
-                        : () async {
-                            final name = _nameCtrl.text.trim();
-                            final url = _playlistCtrl.text.trim();
-                            Navigator.of(context).pop();
-                            if (name.isNotEmpty) {
-                              await c.createAlbum(name);
-                            }
-                            if (url.isNotEmpty) {
-                              await c.importPlaylistUrl(url);
-                            }
-                          },
-                    style: FilledButton.styleFrom(
-                      backgroundColor: p.isLight ? p.textPrimary : Colors.white,
-                      foregroundColor: p.isLight
-                          ? Colors.white
-                          : const Color(0xFF09090B),
-                      disabledBackgroundColor: p.surfaceElevated,
-                      disabledForegroundColor: p.textMuted,
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(10),
-                      ),
-                    ),
-                    child: const Text('Tạo Album'),
-                  ),
-                ],
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
+Future<void> _importAlbum(BuildContext context, FerrumController c) async {
+  final before = c.selectedAlbumId;
+  await showImportAlbumDialog(context, c);
+  if (c.selectedAlbumId != before) c.setLibraryTab(_Shelf.albums.tab);
 }
 
 class LibraryScreen extends StatefulWidget {
-  const LibraryScreen({super.key, required this.controller});
+  const LibraryScreen({
+    super.key,
+    required this.controller,
+    this.compact = false,
+  });
 
   final FerrumController controller;
+
+  /// Bố cục điện thoại: các mục nằm trong một dãy ngang phía trên.
+  final bool compact;
 
   @override
   State<LibraryScreen> createState() => _LibraryScreenState();
@@ -374,1108 +157,362 @@ class _LibraryScreenState extends State<LibraryScreen> {
   void initState() {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted) return;
-      widget.controller.loadLibrary();
-      widget.controller.loadAlbums();
+      widget.controller
+        ..loadLibrary()
+        ..loadAlbums();
     });
   }
 
   @override
   Widget build(BuildContext context) {
     final c = widget.controller;
-    final p = c.palette;
-    final tab = c.libraryTab;
-    final sourceKind = switch (tab) {
-      0 => 'favorites',
-      2 => 'local',
-      4 => 'youtube',
-      5 => 'soundcloud',
-      6 => 'audius',
-      _ => null,
-    };
-    if (sourceKind != null) {
-      return LibrarySourceScreen(controller: c, kind: sourceKind);
-    }
+    final shelf = _Shelf.ofTab(c.libraryTab);
+    final album = shelf == _Shelf.albums ? _openedAlbum(c) : null;
+    final compact = widget.compact;
 
-    return ListView(
-      padding: const EdgeInsets.fromLTRB(28, 4, 28, 28),
-      children: [
-        if (tab == 3 && c.selectedAlbumId == null)
-          _AlbumsHeader(
-            palette: p,
-            onCreate: () => _showCreateAlbumDialog(context, c),
-            onImport: () => _showImportAlbumDialog(context, c),
-          )
-        else if (tab != 3) ...[
-          Text(
-            switch (tab) {
-              0 => 'Yêu thích',
-              1 => 'Lịch sử nghe',
-              2 => 'Nhạc trên máy',
-              _ => 'Thư viện',
-            },
-            style: TextStyle(
-              fontSize: 20,
-              fontWeight: FontWeight.w800,
-              letterSpacing: -0.3,
-              color: p.textPrimary,
-            ),
-          ),
-          const SizedBox(height: 4),
-          Text(switch (tab) {
-            0 => 'Những bài hát bạn đã lưu yêu thích.',
-            1 => 'Các bài hát bạn vừa nghe gần đây.',
-            2 => 'Quét thư mục nhạc lossless trên máy.',
-            _ => '',
-          }, style: TextStyle(fontSize: 12.5, color: p.textSecondary)),
-          const SizedBox(height: 14),
-        ],
-        if (tab == 2) ...[
-          Row(
-            children: [
-              Expanded(
-                child: Text(
-                  c.localFolderPath.isEmpty
-                      ? 'Chưa chọn thư mục nhạc trên máy'
-                      : c.localFolderPath,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(fontSize: 12.5, color: p.textSecondary),
-                ),
-              ),
-              const SizedBox(width: 10),
-              FilledButton.icon(
-                onPressed: () async {
-                  final path = await Win32Bridge.pickFolder();
-                  if (path != null) {
-                    await c.scanLocalFolder(path);
-                  }
-                },
-                style: FilledButton.styleFrom(
-                  backgroundColor: p.accent,
-                  foregroundColor: p.onAccent,
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 16,
-                    vertical: 12,
-                  ),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(10),
-                  ),
-                ),
-                icon: const Icon(Icons.folder_open_rounded, size: 16),
-                label: const Text('Chọn thư mục'),
-              ),
-            ],
-          ),
-          const SizedBox(height: 14),
-        ],
-        if (tab == 0)
-          SpyTrackTable(
-            palette: p,
-            tracks: c.favorites,
-            activeTrackId: c.snapshot.trackId,
-            favoriteIds: c.favoriteIds,
-            emptyMessage: 'Chưa có bài hát yêu thích nào. Nhấn biểu tượng tim ở kết quả tìm kiếm hoặc Player Bar.',
-            onPlay: (track, _) => c.playTrack(track, queue: c.favorites),
-            onToggleFavorite: c.toggleFavorite,
-            onDownloadOffline: (t) => showDownloadOptionsModal(context, c, t),
-            onAddToAlbum: (t) => showAddToAlbumDialog(context, c, t),
-          )
-        else if (tab == 1)
-          SpyTrackTable(
-            palette: p,
-            tracks: c.history,
-            activeTrackId: c.snapshot.trackId,
-            favoriteIds: c.favoriteIds,
-            emptyMessage:
-                'Chưa có lịch sử phát nhạc trong phiên bản Ferrum mới.',
-            onPlay: (track, _) => c.playTrack(track, queue: c.history),
-            onToggleFavorite: c.toggleFavorite,
-            onDownloadOffline: (t) => showDownloadOptionsModal(context, c, t),
-            onAddToAlbum: (t) => showAddToAlbumDialog(context, c, t),
-          )
-        else if (tab == 2)
-          SpyTrackTable(
-            palette: p,
-            tracks: c.localTracks,
-            activeTrackId: c.snapshot.trackId,
-            favoriteIds: c.favoriteIds,
-            emptyMessage:
-                'Chọn thư mục chứa .flac / .mp3 / .wav để quét nhạc Lossless.',
-            onPlay: (track, _) => c.playTrack(track, queue: c.localTracks),
-            onToggleFavorite: c.toggleFavorite,
-            onDownloadOffline: (t) => showDownloadOptionsModal(context, c, t),
-            onAddToAlbum: (t) => showAddToAlbumDialog(context, c, t),
-          )
-        else
-          _AlbumsView(
+    final Widget page = shelf == _Shelf.albums && album == null
+        ? _AlbumGrid(controller: c, compact: compact)
+        : _TrackListPage(
+            // Mỗi danh sách có ô tìm và vị trí cuộn riêng.
+            key: ValueKey('library-${shelf.name}-${album?.id ?? ''}'),
             controller: c,
-            palette: p,
-            onCreate: () => _showCreateAlbumDialog(context, c),
-          ),
-      ],
-    );
-  }
-}
-
-Future<void> _showImportAlbumDialog(
-  BuildContext context,
-  FerrumController c,
-) async {
-  final urlCtrl = TextEditingController();
-  final nameCtrl = TextEditingController();
-  final p = c.palette;
-  var importing = false;
-
-  String? detectProvider(String raw) {
-    final lower = raw.toLowerCase();
-    if (lower.contains('youtube.com') || lower.contains('youtu.be')) {
-      return 'youtube';
-    }
-    if (lower.contains('spotify.com')) return 'spotify';
-    if (lower.contains('audius.co')) return 'audius';
-    if (lower.contains('soundcloud.com') || lower.contains('on.soundcloud')) {
-      return 'soundcloud';
-    }
-    return null;
-  }
-
-  await showGeneralDialog<void>(
-    context: context,
-    barrierDismissible: true,
-    barrierLabel: 'import_album_dismiss',
-    barrierColor: Colors.black.withValues(alpha: 0.7),
-    transitionDuration: const Duration(milliseconds: 160),
-    pageBuilder: (ctx, _, _) => StatefulBuilder(
-      builder: (ctx, setState) {
-        final rawUrl = urlCtrl.text.trim();
-        final provider = detectProvider(rawUrl);
-        final canSubmit = rawUrl.isNotEmpty && !importing;
-        final cardBg = p.isLight ? p.dialogSurface : const Color(0xFF101015);
-
-        Widget chip(String id, String label, String iconName, Color color) {
-          final active = provider == id;
-          return AnimatedContainer(
-            duration: const Duration(milliseconds: 140),
-            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-            decoration: BoxDecoration(
-              color: active
-                  ? color.withValues(alpha: 0.18)
-                  : p.surfaceElevated.withValues(alpha: 0.4),
-              borderRadius: BorderRadius.circular(999),
-              border: Border.all(
-                color: active ? color.withValues(alpha: 0.7) : p.border,
-              ),
-            ),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                SpyIcon(
-                  iconName,
-                  size: 13,
-                  color: active ? color : p.textMuted,
-                ),
-                const SizedBox(width: 5),
-                Text(
-                  label,
-                  style: TextStyle(
-                    fontSize: 11,
-                    fontWeight: active ? FontWeight.w700 : FontWeight.w500,
-                    color: active ? color : p.textSecondary,
-                  ),
-                ),
-              ],
-            ),
+            shelf: shelf,
+            album: album,
+            compact: compact,
           );
-        }
 
-        return Center(
-          child: BackdropFilter(
-            filter: ui.ImageFilter.blur(sigmaX: 10, sigmaY: 10),
-            child: Dialog(
-              backgroundColor: cardBg,
-              surfaceTintColor: Colors.transparent,
-              elevation: 24,
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(20),
-                side: BorderSide(color: p.borderStrong),
-              ),
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 480),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    Container(
-                      padding: const EdgeInsets.fromLTRB(22, 20, 16, 16),
-                      decoration: BoxDecoration(
-                        borderRadius: const BorderRadius.vertical(
-                          top: Radius.circular(20),
-                        ),
-                        gradient: LinearGradient(
-                          begin: Alignment.topLeft,
-                          end: Alignment.bottomRight,
-                          colors: [
-                            p.accent.withValues(alpha: 0.16),
-                            Colors.transparent,
-                          ],
-                        ),
-                      ),
-                      child: Row(
-                        children: [
-                          Container(
-                            width: 38,
-                            height: 38,
-                            decoration: BoxDecoration(
-                              color: p.accent.withValues(alpha: 0.18),
-                              borderRadius: BorderRadius.circular(11),
-                              border: Border.all(
-                                color: p.accent.withValues(alpha: 0.4),
-                              ),
-                            ),
-                            alignment: Alignment.center,
-                            child: Icon(
-                              Icons.link_rounded,
-                              size: 20,
-                              color: p.accent,
-                            ),
-                          ),
-                          const SizedBox(width: 12),
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  'Nhập Album từ liên kết',
-                                  style: TextStyle(
-                                    fontSize: 15.5,
-                                    fontWeight: FontWeight.w800,
-                                    color: p.textPrimary,
-                                  ),
-                                ),
-                                const SizedBox(height: 2),
-                                Text(
-                                  'Tự động lấy tên, ảnh bìa và toàn bộ bài hát',
-                                  style: TextStyle(
-                                    fontSize: 11.5,
-                                    color: p.textSecondary,
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                          IconButton(
-                            onPressed: () => Navigator.of(ctx).pop(),
-                            icon: Icon(
-                              Icons.close_rounded,
-                              size: 18,
-                              color: p.textSecondary,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                    Padding(
-                      padding: const EdgeInsets.fromLTRB(22, 6, 22, 22),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Wrap(
-                            spacing: 8,
-                            runSpacing: 6,
-                            children: [
-                              chip(
-                                'youtube',
-                                'YouTube',
-                                'youtube',
-                                const Color(0xFFEF4444),
-                              ),
-                              chip(
-                                'soundcloud',
-                                'SoundCloud',
-                                'soundcloud',
-                                const Color(0xFFF97316),
-                              ),
-                              chip(
-                                'audius',
-                                'Audius',
-                                'audius',
-                                const Color(0xFFA855F7),
-                              ),
-                              chip(
-                                'spotify',
-                                'Spotify',
-                                'spotify',
-                                const Color(0xFF10B981),
-                              ),
-                            ],
-                          ),
-                          const SizedBox(height: 16),
-                          Text(
-                            'Đường link Playlist / Album *',
-                            style: TextStyle(
-                              fontSize: 12,
-                              fontWeight: FontWeight.w700,
-                              color: p.textPrimary,
-                            ),
-                          ),
-                          const SizedBox(height: 6),
-                          TextField(
-                            controller: urlCtrl,
-                            onChanged: (_) => setState(() {}),
-                            style: TextStyle(
-                              fontSize: 12.5,
-                              color: p.textPrimary,
-                            ),
-                            decoration: InputDecoration(
-                              hintText: 'Dán link YouTube, Spotify hoặc SoundCloud...',
-                              hintStyle: TextStyle(
-                                fontSize: 12,
-                                color: p.textMuted,
-                              ),
-                              filled: true,
-                              fillColor: p.surfaceElevated.withValues(
-                                alpha: 0.45,
-                              ),
-                              contentPadding: const EdgeInsets.symmetric(
-                                horizontal: 14,
-                                vertical: 12,
-                              ),
-                              enabledBorder: OutlineInputBorder(
-                                borderRadius: BorderRadius.circular(12),
-                                borderSide: BorderSide(color: p.borderStrong),
-                              ),
-                              focusedBorder: OutlineInputBorder(
-                                borderRadius: BorderRadius.circular(12),
-                                borderSide: BorderSide(
-                                  color: p.accent,
-                                  width: 1.5,
-                                ),
-                              ),
-                            ),
-                          ),
-                          const SizedBox(height: 12),
-                          Text(
-                            'Tên Album tùy chỉnh (không bắt buộc)',
-                            style: TextStyle(
-                              fontSize: 12,
-                              fontWeight: FontWeight.w700,
-                              color: p.textPrimary,
-                            ),
-                          ),
-                          const SizedBox(height: 6),
-                          TextField(
-                            controller: nameCtrl,
-                            style: TextStyle(
-                              fontSize: 12.5,
-                              color: p.textPrimary,
-                            ),
-                            decoration: InputDecoration(
-                              hintText: 'Để trống để giữ tên gốc từ nền tảng',
-                              hintStyle: TextStyle(
-                                fontSize: 12,
-                                color: p.textMuted,
-                              ),
-                              filled: true,
-                              fillColor: p.surfaceElevated.withValues(
-                                alpha: 0.45,
-                              ),
-                              contentPadding: const EdgeInsets.symmetric(
-                                horizontal: 14,
-                                vertical: 12,
-                              ),
-                              enabledBorder: OutlineInputBorder(
-                                borderRadius: BorderRadius.circular(12),
-                                borderSide: BorderSide(color: p.border),
-                              ),
-                              focusedBorder: OutlineInputBorder(
-                                borderRadius: BorderRadius.circular(12),
-                                borderSide: BorderSide(
-                                  color: p.accent,
-                                  width: 1.5,
-                                ),
-                              ),
-                            ),
-                          ),
-                          const SizedBox(height: 18),
-                          Row(
-                            mainAxisAlignment: MainAxisAlignment.end,
-                            children: [
-                              OutlinedButton(
-                                onPressed: importing
-                                    ? null
-                                    : () => Navigator.of(ctx).pop(),
-                                style: OutlinedButton.styleFrom(
-                                  foregroundColor: p.textSecondary,
-                                  side: BorderSide(color: p.border),
-                                  shape: const StadiumBorder(),
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 16,
-                                    vertical: 11,
-                                  ),
-                                ),
-                                child: const Text(
-                                  'Hủy',
-                                  style: TextStyle(fontSize: 12.5),
-                                ),
-                              ),
-                              const SizedBox(width: 8),
-                              FilledButton.icon(
-                                onPressed: !canSubmit
-                                    ? null
-                                    : () async {
-                                        setState(() => importing = true);
-                                        final customName = nameCtrl.text.trim();
-                                        if (customName.isNotEmpty) {
-                                          await c.createAlbum(customName);
-                                        }
-                                        await c.importPlaylistUrl(rawUrl);
-                                        if (ctx.mounted) {
-                                          Navigator.of(ctx).pop();
-                                        }
-                                      },
-                                style: FilledButton.styleFrom(
-                                  backgroundColor: p.accent,
-                                  foregroundColor: p.onAccent,
-                                  disabledBackgroundColor: p.accent.withValues(
-                                    alpha: 0.25,
-                                  ),
-                                  shape: const StadiumBorder(),
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 18,
-                                    vertical: 11,
-                                  ),
-                                ),
-                                icon: importing
-                                    ? SizedBox(
-                                        width: 14,
-                                        height: 14,
-                                        child: CircularProgressIndicator(
-                                          strokeWidth: 2,
-                                          color: p.onAccent,
-                                        ),
-                                      )
-                                    : const Icon(Icons.link_rounded, size: 16),
-                                label: Text(
-                                  importing
-                                      ? 'Đang nhập...'
-                                      : 'Nhập thành Album',
-                                  style: const TextStyle(
-                                    fontSize: 12.5,
-                                    fontWeight: FontWeight.w700,
-                                  ),
-                                ),
-                              ),
-                            ],
-                          ),
-                        ],
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          ),
-        );
-      },
-    ),
-    transitionBuilder: (_, anim, _, child) {
-      final curved = CurvedAnimation(parent: anim, curve: Curves.easeOutCubic);
-      return FadeTransition(
-        opacity: curved,
-        child: ScaleTransition(
-          scale: Tween<double>(begin: 0.95, end: 1.0).animate(curved),
-          child: child,
-        ),
+    if (compact) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          _CompactShelves(controller: c, shelf: shelf, album: album),
+          Expanded(child: page),
+        ],
       );
-    },
-  );
-}
-
-class _AlbumsHeader extends StatelessWidget {
-  const _AlbumsHeader({
-    required this.palette,
-    required this.onCreate,
-    required this.onImport,
-  });
-
-  final SpyPalette palette;
-  final VoidCallback onCreate;
-  final VoidCallback onImport;
-
-  @override
-  Widget build(BuildContext context) {
-    final p = palette;
-    return Row(
-      crossAxisAlignment: CrossAxisAlignment.center,
-      children: [
-        Icon(Icons.layers_rounded, size: 18, color: p.accent),
-        const SizedBox(width: 8),
-        Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                'Album Của Bạn',
-                style: TextStyle(
-                  fontSize: 18,
-                  fontWeight: FontWeight.w800,
-                  letterSpacing: -0.2,
-                  color: p.textPrimary,
-                ),
-              ),
-              const SizedBox(height: 2),
-              Text(
-                'Tự do phân loại & sáng tạo danh sách bài hát yêu thích',
-                style: TextStyle(fontSize: 12, color: p.textMuted),
-              ),
-            ],
-          ),
-        ),
-        const SizedBox(width: 10),
-        OutlinedButton.icon(
-          onPressed: onImport,
-          style: OutlinedButton.styleFrom(
-            foregroundColor: p.textPrimary,
-            backgroundColor: p.surfaceElevated.withValues(alpha: 0.45),
-            side: BorderSide(color: p.borderStrong),
-            shape: const StadiumBorder(),
-            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-          ),
-          icon: Icon(Icons.link_rounded, size: 15, color: p.accent),
-          label: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              const Text(
-                'Nhập',
-                style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700),
-              ),
-              const SizedBox(width: 7),
-              SpyIcon('youtube', size: 13, color: p.textSecondary),
-              const SizedBox(width: 4),
-              SpyIcon('soundcloud', size: 13, color: p.textSecondary),
-              const SizedBox(width: 4),
-              SpyIcon('audius', size: 13, color: p.textSecondary),
-              const SizedBox(width: 4),
-              SpyIcon('spotify', size: 13, color: p.textSecondary),
-            ],
-          ),
-        ),
-        const SizedBox(width: 8),
-        FilledButton.icon(
-          onPressed: onCreate,
-          style: FilledButton.styleFrom(
-            backgroundColor: p.accent,
-            foregroundColor: p.onAccent,
-            shape: const StadiumBorder(),
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-          ),
-          icon: const Icon(Icons.add_rounded, size: 16),
-          label: const Text(
-            'Tạo Album mới',
-            style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700),
-          ),
-        ),
-      ],
-    );
-  }
-}
-
-Future<void> _showEditAlbumDialog(
-  BuildContext context,
-  FerrumController c,
-  AlbumSummary album,
-) async {
-  await showGeneralDialog<void>(
-    context: context,
-    barrierDismissible: true,
-    barrierLabel: 'Đóng',
-    barrierColor: Colors.black.withValues(alpha: 0.65),
-    transitionDuration: const Duration(milliseconds: 180),
-    pageBuilder: (ctx, _, _) => _EditAlbumDialog(controller: c, album: album),
-    transitionBuilder: (ctx, anim, _, child) {
-      final curved = CurvedAnimation(parent: anim, curve: Curves.easeOutCubic);
-      return BackdropFilter(
-        filter: ui.ImageFilter.blur(
-          sigmaX: 10 * curved.value,
-          sigmaY: 10 * curved.value,
-        ),
-        child: FadeTransition(
-          opacity: curved,
-          child: ScaleTransition(
-            scale: Tween<double>(begin: 0.94, end: 1.0).animate(curved),
-            child: child,
-          ),
-        ),
-      );
-    },
-  );
-}
-
-class _EditAlbumDialog extends StatefulWidget {
-  const _EditAlbumDialog({required this.controller, required this.album});
-
-  final FerrumController controller;
-  final AlbumSummary album;
-
-  @override
-  State<_EditAlbumDialog> createState() => _EditAlbumDialogState();
-}
-
-class _EditAlbumDialogState extends State<_EditAlbumDialog> {
-  late final TextEditingController _nameCtrl;
-  late final TextEditingController _descCtrl;
-  String? _coverPath;
-  bool _coverChanged = false;
-  bool _saving = false;
-
-  @override
-  void initState() {
-    super.initState();
-    _nameCtrl = TextEditingController(text: widget.album.name);
-    _descCtrl = TextEditingController(
-      text: widget.controller.albumDescription(widget.album.id),
-    );
-    _coverPath = widget.album.coverArt;
-  }
-
-  @override
-  void dispose() {
-    _nameCtrl.dispose();
-    _descCtrl.dispose();
-    super.dispose();
-  }
-
-  Future<void> _pickCover() async {
-    final path = await Win32Bridge.pickImageFile();
-    if (path == null || !mounted) return;
-    final cropped = await showAvatarCropDialog(
-      context,
-      path,
-      palette: widget.controller.palette,
-      title: 'Cắt ảnh bìa album',
-    );
-    if (cropped != null && mounted) {
-      setState(() {
-        _coverPath = cropped;
-        _coverChanged = true;
-      });
     }
-  }
-
-  Future<void> _save() async {
-    final cleanName = _nameCtrl.text.trim();
-    if (cleanName.isEmpty || _saving) return;
-    setState(() => _saving = true);
-    try {
-      await widget.controller.updateAlbumDetails(
-        widget.album.id,
-        name: cleanName,
-        description: _descCtrl.text.trim(),
-        coverPath: _coverPath,
-        updateCover: _coverChanged,
-      );
-      if (!mounted) return;
-      Navigator.of(context).pop();
-    } finally {
-      if (mounted) setState(() => _saving = false);
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final p = widget.controller.palette;
-    final bg = p.isLight ? Colors.white : const Color(0xFF101015);
-    final inputFill = p.isLight
-        ? const Color(0xFFF3F4F7)
-        : const Color(0xFF181820);
-    final hasCover = _coverPath != null && _coverPath!.trim().isNotEmpty;
-
-    InputDecoration fieldDecoration(String hint) => InputDecoration(
-      hintText: hint,
-      hintStyle: TextStyle(fontSize: 12.5, color: p.textMuted),
-      filled: true,
-      fillColor: inputFill,
-      isDense: true,
-      contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-      border: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(12),
-        borderSide: BorderSide(color: p.border),
-      ),
-      enabledBorder: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(12),
-        borderSide: BorderSide(color: p.border),
-      ),
-      focusedBorder: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(12),
-        borderSide: BorderSide(color: p.accent, width: 1.4),
-      ),
-    );
-
-    return Center(
-      child: Material(
-        color: Colors.transparent,
-        child: Container(
-          width: 480,
-          margin: const EdgeInsets.all(24),
-          decoration: BoxDecoration(
-            color: bg,
-            borderRadius: BorderRadius.circular(20),
-            border: Border.all(color: p.borderStrong),
-            boxShadow: const [
-              BoxShadow(
-                color: Color(0xB3000000),
-                blurRadius: 40,
-                offset: Offset(0, 18),
-              ),
-            ],
+    return Padding(
+      padding: const EdgeInsets.only(top: 12, right: ShellMetrics.margin),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          SizedBox(
+            width: 288,
+            child: _ShelfPanel(controller: c, shelf: shelf, album: album),
           ),
-          clipBehavior: Clip.antiAlias,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Container(
-                padding: const EdgeInsets.fromLTRB(22, 18, 14, 14),
-                decoration: BoxDecoration(
-                  gradient: LinearGradient(
-                    begin: Alignment.topCenter,
-                    end: Alignment.bottomCenter,
-                    colors: [
-                      p.accent.withValues(alpha: 0.14),
-                      Colors.transparent,
-                    ],
-                  ),
-                ),
-                child: Row(
-                  children: [
-                    Container(
-                      width: 34,
-                      height: 34,
-                      decoration: BoxDecoration(
-                        color: p.accent.withValues(alpha: 0.16),
-                        borderRadius: BorderRadius.circular(10),
-                        border: Border.all(
-                          color: p.accent.withValues(alpha: 0.35),
-                        ),
-                      ),
-                      alignment: Alignment.center,
-                      child: Icon(
-                        Icons.edit_rounded,
-                        size: 17,
-                        color: p.accent,
-                      ),
-                    ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            'Chỉnh sửa Album',
-                            style: TextStyle(
-                              fontSize: 16,
-                              fontWeight: FontWeight.w800,
-                              color: p.textPrimary,
-                            ),
-                          ),
-                          Text(
-                            'Cập nhật ảnh bìa, tên và mô tả bộ sưu tập',
-                            style: TextStyle(
-                              fontSize: 11.5,
-                              color: p.textMuted,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                    IconButton(
-                      onPressed: () => Navigator.of(context).pop(),
-                      icon: Icon(
-                        Icons.close_rounded,
-                        size: 18,
-                        color: p.textMuted,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              Padding(
-                padding: const EdgeInsets.fromLTRB(22, 6, 22, 22),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    Row(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Container(
-                          width: 112,
-                          height: 112,
-                          decoration: BoxDecoration(
-                            borderRadius: BorderRadius.circular(14),
-                            border: Border.all(color: p.borderStrong),
-                            color: inputFill,
-                          ),
-                          clipBehavior: Clip.antiAlias,
-                          child: hasCover
-                              ? SpyCoverImage(
-                                  filePath: _coverPath,
-                                  url: _coverPath,
-                                  fallback: Center(
-                                    child: Icon(
-                                      Icons.album_rounded,
-                                      size: 40,
-                                      color: p.textMuted,
-                                    ),
-                                  ),
-                                )
-                              : Center(
-                                  child: Icon(
-                                    Icons.album_rounded,
-                                    size: 40,
-                                    color: p.textMuted,
-                                  ),
-                                ),
-                        ),
-                        const SizedBox(width: 16),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                'Ảnh bìa Album',
-                                style: TextStyle(
-                                  fontSize: 12,
-                                  fontWeight: FontWeight.w700,
-                                  color: p.textSecondary,
-                                ),
-                              ),
-                              const SizedBox(height: 6),
-                              Text(
-                                'Khuyên dùng ảnh vuông độ phân giải cao (PNG/JPG).',
-                                style: TextStyle(
-                                  fontSize: 11.5,
-                                  color: p.textMuted,
-                                ),
-                              ),
-                              const SizedBox(height: 12),
-                              Wrap(
-                                spacing: 8,
-                                runSpacing: 6,
-                                children: [
-                                  OutlinedButton.icon(
-                                    onPressed: _saving ? null : _pickCover,
-                                    style: OutlinedButton.styleFrom(
-                                      foregroundColor: p.textPrimary,
-                                      side: BorderSide(color: p.borderStrong),
-                                      shape: const StadiumBorder(),
-                                      padding: const EdgeInsets.symmetric(
-                                        horizontal: 12,
-                                        vertical: 8,
-                                      ),
-                                    ),
-                                    icon: Icon(
-                                      Icons.photo_camera_outlined,
-                                      size: 14,
-                                      color: p.accent,
-                                    ),
-                                    label: const Text(
-                                      'Đổi ảnh bìa',
-                                      style: TextStyle(
-                                        fontSize: 12,
-                                        fontWeight: FontWeight.w600,
-                                      ),
-                                    ),
-                                  ),
-                                  if (hasCover)
-                                    TextButton(
-                                      onPressed: _saving
-                                          ? null
-                                          : () => setState(() {
-                                              _coverPath = null;
-                                              _coverChanged = true;
-                                            }),
-                                      style: TextButton.styleFrom(
-                                        foregroundColor: p.textMuted,
-                                        shape: const StadiumBorder(),
-                                      ),
-                                      child: const Text(
-                                        'Xóa ảnh',
-                                        style: TextStyle(fontSize: 12),
-                                      ),
-                                    ),
-                                ],
-                              ),
-                            ],
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 18),
-                    Text(
-                      'Tên Album *',
-                      style: TextStyle(
-                        fontSize: 11.5,
-                        fontWeight: FontWeight.w700,
-                        color: p.textSecondary,
-                      ),
-                    ),
-                    const SizedBox(height: 6),
-                    TextField(
-                      controller: _nameCtrl,
-                      style: TextStyle(fontSize: 13, color: p.textPrimary),
-                      decoration: fieldDecoration('Nhập tên Album...'),
-                    ),
-                    const SizedBox(height: 14),
-                    Text(
-                      'Mô tả (Tùy chọn)',
-                      style: TextStyle(
-                        fontSize: 11.5,
-                        fontWeight: FontWeight.w700,
-                        color: p.textSecondary,
-                      ),
-                    ),
-                    const SizedBox(height: 6),
-                    TextField(
-                      controller: _descCtrl,
-                      maxLines: 3,
-                      minLines: 2,
-                      style: TextStyle(fontSize: 13, color: p.textPrimary),
-                      decoration: fieldDecoration(
-                        'Mô tả ngắn về album của bạn...',
-                      ),
-                    ),
-                    const SizedBox(height: 20),
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.end,
-                      children: [
-                        OutlinedButton(
-                          onPressed: _saving
-                              ? null
-                              : () => Navigator.of(context).pop(),
-                          style: OutlinedButton.styleFrom(
-                            foregroundColor: p.textSecondary,
-                            side: BorderSide(color: p.border),
-                            shape: const StadiumBorder(),
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 18,
-                              vertical: 11,
-                            ),
-                          ),
-                          child: const Text(
-                            'Hủy',
-                            style: TextStyle(fontWeight: FontWeight.w600),
-                          ),
-                        ),
-                        const SizedBox(width: 10),
-                        FilledButton.icon(
-                          onPressed: _saving ? null : _save,
-                          style: FilledButton.styleFrom(
-                            backgroundColor: p.accent,
-                            foregroundColor: p.onAccent,
-                            shape: const StadiumBorder(),
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 20,
-                              vertical: 11,
-                            ),
-                          ),
-                          icon: _saving
-                              ? SizedBox(
-                                  width: 14,
-                                  height: 14,
-                                  child: CircularProgressIndicator(
-                                    strokeWidth: 2,
-                                    color: p.onAccent,
-                                  ),
-                                )
-                              : const Icon(Icons.check_rounded, size: 16),
-                          label: Text(
-                            _saving ? 'Đang lưu...' : 'Lưu thay đổi',
-                            style: const TextStyle(fontWeight: FontWeight.w700),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ],
-                ),
-              ),
-            ],
-          ),
-        ),
+          Expanded(child: page),
+        ],
       ),
     );
   }
 }
 
-Future<void> _showAddTracksToAlbumDialog(
-  BuildContext context,
-  FerrumController c,
-  AlbumSummary album,
-) async {
-  await showGeneralDialog<void>(
-    context: context,
-    barrierDismissible: true,
-    barrierLabel: 'Đóng',
-    barrierColor: Colors.black.withValues(alpha: 0.65),
-    transitionDuration: const Duration(milliseconds: 180),
-    pageBuilder: (_, _, _) =>
-        _AddTracksToAlbumDialog(controller: c, album: album),
-    transitionBuilder: (_, anim, _, child) {
-      final curved = CurvedAnimation(parent: anim, curve: Curves.easeOutCubic);
-      return BackdropFilter(
-        filter: ui.ImageFilter.blur(
-          sigmaX: 10 * curved.value,
-          sigmaY: 10 * curved.value,
-        ),
-        child: FadeTransition(
-          opacity: curved,
-          child: ScaleTransition(
-            scale: Tween<double>(begin: 0.95, end: 1.0).animate(curved),
-            child: child,
-          ),
-        ),
-      );
-    },
-  );
-}
-
-class _AddTracksToAlbumDialog extends StatefulWidget {
-  const _AddTracksToAlbumDialog({
+/// Bảng kính bên trái: các danh sách, album và nguồn nhạc.
+class _ShelfPanel extends StatelessWidget {
+  const _ShelfPanel({
     required this.controller,
+    required this.shelf,
     required this.album,
   });
 
   final FerrumController controller;
-  final AlbumSummary album;
+  final _Shelf shelf;
+  final AlbumSummary? album;
 
   @override
-  State<_AddTracksToAlbumDialog> createState() =>
-      _AddTracksToAlbumDialogState();
+  Widget build(BuildContext context) {
+    final c = controller;
+    final p = c.palette;
+
+    Widget shelfRow(_Shelf item) {
+      final tracks = _shelfTracks(c, item);
+      return _ShelfRow(
+        palette: p,
+        label: item.label,
+        note: item.source == null ? '${tracks.length} bài' : null,
+        leading: item.source == null && tracks.isNotEmpty
+            ? SpyArt(
+                palette: p,
+                url: tracks.first.coverArt,
+                label: tracks.first.title,
+              )
+            : _IconTile(palette: p, icon: item.icon),
+        selected: shelf == item,
+        onTap: () => _openShelf(c, item),
+      );
+    }
+
+    return SpyGlass(
+      palette: p,
+      blurEnabled: !c.profile.lowPowerEffects,
+      padding: const EdgeInsets.all(10),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Expanded(
+            child: ListView(
+              children: [
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(8, 8, 8, 6),
+                  child: Text('Kho nhạc', style: spyDisplayStyle(p, size: 26)),
+                ),
+                for (final item in const [
+                  _Shelf.favorites,
+                  _Shelf.history,
+                  _Shelf.local,
+                ])
+                  shelfRow(item),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(8, 10, 0, 0),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          'Album',
+                          style: spyDisplayStyle(p, size: 20),
+                        ),
+                      ),
+                      IconButton(
+                        tooltip: 'Tạo album mới',
+                        onPressed: () => _createAlbum(context, c),
+                        color: p.textPrimary,
+                        icon: const Icon(Icons.add_rounded),
+                      ),
+                    ],
+                  ),
+                ),
+                if (c.albums.isEmpty)
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(8, 2, 8, 8),
+                    child: Text(
+                      'Bấm dấu cộng để tạo album đầu tiên.',
+                      style: TextStyle(fontSize: 14, color: p.textSecondary),
+                    ),
+                  ),
+                for (final item in c.albums)
+                  _ShelfRow(
+                    palette: p,
+                    label: item.name,
+                    note: '${item.trackCount} bài',
+                    leading: SpyArt(
+                      palette: p,
+                      url: item.coverArt,
+                      label: item.name,
+                    ),
+                    selected: album?.id == item.id,
+                    onTap: () => _openAlbum(c, item),
+                  ),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(8, 16, 8, 6),
+                  child: Text(
+                    'Nguồn nhạc',
+                    style: spyDisplayStyle(p, size: 20),
+                  ),
+                ),
+                for (final item in const [
+                  _Shelf.youTube,
+                  _Shelf.soundCloud,
+                  _Shelf.audius,
+                ])
+                  shelfRow(item),
+                _ShelfRow(
+                  palette: p,
+                  label: 'Spytify Artist',
+                  leading: _IconTile(palette: p, icon: 'spytify_mark'),
+                  selected: false,
+                  onTap: () => c.setSection(NavSection.catalog),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 8),
+          SpyPillButton(
+            palette: p,
+            label: 'Nhập từ link',
+            icon: Icons.link_rounded,
+            onTap: () => _importAlbum(context, c),
+          ),
+        ],
+      ),
+    );
+  }
 }
 
-class _AddTracksToAlbumDialogState extends State<_AddTracksToAlbumDialog> {
-  final TextEditingController _searchCtrl = TextEditingController();
-  final Set<String> _selectedIds = {};
-  late final List<TrackItem> _candidates;
-  String _query = '';
-  bool _saving = false;
+class _IconTile extends StatelessWidget {
+  const _IconTile({required this.palette, required this.icon});
+
+  final SpyPalette palette;
+  final String icon;
 
   @override
-  void initState() {
-    super.initState();
-    final c = widget.controller;
-    final existingIds = c.selectedAlbumTracks.map((t) => t.id).toSet();
-    final seen = <String>{};
-    final list = <TrackItem>[];
-    for (final source in [c.localTracks, c.favorites, c.history]) {
-      for (final t in source) {
-        if (existingIds.contains(t.id)) continue;
-        if (!seen.add(t.id)) continue;
-        list.add(t);
-      }
-    }
-    _candidates = list;
+  Widget build(BuildContext context) => DecoratedBox(
+    decoration: BoxDecoration(
+      color: palette.surfaceElevated,
+      borderRadius: BorderRadius.circular(14),
+    ),
+    child: Center(child: SpyIcon(icon, size: 22, color: palette.textPrimary)),
+  );
+}
+
+class _ShelfRow extends StatelessWidget {
+  const _ShelfRow({
+    required this.palette,
+    required this.label,
+    required this.leading,
+    required this.selected,
+    required this.onTap,
+    this.note,
+  });
+
+  final SpyPalette palette;
+  final String label;
+  final String? note;
+  final Widget leading;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = palette;
+    final shape = BorderRadius.circular(20);
+    return Semantics(
+      button: true,
+      selected: selected,
+      child: Material(
+        color: selected
+            ? p.textPrimary.withValues(alpha: 0.12)
+            : Colors.transparent,
+        borderRadius: shape,
+        child: InkWell(
+          onTap: onTap,
+          borderRadius: shape,
+          child: Padding(
+            padding: const EdgeInsets.all(7),
+            child: Row(
+              children: [
+                SizedBox.square(dimension: 44, child: leading),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        label,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 16,
+                          fontWeight: FontWeight.w600,
+                          color: p.textPrimary,
+                        ),
+                      ),
+                      if (note != null)
+                        Text(
+                          note!,
+                          style: TextStyle(
+                            fontSize: 14,
+                            color: p.textSecondary,
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
   }
+}
+
+/// Phần đầu kho nhạc trên điện thoại, vuốt ngang để đổi danh sách.
+class _CompactShelves extends StatelessWidget {
+  const _CompactShelves({
+    required this.controller,
+    required this.shelf,
+    required this.album,
+  });
+
+  final FerrumController controller;
+  final _Shelf shelf;
+  final AlbumSummary? album;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = controller;
+    final p = c.palette;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 0, 6, 0),
+          child: Row(
+            children: [
+              Expanded(
+                child: Text('Kho nhạc', style: spyDisplayStyle(p, size: 30)),
+              ),
+              IconButton(
+                tooltip: 'Nhập từ link',
+                onPressed: () => _importAlbum(context, c),
+                color: p.textPrimary,
+                icon: const Icon(Icons.link_rounded),
+              ),
+              IconButton(
+                tooltip: 'Tạo album mới',
+                onPressed: () => _createAlbum(context, c),
+                color: p.textPrimary,
+                icon: const Icon(Icons.add_rounded),
+              ),
+            ],
+          ),
+        ),
+        SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
+          padding: const EdgeInsets.symmetric(horizontal: 6),
+          child: Row(
+            children: [
+              for (final item in _Shelf.values)
+                SpyChoicePill(
+                  palette: p,
+                  label: item.label,
+                  selected: shelf == item,
+                  onTap: () => _openShelf(c, item),
+                ),
+              SpyChoicePill(
+                palette: p,
+                label: 'Spytify Artist',
+                selected: false,
+                onTap: () => c.setSection(NavSection.catalog),
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+/// Một danh sách bài hát: ảnh ghép, tên, nút phát và các bài bên dưới.
+class _TrackListPage extends StatefulWidget {
+  const _TrackListPage({
+    super.key,
+    required this.controller,
+    required this.shelf,
+    required this.album,
+    required this.compact,
+  });
+
+  final FerrumController controller;
+  final _Shelf shelf;
+  final AlbumSummary? album;
+  final bool compact;
+
+  @override
+  State<_TrackListPage> createState() => _TrackListPageState();
+}
+
+class _TrackListPageState extends State<_TrackListPage> {
+  final TextEditingController _searchCtrl = TextEditingController();
 
   @override
   void dispose() {
@@ -1483,1220 +520,536 @@ class _AddTracksToAlbumDialogState extends State<_AddTracksToAlbumDialog> {
     super.dispose();
   }
 
-  Future<void> _addSelected() async {
-    if (_saving || _selectedIds.isEmpty) return;
-    setState(() => _saving = true);
-    final c = widget.controller;
-    final targets = _candidates
-        .where((t) => _selectedIds.contains(t.id))
-        .toList();
-    try {
-      for (final track in targets) {
-        await c.addTrackToAlbum(widget.album.id, track);
-      }
-      if (!mounted) return;
-      final messenger = ScaffoldMessenger.maybeOf(context);
-      Navigator.of(context).pop();
-      messenger?.showSnackBar(
-        SnackBar(
-          content: Text(
-            'Đã thêm ${targets.length} bài hát vào "${widget.album.name}".',
-            style: const TextStyle(fontSize: 12),
-          ),
-          duration: const Duration(seconds: 2),
-        ),
-      );
-    } finally {
-      if (mounted) setState(() => _saving = false);
-    }
+  Future<void> _pickFolder() async {
+    final path = await Win32Bridge.pickFolder();
+    if (path != null) await widget.controller.scanLocalFolder(path);
+  }
+
+  Future<void> _pickFile() async {
+    final path = await Win32Bridge.pickAudioFile();
+    if (path != null) await widget.controller.playLocal(path: path);
+  }
+
+  void _shuffle(List<TrackItem> tracks) {
+    final queue = [...tracks]..shuffle();
+    widget.controller.playTrack(queue.first, queue: queue);
+  }
+
+  void _searchGenre(String genre) {
+    widget.controller
+      ..search(genre)
+      ..setSection(NavSection.search);
   }
 
   @override
   Widget build(BuildContext context) {
-    final p = widget.controller.palette;
-    final bg = p.isLight ? Colors.white : const Color(0xFF111114);
-    final cardBg = p.isLight
-        ? const Color(0xFFF6F7F9)
-        : const Color(0xFF16161B);
-    final inputFill = p.isLight
-        ? const Color(0xFFF2F3F6)
-        : const Color(0xFF18181E);
+    final c = widget.controller;
+    final p = c.palette;
+    final compact = widget.compact;
+    final shelf = widget.shelf;
+    final album = widget.album;
+    final all = _shelfTracks(c, shelf);
+    final query = _searchCtrl.text.trim().toLowerCase();
+    final visible = query.isEmpty
+        ? all
+        : [
+            for (final t in all)
+              if (t.title.toLowerCase().contains(query) ||
+                  t.artist.toLowerCase().contains(query) ||
+                  t.album.toLowerCase().contains(query))
+                t,
+          ];
+    final side = compact ? 16.0 : 28.0;
+    final playerSpace = compact ? MediaQuery.paddingOf(context).bottom : 0.0;
 
-    final q = _query.trim().toLowerCase();
-    final filtered = q.isEmpty
-        ? _candidates
-        : _candidates
-              .where(
-                (t) =>
-                    t.title.toLowerCase().contains(q) ||
-                    t.artist.toLowerCase().contains(q),
-              )
-              .toList();
-
-    return Center(
-      child: Material(
-        color: Colors.transparent,
-        child: Container(
-          width: 520,
-          constraints: const BoxConstraints(maxHeight: 620),
-          margin: const EdgeInsets.all(24),
-          decoration: BoxDecoration(
-            color: bg,
-            borderRadius: BorderRadius.circular(18),
-            border: Border.all(color: p.borderStrong),
-            boxShadow: const [
-              BoxShadow(
-                color: Color(0xB3000000),
-                blurRadius: 44,
-                offset: Offset(0, 20),
+    return CustomScrollView(
+      slivers: [
+        SliverPadding(
+          padding: EdgeInsets.fromLTRB(side, compact ? 14 : 8, side, 0),
+          sliver: SliverToBoxAdapter(child: _header(all)),
+        ),
+        if (visible.isEmpty)
+          SliverToBoxAdapter(
+            child: Padding(
+              padding: EdgeInsets.symmetric(horizontal: side, vertical: 40),
+              child: Text(
+                query.isNotEmpty
+                    ? 'Không có bài nào khớp với "${_searchCtrl.text.trim()}".'
+                    : shelf.emptyText,
+                style: TextStyle(fontSize: 16, color: p.textSecondary),
               ),
-            ],
-          ),
-          clipBehavior: Clip.antiAlias,
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(22, 18, 22, 18),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Row(
-                  children: [
-                    Container(
-                      width: 36,
-                      height: 36,
-                      decoration: BoxDecoration(
-                        color: p.isLight
-                            ? const Color(0xFFF1F5F9)
-                            : const Color(0xFF1C1C22),
-                        borderRadius: BorderRadius.circular(10),
-                        border: Border.all(color: p.borderStrong),
-                      ),
-                      alignment: Alignment.center,
-                      child: Icon(
-                        Icons.create_new_folder_outlined,
-                        size: 18,
-                        color: p.textPrimary,
-                      ),
-                    ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            'Thêm bài hát vào "${widget.album.name}"',
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              fontSize: 15,
-                              fontWeight: FontWeight.w800,
-                              color: p.textPrimary,
-                            ),
-                          ),
-                          const SizedBox(height: 1),
-                          Text(
-                            'Chọn các bài hát bạn muốn đưa vào album này',
-                            style: TextStyle(
-                              fontSize: 11.5,
-                              color: p.textMuted,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                    IconButton(
-                      onPressed: () => Navigator.of(context).pop(),
-                      style: IconButton.styleFrom(
-                        minimumSize: const Size(30, 30),
-                        padding: EdgeInsets.zero,
-                      ),
-                      icon: Icon(
-                        Icons.close_rounded,
-                        size: 19,
-                        color: p.textMuted,
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 14),
-                Divider(height: 1, color: p.border),
-                const SizedBox(height: 14),
-                Row(
-                  children: [
-                    Text(
-                      'Đã chọn: ${_selectedIds.length} / ${_candidates.length}',
-                      style: TextStyle(
-                        fontSize: 12,
-                        fontWeight: FontWeight.w700,
-                        color: p.textSecondary,
-                      ),
-                    ),
-                    const Spacer(),
-                    InkWell(
-                      onTap: () => setState(() {
-                        _selectedIds
-                          ..clear()
-                          ..addAll(filtered.map((t) => t.id));
-                      }),
-                      borderRadius: BorderRadius.circular(999),
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 11,
-                          vertical: 5,
-                        ),
-                        decoration: BoxDecoration(
-                          color: cardBg,
-                          borderRadius: BorderRadius.circular(999),
-                          border: Border.all(color: p.borderStrong),
-                        ),
-                        child: Text(
-                          'Chọn tất cả',
-                          style: TextStyle(
-                            fontSize: 11,
-                            fontWeight: FontWeight.w600,
-                            color: p.textSecondary,
-                          ),
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 6),
-                    InkWell(
-                      onTap: () => setState(() => _selectedIds.clear()),
-                      borderRadius: BorderRadius.circular(999),
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 11,
-                          vertical: 5,
-                        ),
-                        decoration: BoxDecoration(
-                          color: cardBg,
-                          borderRadius: BorderRadius.circular(999),
-                          border: Border.all(color: p.border),
-                        ),
-                        child: Text(
-                          'Bỏ chọn',
-                          style: TextStyle(
-                            fontSize: 11,
-                            fontWeight: FontWeight.w600,
-                            color: p.textSecondary,
-                          ),
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 10),
-                TextField(
-                  controller: _searchCtrl,
-                  onChanged: (v) => setState(() => _query = v),
-                  style: TextStyle(fontSize: 12.5, color: p.textPrimary),
-                  decoration: InputDecoration(
-                    hintText: 'Tìm bài hát...',
-                    hintStyle: TextStyle(fontSize: 12, color: p.textMuted),
-                    prefixIcon: Icon(
-                      Icons.search_rounded,
-                      size: 16,
-                      color: p.textMuted,
-                    ),
-                    filled: true,
-                    fillColor: inputFill,
-                    isDense: true,
-                    contentPadding: const EdgeInsets.symmetric(
-                      horizontal: 12,
-                      vertical: 11,
-                    ),
-                    border: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(10),
-                      borderSide: BorderSide(color: p.border),
-                    ),
-                    enabledBorder: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(10),
-                      borderSide: BorderSide(color: p.border),
-                    ),
-                    focusedBorder: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(10),
-                      borderSide: BorderSide(color: p.accent),
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 12),
-                Flexible(
-                  child: Container(
-                    decoration: BoxDecoration(
-                      color: cardBg,
-                      borderRadius: BorderRadius.circular(12),
-                      border: Border.all(color: p.border),
-                    ),
-                    clipBehavior: Clip.antiAlias,
-                    child: filtered.isEmpty
-                        ? SizedBox(
-                            height: 140,
-                            child: Center(
-                              child: Text(
-                                _candidates.isEmpty
-                                    ? 'Chưa có bài hát nào để thêm (quét nhạc local hoặc nghe thêm bài hát).'
-                                    : 'Không tìm thấy bài hát phù hợp.',
-                                textAlign: TextAlign.center,
-                                style: TextStyle(
-                                  fontSize: 12,
-                                  color: p.textMuted,
-                                ),
-                              ),
-                            ),
-                          )
-                        : ListView.separated(
-                            padding: const EdgeInsets.symmetric(vertical: 4),
-                            shrinkWrap: true,
-                            itemCount: filtered.length,
-                            separatorBuilder: (_, _) =>
-                                Divider(height: 1, color: p.border),
-                            itemBuilder: (_, idx) {
-                              final t = filtered[idx];
-                              final checked = _selectedIds.contains(t.id);
-                              final isLocal = t.source == TrackSource.local;
-                              return InkWell(
-                                onTap: () => setState(() {
-                                  if (checked) {
-                                    _selectedIds.remove(t.id);
-                                  } else {
-                                    _selectedIds.add(t.id);
-                                  }
-                                }),
-                                child: Padding(
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 14,
-                                    vertical: 10,
-                                  ),
-                                  child: Row(
-                                    children: [
-                                      Container(
-                                        width: 18,
-                                        height: 18,
-                                        decoration: BoxDecoration(
-                                          color: checked
-                                              ? p.accent
-                                              : Colors.transparent,
-                                          borderRadius: BorderRadius.circular(
-                                            5,
-                                          ),
-                                          border: Border.all(
-                                            color: checked
-                                                ? p.accent
-                                                : p.borderStrong,
-                                            width: 1.4,
-                                          ),
-                                        ),
-                                        alignment: Alignment.center,
-                                        child: checked
-                                            ? Icon(
-                                                Icons.check_rounded,
-                                                size: 13,
-                                                color: p.onAccent,
-                                              )
-                                            : null,
-                                      ),
-                                      const SizedBox(width: 12),
-                                      Expanded(
-                                        child: Column(
-                                          crossAxisAlignment:
-                                              CrossAxisAlignment.start,
-                                          children: [
-                                            Text(
-                                              t.title,
-                                              maxLines: 1,
-                                              overflow: TextOverflow.ellipsis,
-                                              style: TextStyle(
-                                                fontSize: 12.5,
-                                                fontWeight: FontWeight.w700,
-                                                color: p.textPrimary,
-                                              ),
-                                            ),
-                                            const SizedBox(height: 1),
-                                            Text(
-                                              t.artist,
-                                              maxLines: 1,
-                                              overflow: TextOverflow.ellipsis,
-                                              style: TextStyle(
-                                                fontSize: 11,
-                                                color: p.textMuted,
-                                              ),
-                                            ),
-                                          ],
-                                        ),
-                                      ),
-                                      if (isLocal) ...[
-                                        const SizedBox(width: 8),
-                                        Container(
-                                          padding: const EdgeInsets.symmetric(
-                                            horizontal: 7,
-                                            vertical: 3,
-                                          ),
-                                          decoration: BoxDecoration(
-                                            color: const Color(
-                                              0xFF10B981,
-                                            ).withValues(alpha: 0.14),
-                                            borderRadius: BorderRadius.circular(
-                                              6,
-                                            ),
-                                            border: Border.all(
-                                              color: const Color(
-                                                0xFF10B981,
-                                              ).withValues(alpha: 0.45),
-                                            ),
-                                          ),
-                                          child: const Text(
-                                            'LOCAL',
-                                            style: TextStyle(
-                                              fontSize: 9.5,
-                                              fontWeight: FontWeight.w800,
-                                              color: Color(0xFF10B981),
-                                              letterSpacing: 0.4,
-                                            ),
-                                          ),
-                                        ),
-                                      ],
-                                    ],
-                                  ),
-                                ),
-                              );
-                            },
-                          ),
-                  ),
-                ),
-                const SizedBox(height: 16),
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.end,
-                  children: [
-                    OutlinedButton(
-                      onPressed: _saving
-                          ? null
-                          : () => Navigator.of(context).pop(),
-                      style: OutlinedButton.styleFrom(
-                        foregroundColor: p.textSecondary,
-                        side: BorderSide(color: p.borderStrong),
-                        shape: const StadiumBorder(),
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 18,
-                          vertical: 10,
-                        ),
-                      ),
-                      child: const Text(
-                        'Hủy',
-                        style: TextStyle(
-                          fontSize: 12.5,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 10),
-                    FilledButton.icon(
-                      onPressed: (_saving || _selectedIds.isEmpty)
-                          ? null
-                          : _addSelected,
-                      style: FilledButton.styleFrom(
-                        backgroundColor: _selectedIds.isEmpty
-                            ? p.surfaceElevated
-                            : p.accent,
-                        foregroundColor: _selectedIds.isEmpty
-                            ? p.textMuted
-                            : p.onAccent,
-                        shape: const StadiumBorder(),
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 18,
-                          vertical: 10,
-                        ),
-                      ),
-                      icon: const Icon(
-                        Icons.create_new_folder_outlined,
-                        size: 15,
-                      ),
-                      label: Text(
-                        _saving
-                            ? 'Đang thêm...'
-                            : 'Thêm (${_selectedIds.length} bài)',
-                        style: const TextStyle(
-                          fontSize: 12.5,
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ],
+            ),
+          )
+        else
+          SliverPadding(
+            padding: EdgeInsets.fromLTRB(
+              compact ? side : side - 12,
+              12,
+              compact ? 6 : side - 12,
+              24 + playerSpace,
+            ),
+            sliver: SliverList.builder(
+              itemCount: visible.length,
+              itemBuilder: (context, index) {
+                final track = visible[index];
+                return SpyTrackRow(
+                  controller: c,
+                  track: track,
+                  number: index + 1,
+                  compact: compact,
+                  onPlay: () => c.playTrack(track, queue: visible),
+                  onRemove: album == null
+                      ? null
+                      : () => c.removeTrackFromAlbum(album.id, track.id),
+                );
+              },
             ),
           ),
+      ],
+    );
+  }
+
+  Widget _header(List<TrackItem> tracks) {
+    final c = widget.controller;
+    final p = c.palette;
+    final compact = widget.compact;
+    final shelf = widget.shelf;
+    final album = widget.album;
+    final minutes =
+        tracks.fold<int>(0, (sum, t) => sum + t.durationSecs.toInt()) ~/ 60;
+    final count = '${tracks.length} bài, $minutes phút';
+    final note = album == null ? shelf.note : c.albumDescription(album.id);
+    final title = album?.name ?? shelf.label;
+
+    final heading = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          title,
+          maxLines: 2,
+          overflow: TextOverflow.ellipsis,
+          style: spyDisplayStyle(p, size: compact ? 28 : 48),
         ),
+        const SizedBox(height: 8),
+        Text(
+          compact ? count : '$note $count',
+          maxLines: 3,
+          overflow: TextOverflow.ellipsis,
+          style: TextStyle(
+            fontSize: compact ? 15 : 16,
+            height: 1.45,
+            color: p.textSecondary,
+          ),
+        ),
+      ],
+    );
+
+    final play = SpyPillButton(
+      palette: p,
+      label: 'Phát',
+      icon: Icons.play_arrow_rounded,
+      primary: true,
+      onTap: tracks.isEmpty
+          ? null
+          : () => c.playTrack(tracks.first, queue: tracks),
+    );
+    final shuffle = SpyPillButton(
+      palette: p,
+      label: 'Trộn bài',
+      icon: Icons.shuffle_rounded,
+      onTap: tracks.isEmpty ? null : () => _shuffle(tracks),
+    );
+    final cover = SizedBox.square(
+      dimension: compact ? 120 : 196,
+      child: _Collage(palette: p, tracks: tracks, album: album),
+    );
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        LayoutBuilder(
+          builder: (context, constraints) {
+            final roomy = !compact && constraints.maxWidth >= 640;
+            return Row(
+              crossAxisAlignment: CrossAxisAlignment.center,
+              children: [
+                if (compact || constraints.maxWidth >= 460) ...[
+                  cover,
+                  SizedBox(width: compact ? 16 : 24),
+                ],
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      heading,
+                      if (!compact) ...[
+                        const SizedBox(height: 18),
+                        Wrap(
+                          spacing: 10,
+                          runSpacing: 10,
+                          crossAxisAlignment: WrapCrossAlignment.center,
+                          children: [
+                            play,
+                            shuffle,
+                            if (album != null) ..._albumActions(album, tracks),
+                            if (roomy && album == null)
+                              SizedBox(width: 230, child: _searchField()),
+                          ],
+                        ),
+                        if (!roomy || album != null) ...[
+                          const SizedBox(height: 12),
+                          SizedBox(width: 280, child: _searchField()),
+                        ],
+                      ],
+                    ],
+                  ),
+                ),
+              ],
+            );
+          },
+        ),
+        if (compact) ...[
+          const SizedBox(height: 16),
+          Row(
+            children: [
+              Expanded(child: play),
+              const SizedBox(width: 10),
+              Expanded(child: shuffle),
+            ],
+          ),
+          if (album != null) ...[
+            const SizedBox(height: 6),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+              children: _albumActions(album, tracks),
+            ),
+          ],
+          const SizedBox(height: 10),
+          _searchField(),
+        ],
+        if (shelf == _Shelf.local) ...[
+          const SizedBox(height: 16),
+          _localFolder(),
+        ],
+        if (shelf.genres.isNotEmpty) ...[
+          const SizedBox(height: 14),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              for (final genre in shelf.genres)
+                SpyPillButton(
+                  palette: p,
+                  label: genre,
+                  height: 44,
+                  onTap: () => _searchGenre(genre),
+                ),
+            ],
+          ),
+        ],
+      ],
+    );
+  }
+
+  Widget _searchField() {
+    final p = widget.controller.palette;
+    return TextField(
+      controller: _searchCtrl,
+      onChanged: (_) => setState(() {}),
+      style: TextStyle(fontSize: 15, color: p.textPrimary),
+      decoration: spyFieldDecoration(
+        p,
+        hint: 'Tìm trong danh sách',
+        prefix: Icon(Icons.search_rounded, color: p.textSecondary),
+        suffix: _searchCtrl.text.isEmpty
+            ? null
+            : IconButton(
+                tooltip: 'Xóa nội dung tìm',
+                onPressed: () => setState(_searchCtrl.clear),
+                color: p.textSecondary,
+                iconSize: 18,
+                icon: const Icon(Icons.close_rounded),
+              ),
+      ),
+    );
+  }
+
+  Widget _localFolder() {
+    final c = widget.controller;
+    final p = c.palette;
+    final folder = c.localFolderPath;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        if (folder.isNotEmpty) ...[
+          Text(
+            folder,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(fontSize: 14, color: p.textSecondary),
+          ),
+          const SizedBox(height: 10),
+        ],
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          children: [
+            SpyPillButton(
+              palette: p,
+              label: folder.isEmpty ? 'Chọn thư mục' : 'Đổi thư mục',
+              icon: Icons.folder_open_rounded,
+              height: 44,
+              onTap: _pickFolder,
+            ),
+            SpyPillButton(
+              palette: p,
+              label: 'Mở một file nhạc',
+              icon: Icons.audio_file_outlined,
+              height: 44,
+              onTap: _pickFile,
+            ),
+            if (folder.isNotEmpty)
+              SpyPillButton(
+                palette: p,
+                label: 'Quét lại',
+                icon: Icons.refresh_rounded,
+                height: 44,
+                onTap: () => c.scanLocalFolder(folder),
+              ),
+          ],
+        ),
+      ],
+    );
+  }
+
+  List<Widget> _albumActions(AlbumSummary album, List<TrackItem> tracks) {
+    final c = widget.controller;
+    final p = c.palette;
+    Widget action(String tooltip, IconData icon, VoidCallback? onPressed) =>
+        IconButton(
+          tooltip: tooltip,
+          onPressed: onPressed,
+          color: p.textPrimary,
+          iconSize: 22,
+          constraints: const BoxConstraints(minWidth: 44, minHeight: 44),
+          icon: Icon(icon),
+        );
+    return [
+      action(
+        'Thêm bài hát',
+        Icons.playlist_add_rounded,
+        () => showAddTracksToAlbumDialog(context, c, album),
+      ),
+      action(
+        'Tải xuống album',
+        Icons.download_rounded,
+        tracks.isEmpty
+            ? null
+            : () => showAlbumDownloadOptionsModal(
+                context,
+                c,
+                albumTitle: album.name,
+                tracks: tracks,
+              ),
+      ),
+      action(
+        'Sửa album',
+        Icons.edit_outlined,
+        () => showEditAlbumDialog(context, c, album),
+      ),
+      action(
+        'Xóa album',
+        Icons.delete_outline_rounded,
+        () => confirmDeleteAlbum(context, c, album),
+      ),
+    ];
+  }
+}
+
+/// Ảnh đại diện của danh sách: bìa riêng của album, hoặc ghép từ bốn bài đầu.
+class _Collage extends StatelessWidget {
+  const _Collage({
+    required this.palette,
+    required this.tracks,
+    required this.album,
+  });
+
+  final SpyPalette palette;
+  final List<TrackItem> tracks;
+  final AlbumSummary? album;
+
+  @override
+  Widget build(BuildContext context) {
+    final cover = album?.coverArt?.trim() ?? '';
+    final hasOwnArt = cover.isNotEmpty || refArtFor(album?.name) != null;
+    if (hasOwnArt || tracks.length < 4) {
+      return SpyArt(
+        palette: palette,
+        url: hasOwnArt ? cover : tracks.firstOrNull?.coverArt,
+        label: hasOwnArt ? album?.name : tracks.firstOrNull?.title,
+        radius: 32,
+      );
+    }
+    Widget cell(int index) => Expanded(
+      child: SpyArt(
+        palette: palette,
+        url: tracks[index].coverArt,
+        label: tracks[index].title,
+        radius: 0,
+      ),
+    );
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(32),
+      child: Column(
+        children: [
+          for (final start in const [0, 2])
+            Expanded(
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [cell(start), cell(start + 1)],
+              ),
+            ),
+        ],
       ),
     );
   }
 }
 
-class _AlbumsView extends StatelessWidget {
-  const _AlbumsView({
-    required this.controller,
-    required this.palette,
-    required this.onCreate,
-  });
+/// Tất cả album, hoặc lời mời tạo album đầu tiên.
+class _AlbumGrid extends StatelessWidget {
+  const _AlbumGrid({required this.controller, required this.compact});
 
   final FerrumController controller;
-  final SpyPalette palette;
-  final VoidCallback onCreate;
+  final bool compact;
 
   @override
   Widget build(BuildContext context) {
     final c = controller;
-    final p = palette;
-
-    if (c.albums.isEmpty) {
-      return Container(
-        margin: const EdgeInsets.only(top: 20),
-        constraints: const BoxConstraints(minHeight: 292),
-        decoration: BoxDecoration(
-          color: p.surface,
-          borderRadius: BorderRadius.circular(16),
-          border: Border.all(color: p.border),
+    final p = c.palette;
+    final side = compact ? 16.0 : 28.0;
+    return ListView(
+      padding: EdgeInsets.fromLTRB(
+        side,
+        compact ? 14 : 8,
+        side,
+        24 + (compact ? MediaQuery.paddingOf(context).bottom : 0),
+      ),
+      children: [
+        Text(
+          _Shelf.albums.label,
+          style: spyDisplayStyle(p, size: compact ? 28 : 48),
         ),
-        padding: const EdgeInsets.all(24),
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
+        const SizedBox(height: 8),
+        Text(
+          c.albums.isEmpty
+              ? 'Bạn chưa có album nào. Tạo một album mới, hoặc dán link '
+                    'playlist để lấy cả danh sách về.'
+              : _Shelf.albums.note,
+          style: TextStyle(fontSize: 16, height: 1.45, color: p.textSecondary),
+        ),
+        const SizedBox(height: 18),
+        Wrap(
+          spacing: 10,
+          runSpacing: 10,
           children: [
-            Container(
-              width: 56,
-              height: 56,
-              decoration: BoxDecoration(
-                borderRadius: BorderRadius.circular(16),
-                border: Border.all(color: p.border),
-                color: p.surfaceElevated.withValues(alpha: 0.4),
-              ),
-              alignment: Alignment.center,
-              child: Icon(
-                Icons.create_new_folder_outlined,
-                size: 24,
-                color: p.accent,
-              ),
+            SpyPillButton(
+              palette: p,
+              label: 'Tạo album mới',
+              icon: Icons.add_rounded,
+              primary: true,
+              onTap: () => _createAlbum(context, c),
             ),
-            const SizedBox(height: 14),
-            Text(
-              'Chưa có album nào',
-              style: TextStyle(
-                fontSize: 15,
-                fontWeight: FontWeight.w700,
-                color: p.textPrimary,
+            if (compact)
+              SpyPillButton(
+                palette: p,
+                label: 'Nhập từ link',
+                icon: Icons.link_rounded,
+                onTap: () => _importAlbum(context, c),
               ),
-            ),
-            const SizedBox(height: 6),
-            Text(
-              'Hãy tạo album đầu tiên để gom các bản nhạc yêu thích vào một danh sách phát riêng!',
-              textAlign: TextAlign.center,
-              style: TextStyle(fontSize: 12, color: p.textMuted),
-            ),
-            const SizedBox(height: 16),
-            FilledButton.icon(
-              onPressed: onCreate,
-              style: FilledButton.styleFrom(
-                backgroundColor: p.accent,
-                foregroundColor: p.onAccent,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(10),
-                ),
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 18,
-                  vertical: 11,
-                ),
-              ),
-              icon: const Icon(Icons.add_rounded, size: 16),
-              label: const Text(
-                'TẠO NGAY BÂY GIỜ',
-                style: TextStyle(
-                  fontSize: 12,
-                  fontWeight: FontWeight.w800,
-                  letterSpacing: 0.2,
-                ),
-              ),
-            ),
           ],
         ),
-      );
-    }
-
-    final selectedAlbum = c.selectedAlbumId == null
-        ? null
-        : c.albums.where((a) => a.id == c.selectedAlbumId).firstOrNull;
-    if (selectedAlbum != null) {
-      return SpyAlbumDetail(
-        controller: c,
-        title: selectedAlbum.name,
-        artist: 'Bạn',
-        description: c.albumDescription(selectedAlbum.id),
-        coverLabel: selectedAlbum.name,
-        coverPath: selectedAlbum.coverArt,
-        coverUrl: selectedAlbum.coverArt,
-        overline: 'Album Của Bạn',
-        tracks: c.selectedAlbumTracks,
-        onBack: c.closeAlbum,
-        onAddToAlbum: (t) => showAddToAlbumDialog(context, c, t),
-        onDownloadAlbum: () => showAlbumDownloadOptionsModal(
-          context,
-          c,
-          albumTitle: selectedAlbum.name,
-          tracks: c.selectedAlbumTracks,
-        ),
-        onAddTrack: () => _showAddTracksToAlbumDialog(
-          context,
-          c,
-          selectedAlbum,
-        ),
-        onEditAlbum: () => _showEditAlbumDialog(context, c, selectedAlbum),
-        onDeleteAlbum: () => c.deleteAlbum(selectedAlbum.id),
-      );
-    }
-
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        const SizedBox(height: 18),
+        const SizedBox(height: 24),
         LayoutBuilder(
           builder: (context, constraints) {
-            const spacing = 16.0;
-            final cols = (constraints.maxWidth / 176).floor().clamp(2, 6);
-            final cardW = ((constraints.maxWidth - spacing * (cols - 1)) / cols)
-                .clamp(120.0, 176.0);
+            const gap = 18.0;
+            final columns = (constraints.maxWidth / 190).floor().clamp(2, 6);
+            final width =
+                (constraints.maxWidth - gap * (columns - 1)) / columns;
             return Wrap(
-              spacing: spacing,
-              runSpacing: 18,
-              children: List.generate(c.albums.length, (index) {
-                final alb = c.albums[index];
-                final selected = c.selectedAlbumId == alb.id;
-                final accent = index.isEven
-                    ? p.accent
-                    : Color.lerp(p.accent, const Color(0xFF6366F1), 0.55)!;
-                return _AlbumVinylCard(
-                  width: cardW,
-                  album: alb,
-                  accent: accent,
-                  palette: p,
-                  selected: selected,
-                  onTap: () => c.openAlbum(alb.id),
-                  onDelete: () => c.deleteAlbum(alb.id),
-                );
-              }),
+              spacing: gap,
+              runSpacing: gap,
+              children: [
+                for (final album in c.albums)
+                  SizedBox(
+                    width: width,
+                    child: _AlbumCard(
+                      palette: p,
+                      album: album,
+                      onTap: () => _openAlbum(c, album),
+                    ),
+                  ),
+              ],
             );
           },
         ),
-        if (c.selectedAlbumId != null) ...[
-          const SizedBox(height: 16),
-          Row(
-            children: [
-              Text(
-                'Bài hát trong Album',
-                style: TextStyle(
-                  fontSize: 14,
-                  fontWeight: FontWeight.w700,
-                  color: p.textPrimary,
-                ),
-              ),
-              const Spacer(),
-              if (c.selectedAlbumTracks.isNotEmpty)
-                FilledButton.icon(
-                  onPressed: () => c.playTrack(
-                    c.selectedAlbumTracks.first,
-                    queue: c.selectedAlbumTracks,
-                  ),
-                  style: FilledButton.styleFrom(
-                    backgroundColor: p.accent,
-                    foregroundColor: p.onAccent,
-                  ),
-                  icon: const Icon(Icons.play_arrow_rounded, size: 17),
-                  label: const Text('Phát Album'),
-                ),
-            ],
-          ),
-          const SizedBox(height: 10),
-          SpyTrackTable(
-            palette: p,
-            tracks: c.selectedAlbumTracks,
-            activeTrackId: c.snapshot.trackId,
-            favoriteIds: c.favoriteIds,
-            emptyMessage: 'Album chưa có bài hát nào.',
-            onPlay: (track, _) =>
-                c.playTrack(track, queue: c.selectedAlbumTracks),
-            onToggleFavorite: c.toggleFavorite,
-            onDownloadOffline: (t) => showDownloadOptionsModal(context, c, t),
-          ),
-        ],
       ],
     );
   }
 }
 
-class _AlbumVinylCard extends StatefulWidget {
-  const _AlbumVinylCard({
-    required this.width,
-    required this.album,
-    required this.accent,
+class _AlbumCard extends StatelessWidget {
+  const _AlbumCard({
     required this.palette,
-    required this.selected,
+    required this.album,
     required this.onTap,
-    required this.onDelete,
   });
 
-  final double width;
-  final AlbumSummary album;
-  final Color accent;
   final SpyPalette palette;
-  final bool selected;
+  final AlbumSummary album;
   final VoidCallback onTap;
-  final VoidCallback onDelete;
 
   @override
-  State<_AlbumVinylCard> createState() => _AlbumVinylCardState();
-}
-
-class _AlbumVinylCardState extends State<_AlbumVinylCard>
-    with SingleTickerProviderStateMixin {
-  bool _hovered = false;
-  late final AnimationController _spinCtrl;
-
-  @override
-  void initState() {
-    super.initState();
-    _spinCtrl = AnimationController(
-      vsync: this,
-      duration: const Duration(seconds: 5),
-    );
-  }
-
-  @override
-  void dispose() {
-    _spinCtrl.dispose();
-    super.dispose();
-  }
-
-  void _setHover(bool value) {
-    if (_hovered == value) return;
-    setState(() => _hovered = value);
-    if (value) {
-      _spinCtrl.repeat();
-    } else {
-      _spinCtrl.stop();
-    }
-  }
-
-  Widget _coverGraphic({double dimOpacity = 1.0}) {
-    final hasArt =
-        widget.album.coverArt != null && widget.album.coverArt!.isNotEmpty;
-    return Stack(
-      fit: StackFit.expand,
-      children: [
-        DecoratedBox(
-          decoration: BoxDecoration(
-            gradient: LinearGradient(
-              begin: Alignment.topLeft,
-              end: Alignment.bottomRight,
-              colors: [
-                Color.lerp(widget.accent, Colors.white, 0.22)!,
-                Color.lerp(widget.accent, Colors.black, 0.62)!,
+  Widget build(BuildContext context) => Material(
+    type: MaterialType.transparency,
+    child: InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(28),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          AspectRatio(
+            aspectRatio: 1,
+            child: SpyArt(
+              palette: palette,
+              url: album.coverArt,
+              label: album.name,
+              radius: 28,
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(6, 10, 6, 8),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  album.name,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 16,
+                    fontWeight: FontWeight.w600,
+                    color: palette.textPrimary,
+                  ),
+                ),
+                Text(
+                  '${album.trackCount} bài',
+                  style: TextStyle(fontSize: 14, color: palette.textSecondary),
+                ),
               ],
             ),
           ),
-        ),
-        if (hasArt)
-          Opacity(
-            opacity: dimOpacity,
-            child: SpyCoverImage(
-              url: widget.album.coverArt,
-              filePath: widget.album.coverArt,
-              fit: BoxFit.cover,
-              fallback: const SizedBox.shrink(),
-            ),
-          ),
-      ],
-    );
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final w = widget.width;
-    final p = widget.palette;
-    final alb = widget.album;
-    final vinylSize = w * 0.86;
-    final hasArt = alb.coverArt != null && alb.coverArt!.isNotEmpty;
-    const dur = Duration(milliseconds: 300);
-    const vinylDur = Duration(milliseconds: 460);
-
-    return MouseRegion(
-      cursor: SystemMouseCursors.click,
-      onEnter: (_) => _setHover(true),
-      onExit: (_) => _setHover(false),
-      child: GestureDetector(
-        onTap: widget.onTap,
-        behavior: HitTestBehavior.opaque,
-        child: Container(
-          width: w,
-          padding: const EdgeInsets.fromLTRB(6, 28, 6, 8),
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(18),
-            color: _hovered
-                ? p.surfaceElevated.withValues(alpha: 0.35)
-                : Colors.transparent,
-          ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              AspectRatio(
-                aspectRatio: 1,
-                child: Stack(
-                  clipBehavior: Clip.none,
-                  children: [
-                    // Layer 3: Back tilted obsidian sleeve
-                    Positioned.fill(
-                      child: AnimatedOpacity(
-                        duration: dur,
-                        curve: Curves.easeOut,
-                        opacity: _hovered ? 0.85 : 0.0,
-                        child: AnimatedContainer(
-                          duration: dur,
-                          curve: Curves.easeOut,
-                          transformAlignment: Alignment.center,
-                          transform: Matrix4.identity()
-                            ..translateByDouble(
-                              _hovered ? 12.0 : 0.0,
-                              _hovered ? -8.0 : 0.0,
-                              0.0,
-                              1.0,
-                            )
-                            ..rotateZ(_hovered ? 4.5 * math.pi / 180.0 : 0.0)
-                            ..scaleByDouble(
-                              _hovered ? 1.0 : 0.96,
-                              _hovered ? 1.0 : 0.96,
-                              1.0,
-                              1.0,
-                            ),
-                          decoration: BoxDecoration(
-                            borderRadius: BorderRadius.circular(16),
-                            color: const Color(0xFF181820),
-                            border: Border.all(
-                              color: Colors.white.withValues(alpha: 0.14),
-                            ),
-                            boxShadow: const [
-                              BoxShadow(
-                                color: Color(0x73000000),
-                                blurRadius: 24,
-                                offset: Offset(0, 10),
-                              ),
-                            ],
-                          ),
-                          child: ClipRRect(
-                            borderRadius: BorderRadius.circular(16),
-                            child: _coverGraphic(dimOpacity: 0.45),
-                          ),
-                        ),
-                      ),
-                    ),
-
-                    // Layer 2: Middle tilted obsidian sleeve
-                    Positioned.fill(
-                      child: AnimatedOpacity(
-                        duration: dur,
-                        curve: Curves.easeOut,
-                        opacity: _hovered ? 0.95 : 0.0,
-                        child: AnimatedContainer(
-                          duration: dur,
-                          curve: Curves.easeOut,
-                          transformAlignment: Alignment.center,
-                          transform: Matrix4.identity()
-                            ..translateByDouble(
-                              _hovered ? 7.0 : 0.0,
-                              _hovered ? -4.0 : 0.0,
-                              0.0,
-                              1.0,
-                            )
-                            ..rotateZ(_hovered ? 2.2 * math.pi / 180.0 : 0.0)
-                            ..scaleByDouble(
-                              _hovered ? 1.0 : 0.98,
-                              _hovered ? 1.0 : 0.98,
-                              1.0,
-                              1.0,
-                            ),
-                          decoration: BoxDecoration(
-                            borderRadius: BorderRadius.circular(16),
-                            color: const Color(0xFF121219),
-                            border: Border.all(
-                              color: Colors.white.withValues(alpha: 0.16),
-                            ),
-                            boxShadow: const [
-                              BoxShadow(
-                                color: Color(0x8C000000),
-                                blurRadius: 28,
-                                offset: Offset(0, 12),
-                              ),
-                            ],
-                          ),
-                          child: ClipRRect(
-                            borderRadius: BorderRadius.circular(16),
-                            child: _coverGraphic(dimOpacity: 0.70),
-                          ),
-                        ),
-                      ),
-                    ),
-
-                    // Rising & Spinning Glossy Vinyl Disc
-                    Positioned(
-                      top: 0,
-                      left: (w - 12 - vinylSize) / 2,
-                      width: vinylSize,
-                      height: vinylSize,
-                      child: IgnorePointer(
-                        child: AnimatedOpacity(
-                          duration: vinylDur,
-                          curve: Curves.easeOut,
-                          opacity: _hovered ? 1.0 : 0.0,
-                          child: AnimatedContainer(
-                            duration: vinylDur,
-                            curve: Curves.easeOut,
-                            transformAlignment: Alignment.center,
-                            transform: Matrix4.identity()
-                              ..translateByDouble(
-                                0.0,
-                                _hovered ? -w * 0.30 : 8.0,
-                                0.0,
-                                1.0,
-                              )
-                              ..scaleByDouble(
-                                _hovered ? 1.0 : 0.90,
-                                _hovered ? 1.0 : 0.90,
-                                1.0,
-                                1.0,
-                              ),
-                            decoration: const BoxDecoration(
-                              shape: BoxShape.circle,
-                              boxShadow: [
-                                BoxShadow(
-                                  color: Color(0xEB000000),
-                                  blurRadius: 28,
-                                  offset: Offset(0, 12),
-                                ),
-                              ],
-                            ),
-                            child: Stack(
-                              fit: StackFit.expand,
-                              children: [
-                                RotationTransition(
-                                  turns: _spinCtrl,
-                                  child: ClipOval(
-                                    child: Stack(
-                                      fit: StackFit.expand,
-                                      children: [
-                                        const ColoredBox(
-                                          color: Color(0xFF08080C),
-                                        ),
-                                        if (hasArt)
-                                          Opacity(
-                                            opacity: 0.22,
-                                            child: SpyCoverImage(
-                                              url: alb.coverArt,
-                                              filePath: alb.coverArt,
-                                              fit: BoxFit.cover,
-                                              fallback: const SizedBox.shrink(),
-                                            ),
-                                          ),
-                                        CustomPaint(
-                                          painter: _VinylGroovePainter(
-                                            showSheen: false,
-                                          ),
-                                        ),
-                                        Center(
-                                          child: Container(
-                                            width: vinylSize * 0.50,
-                                            height: vinylSize * 0.50,
-                                            decoration: BoxDecoration(
-                                              shape: BoxShape.circle,
-                                              gradient: RadialGradient(
-                                                center: const Alignment(
-                                                  -0.3,
-                                                  -0.4,
-                                                ),
-                                                radius: 0.95,
-                                                colors: [
-                                                  widget.accent,
-                                                  const Color(0xFF14141C),
-                                                ],
-                                              ),
-                                              border: Border.all(
-                                                color: Colors.white.withValues(
-                                                  alpha: 0.22,
-                                                ),
-                                                width: 1.5,
-                                              ),
-                                              boxShadow: const [
-                                                BoxShadow(
-                                                  color: Color(0xE0000000),
-                                                  blurRadius: 4,
-                                                  spreadRadius: 1,
-                                                ),
-                                              ],
-                                            ),
-                                            child: ClipOval(
-                                              child: Stack(
-                                                fit: StackFit.expand,
-                                                children: [
-                                                  if (hasArt)
-                                                    SpyCoverImage(
-                                                      url: alb.coverArt,
-                                                      filePath: alb.coverArt,
-                                                      fit: BoxFit.cover,
-                                                      fallback: const SizedBox
-                                                          .shrink(),
-                                                    ),
-                                                  Center(
-                                                    child: Container(
-                                                      width: vinylSize * 0.085,
-                                                      height: vinylSize * 0.085,
-                                                      decoration: BoxDecoration(
-                                                        shape: BoxShape.circle,
-                                                        color: const Color(
-                                                          0xFF09090C,
-                                                        ),
-                                                        border: Border.all(
-                                                          color: Colors.white
-                                                              .withValues(
-                                                                alpha: 0.35,
-                                                              ),
-                                                        ),
-                                                      ),
-                                                    ),
-                                                  ),
-                                                ],
-                                              ),
-                                            ),
-                                          ),
-                                        ),
-                                      ],
-                                    ),
-                                  ),
-                                ),
-                                IgnorePointer(
-                                  child: CustomPaint(
-                                    painter: _VinylGroovePainter(
-                                      showSheen: true,
-                                    ),
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                        ),
-                      ),
-                    ),
-
-                    // Layer 1: Front Square Cover
-                    Positioned.fill(
-                      child: AnimatedContainer(
-                        duration: dur,
-                        curve: Curves.easeOut,
-                        transformAlignment: Alignment.center,
-                        transform: Matrix4.identity()
-                          ..translateByDouble(
-                            _hovered ? -4.0 : 0.0,
-                            _hovered ? 2.0 : 0.0,
-                            0.0,
-                            1.0,
-                          )
-                          ..scaleByDouble(
-                            _hovered ? 1.01 : 1.0,
-                            _hovered ? 1.01 : 1.0,
-                            1.0,
-                            1.0,
-                          ),
-                        decoration: BoxDecoration(
-                          borderRadius: BorderRadius.circular(16),
-                          color: const Color(0xFF0E0E0E),
-                          border: Border.all(
-                            color: Colors.white.withValues(alpha: 0.14),
-                          ),
-                          boxShadow: [
-                            BoxShadow(
-                              color: Colors.black.withValues(
-                                alpha: _hovered ? 0.68 : 0.48,
-                              ),
-                              blurRadius: _hovered ? 34 : 24,
-                              offset: Offset(0, _hovered ? 16 : 10),
-                            ),
-                          ],
-                        ),
-                        child: ClipRRect(
-                          borderRadius: BorderRadius.circular(16),
-                          child: Stack(
-                            fit: StackFit.expand,
-                            children: [
-                              _coverGraphic(),
-                              const DecoratedBox(
-                                decoration: BoxDecoration(
-                                  gradient: LinearGradient(
-                                    begin: Alignment.topCenter,
-                                    end: Alignment.bottomCenter,
-                                    colors: [
-                                      Color(0x00000000),
-                                      Color(0x99000000),
-                                    ],
-                                  ),
-                                ),
-                              ),
-                              if (!hasArt)
-                                Center(
-                                  child: Icon(
-                                    Icons.album_rounded,
-                                    size: w * 0.28,
-                                    color: const Color(0x66FFFFFF),
-                                  ),
-                                ),
-                              Positioned(
-                                left: 0,
-                                right: 0,
-                                bottom: 14,
-                                child: Row(
-                                  children: [
-                                    Container(
-                                      width: 6,
-                                      height: 26,
-                                      color: Colors.white,
-                                    ),
-                                    const SizedBox(width: 6),
-                                    Expanded(
-                                      child: Container(
-                                        padding: const EdgeInsets.symmetric(
-                                          horizontal: 8,
-                                          vertical: 4,
-                                        ),
-                                        color: const Color(0xDB0D0D12),
-                                        child: Text(
-                                          alb.name,
-                                          maxLines: 1,
-                                          overflow: TextOverflow.ellipsis,
-                                          style: const TextStyle(
-                                            fontSize: 13,
-                                            fontWeight: FontWeight.w800,
-                                            color: Colors.white,
-                                          ),
-                                        ),
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                              if (widget.selected)
-                                Positioned(
-                                  top: 10,
-                                  left: 10,
-                                  child: Container(
-                                    width: 26,
-                                    height: 26,
-                                    decoration: BoxDecoration(
-                                      color: p.accent,
-                                      shape: BoxShape.circle,
-                                    ),
-                                    alignment: Alignment.center,
-                                    child: Icon(
-                                      Icons.check_rounded,
-                                      size: 15,
-                                      color: p.onAccent,
-                                    ),
-                                  ),
-                                ),
-                              Positioned(
-                                top: 4,
-                                right: 4,
-                                child: IconButton(
-                                  tooltip: 'Xóa Album',
-                                  onPressed: widget.onDelete,
-                                  iconSize: 16,
-                                  color: Colors.white70,
-                                  icon: const Icon(
-                                    Icons.delete_outline_rounded,
-                                  ),
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(height: 10),
-              Text(
-                alb.name,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                  fontSize: 13,
-                  fontWeight: FontWeight.w700,
-                  color: p.textPrimary,
-                ),
-              ),
-              const SizedBox(height: 2),
-              Text(
-                '${alb.trackCount} bài hát',
-                style: TextStyle(fontSize: 11, color: p.textMuted),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _VinylGroovePainter extends CustomPainter {
-  _VinylGroovePainter({required this.showSheen});
-
-  final bool showSheen;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final center = Offset(size.width / 2, size.height / 2);
-    final radius = size.width / 2;
-    if (!showSheen) {
-      final groovePaint = Paint()
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 0.85
-        ..color = Colors.white.withValues(alpha: 0.08);
-      for (var r = radius * 0.56; r < radius * 0.96; r += 3.5) {
-        canvas.drawCircle(center, r, groovePaint);
-      }
-      final ringPaint = Paint()
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 1.0
-        ..color = Colors.white.withValues(alpha: 0.14);
-      canvas.drawCircle(center, radius * 0.72, ringPaint);
-      return;
-    }
-
-    final sheenRect = Rect.fromCircle(center: center, radius: radius);
-    final sheenPaint = Paint()
-      ..shader = const SweepGradient(
-        startAngle: 0.55,
-        colors: [
-          Color(0x00FFFFFF),
-          Color(0x3DFFFFFF),
-          Color(0x00FFFFFF),
-          Color(0x00FFFFFF),
-          Color(0x24FFFFFF),
-          Color(0x00FFFFFF),
         ],
-        stops: [0.0, 0.09, 0.19, 0.54, 0.63, 0.74],
-      ).createShader(sheenRect);
-    canvas.drawCircle(center, radius, sheenPaint);
-
-    final rimPaint = Paint()
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 1.1
-      ..color = Colors.white.withValues(alpha: 0.22);
-    canvas.drawCircle(center, radius - 0.5, rimPaint);
-  }
-
-  @override
-  bool shouldRepaint(covariant _VinylGroovePainter oldDelegate) =>
-      oldDelegate.showSheen != showSheen;
+      ),
+    ),
+  );
 }

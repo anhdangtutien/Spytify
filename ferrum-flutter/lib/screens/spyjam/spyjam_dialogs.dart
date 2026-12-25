@@ -12,9 +12,9 @@ Future<void> _showPinnedMessagesDialog(
     context: context,
     useRootNavigator: true,
     builder: (ctx) => AlertDialog(
-      backgroundColor: p.isLight ? Colors.white : const Color(0xFF101118),
+      backgroundColor: p.dialogSurface,
       shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(16),
+        borderRadius: BorderRadius.circular(28),
         side: BorderSide(color: p.borderStrong),
       ),
       title: Row(
@@ -24,7 +24,7 @@ Future<void> _showPinnedMessagesDialog(
           Text(
             'Tin nhắn đã ghim (${pinned.length})',
             style: TextStyle(
-              fontSize: 14.5,
+              fontSize: 15,
               fontWeight: FontWeight.w800,
               color: p.textPrimary,
             ),
@@ -38,7 +38,7 @@ Future<void> _showPinnedMessagesDialog(
                 padding: const EdgeInsets.symmetric(vertical: 14),
                 child: Text(
                   'Chưa có tin nhắn nào được ghim trong kênh này. Rê chuột vào tin nhắn và bấm biểu tượng ghim để lưu lại.',
-                  style: TextStyle(fontSize: 12.5, color: p.textSecondary),
+                  style: TextStyle(fontSize: 14, color: p.textSecondary),
                 ),
               )
             : ConstrainedBox(
@@ -53,7 +53,7 @@ Future<void> _showPinnedMessagesDialog(
                       padding: const EdgeInsets.all(10),
                       decoration: BoxDecoration(
                         color: p.surfaceElevated.withValues(alpha: 0.45),
-                        borderRadius: BorderRadius.circular(10),
+                        borderRadius: BorderRadius.circular(14),
                         border: Border.all(color: p.border),
                       ),
                       child: Row(
@@ -66,7 +66,7 @@ Future<void> _showPinnedMessagesDialog(
                                 Text(
                                   '${m.senderName} · ${m.createdAt}',
                                   style: TextStyle(
-                                    fontSize: 11,
+                                    fontSize: 13,
                                     fontWeight: FontWeight.w700,
                                     color: p.textPrimary,
                                   ),
@@ -75,7 +75,7 @@ Future<void> _showPinnedMessagesDialog(
                                 Text(
                                   m.body,
                                   style: TextStyle(
-                                    fontSize: 12,
+                                    fontSize: 14,
                                     color: p.textSecondary,
                                   ),
                                 ),
@@ -133,18 +133,18 @@ Future<void> _showEditRadioStationDialog(
   }) => InputDecoration(
     labelText: label,
     hintText: hint,
-    labelStyle: TextStyle(fontSize: 12, color: p.textSecondary),
-    hintStyle: TextStyle(fontSize: 12, color: p.textMuted),
+    labelStyle: TextStyle(fontSize: 14, color: p.textSecondary),
+    hintStyle: TextStyle(fontSize: 14, color: p.textMuted),
     prefixIcon: Icon(icon, size: 16, color: p.textMuted),
     isDense: true,
     filled: true,
-    fillColor: p.isLight ? p.surface : const Color(0xFF161822),
+    fillColor: p.surfaceElevated,
     enabledBorder: OutlineInputBorder(
-      borderRadius: BorderRadius.circular(10),
+      borderRadius: BorderRadius.circular(14),
       borderSide: BorderSide(color: p.border),
     ),
     focusedBorder: OutlineInputBorder(
-      borderRadius: BorderRadius.circular(10),
+      borderRadius: BorderRadius.circular(14),
       borderSide: BorderSide(color: p.accent, width: 1.3),
     ),
   );
@@ -155,10 +155,10 @@ Future<void> _showEditRadioStationDialog(
     barrierColor: Colors.black.withValues(alpha: 0.68),
     builder: (ctx) => StatefulBuilder(
       builder: (ctx, setDlg) => Dialog(
-        backgroundColor: p.isLight ? Colors.white : const Color(0xFF101118),
+        backgroundColor: p.dialogSurface,
         surfaceTintColor: Colors.transparent,
         shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(18),
+          borderRadius: BorderRadius.circular(28),
           side: BorderSide(color: p.borderStrong),
         ),
         child: SizedBox(
@@ -175,17 +175,17 @@ Future<void> _showEditRadioStationDialog(
                       width: 36,
                       height: 36,
                       decoration: BoxDecoration(
-                        color: const Color(0xFF10B981).withValues(alpha: 0.14),
-                        borderRadius: BorderRadius.circular(10),
+                        color: p.success.withValues(alpha: 0.14),
+                        borderRadius: BorderRadius.circular(14),
                         border: Border.all(
-                          color: const Color(0xFF10B981).withValues(alpha: 0.4),
+                          color: p.success.withValues(alpha: 0.4),
                         ),
                       ),
                       alignment: Alignment.center,
-                      child: const Icon(
+                      child: Icon(
                         Icons.sensors_rounded,
                         size: 18,
-                        color: Color(0xFF34D399),
+                        color: p.success,
                       ),
                     ),
                     const SizedBox(width: 12),
@@ -205,10 +205,7 @@ Future<void> _showEditRadioStationDialog(
                             channel.name,
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              fontSize: 11.5,
-                              color: p.textMuted,
-                            ),
+                            style: TextStyle(fontSize: 13, color: p.textMuted),
                           ),
                         ],
                       ),
@@ -229,8 +226,8 @@ Future<void> _showEditRadioStationDialog(
                 Container(
                   padding: const EdgeInsets.all(12),
                   decoration: BoxDecoration(
-                    color: p.isLight ? p.surface : const Color(0xFF161822),
-                    borderRadius: BorderRadius.circular(12),
+                    color: p.surfaceElevated,
+                    borderRadius: BorderRadius.circular(18),
                     border: Border.all(color: p.border),
                   ),
                   child: Row(
@@ -241,22 +238,18 @@ Future<void> _showEditRadioStationDialog(
                         padding: const EdgeInsets.all(2),
                         decoration: BoxDecoration(
                           shape: BoxShape.circle,
-                          border: Border.all(
-                            color: const Color(0xFF10B981),
-                            width: 1.8,
-                          ),
+                          border: Border.all(color: p.success, width: 1.8),
                         ),
                         child: ClipOval(
                           child: _buildSpyJamAvatarImage(
                             currentBotAvatar,
                             size: 52,
                             fallback: ColoredBox(
-                              color: const Color(0xFF10B981)
-                                  .withValues(alpha: 0.16),
-                              child: const Icon(
+                              color: p.success.withValues(alpha: 0.16),
+                              child: Icon(
                                 Icons.music_note_rounded,
                                 size: 22,
-                                color: Color(0xFF34D399),
+                                color: p.success,
                               ),
                             ),
                           ),
@@ -270,7 +263,7 @@ Future<void> _showEditRadioStationDialog(
                             Text(
                               'Ảnh đại diện DJ Bot',
                               style: TextStyle(
-                                fontSize: 12.5,
+                                fontSize: 14,
                                 fontWeight: FontWeight.w700,
                                 color: p.textPrimary,
                               ),
@@ -279,7 +272,7 @@ Future<void> _showEditRadioStationDialog(
                             Text(
                               'Tải ảnh PNG/JPG/WebP lên Cloud R2',
                               style: TextStyle(
-                                fontSize: 11,
+                                fontSize: 13,
                                 color: p.textMuted,
                               ),
                             ),
@@ -312,9 +305,7 @@ Future<void> _showEditRadioStationDialog(
                             horizontal: 10,
                             vertical: 8,
                           ),
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(9),
-                          ),
+                          shape: const StadiumBorder(),
                         ),
                         icon: uploadingAvatar
                             ? const SizedBox(
@@ -327,7 +318,7 @@ Future<void> _showEditRadioStationDialog(
                             : const Icon(Icons.photo_camera_outlined, size: 15),
                         label: Text(
                           uploadingAvatar ? 'Đang tải...' : 'Đổi ảnh đại diện',
-                          style: const TextStyle(fontSize: 11.5),
+                          style: const TextStyle(fontSize: 13),
                         ),
                       ),
                     ],
@@ -336,7 +327,7 @@ Future<void> _showEditRadioStationDialog(
                 const SizedBox(height: 14),
                 TextField(
                   controller: botNameCtrl,
-                  style: TextStyle(fontSize: 12.5, color: p.textPrimary),
+                  style: TextStyle(fontSize: 14, color: p.textPrimary),
                   decoration: fieldDeco(
                     p,
                     label: 'Tên DJ Bot',
@@ -346,7 +337,7 @@ Future<void> _showEditRadioStationDialog(
                 const SizedBox(height: 11),
                 TextField(
                   controller: streamUrlCtrl,
-                  style: TextStyle(fontSize: 12.5, color: p.textPrimary),
+                  style: TextStyle(fontSize: 14, color: p.textPrimary),
                   decoration: fieldDeco(
                     p,
                     label: 'Link YouTube / Video ID',
@@ -357,7 +348,7 @@ Future<void> _showEditRadioStationDialog(
                 const SizedBox(height: 11),
                 TextField(
                   controller: streamTitleCtrl,
-                  style: TextStyle(fontSize: 12.5, color: p.textPrimary),
+                  style: TextStyle(fontSize: 14, color: p.textPrimary),
                   decoration: fieldDeco(
                     p,
                     label: 'Tên hiển thị luồng phát',
@@ -369,7 +360,7 @@ Future<void> _showEditRadioStationDialog(
                   controller: backupCtrl,
                   minLines: 2,
                   maxLines: 3,
-                  style: TextStyle(fontSize: 12, color: p.textPrimary),
+                  style: TextStyle(fontSize: 14, color: p.textPrimary),
                   decoration: fieldDeco(
                     p,
                     label: 'Luồng dự phòng 24/7 (mỗi dòng 1 URL)',
@@ -414,7 +405,7 @@ Future<void> _showEditRadioStationDialog(
                                       ok
                                           ? 'Đã lưu cấu hình trạm Radio lên Cloud.'
                                           : 'Đã cập nhật cục bộ (cần quyền chủ/mod để lưu lên Cloud).',
-                                      style: const TextStyle(fontSize: 12),
+                                      style: const TextStyle(fontSize: 14),
                                     ),
                                     duration: const Duration(seconds: 2),
                                   ),
@@ -461,7 +452,7 @@ Future<void> _showCreateChannelDialog(
       builder: (ctx) => AlertDialog(
         backgroundColor: p.surface,
         shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(14),
+          borderRadius: BorderRadius.circular(18),
           side: BorderSide(color: p.border),
         ),
         title: Text(
@@ -475,14 +466,14 @@ Future<void> _showCreateChannelDialog(
         content: TextField(
           controller: ctrl,
           autofocus: true,
-          style: TextStyle(fontSize: 13, color: p.textPrimary),
+          style: TextStyle(fontSize: 14, color: p.textPrimary),
           decoration: InputDecoration(
             hintText: 'vd: nhạc-chill',
-            hintStyle: TextStyle(fontSize: 12, color: p.textMuted),
+            hintStyle: TextStyle(fontSize: 14, color: p.textMuted),
             isDense: true,
             filled: true,
             fillColor: p.background,
-            border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
+            border: OutlineInputBorder(borderRadius: BorderRadius.circular(14)),
           ),
         ),
         actions: [
@@ -552,17 +543,17 @@ class _CreateVoiceOrRadioDialogState extends State<_CreateVoiceOrRadioDialog> {
 
   InputDecoration _fieldDeco(SpyPalette p, String hint) => InputDecoration(
     hintText: hint,
-    hintStyle: TextStyle(fontSize: 12, color: p.textMuted),
+    hintStyle: TextStyle(fontSize: 14, color: p.textMuted),
     isDense: true,
     filled: true,
-    fillColor: p.isLight ? p.surface : const Color(0xFF151720),
+    fillColor: p.surfaceElevated,
     contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
     enabledBorder: OutlineInputBorder(
-      borderRadius: BorderRadius.circular(10),
+      borderRadius: BorderRadius.circular(14),
       borderSide: BorderSide(color: p.border),
     ),
     focusedBorder: OutlineInputBorder(
-      borderRadius: BorderRadius.circular(10),
+      borderRadius: BorderRadius.circular(14),
       borderSide: BorderSide(color: p.accent),
     ),
   );
@@ -596,13 +587,13 @@ class _CreateVoiceOrRadioDialogState extends State<_CreateVoiceOrRadioDialog> {
   @override
   Widget build(BuildContext context) {
     final p = widget.palette;
-    final opaqueSurface = p.isLight ? Colors.white : const Color(0xFF101118);
+    final opaqueSurface = p.dialogSurface;
     final canCreate = _nameCtrl.text.trim().isNotEmpty;
 
     return Dialog(
       backgroundColor: opaqueSurface,
       shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(16),
+        borderRadius: BorderRadius.circular(28),
         side: BorderSide(color: p.borderStrong),
       ),
       child: ConstrainedBox(
@@ -619,7 +610,7 @@ class _CreateVoiceOrRadioDialogState extends State<_CreateVoiceOrRadioDialog> {
                     child: Text(
                       _isRadio ? 'Tạo trạm Radio 24/24' : 'Tạo phòng thoại mới',
                       style: TextStyle(
-                        fontSize: 14.5,
+                        fontSize: 15,
                         fontWeight: FontWeight.w800,
                         color: p.textPrimary,
                       ),
@@ -647,7 +638,7 @@ class _CreateVoiceOrRadioDialogState extends State<_CreateVoiceOrRadioDialog> {
                       autofocus: true,
                       onChanged: (_) => setState(() {}),
                       onSubmitted: (_) => _submit(),
-                      style: TextStyle(fontSize: 13, color: p.textPrimary),
+                      style: TextStyle(fontSize: 14, color: p.textPrimary),
                       decoration: _fieldDeco(
                         p,
                         _isRadio ? 'Trạm Radio 24/7' : 'Tên phòng thoại...',
@@ -660,7 +651,7 @@ class _CreateVoiceOrRadioDialogState extends State<_CreateVoiceOrRadioDialog> {
                         color: p.isLight
                             ? p.surfaceElevated
                             : const Color(0xFF171923),
-                        borderRadius: BorderRadius.circular(10),
+                        borderRadius: BorderRadius.circular(14),
                         border: Border.all(color: p.border),
                       ),
                       child: Row(
@@ -675,11 +666,11 @@ class _CreateVoiceOrRadioDialogState extends State<_CreateVoiceOrRadioDialog> {
                                 glowColor: p.accent,
                                 glowAlpha: 0.08,
                                 glowBlur: 6,
-                                borderRadius: BorderRadius.circular(8),
+                                borderRadius: BorderRadius.circular(14),
                                 child: InkWell(
                                   onTap: () =>
                                       setState(() => _isRadio = opt.$1),
-                                  borderRadius: BorderRadius.circular(8),
+                                  borderRadius: BorderRadius.circular(14),
                                   child: AnimatedContainer(
                                     duration: const Duration(milliseconds: 140),
                                     padding: const EdgeInsets.symmetric(
@@ -687,11 +678,9 @@ class _CreateVoiceOrRadioDialogState extends State<_CreateVoiceOrRadioDialog> {
                                     ),
                                     decoration: BoxDecoration(
                                       color: _isRadio == opt.$1
-                                          ? (p.isLight
-                                                ? const Color(0xFF0F172A)
-                                                : Colors.white)
+                                          ? (p.textPrimary)
                                           : Colors.transparent,
-                                      borderRadius: BorderRadius.circular(8),
+                                      borderRadius: BorderRadius.circular(14),
                                     ),
                                     child: Row(
                                       mainAxisAlignment:
@@ -701,21 +690,17 @@ class _CreateVoiceOrRadioDialogState extends State<_CreateVoiceOrRadioDialog> {
                                           opt.$2,
                                           size: 14,
                                           color: _isRadio == opt.$1
-                                              ? (p.isLight
-                                                    ? Colors.white
-                                                    : const Color(0xFF09090D))
+                                              ? (p.canvas)
                                               : p.textSecondary,
                                         ),
                                         const SizedBox(width: 5),
                                         Text(
                                           opt.$3,
                                           style: TextStyle(
-                                            fontSize: 12,
+                                            fontSize: 14,
                                             fontWeight: FontWeight.w700,
                                             color: _isRadio == opt.$1
-                                                ? (p.isLight
-                                                      ? Colors.white
-                                                      : const Color(0xFF09090D))
+                                                ? (p.canvas)
                                                 : p.textSecondary,
                                           ),
                                         ),
@@ -733,7 +718,7 @@ class _CreateVoiceOrRadioDialogState extends State<_CreateVoiceOrRadioDialog> {
                       Text(
                         'Trạm phát nhạc',
                         style: TextStyle(
-                          fontSize: 11.5,
+                          fontSize: 13,
                           fontWeight: FontWeight.w600,
                           color: p.textSecondary,
                         ),
@@ -747,11 +732,11 @@ class _CreateVoiceOrRadioDialogState extends State<_CreateVoiceOrRadioDialog> {
                             glowColor: p.accent,
                             glowAlpha: 0.08,
                             glowBlur: 6,
-                            borderRadius: BorderRadius.circular(9),
+                            borderRadius: BorderRadius.circular(14),
                             child: InkWell(
                               onTap: () =>
                                   setState(() => _selectedBotId = preset.id),
-                              borderRadius: BorderRadius.circular(9),
+                              borderRadius: BorderRadius.circular(14),
                               child: Container(
                                 padding: const EdgeInsets.symmetric(
                                   horizontal: 11,
@@ -759,13 +744,9 @@ class _CreateVoiceOrRadioDialogState extends State<_CreateVoiceOrRadioDialog> {
                                 ),
                                 decoration: BoxDecoration(
                                   color: _selectedBotId == preset.id
-                                      ? (p.isLight
-                                            ? p.surfaceElevated
-                                            : const Color(0xFF232634))
-                                      : (p.isLight
-                                            ? p.surface
-                                            : const Color(0xFF14161F)),
-                                  borderRadius: BorderRadius.circular(9),
+                                      ? p.textPrimary.withValues(alpha: 0.12)
+                                      : (p.surfaceElevated),
+                                  borderRadius: BorderRadius.circular(14),
                                   border: Border.all(
                                     color: _selectedBotId == preset.id
                                         ? p.borderStrong
@@ -781,7 +762,7 @@ class _CreateVoiceOrRadioDialogState extends State<_CreateVoiceOrRadioDialog> {
                                             TextSpan(
                                               text: preset.name,
                                               style: TextStyle(
-                                                fontSize: 12,
+                                                fontSize: 14,
                                                 fontWeight: FontWeight.w700,
                                                 color: p.textPrimary,
                                               ),
@@ -789,7 +770,7 @@ class _CreateVoiceOrRadioDialogState extends State<_CreateVoiceOrRadioDialog> {
                                             TextSpan(
                                               text: ' · ${preset.subtitle}',
                                               style: TextStyle(
-                                                fontSize: 11,
+                                                fontSize: 13,
                                                 color: p.textMuted,
                                               ),
                                             ),
@@ -818,10 +799,8 @@ class _CreateVoiceOrRadioDialogState extends State<_CreateVoiceOrRadioDialog> {
                         Container(
                           padding: const EdgeInsets.all(11),
                           decoration: BoxDecoration(
-                            color: p.isLight
-                                ? p.surface
-                                : const Color(0xFF14161F),
-                            borderRadius: BorderRadius.circular(10),
+                            color: p.surfaceElevated,
+                            borderRadius: BorderRadius.circular(14),
                             border: Border.all(color: p.border),
                           ),
                           child: Column(
@@ -830,7 +809,7 @@ class _CreateVoiceOrRadioDialogState extends State<_CreateVoiceOrRadioDialog> {
                               Text(
                                 'Link YouTube hoặc ID video',
                                 style: TextStyle(
-                                  fontSize: 11,
+                                  fontSize: 13,
                                   fontWeight: FontWeight.w600,
                                   color: p.textSecondary,
                                 ),
@@ -839,7 +818,7 @@ class _CreateVoiceOrRadioDialogState extends State<_CreateVoiceOrRadioDialog> {
                               TextField(
                                 controller: _urlCtrl,
                                 style: TextStyle(
-                                  fontSize: 12,
+                                  fontSize: 14,
                                   color: p.textPrimary,
                                 ),
                                 decoration: _fieldDeco(
@@ -851,7 +830,7 @@ class _CreateVoiceOrRadioDialogState extends State<_CreateVoiceOrRadioDialog> {
                               Text(
                                 'Tên hiển thị trạm (tùy chọn)',
                                 style: TextStyle(
-                                  fontSize: 11,
+                                  fontSize: 13,
                                   fontWeight: FontWeight.w600,
                                   color: p.textSecondary,
                                 ),
@@ -860,7 +839,7 @@ class _CreateVoiceOrRadioDialogState extends State<_CreateVoiceOrRadioDialog> {
                               TextField(
                                 controller: _titleCtrl,
                                 style: TextStyle(
-                                  fontSize: 12,
+                                  fontSize: 14,
                                   color: p.textPrimary,
                                 ),
                                 decoration: _fieldDeco(
@@ -872,7 +851,7 @@ class _CreateVoiceOrRadioDialogState extends State<_CreateVoiceOrRadioDialog> {
                               Text(
                                 'Luồng dự phòng 24/7 (mỗi dòng 1 URL)',
                                 style: TextStyle(
-                                  fontSize: 11,
+                                  fontSize: 13,
                                   fontWeight: FontWeight.w600,
                                   color: p.textSecondary,
                                 ),
@@ -883,7 +862,7 @@ class _CreateVoiceOrRadioDialogState extends State<_CreateVoiceOrRadioDialog> {
                                 minLines: 2,
                                 maxLines: 3,
                                 style: TextStyle(
-                                  fontSize: 12,
+                                  fontSize: 14,
                                   color: p.textPrimary,
                                 ),
                                 decoration: _fieldDeco(
@@ -911,19 +890,15 @@ class _CreateVoiceOrRadioDialogState extends State<_CreateVoiceOrRadioDialog> {
                         Navigator.of(context, rootNavigator: true).pop(),
                     child: Text(
                       'Hủy',
-                      style: TextStyle(fontSize: 12.5, color: p.textSecondary),
+                      style: TextStyle(fontSize: 14, color: p.textSecondary),
                     ),
                   ),
                   const SizedBox(width: 8),
                   FilledButton(
                     onPressed: canCreate ? _submit : null,
                     style: FilledButton.styleFrom(
-                      backgroundColor: p.isLight
-                          ? const Color(0xFF0F172A)
-                          : Colors.white,
-                      foregroundColor: p.isLight
-                          ? Colors.white
-                          : const Color(0xFF09090D),
+                      backgroundColor: p.textPrimary,
+                      foregroundColor: p.canvas,
                       padding: const EdgeInsets.symmetric(
                         horizontal: 16,
                         vertical: 9,
@@ -932,7 +907,7 @@ class _CreateVoiceOrRadioDialogState extends State<_CreateVoiceOrRadioDialog> {
                     child: Text(
                       _isRadio ? 'Tạo trạm Radio' : 'Tạo phòng',
                       style: const TextStyle(
-                        fontSize: 12.5,
+                        fontSize: 14,
                         fontWeight: FontWeight.w700,
                       ),
                     ),
@@ -958,7 +933,7 @@ Future<void> _showShareAlbumPicker(
       const SnackBar(
         content: Text(
           'Bạn chưa có album nào để chia sẻ. Hãy tạo album trong mục Album của bạn.',
-          style: TextStyle(fontSize: 12),
+          style: TextStyle(fontSize: 14),
         ),
         duration: Duration(seconds: 2),
       ),
@@ -971,7 +946,7 @@ Future<void> _showShareAlbumPicker(
       backgroundColor: p.dialogSurface,
       surfaceTintColor: Colors.transparent,
       shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(14),
+        borderRadius: BorderRadius.circular(18),
         side: BorderSide(color: p.borderStrong),
       ),
       title: Text(
@@ -1000,14 +975,14 @@ Future<void> _showShareAlbumPicker(
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
-                    fontSize: 13,
+                    fontSize: 14,
                     fontWeight: FontWeight.w600,
                     color: p.textPrimary,
                   ),
                 ),
                 subtitle: Text(
                   '${alb.trackCount} bài hát',
-                  style: TextStyle(fontSize: 11, color: p.textMuted),
+                  style: TextStyle(fontSize: 13, color: p.textMuted),
                 ),
                 onTap: () {
                   Navigator.of(ctx).pop();

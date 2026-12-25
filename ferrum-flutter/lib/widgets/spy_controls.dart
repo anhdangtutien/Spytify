@@ -12,6 +12,7 @@ class SpyPillButton extends StatelessWidget {
     required this.onTap,
     this.icon,
     this.primary = false,
+    this.danger = false,
     this.busy = false,
     this.height = 48,
   });
@@ -22,6 +23,9 @@ class SpyPillButton extends StatelessWidget {
   final IconData? icon;
   final bool primary;
 
+  /// Việc không hoàn tác được, như xóa.
+  final bool danger;
+
   /// Đang tải: thay biểu tượng bằng vòng xoay và tạm khóa nút.
   final bool busy;
   final double height;
@@ -29,14 +33,29 @@ class SpyPillButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final p = palette;
-    final foreground = primary ? p.onAccent : p.textPrimary;
+    final onDanger =
+        ThemeData.estimateBrightnessForColor(p.danger) == Brightness.light
+        ? Colors.black
+        : Colors.white;
+    final foreground = danger
+        ? onDanger
+        : primary
+        ? p.onAccent
+        : p.textPrimary;
+    final background = danger
+        ? p.danger
+        : primary
+        ? p.accent
+        : p.surfaceElevated;
+    // Đang tải thì giữ nguyên màu, chỉ mờ đi khi chưa bấm được.
+    final idle = busy ? 1.0 : 0.45;
     return FilledButton(
       onPressed: busy ? null : onTap,
       style: FilledButton.styleFrom(
-        backgroundColor: primary ? p.accent : p.surfaceElevated,
+        backgroundColor: background,
         foregroundColor: foreground,
-        disabledBackgroundColor: primary ? p.accent : p.surfaceElevated,
-        disabledForegroundColor: foreground,
+        disabledBackgroundColor: background.withValues(alpha: idle),
+        disabledForegroundColor: foreground.withValues(alpha: idle),
         minimumSize: Size(0, height),
         padding: EdgeInsets.symmetric(horizontal: height * 0.46),
         shape: const StadiumBorder(),
@@ -60,7 +79,9 @@ class SpyPillButton extends StatelessWidget {
           else if (icon != null)
             Icon(icon, size: 24),
           if (busy || icon != null) const SizedBox(width: 10),
-          Text(label),
+          Flexible(
+            child: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis),
+          ),
         ],
       ),
     );

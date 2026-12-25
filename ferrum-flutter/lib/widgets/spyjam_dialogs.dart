@@ -1,4 +1,4 @@
-﻿import 'dart:convert';
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/services.dart';
@@ -119,7 +119,7 @@ class _CreateServerDialogState extends State<_CreateServerDialog> {
   void _snack(String message) {
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
-        content: Text(message, style: const TextStyle(fontSize: 12)),
+        content: Text(message, style: const TextStyle(fontSize: 14)),
         duration: const Duration(seconds: 2),
       ),
     );
@@ -173,7 +173,7 @@ class _CreateServerDialogState extends State<_CreateServerDialog> {
         padding: const EdgeInsets.all(20),
         decoration: BoxDecoration(
           color: p.dialogSurface,
-          borderRadius: BorderRadius.circular(16),
+          borderRadius: BorderRadius.circular(28),
           border: Border.all(color: p.borderStrong),
           boxShadow: [
             BoxShadow(
@@ -195,7 +195,7 @@ class _CreateServerDialogState extends State<_CreateServerDialog> {
                     width: 34,
                     height: 34,
                     decoration: BoxDecoration(
-                      borderRadius: BorderRadius.circular(10),
+                      borderRadius: BorderRadius.circular(14),
                       border: Border.all(color: p.border),
                       color: p.surfaceElevated,
                     ),
@@ -213,12 +213,10 @@ class _CreateServerDialogState extends State<_CreateServerDialog> {
                       children: [
                         Row(
                           children: [
-                            Text(
-                              'Tạo Server Spy Jam',
-                              style: TextStyle(
-                                fontSize: 15,
-                                fontWeight: FontWeight.w700,
-                                color: p.textPrimary,
+                            Flexible(
+                              child: Text(
+                                'Tạo server Spy Jam',
+                                style: spyDisplayStyle(p, size: 24),
                               ),
                             ),
                             const SizedBox(width: 8),
@@ -234,7 +232,7 @@ class _CreateServerDialogState extends State<_CreateServerDialog> {
                               child: Text(
                                 'Bước ${_step + 1}/3',
                                 style: TextStyle(
-                                  fontSize: 9,
+                                  fontSize: 13,
                                   fontWeight: FontWeight.w600,
                                   color: p.textSecondary,
                                 ),
@@ -245,7 +243,7 @@ class _CreateServerDialogState extends State<_CreateServerDialog> {
                         const SizedBox(height: 3),
                         Text(
                           subtitle,
-                          style: TextStyle(fontSize: 11, color: p.textMuted),
+                          style: TextStyle(fontSize: 13, color: p.textMuted),
                         ),
                       ],
                     ),
@@ -286,7 +284,7 @@ class _CreateServerDialogState extends State<_CreateServerDialog> {
                 Container(
                   padding: const EdgeInsets.all(12),
                   decoration: BoxDecoration(
-                    borderRadius: BorderRadius.circular(10),
+                    borderRadius: BorderRadius.circular(14),
                     border: Border.all(color: p.border),
                     color: p.surfaceElevated.withValues(alpha: 0.35),
                   ),
@@ -296,7 +294,7 @@ class _CreateServerDialogState extends State<_CreateServerDialog> {
                       Text(
                         'Hoặc tham gia nhanh bằng link mời',
                         style: TextStyle(
-                          fontSize: 10.5,
+                          fontSize: 13,
                           fontWeight: FontWeight.w600,
                           color: p.textSecondary,
                         ),
@@ -310,14 +308,13 @@ class _CreateServerDialogState extends State<_CreateServerDialog> {
                               child: TextField(
                                 controller: _joinCtrl,
                                 style: TextStyle(
-                                  fontSize: 11.5,
+                                  fontSize: 13,
                                   color: p.textPrimary,
                                 ),
                                 decoration: InputDecoration(
-                                  hintText:
-                                      'Dán link https://www.spytify.stream/join/... hoặc spytify://...',
+                                  hintText: 'Dán link https://www.spytify.stream/join/... hoặc spytify://...',
                                   hintStyle: TextStyle(
-                                    fontSize: 11.5,
+                                    fontSize: 13,
                                     color: p.textMuted,
                                   ),
                                   filled: true,
@@ -328,11 +325,11 @@ class _CreateServerDialogState extends State<_CreateServerDialog> {
                                     vertical: 9,
                                   ),
                                   enabledBorder: OutlineInputBorder(
-                                    borderRadius: BorderRadius.circular(8),
+                                    borderRadius: BorderRadius.circular(14),
                                     borderSide: BorderSide(color: p.border),
                                   ),
                                   focusedBorder: OutlineInputBorder(
-                                    borderRadius: BorderRadius.circular(8),
+                                    borderRadius: BorderRadius.circular(14),
                                     borderSide: BorderSide(color: p.accent),
                                   ),
                                 ),
@@ -359,11 +356,10 @@ class _CreateServerDialogState extends State<_CreateServerDialog> {
                                 }
                               },
                               style: FilledButton.styleFrom(
-                                backgroundColor:
-                                    p.isLight ? p.textPrimary : Colors.white,
-                                foregroundColor: p.isLight
-                                    ? Colors.white
-                                    : const Color(0xFF111116),
+                                backgroundColor: p.isLight
+                                    ? p.textPrimary
+                                    : Colors.white,
+                                foregroundColor: p.canvas,
                                 shape: const StadiumBorder(),
                                 padding: const EdgeInsets.symmetric(
                                   horizontal: 14,
@@ -372,7 +368,7 @@ class _CreateServerDialogState extends State<_CreateServerDialog> {
                               child: const Text(
                                 'Tham gia',
                                 style: TextStyle(
-                                  fontSize: 11.5,
+                                  fontSize: 13,
                                   fontWeight: FontWeight.w700,
                                 ),
                               ),
@@ -387,7 +383,7 @@ class _CreateServerDialogState extends State<_CreateServerDialog> {
                 Text(
                   'Chọn phong cách trạm sóng mẫu',
                   style: TextStyle(
-                    fontSize: 11,
+                    fontSize: 13,
                     fontWeight: FontWeight.w600,
                     color: p.textSecondary,
                   ),
@@ -407,13 +403,13 @@ class _CreateServerDialogState extends State<_CreateServerDialog> {
                           width: w,
                           child: InkWell(
                             onTap: () => setState(() => _selected = i),
-                            borderRadius: BorderRadius.circular(10),
+                            borderRadius: BorderRadius.circular(14),
                             child: Container(
-                              height: 80,
+                              height: 92,
                               padding: const EdgeInsets.all(10),
                               decoration: BoxDecoration(
                                 color: p.surfaceElevated.withValues(alpha: 0.3),
-                                borderRadius: BorderRadius.circular(10),
+                                borderRadius: BorderRadius.circular(14),
                                 border: Border.all(
                                   color: selected ? p.textPrimary : p.border,
                                 ),
@@ -425,7 +421,7 @@ class _CreateServerDialogState extends State<_CreateServerDialog> {
                                     children: [
                                       Text(
                                         t.emoji,
-                                        style: const TextStyle(fontSize: 13),
+                                        style: const TextStyle(fontSize: 14),
                                       ),
                                       const Spacer(),
                                       if (selected)
@@ -451,7 +447,7 @@ class _CreateServerDialogState extends State<_CreateServerDialog> {
                                     maxLines: 1,
                                     overflow: TextOverflow.ellipsis,
                                     style: TextStyle(
-                                      fontSize: 12,
+                                      fontSize: 14,
                                       fontWeight: FontWeight.w700,
                                       color: p.textPrimary,
                                     ),
@@ -461,7 +457,7 @@ class _CreateServerDialogState extends State<_CreateServerDialog> {
                                     maxLines: 1,
                                     overflow: TextOverflow.ellipsis,
                                     style: TextStyle(
-                                      fontSize: 10,
+                                      fontSize: 13,
                                       color: p.textMuted,
                                     ),
                                   ),
@@ -478,7 +474,7 @@ class _CreateServerDialogState extends State<_CreateServerDialog> {
                 Text(
                   'Tên máy chủ / Trạm sóng',
                   style: TextStyle(
-                    fontSize: 11.5,
+                    fontSize: 13,
                     fontWeight: FontWeight.w600,
                     color: p.textSecondary,
                   ),
@@ -487,17 +483,17 @@ class _CreateServerDialogState extends State<_CreateServerDialog> {
                 TextField(
                   controller: _nameCtrl,
                   onChanged: (_) => setState(() {}),
-                  style: TextStyle(fontSize: 12.5, color: p.textPrimary),
+                  style: TextStyle(fontSize: 14, color: p.textPrimary),
                   decoration: InputDecoration(
                     filled: true,
                     fillColor: p.background,
                     isDense: true,
                     enabledBorder: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(10),
+                      borderRadius: BorderRadius.circular(14),
                       borderSide: BorderSide(color: p.border),
                     ),
                     focusedBorder: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(10),
+                      borderRadius: BorderRadius.circular(14),
                       borderSide: BorderSide(color: p.accent),
                     ),
                   ),
@@ -506,7 +502,7 @@ class _CreateServerDialogState extends State<_CreateServerDialog> {
                 Text(
                   'Mô tả trạm sóng',
                   style: TextStyle(
-                    fontSize: 11.5,
+                    fontSize: 13,
                     fontWeight: FontWeight.w600,
                     color: p.textSecondary,
                   ),
@@ -515,17 +511,17 @@ class _CreateServerDialogState extends State<_CreateServerDialog> {
                 TextField(
                   controller: _descCtrl,
                   onChanged: (_) => setState(() {}),
-                  style: TextStyle(fontSize: 12.5, color: p.textPrimary),
+                  style: TextStyle(fontSize: 14, color: p.textPrimary),
                   decoration: InputDecoration(
                     filled: true,
                     fillColor: p.background,
                     isDense: true,
                     enabledBorder: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(10),
+                      borderRadius: BorderRadius.circular(14),
                       borderSide: BorderSide(color: p.border),
                     ),
                     focusedBorder: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(10),
+                      borderRadius: BorderRadius.circular(14),
                       borderSide: BorderSide(color: p.accent),
                     ),
                   ),
@@ -534,7 +530,7 @@ class _CreateServerDialogState extends State<_CreateServerDialog> {
                 Text(
                   'Logo / Biểu tượng Máy Chủ',
                   style: TextStyle(
-                    fontSize: 11.5,
+                    fontSize: 13,
                     fontWeight: FontWeight.w600,
                     color: p.textSecondary,
                   ),
@@ -551,7 +547,7 @@ class _CreateServerDialogState extends State<_CreateServerDialog> {
                       alignment: Alignment.center,
                       decoration: BoxDecoration(
                         color: p.surfaceElevated,
-                        borderRadius: BorderRadius.circular(10),
+                        borderRadius: BorderRadius.circular(14),
                         border: Border.all(color: p.border),
                       ),
                       child: Text(
@@ -565,7 +561,9 @@ class _CreateServerDialogState extends State<_CreateServerDialog> {
                         if (img != null) {
                           _snack('Đã chọn ảnh logo: $img');
                         } else {
-                          _snack('Tải ảnh Logo lên máy chủ cần backend SpyJam.');
+                          _snack(
+                            'Tải ảnh Logo lên máy chủ cần backend SpyJam.',
+                          );
                         }
                       },
                       style: OutlinedButton.styleFrom(
@@ -576,7 +574,7 @@ class _CreateServerDialogState extends State<_CreateServerDialog> {
                       icon: const Icon(Icons.upload_rounded, size: 14),
                       label: const Text(
                         'Tải ảnh Logo',
-                        style: TextStyle(fontSize: 11.5),
+                        style: TextStyle(fontSize: 13),
                       ),
                     ),
                     OutlinedButton.icon(
@@ -593,7 +591,7 @@ class _CreateServerDialogState extends State<_CreateServerDialog> {
                       ),
                       label: const Text(
                         'Spy Logo',
-                        style: TextStyle(fontSize: 11.5),
+                        style: TextStyle(fontSize: 13),
                       ),
                     ),
                   ],
@@ -606,19 +604,19 @@ class _CreateServerDialogState extends State<_CreateServerDialog> {
                     final active = _selectedEmoji == em;
                     return InkWell(
                       onTap: () => setState(() => _selectedEmoji = em),
-                      borderRadius: BorderRadius.circular(8),
+                      borderRadius: BorderRadius.circular(14),
                       child: Container(
                         width: 30,
                         height: 30,
                         alignment: Alignment.center,
                         decoration: BoxDecoration(
                           color: p.surfaceElevated.withValues(alpha: 0.45),
-                          borderRadius: BorderRadius.circular(8),
+                          borderRadius: BorderRadius.circular(14),
                           border: Border.all(
                             color: active ? p.accent : p.border,
                           ),
                         ),
-                        child: Text(em, style: const TextStyle(fontSize: 14)),
+                        child: Text(em, style: const TextStyle(fontSize: 15)),
                       ),
                     );
                   }).toList(),
@@ -627,7 +625,7 @@ class _CreateServerDialogState extends State<_CreateServerDialog> {
                 Text(
                   'Màu chủ đạo',
                   style: TextStyle(
-                    fontSize: 11.5,
+                    fontSize: 13,
                     fontWeight: FontWeight.w600,
                     color: p.textSecondary,
                   ),
@@ -672,13 +670,13 @@ class _CreateServerDialogState extends State<_CreateServerDialog> {
                       ),
                       decoration: BoxDecoration(
                         color: p.background,
-                        borderRadius: BorderRadius.circular(8),
+                        borderRadius: BorderRadius.circular(14),
                         border: Border.all(color: p.border),
                       ),
                       child: Text(
                         _selectedAccent,
                         style: TextStyle(
-                          fontSize: 11,
+                          fontSize: 13,
                           fontWeight: FontWeight.w700,
                           color: p.textPrimary,
                         ),
@@ -690,7 +688,7 @@ class _CreateServerDialogState extends State<_CreateServerDialog> {
                 Text(
                   'Xem trước máy chủ',
                   style: TextStyle(
-                    fontSize: 11.5,
+                    fontSize: 13,
                     fontWeight: FontWeight.w600,
                     color: p.textSecondary,
                   ),
@@ -700,7 +698,7 @@ class _CreateServerDialogState extends State<_CreateServerDialog> {
                   padding: const EdgeInsets.all(14),
                   decoration: BoxDecoration(
                     color: p.background.withValues(alpha: 0.7),
-                    borderRadius: BorderRadius.circular(12),
+                    borderRadius: BorderRadius.circular(18),
                     border: Border.all(color: p.border),
                   ),
                   child: Row(
@@ -711,14 +709,14 @@ class _CreateServerDialogState extends State<_CreateServerDialog> {
                         alignment: Alignment.center,
                         decoration: BoxDecoration(
                           color: accentColor.withValues(alpha: 0.16),
-                          borderRadius: BorderRadius.circular(10),
+                          borderRadius: BorderRadius.circular(14),
                           border: Border.all(
                             color: accentColor.withValues(alpha: 0.45),
                           ),
                         ),
                         child: Text(
                           _selectedEmoji,
-                          style: const TextStyle(fontSize: 18),
+                          style: const TextStyle(fontSize: 20),
                         ),
                       ),
                       const SizedBox(width: 12),
@@ -736,7 +734,7 @@ class _CreateServerDialogState extends State<_CreateServerDialog> {
                                     maxLines: 1,
                                     overflow: TextOverflow.ellipsis,
                                     style: TextStyle(
-                                      fontSize: 13.5,
+                                      fontSize: 15,
                                       fontWeight: FontWeight.w800,
                                       color: p.textPrimary,
                                     ),
@@ -755,7 +753,7 @@ class _CreateServerDialogState extends State<_CreateServerDialog> {
                                   child: Text(
                                     'Mới',
                                     style: TextStyle(
-                                      fontSize: 10,
+                                      fontSize: 13,
                                       fontWeight: FontWeight.w700,
                                       color: p.success,
                                     ),
@@ -769,7 +767,7 @@ class _CreateServerDialogState extends State<_CreateServerDialog> {
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                               style: TextStyle(
-                                fontSize: 11.5,
+                                fontSize: 13,
                                 color: p.textMuted,
                               ),
                             ),
@@ -799,17 +797,16 @@ class _CreateServerDialogState extends State<_CreateServerDialog> {
                     ),
                     child: Text(
                       _step == 0 ? 'Hủy' : 'Quay lại',
-                      style: const TextStyle(fontSize: 11.5),
+                      style: const TextStyle(fontSize: 13),
                     ),
                   ),
                   FilledButton.icon(
-                    onPressed:
-                        _busy ? null : (_step < 2 ? _nextStep : _finishCreate),
+                    onPressed: _busy
+                        ? null
+                        : (_step < 2 ? _nextStep : _finishCreate),
                     style: FilledButton.styleFrom(
                       backgroundColor: p.isLight ? p.textPrimary : Colors.white,
-                      foregroundColor: p.isLight
-                          ? Colors.white
-                          : const Color(0xFF111116),
+                      foregroundColor: p.canvas,
                       shape: const StadiumBorder(),
                       padding: const EdgeInsets.symmetric(
                         horizontal: 16,
@@ -822,12 +819,13 @@ class _CreateServerDialogState extends State<_CreateServerDialog> {
                           : Icons.check_rounded,
                       size: 13,
                     ),
-                    iconAlignment:
-                        _step < 2 ? IconAlignment.end : IconAlignment.start,
+                    iconAlignment: _step < 2
+                        ? IconAlignment.end
+                        : IconAlignment.start,
                     label: Text(
                       _step < 2 ? 'Tiếp tục' : 'Tạo máy chủ',
                       style: const TextStyle(
-                        fontSize: 11.5,
+                        fontSize: 13,
                         fontWeight: FontWeight.w700,
                       ),
                     ),
@@ -951,7 +949,8 @@ class _ServerSettingsDialogState extends State<_ServerSettingsDialog> {
     var active = 0;
     for (var i = 0; i < _serverSectionKeys.length; i++) {
       final box =
-          _serverSectionKeys[i].currentContext?.findRenderObject() as RenderBox?;
+          _serverSectionKeys[i].currentContext?.findRenderObject()
+              as RenderBox?;
       if (box == null || !box.attached) continue;
       final dy = box.localToGlobal(Offset.zero).dy - viewportTop;
       if (dy <= 120) active = i;
@@ -978,6 +977,7 @@ class _ServerSettingsDialogState extends State<_ServerSettingsDialog> {
       }
     });
   }
+
   int _memberLimit = 10;
   bool _allowInvites = true;
   String _selectedAccent = '#22C55E';
@@ -1033,7 +1033,7 @@ class _ServerSettingsDialogState extends State<_ServerSettingsDialog> {
   void _toast(String message) {
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
-        content: Text(message, style: const TextStyle(fontSize: 12)),
+        content: Text(message, style: const TextStyle(fontSize: 14)),
         duration: const Duration(seconds: 2),
       ),
     );
@@ -1061,7 +1061,7 @@ class _ServerSettingsDialogState extends State<_ServerSettingsDialog> {
       child: Text(
         text,
         style: TextStyle(
-          fontSize: 11.5,
+          fontSize: 13,
           fontWeight: FontWeight.w600,
           color: p.textSecondary,
         ),
@@ -1074,7 +1074,7 @@ class _ServerSettingsDialogState extends State<_ServerSettingsDialog> {
       height: 38,
       child: TextField(
         controller: ctrl,
-        style: TextStyle(fontSize: 12, color: p.textPrimary),
+        style: TextStyle(fontSize: 14, color: p.textPrimary),
         decoration: InputDecoration(
           filled: true,
           fillColor: p.surfaceElevated.withValues(alpha: 0.4),
@@ -1084,11 +1084,11 @@ class _ServerSettingsDialogState extends State<_ServerSettingsDialog> {
             vertical: 10,
           ),
           enabledBorder: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(8),
+            borderRadius: BorderRadius.circular(14),
             borderSide: BorderSide(color: p.border),
           ),
           focusedBorder: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(8),
+            borderRadius: BorderRadius.circular(14),
             borderSide: BorderSide(color: p.accent),
           ),
         ),
@@ -1103,7 +1103,7 @@ class _ServerSettingsDialogState extends State<_ServerSettingsDialog> {
         Text(
           'Tổng quan máy chủ',
           style: TextStyle(
-            fontSize: 14,
+            fontSize: 15,
             fontWeight: FontWeight.w700,
             color: p.textPrimary,
           ),
@@ -1111,7 +1111,7 @@ class _ServerSettingsDialogState extends State<_ServerSettingsDialog> {
         const SizedBox(height: 3),
         Text(
           'Chỉnh sửa tên, mô tả, logo, màu nhấn và giới hạn hoạt động của máy chủ.',
-          style: TextStyle(fontSize: 11.5, color: p.textMuted),
+          style: TextStyle(fontSize: 13, color: p.textMuted),
         ),
         _label(p, 'Tên máy chủ'),
         _input(p, _nameCtrl),
@@ -1165,7 +1165,7 @@ class _ServerSettingsDialogState extends State<_ServerSettingsDialog> {
                         ),
                         child: const Text(
                           'Tải ảnh lên',
-                          style: TextStyle(fontSize: 11),
+                          style: TextStyle(fontSize: 13),
                         ),
                       ),
                       OutlinedButton.icon(
@@ -1186,7 +1186,7 @@ class _ServerSettingsDialogState extends State<_ServerSettingsDialog> {
                         ),
                         label: const Text(
                           'Logo Spy Jam',
-                          style: TextStyle(fontSize: 11),
+                          style: TextStyle(fontSize: 13),
                         ),
                       ),
                     ],
@@ -1199,21 +1199,21 @@ class _ServerSettingsDialogState extends State<_ServerSettingsDialog> {
                       final selected = i == _logoIndex;
                       return InkWell(
                         onTap: () => setState(() => _logoIndex = i),
-                        borderRadius: BorderRadius.circular(8),
+                        borderRadius: BorderRadius.circular(14),
                         child: Container(
                           width: 28,
                           height: 28,
                           alignment: Alignment.center,
                           decoration: BoxDecoration(
                             color: p.surfaceElevated.withValues(alpha: 0.4),
-                            borderRadius: BorderRadius.circular(8),
+                            borderRadius: BorderRadius.circular(14),
                             border: Border.all(
                               color: selected ? p.accent : p.border,
                             ),
                           ),
                           child: Text(
                             _logoChoices[i],
-                            style: const TextStyle(fontSize: 13),
+                            style: const TextStyle(fontSize: 14),
                           ),
                         ),
                       );
@@ -1233,7 +1233,7 @@ class _ServerSettingsDialogState extends State<_ServerSettingsDialog> {
                     padding: const EdgeInsets.symmetric(horizontal: 10),
                     decoration: BoxDecoration(
                       color: p.surfaceElevated.withValues(alpha: 0.4),
-                      borderRadius: BorderRadius.circular(8),
+                      borderRadius: BorderRadius.circular(14),
                       border: Border.all(color: p.border),
                     ),
                     child: DropdownButtonHideUnderline(
@@ -1241,7 +1241,11 @@ class _ServerSettingsDialogState extends State<_ServerSettingsDialog> {
                         value: _memberLimit,
                         isExpanded: true,
                         dropdownColor: p.surface,
-                        style: TextStyle(fontSize: 11.5, color: p.textPrimary),
+                        style: TextStyle(
+                          fontFamily: kSpyTextFont,
+                          fontSize: 14,
+                          color: p.textPrimary,
+                        ),
                         icon: Icon(
                           Icons.keyboard_arrow_down_rounded,
                           color: p.textSecondary,
@@ -1313,7 +1317,7 @@ class _ServerSettingsDialogState extends State<_ServerSettingsDialog> {
               height: 32,
               child: TextField(
                 controller: _accentCtrl,
-                style: TextStyle(fontSize: 11, color: p.textPrimary),
+                style: TextStyle(fontSize: 13, color: p.textPrimary),
                 decoration: InputDecoration(
                   filled: true,
                   fillColor: p.surfaceElevated.withValues(alpha: 0.4),
@@ -1323,11 +1327,11 @@ class _ServerSettingsDialogState extends State<_ServerSettingsDialog> {
                     vertical: 8,
                   ),
                   enabledBorder: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(8),
+                    borderRadius: BorderRadius.circular(14),
                     borderSide: BorderSide(color: p.border),
                   ),
                   focusedBorder: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(8),
+                    borderRadius: BorderRadius.circular(14),
                     borderSide: BorderSide(color: p.accent),
                   ),
                 ),
@@ -1340,13 +1344,13 @@ class _ServerSettingsDialogState extends State<_ServerSettingsDialog> {
         const SizedBox(height: 5),
         Text(
           'Biệt danh này chỉ hiển thị khi bạn nhắn tin hoặc tham gia phòng thoại trong máy chủ này.',
-          style: TextStyle(fontSize: 10.5, color: p.textMuted),
+          style: TextStyle(fontSize: 13, color: p.textMuted),
         ),
         const SizedBox(height: 14),
         Container(
           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
           decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(8),
+            borderRadius: BorderRadius.circular(14),
             border: Border.all(color: p.border),
             color: p.surfaceElevated.withValues(alpha: 0.3),
           ),
@@ -1359,7 +1363,7 @@ class _ServerSettingsDialogState extends State<_ServerSettingsDialog> {
                     Text(
                       'Cho phép thành viên tự do mời người khác',
                       style: TextStyle(
-                        fontSize: 12,
+                        fontSize: 14,
                         fontWeight: FontWeight.w600,
                         color: p.textPrimary,
                       ),
@@ -1367,7 +1371,7 @@ class _ServerSettingsDialogState extends State<_ServerSettingsDialog> {
                     const SizedBox(height: 2),
                     Text(
                       'Bất kỳ ai trong server đều có thể tạo và gửi link mời tham gia.',
-                      style: TextStyle(fontSize: 10.5, color: p.textMuted),
+                      style: TextStyle(fontSize: 13, color: p.textMuted),
                     ),
                   ],
                 ),
@@ -1432,7 +1436,7 @@ class _ServerSettingsDialogState extends State<_ServerSettingsDialog> {
                   Text(
                     'Thành viên & Bot',
                     style: TextStyle(
-                      fontSize: 14,
+                      fontSize: 15,
                       fontWeight: FontWeight.w700,
                       color: p.textPrimary,
                     ),
@@ -1442,7 +1446,7 @@ class _ServerSettingsDialogState extends State<_ServerSettingsDialog> {
                     _memberLimit == 0
                         ? 'Danh sách thành viên (${members.length} / Không giới hạn)'
                         : 'Danh sách thành viên (${members.length} / $_memberLimit)',
-                    style: TextStyle(fontSize: 11.5, color: p.textMuted),
+                    style: TextStyle(fontSize: 13, color: p.textMuted),
                   ),
                 ],
               ),
@@ -1458,7 +1462,7 @@ class _ServerSettingsDialogState extends State<_ServerSettingsDialog> {
               icon: const Icon(Icons.add_rounded, size: 14),
               label: const Text(
                 'Tạo / Tùy biến Bot',
-                style: TextStyle(fontSize: 11.5),
+                style: TextStyle(fontSize: 13),
               ),
             ),
           ],
@@ -1470,7 +1474,7 @@ class _ServerSettingsDialogState extends State<_ServerSettingsDialog> {
             padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
             decoration: BoxDecoration(
               color: p.surfaceElevated.withValues(alpha: 0.35),
-              borderRadius: BorderRadius.circular(12),
+              borderRadius: BorderRadius.circular(18),
               border: Border.all(color: p.border),
             ),
             child: Row(
@@ -1487,7 +1491,8 @@ class _ServerSettingsDialogState extends State<_ServerSettingsDialog> {
                   ),
                   clipBehavior: Clip.antiAlias,
                   alignment: Alignment.center,
-                  child: (m.$7 != null &&
+                  child:
+                      (m.$7 != null &&
                           (m.$7!.startsWith('http://') ||
                               m.$7!.startsWith('https://')))
                       ? Image.network(
@@ -1524,7 +1529,7 @@ class _ServerSettingsDialogState extends State<_ServerSettingsDialog> {
                           Text(
                             m.$1,
                             style: TextStyle(
-                              fontSize: 12.5,
+                              fontSize: 14,
                               fontWeight: FontWeight.w700,
                               color: p.textPrimary,
                             ),
@@ -1548,7 +1553,7 @@ class _ServerSettingsDialogState extends State<_ServerSettingsDialog> {
                             child: Text(
                               m.$2,
                               style: TextStyle(
-                                fontSize: 9.5,
+                                fontSize: 13,
                                 fontWeight: FontWeight.w700,
                                 color: m.$6
                                     ? const Color(0xFFFBBF24)
@@ -1560,7 +1565,7 @@ class _ServerSettingsDialogState extends State<_ServerSettingsDialog> {
                             Text(
                               m.$3!,
                               style: TextStyle(
-                                fontSize: 10.5,
+                                fontSize: 13,
                                 color: p.textMuted,
                               ),
                             ),
@@ -1569,15 +1574,16 @@ class _ServerSettingsDialogState extends State<_ServerSettingsDialog> {
                       const SizedBox(height: 2),
                       Text(
                         m.$4,
-                        style: TextStyle(fontSize: 11, color: p.textMuted),
+                        style: TextStyle(fontSize: 13, color: p.textMuted),
                       ),
                     ],
                   ),
                 ),
                 if (!m.$6)
                   IconButton(
-                    onPressed: () =>
-                        _toast('Tùy chọn thành viên ${m.$1} cần backend SpyJam.'),
+                    onPressed: () => _toast(
+                      'Tùy chọn thành viên ${m.$1} cần backend SpyJam.',
+                    ),
                     icon: Icon(
                       Icons.more_vert_rounded,
                       size: 16,
@@ -1598,7 +1604,7 @@ class _ServerSettingsDialogState extends State<_ServerSettingsDialog> {
         Text(
           'Tag & Sở thích (${_selectedTags.length})',
           style: TextStyle(
-            fontSize: 14,
+            fontSize: 15,
             fontWeight: FontWeight.w700,
             color: p.textPrimary,
           ),
@@ -1606,7 +1612,7 @@ class _ServerSettingsDialogState extends State<_ServerSettingsDialog> {
         const SizedBox(height: 3),
         Text(
           'Chọn các tag bạn muốn hiển thị trên hồ sơ của mình trong máy chủ này. Bấm vào tag để chọn hoặc bỏ chọn.',
-          style: TextStyle(fontSize: 11.5, color: p.textMuted),
+          style: TextStyle(fontSize: 13, color: p.textMuted),
         ),
         const SizedBox(height: 14),
         LayoutBuilder(
@@ -1628,7 +1634,7 @@ class _ServerSettingsDialogState extends State<_ServerSettingsDialog> {
                         _selectedTags.add(tag.$1);
                       }
                     }),
-                    borderRadius: BorderRadius.circular(10),
+                    borderRadius: BorderRadius.circular(14),
                     child: Container(
                       padding: const EdgeInsets.symmetric(
                         horizontal: 12,
@@ -1638,10 +1644,8 @@ class _ServerSettingsDialogState extends State<_ServerSettingsDialog> {
                         color: selected
                             ? tag.$2.withValues(alpha: 0.14)
                             : p.surfaceElevated.withValues(alpha: 0.35),
-                        borderRadius: BorderRadius.circular(10),
-                        border: Border.all(
-                          color: selected ? tag.$2 : p.border,
-                        ),
+                        borderRadius: BorderRadius.circular(14),
+                        border: Border.all(color: selected ? tag.$2 : p.border),
                       ),
                       child: Row(
                         children: [
@@ -1660,7 +1664,7 @@ class _ServerSettingsDialogState extends State<_ServerSettingsDialog> {
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                               style: TextStyle(
-                                fontSize: 11.5,
+                                fontSize: 13,
                                 fontWeight: FontWeight.w600,
                                 color: tag.$2,
                               ),
@@ -1714,15 +1718,13 @@ class _ServerSettingsDialogState extends State<_ServerSettingsDialog> {
             },
             style: FilledButton.styleFrom(
               backgroundColor: p.isLight ? p.textPrimary : Colors.white,
-              foregroundColor: p.isLight
-                  ? Colors.white
-                  : const Color(0xFF09090B),
+              foregroundColor: p.canvas,
               shape: const StadiumBorder(),
             ),
             icon: const Icon(Icons.check_rounded, size: 15),
             label: const Text(
               'Lưu tag sở thích',
-              style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700),
+              style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700),
             ),
           ),
         ),
@@ -1732,7 +1734,7 @@ class _ServerSettingsDialogState extends State<_ServerSettingsDialog> {
         Text(
           'Quản lý tag sở thích của máy chủ',
           style: TextStyle(
-            fontSize: 13,
+            fontSize: 14,
             fontWeight: FontWeight.w700,
             color: p.textPrimary,
           ),
@@ -1740,14 +1742,14 @@ class _ServerSettingsDialogState extends State<_ServerSettingsDialog> {
         const SizedBox(height: 3),
         Text(
           'Chủ server có thể tạo các tag sở thích riêng để thành viên lựa chọn khi vào server.',
-          style: TextStyle(fontSize: 11, color: p.textMuted),
+          style: TextStyle(fontSize: 13, color: p.textMuted),
         ),
         const SizedBox(height: 10),
         Container(
           padding: const EdgeInsets.all(12),
           decoration: BoxDecoration(
             color: p.surfaceElevated.withValues(alpha: 0.3),
-            borderRadius: BorderRadius.circular(12),
+            borderRadius: BorderRadius.circular(18),
             border: Border.all(color: p.border),
           ),
           child: Column(
@@ -1760,7 +1762,7 @@ class _ServerSettingsDialogState extends State<_ServerSettingsDialog> {
                   final sel = _newTagIcon == ic;
                   return InkWell(
                     onTap: () => setState(() => _newTagIcon = ic),
-                    borderRadius: BorderRadius.circular(8),
+                    borderRadius: BorderRadius.circular(14),
                     child: Container(
                       width: 28,
                       height: 28,
@@ -1769,10 +1771,10 @@ class _ServerSettingsDialogState extends State<_ServerSettingsDialog> {
                         color: sel
                             ? p.accent.withValues(alpha: 0.18)
                             : p.background,
-                        borderRadius: BorderRadius.circular(8),
+                        borderRadius: BorderRadius.circular(14),
                         border: Border.all(color: sel ? p.accent : p.border),
                       ),
-                      child: Text(ic, style: const TextStyle(fontSize: 13.5)),
+                      child: Text(ic, style: const TextStyle(fontSize: 15)),
                     ),
                   );
                 }).toList(),
@@ -1785,18 +1787,18 @@ class _ServerSettingsDialogState extends State<_ServerSettingsDialog> {
                       height: 36,
                       child: TextField(
                         controller: _newTagCtrl,
-                        style: TextStyle(fontSize: 12, color: p.textPrimary),
+                        style: TextStyle(fontSize: 14, color: p.textPrimary),
                         decoration: InputDecoration(
                           hintText: 'vd: Rocker, Audiophile, Gamer...',
                           hintStyle: TextStyle(
-                            fontSize: 11.5,
+                            fontSize: 13,
                             color: p.textMuted,
                           ),
                           filled: true,
                           fillColor: p.background,
                           isDense: true,
                           border: OutlineInputBorder(
-                            borderRadius: BorderRadius.circular(8),
+                            borderRadius: BorderRadius.circular(14),
                           ),
                         ),
                       ),
@@ -1821,7 +1823,7 @@ class _ServerSettingsDialogState extends State<_ServerSettingsDialog> {
                     icon: const Icon(Icons.add_rounded, size: 15),
                     label: const Text(
                       'Thêm tag',
-                      style: TextStyle(fontSize: 11.5),
+                      style: TextStyle(fontSize: 13),
                     ),
                   ),
                 ],
@@ -1839,7 +1841,12 @@ class _ServerSettingsDialogState extends State<_ServerSettingsDialog> {
       isVoice: false,
     );
     const friends = [
-      ('DJ CyberHawk', '@cyberhawk', 'DJ / HOST · After Dark - Mr.Kitty', false),
+      (
+        'DJ CyberHawk',
+        '@cyberhawk',
+        'DJ / HOST · After Dark - Mr.Kitty',
+        false,
+      ),
       ('NeonSamurai', '@neonsamurai', 'PRODUCER · Phonk Radio 24/7', false),
       ('Luna Lofi', '@lunalofi', 'CHILL HOST · Lofi Girl Radio 24/7', false),
       ('Rythm', '@rythm', 'ON-DEMAND DJ', true),
@@ -1851,7 +1858,7 @@ class _ServerSettingsDialogState extends State<_ServerSettingsDialog> {
         Text(
           'Mời bạn bè vào máy chủ',
           style: TextStyle(
-            fontSize: 14,
+            fontSize: 15,
             fontWeight: FontWeight.w700,
             color: p.textPrimary,
           ),
@@ -1859,7 +1866,7 @@ class _ServerSettingsDialogState extends State<_ServerSettingsDialog> {
         const SizedBox(height: 3),
         Text(
           'Chia sẻ liên kết bên dưới hoặc mời trực tiếp từ danh sách bạn bè của bạn.',
-          style: TextStyle(fontSize: 11.5, color: p.textMuted),
+          style: TextStyle(fontSize: 13, color: p.textMuted),
         ),
         const SizedBox(height: 12),
         Row(
@@ -1872,12 +1879,12 @@ class _ServerSettingsDialogState extends State<_ServerSettingsDialog> {
                 ),
                 decoration: BoxDecoration(
                   color: p.background,
-                  borderRadius: BorderRadius.circular(10),
+                  borderRadius: BorderRadius.circular(14),
                   border: Border.all(color: p.border),
                 ),
                 child: SelectableText(
                   inviteLink,
-                  style: TextStyle(fontSize: 12, color: p.textPrimary),
+                  style: TextStyle(fontSize: 14, color: p.textPrimary),
                 ),
               ),
             ),
@@ -1889,17 +1896,13 @@ class _ServerSettingsDialogState extends State<_ServerSettingsDialog> {
               },
               style: FilledButton.styleFrom(
                 backgroundColor: p.isLight ? p.textPrimary : Colors.white,
-                foregroundColor: p.isLight
-                    ? Colors.white
-                    : const Color(0xFF09090B),
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(10),
-                ),
+                foregroundColor: p.canvas,
+                shape: const StadiumBorder(),
               ),
               icon: const Icon(Icons.copy_rounded, size: 14),
               label: const Text(
                 'Sao chép link',
-                style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700),
+                style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700),
               ),
             ),
           ],
@@ -1909,12 +1912,12 @@ class _ServerSettingsDialogState extends State<_ServerSettingsDialog> {
           children: [
             Text(
               'Danh sách bạn bè (29)',
-              style: TextStyle(fontSize: 11.5, color: p.textMuted),
+              style: TextStyle(fontSize: 13, color: p.textMuted),
             ),
             const Spacer(),
             Text(
               'Trạng thái',
-              style: TextStyle(fontSize: 11.5, color: p.textMuted),
+              style: TextStyle(fontSize: 13, color: p.textMuted),
             ),
           ],
         ),
@@ -1925,7 +1928,7 @@ class _ServerSettingsDialogState extends State<_ServerSettingsDialog> {
             padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
             decoration: BoxDecoration(
               color: p.surfaceElevated.withValues(alpha: 0.35),
-              borderRadius: BorderRadius.circular(12),
+              borderRadius: BorderRadius.circular(18),
               border: Border.all(color: p.border),
             ),
             child: Row(
@@ -1936,7 +1939,7 @@ class _ServerSettingsDialogState extends State<_ServerSettingsDialog> {
                   child: Text(
                     f.$1[0],
                     style: TextStyle(
-                      fontSize: 12,
+                      fontSize: 14,
                       fontWeight: FontWeight.w700,
                       color: p.textPrimary,
                     ),
@@ -1953,7 +1956,7 @@ class _ServerSettingsDialogState extends State<_ServerSettingsDialog> {
                             TextSpan(
                               text: '${f.$1} ',
                               style: TextStyle(
-                                fontSize: 12.5,
+                                fontSize: 14,
                                 fontWeight: FontWeight.w700,
                                 color: p.textPrimary,
                               ),
@@ -1961,7 +1964,7 @@ class _ServerSettingsDialogState extends State<_ServerSettingsDialog> {
                             TextSpan(
                               text: f.$2,
                               style: TextStyle(
-                                fontSize: 11.5,
+                                fontSize: 13,
                                 color: p.textMuted,
                               ),
                             ),
@@ -1974,7 +1977,7 @@ class _ServerSettingsDialogState extends State<_ServerSettingsDialog> {
                         f.$3,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
-                        style: TextStyle(fontSize: 10.5, color: p.textMuted),
+                        style: TextStyle(fontSize: 13, color: p.textMuted),
                       ),
                     ],
                   ),
@@ -1989,12 +1992,14 @@ class _ServerSettingsDialogState extends State<_ServerSettingsDialog> {
                     decoration: BoxDecoration(
                       color: p.success.withValues(alpha: 0.16),
                       borderRadius: BorderRadius.circular(999),
-                      border: Border.all(color: p.success.withValues(alpha: 0.4)),
+                      border: Border.all(
+                        color: p.success.withValues(alpha: 0.4),
+                      ),
                     ),
                     child: Text(
                       f.$4 ? '✓ Đã tham gia' : '✓ Đã gửi lời mời',
                       style: TextStyle(
-                        fontSize: 11,
+                        fontSize: 13,
                         fontWeight: FontWeight.w700,
                         color: p.success,
                       ),
@@ -2009,14 +2014,12 @@ class _ServerSettingsDialogState extends State<_ServerSettingsDialog> {
                     style: OutlinedButton.styleFrom(
                       foregroundColor: p.textPrimary,
                       side: BorderSide(color: p.border),
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(10),
-                      ),
+                      shape: const StadiumBorder(),
                     ),
                     icon: const Icon(Icons.person_add_alt_1_rounded, size: 14),
                     label: const Text(
                       'Gửi lời mời',
-                      style: TextStyle(fontSize: 11.5),
+                      style: TextStyle(fontSize: 13),
                     ),
                   ),
               ],
@@ -2033,7 +2036,7 @@ class _ServerSettingsDialogState extends State<_ServerSettingsDialog> {
         Text(
           'Vùng nguy hiểm',
           style: TextStyle(
-            fontSize: 14,
+            fontSize: 15,
             fontWeight: FontWeight.w700,
             color: p.danger,
           ),
@@ -2041,7 +2044,7 @@ class _ServerSettingsDialogState extends State<_ServerSettingsDialog> {
         const SizedBox(height: 3),
         Text(
           'Hành động không thể hoàn tác đối với toàn bộ máy chủ và lịch sử trò chuyện.',
-          style: TextStyle(fontSize: 11.5, color: p.textMuted),
+          style: TextStyle(fontSize: 13, color: p.textMuted),
         ),
         const SizedBox(height: 14),
         Container(
@@ -2049,7 +2052,7 @@ class _ServerSettingsDialogState extends State<_ServerSettingsDialog> {
           padding: const EdgeInsets.all(16),
           decoration: BoxDecoration(
             color: p.danger.withValues(alpha: 0.08),
-            borderRadius: BorderRadius.circular(14),
+            borderRadius: BorderRadius.circular(18),
             border: Border.all(color: p.danger.withValues(alpha: 0.35)),
           ),
           child: Column(
@@ -2059,12 +2062,14 @@ class _ServerSettingsDialogState extends State<_ServerSettingsDialog> {
                 children: [
                   Icon(Icons.gpp_maybe_outlined, size: 16, color: p.danger),
                   const SizedBox(width: 8),
-                  Text(
-                    'Xóa máy chủ vĩnh viễn',
-                    style: TextStyle(
-                      fontSize: 13.5,
-                      fontWeight: FontWeight.w700,
-                      color: p.danger,
+                  Flexible(
+                    child: Text(
+                      'Xóa máy chủ vĩnh viễn',
+                      style: TextStyle(
+                        fontSize: 15,
+                        fontWeight: FontWeight.w700,
+                        color: p.danger,
+                      ),
                     ),
                   ),
                 ],
@@ -2072,7 +2077,7 @@ class _ServerSettingsDialogState extends State<_ServerSettingsDialog> {
               const SizedBox(height: 6),
               Text(
                 'Nhấn nút bên dưới sẽ xóa ngay lập tức máy chủ này và toàn bộ lịch sử tin nhắn.',
-                style: TextStyle(fontSize: 11.5, color: p.textSecondary),
+                style: TextStyle(fontSize: 13, color: p.textSecondary),
               ),
               const SizedBox(height: 12),
               FilledButton.icon(
@@ -2087,12 +2092,15 @@ class _ServerSettingsDialogState extends State<_ServerSettingsDialog> {
                       ),
                       content: Text(
                         'Toàn bộ kênh và tin nhắn trong máy chủ này sẽ không thể khôi phục.',
-                        style: TextStyle(fontSize: 12.5, color: p.textSecondary),
+                        style: TextStyle(fontSize: 14, color: p.textSecondary),
                       ),
                       actions: [
                         TextButton(
                           onPressed: () => Navigator.of(ctx).pop(false),
-                          child: Text('Hủy', style: TextStyle(color: p.textSecondary)),
+                          child: Text(
+                            'Hủy',
+                            style: TextStyle(color: p.textSecondary),
+                          ),
                         ),
                         FilledButton(
                           onPressed: () => Navigator.of(ctx).pop(true),
@@ -2106,20 +2114,20 @@ class _ServerSettingsDialogState extends State<_ServerSettingsDialog> {
                     ),
                   );
                   if (ok == true && mounted) {
-                    _toast('Xóa máy chủ trên máy chủ thực cần kết nối backend SpyJam.');
+                    _toast(
+                      'Xóa máy chủ trên máy chủ thực cần kết nối backend SpyJam.',
+                    );
                   }
                 },
                 style: FilledButton.styleFrom(
                   backgroundColor: p.danger,
                   foregroundColor: Colors.white,
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(10),
-                  ),
+                  shape: const StadiumBorder(),
                 ),
                 icon: const Icon(Icons.delete_outline_rounded, size: 15),
                 label: const Text(
                   'Xóa máy chủ',
-                  style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700),
+                  style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700),
                 ),
               ),
             ],
@@ -2147,7 +2155,7 @@ class _ServerSettingsDialogState extends State<_ServerSettingsDialog> {
         height: 620,
         decoration: BoxDecoration(
           color: p.dialogSurface,
-          borderRadius: BorderRadius.circular(16),
+          borderRadius: BorderRadius.circular(28),
           border: Border.all(color: p.borderStrong),
           boxShadow: [
             BoxShadow(
@@ -2196,7 +2204,7 @@ class _ServerSettingsDialogState extends State<_ServerSettingsDialog> {
                         clipBehavior: Clip.antiAlias,
                         alignment: Alignment.center,
                         decoration: BoxDecoration(
-                          borderRadius: BorderRadius.circular(10),
+                          borderRadius: BorderRadius.circular(14),
                           color: isOfficial
                               ? p.accent.withValues(alpha: 0.14)
                               : p.surfaceElevated,
@@ -2226,12 +2234,12 @@ class _ServerSettingsDialogState extends State<_ServerSettingsDialog> {
                       children: [
                         Row(
                           children: [
-                            Text(
-                              'Cài đặt máy chủ: ${widget.server.name}',
-                              style: TextStyle(
-                                fontSize: 15,
-                                fontWeight: FontWeight.w700,
-                                color: p.textPrimary,
+                            Flexible(
+                              child: Text(
+                                'Cài đặt ${widget.server.name}',
+                                maxLines: 2,
+                                overflow: TextOverflow.ellipsis,
+                                style: spyDisplayStyle(p, size: 24),
                               ),
                             ),
                             const SizedBox(width: 8),
@@ -2247,7 +2255,7 @@ class _ServerSettingsDialogState extends State<_ServerSettingsDialog> {
                               child: Text(
                                 'Chủ máy chủ',
                                 style: TextStyle(
-                                  fontSize: 9,
+                                  fontSize: 13,
                                   fontWeight: FontWeight.w600,
                                   color: p.textSecondary,
                                 ),
@@ -2258,7 +2266,7 @@ class _ServerSettingsDialogState extends State<_ServerSettingsDialog> {
                         const SizedBox(height: 2),
                         Text(
                           'Quản lý thông tin máy chủ, thành viên, tag và quyền truy cập',
-                          style: TextStyle(fontSize: 11, color: p.textMuted),
+                          style: TextStyle(fontSize: 13, color: p.textMuted),
                         ),
                       ],
                     ),
@@ -2282,97 +2290,99 @@ class _ServerSettingsDialogState extends State<_ServerSettingsDialog> {
             Expanded(
               child: Row(
                 children: [
-                  Container(
-                    width: 196,
-                    padding: const EdgeInsets.fromLTRB(12, 14, 12, 12),
-                    decoration: BoxDecoration(
-                      border: Border(right: BorderSide(color: p.border)),
-                    ),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        Padding(
-                          padding: const EdgeInsets.fromLTRB(4, 0, 4, 8),
-                          child: Text(
-                            'CÀI ĐẶT MÁY CHỦ',
-                            style: TextStyle(
-                              fontSize: 9.5,
-                              fontWeight: FontWeight.w700,
-                              letterSpacing: 0.8,
-                              color: p.textMuted,
-                            ),
-                          ),
-                        ),
-                        for (var i = 0; i < tabs.length; i++)
-                          InkWell(
-                            onTap: () => _jumpToServerSection(i),
-                            borderRadius: BorderRadius.circular(8),
-                            child: Container(
-                              margin: const EdgeInsets.only(bottom: 4),
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 8,
-                                vertical: 9,
-                              ),
-                              decoration: BoxDecoration(
-                                color: _tab == i
-                                    ? p.surfaceElevated
-                                    : Colors.transparent,
-                                borderRadius: BorderRadius.circular(8),
-                              ),
-                              child: Row(
-                                children: [
-                                  Container(
-                                    width: 3,
-                                    height: 14,
-                                    decoration: BoxDecoration(
-                                      color: _tab == i
-                                          ? (i == 4 ? p.danger : p.accent)
-                                          : Colors.transparent,
-                                      borderRadius: BorderRadius.circular(99),
-                                    ),
-                                  ),
-                                  const SizedBox(width: 7),
-                                  Icon(
-                                    tabs[i].$1,
-                                    size: 14,
-                                    color: i == 4
-                                        ? p.danger
-                                        : (_tab == i
-                                              ? p.textPrimary
-                                              : p.textSecondary),
-                                  ),
-                                  const SizedBox(width: 8),
-                                  Expanded(
-                                    child: Text(
-                                      tabs[i].$2,
-                                      style: TextStyle(
-                                        fontSize: 11.5,
-                                        fontWeight: _tab == i
-                                            ? FontWeight.w700
-                                            : FontWeight.w500,
-                                        color: i == 4
-                                            ? p.danger
-                                            : (_tab == i
-                                                  ? p.textPrimary
-                                                  : p.textSecondary),
-                                      ),
-                                    ),
-                                  ),
-                                  if (tabs[i].$3 != null)
-                                    Text(
-                                      tabs[i].$3!,
-                                      style: TextStyle(
-                                        fontSize: 10.5,
-                                        color: p.textMuted,
-                                      ),
-                                    ),
-                                ],
+                  // Màn hẹp thì bỏ mục lục, các phần vẫn cuộn được liền nhau.
+                  if (MediaQuery.sizeOf(context).width >= 640)
+                    Container(
+                      width: 196,
+                      padding: const EdgeInsets.fromLTRB(12, 14, 12, 12),
+                      decoration: BoxDecoration(
+                        border: Border(right: BorderSide(color: p.border)),
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          Padding(
+                            padding: const EdgeInsets.fromLTRB(4, 0, 4, 8),
+                            child: Text(
+                              'CÀI ĐẶT MÁY CHỦ',
+                              style: TextStyle(
+                                fontSize: 13,
+                                fontWeight: FontWeight.w700,
+                                letterSpacing: 0.8,
+                                color: p.textMuted,
                               ),
                             ),
                           ),
-                      ],
+                          for (var i = 0; i < tabs.length; i++)
+                            InkWell(
+                              onTap: () => _jumpToServerSection(i),
+                              borderRadius: BorderRadius.circular(14),
+                              child: Container(
+                                margin: const EdgeInsets.only(bottom: 4),
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 8,
+                                  vertical: 9,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: _tab == i
+                                      ? p.surfaceElevated
+                                      : Colors.transparent,
+                                  borderRadius: BorderRadius.circular(14),
+                                ),
+                                child: Row(
+                                  children: [
+                                    Container(
+                                      width: 3,
+                                      height: 14,
+                                      decoration: BoxDecoration(
+                                        color: _tab == i
+                                            ? (i == 4 ? p.danger : p.accent)
+                                            : Colors.transparent,
+                                        borderRadius: BorderRadius.circular(99),
+                                      ),
+                                    ),
+                                    const SizedBox(width: 7),
+                                    Icon(
+                                      tabs[i].$1,
+                                      size: 14,
+                                      color: i == 4
+                                          ? p.danger
+                                          : (_tab == i
+                                                ? p.textPrimary
+                                                : p.textSecondary),
+                                    ),
+                                    const SizedBox(width: 8),
+                                    Expanded(
+                                      child: Text(
+                                        tabs[i].$2,
+                                        style: TextStyle(
+                                          fontSize: 13,
+                                          fontWeight: _tab == i
+                                              ? FontWeight.w700
+                                              : FontWeight.w500,
+                                          color: i == 4
+                                              ? p.danger
+                                              : (_tab == i
+                                                    ? p.textPrimary
+                                                    : p.textSecondary),
+                                        ),
+                                      ),
+                                    ),
+                                    if (tabs[i].$3 != null)
+                                      Text(
+                                        tabs[i].$3!,
+                                        style: TextStyle(
+                                          fontSize: 13,
+                                          color: p.textMuted,
+                                        ),
+                                      ),
+                                  ],
+                                ),
+                              ),
+                            ),
+                        ],
+                      ),
                     ),
-                  ),
                   Expanded(
                     child: SingleChildScrollView(
                       key: _serverViewportKey,
@@ -2430,7 +2440,7 @@ class _ServerSettingsDialogState extends State<_ServerSettingsDialog> {
                     onPressed: () => Navigator.of(context).pop(),
                     child: Text(
                       'Hủy',
-                      style: TextStyle(fontSize: 12, color: p.textSecondary),
+                      style: TextStyle(fontSize: 14, color: p.textSecondary),
                     ),
                   ),
                   const SizedBox(width: 8),
@@ -2448,7 +2458,7 @@ class _ServerSettingsDialogState extends State<_ServerSettingsDialog> {
                     child: const Text(
                       'Lưu thay đổi',
                       style: TextStyle(
-                        fontSize: 12,
+                        fontSize: 14,
                         fontWeight: FontWeight.w700,
                       ),
                     ),
@@ -2477,10 +2487,7 @@ Future<void> showBotCustomizerDialog(
 }
 
 class _BotCustomizerDialog extends StatefulWidget {
-  const _BotCustomizerDialog({
-    required this.controller,
-    required this.palette,
-  });
+  const _BotCustomizerDialog({required this.controller, required this.palette});
 
   final FerrumController controller;
   final SpyPalette palette;
@@ -2523,7 +2530,7 @@ class _BotCustomizerDialogState extends State<_BotCustomizerDialog> {
     return Dialog(
       backgroundColor: p.dialogSurface,
       shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(18),
+        borderRadius: BorderRadius.circular(28),
         side: BorderSide(color: p.border),
       ),
       child: ConstrainedBox(
@@ -2541,11 +2548,13 @@ class _BotCustomizerDialogState extends State<_BotCustomizerDialog> {
                     height: 34,
                     decoration: BoxDecoration(
                       color: _accent.withValues(alpha: 0.18),
-                      borderRadius: BorderRadius.circular(10),
-                      border: Border.all(color: _accent.withValues(alpha: 0.45)),
+                      borderRadius: BorderRadius.circular(14),
+                      border: Border.all(
+                        color: _accent.withValues(alpha: 0.45),
+                      ),
                     ),
                     alignment: Alignment.center,
-                    child: Text(_emoji, style: const TextStyle(fontSize: 17)),
+                    child: Text(_emoji, style: const TextStyle(fontSize: 20)),
                   ),
                   const SizedBox(width: 10),
                   Expanded(
@@ -2564,7 +2573,11 @@ class _BotCustomizerDialogState extends State<_BotCustomizerDialog> {
                       minimumSize: const Size(28, 28),
                       padding: EdgeInsets.zero,
                     ),
-                    icon: Icon(Icons.close_rounded, size: 18, color: p.textMuted),
+                    icon: Icon(
+                      Icons.close_rounded,
+                      size: 18,
+                      color: p.textMuted,
+                    ),
                   ),
                 ],
               ),
@@ -2572,7 +2585,7 @@ class _BotCustomizerDialogState extends State<_BotCustomizerDialog> {
               Text(
                 'Tên Bot',
                 style: TextStyle(
-                  fontSize: 11,
+                  fontSize: 13,
                   fontWeight: FontWeight.w700,
                   color: p.textSecondary,
                 ),
@@ -2580,7 +2593,7 @@ class _BotCustomizerDialogState extends State<_BotCustomizerDialog> {
               const SizedBox(height: 6),
               TextField(
                 controller: _nameCtrl,
-                style: TextStyle(fontSize: 12.5, color: p.textPrimary),
+                style: TextStyle(fontSize: 14, color: p.textPrimary),
                 decoration: const InputDecoration(
                   hintText: 'Nhập tên Bot...',
                   isDense: true,
@@ -2590,7 +2603,7 @@ class _BotCustomizerDialogState extends State<_BotCustomizerDialog> {
               Text(
                 'Tiền tố lệnh',
                 style: TextStyle(
-                  fontSize: 11,
+                  fontSize: 13,
                   fontWeight: FontWeight.w700,
                   color: p.textSecondary,
                 ),
@@ -2612,7 +2625,7 @@ class _BotCustomizerDialogState extends State<_BotCustomizerDialog> {
               Text(
                 'Chế độ hoạt động',
                 style: TextStyle(
-                  fontSize: 11,
+                  fontSize: 13,
                   fontWeight: FontWeight.w700,
                   color: p.textSecondary,
                 ),
@@ -2624,7 +2637,7 @@ class _BotCustomizerDialogState extends State<_BotCustomizerDialog> {
                 children: _modes.map((m) {
                   final sel = _mode == m;
                   return ChoiceChip(
-                    label: Text(m, style: const TextStyle(fontSize: 11.5)),
+                    label: Text(m, style: const TextStyle(fontSize: 13)),
                     selected: sel,
                     onSelected: (_) => setState(() => _mode = m),
                   );
@@ -2634,7 +2647,7 @@ class _BotCustomizerDialogState extends State<_BotCustomizerDialog> {
               Text(
                 'Ảnh đại diện Bot',
                 style: TextStyle(
-                  fontSize: 11,
+                  fontSize: 13,
                   fontWeight: FontWeight.w700,
                   color: p.textSecondary,
                 ),
@@ -2666,10 +2679,10 @@ class _BotCustomizerDialogState extends State<_BotCustomizerDialog> {
                             fit: BoxFit.cover,
                             errorBuilder: (_, _, _) => Text(
                               _emoji,
-                              style: const TextStyle(fontSize: 18),
+                              style: const TextStyle(fontSize: 20),
                             ),
                           )
-                        : Text(_emoji, style: const TextStyle(fontSize: 18)),
+                        : Text(_emoji, style: const TextStyle(fontSize: 20)),
                   ),
                   const SizedBox(width: 10),
                   OutlinedButton.icon(
@@ -2708,7 +2721,7 @@ class _BotCustomizerDialogState extends State<_BotCustomizerDialog> {
                         : const Icon(Icons.photo_camera_outlined, size: 15),
                     label: Text(
                       _uploadingAvatar ? 'Đang tải...' : 'Đăng ảnh đại diện',
-                      style: const TextStyle(fontSize: 11.5),
+                      style: const TextStyle(fontSize: 13),
                     ),
                   ),
                 ],
@@ -2717,7 +2730,7 @@ class _BotCustomizerDialogState extends State<_BotCustomizerDialog> {
               Text(
                 'Biểu tượng & Màu nhấn',
                 style: TextStyle(
-                  fontSize: 11,
+                  fontSize: 13,
                   fontWeight: FontWeight.w700,
                   color: p.textSecondary,
                 ),
@@ -2732,7 +2745,7 @@ class _BotCustomizerDialogState extends State<_BotCustomizerDialog> {
                     final sel = _emoji == em;
                     return InkWell(
                       onTap: () => setState(() => _emoji = em),
-                      borderRadius: BorderRadius.circular(8),
+                      borderRadius: BorderRadius.circular(14),
                       child: Container(
                         width: 32,
                         height: 32,
@@ -2741,10 +2754,8 @@ class _BotCustomizerDialogState extends State<_BotCustomizerDialog> {
                           color: sel
                               ? p.accent.withValues(alpha: 0.18)
                               : p.surfaceElevated,
-                          borderRadius: BorderRadius.circular(8),
-                          border: Border.all(
-                            color: sel ? p.accent : p.border,
-                          ),
+                          borderRadius: BorderRadius.circular(14),
+                          border: Border.all(color: sel ? p.accent : p.border),
                         ),
                         child: Text(em, style: const TextStyle(fontSize: 15)),
                       ),
@@ -2797,13 +2808,15 @@ class _BotCustomizerDialogState extends State<_BotCustomizerDialog> {
                               prefix: _prefix,
                               avatarUrl: _avatarUrl,
                             );
-                            final messenger = ScaffoldMessenger.maybeOf(context);
+                            final messenger = ScaffoldMessenger.maybeOf(
+                              context,
+                            );
                             Navigator.of(context).pop();
                             messenger?.showSnackBar(
                               SnackBar(
                                 content: Text(
                                   'Đã lưu Bot "$botName" ($_prefix · $_mode).',
-                                  style: const TextStyle(fontSize: 12),
+                                  style: const TextStyle(fontSize: 14),
                                 ),
                                 duration: const Duration(seconds: 2),
                               ),
@@ -2876,20 +2889,19 @@ class _SpyJamInviteDialogState extends State<_SpyJamInviteDialog> {
       isVoice: widget.isVoice,
     );
     final selfId = c.authSession.userId.trim();
-    final members = c.spyMembers
-        .where((m) => selfId.isEmpty || m.id != selfId)
-        .toList()
-      ..sort((a, b) {
-        if (a.isOnline != b.isOnline) return a.isOnline ? -1 : 1;
-        return a.displayName.toLowerCase().compareTo(
-          b.displayName.toLowerCase(),
-        );
-      });
+    final members =
+        c.spyMembers.where((m) => selfId.isEmpty || m.id != selfId).toList()
+          ..sort((a, b) {
+            if (a.isOnline != b.isOnline) return a.isOnline ? -1 : 1;
+            return a.displayName.toLowerCase().compareTo(
+              b.displayName.toLowerCase(),
+            );
+          });
 
     return Dialog(
       backgroundColor: p.dialogSurface,
       shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(18),
+        borderRadius: BorderRadius.circular(28),
         side: BorderSide(color: p.border),
       ),
       child: ConstrainedBox(
@@ -2907,7 +2919,7 @@ class _SpyJamInviteDialogState extends State<_SpyJamInviteDialog> {
                     height: 32,
                     decoration: BoxDecoration(
                       color: p.accent.withValues(alpha: 0.14),
-                      borderRadius: BorderRadius.circular(9),
+                      borderRadius: BorderRadius.circular(14),
                       border: Border.all(
                         color: p.accent.withValues(alpha: 0.35),
                       ),
@@ -2940,7 +2952,11 @@ class _SpyJamInviteDialogState extends State<_SpyJamInviteDialog> {
                       minimumSize: const Size(28, 28),
                       padding: EdgeInsets.zero,
                     ),
-                    icon: Icon(Icons.close_rounded, size: 18, color: p.textMuted),
+                    icon: Icon(
+                      Icons.close_rounded,
+                      size: 18,
+                      color: p.textMuted,
+                    ),
                   ),
                 ],
               ),
@@ -2960,7 +2976,7 @@ class _SpyJamInviteDialogState extends State<_SpyJamInviteDialog> {
                   child: Text(
                     '${widget.isVoice ? '🔊' : '#'} ${widget.channelName}',
                     style: TextStyle(
-                      fontSize: 11,
+                      fontSize: 13,
                       fontWeight: FontWeight.w700,
                       color: p.textPrimary,
                     ),
@@ -2969,10 +2985,13 @@ class _SpyJamInviteDialogState extends State<_SpyJamInviteDialog> {
               ),
               const SizedBox(height: 12),
               Container(
-                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 10,
+                  vertical: 8,
+                ),
                 decoration: BoxDecoration(
                   color: p.surfaceElevated.withValues(alpha: 0.6),
-                  borderRadius: BorderRadius.circular(10),
+                  borderRadius: BorderRadius.circular(14),
                   border: Border.all(color: p.border),
                 ),
                 child: Row(
@@ -2983,7 +3002,7 @@ class _SpyJamInviteDialogState extends State<_SpyJamInviteDialog> {
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(
-                          fontSize: 11.5,
+                          fontSize: 13,
                           fontFamily: 'monospace',
                           color: p.textSecondary,
                         ),
@@ -2997,7 +3016,7 @@ class _SpyJamInviteDialogState extends State<_SpyJamInviteDialog> {
                           const SnackBar(
                             content: Text(
                               'Đã sao chép liên kết mời.',
-                              style: TextStyle(fontSize: 12),
+                              style: TextStyle(fontSize: 14),
                             ),
                             duration: Duration(seconds: 2),
                           ),
@@ -3014,7 +3033,7 @@ class _SpyJamInviteDialogState extends State<_SpyJamInviteDialog> {
                       ),
                       child: const Text(
                         'Sao chép',
-                        style: TextStyle(fontSize: 11),
+                        style: TextStyle(fontSize: 13),
                       ),
                     ),
                   ],
@@ -3029,14 +3048,14 @@ class _SpyJamInviteDialogState extends State<_SpyJamInviteDialog> {
                   ),
                   decoration: BoxDecoration(
                     color: p.surfaceElevated.withValues(alpha: 0.4),
-                    borderRadius: BorderRadius.circular(11),
+                    borderRadius: BorderRadius.circular(18),
                     border: Border.all(color: p.border),
                   ),
                   alignment: Alignment.center,
                   child: Text(
                     'Chưa có thành viên nào khác. Hãy sao chép link mời ở trên để gửi cho bạn bè!',
                     textAlign: TextAlign.center,
-                    style: TextStyle(fontSize: 11.5, color: p.textMuted),
+                    style: TextStyle(fontSize: 13, color: p.textMuted),
                   ),
                 )
               else
@@ -3048,7 +3067,8 @@ class _SpyJamInviteDialogState extends State<_SpyJamInviteDialog> {
                     itemBuilder: (_, idx) {
                       final m = members[idx];
                       final done = _invited.contains(m.id);
-                      final hasUrl = m.avatarUrl != null &&
+                      final hasUrl =
+                          m.avatarUrl != null &&
                           (m.avatarUrl!.startsWith('http://') ||
                               m.avatarUrl!.startsWith('https://'));
                       return Container(
@@ -3059,7 +3079,7 @@ class _SpyJamInviteDialogState extends State<_SpyJamInviteDialog> {
                         ),
                         decoration: BoxDecoration(
                           color: p.surfaceElevated.withValues(alpha: 0.4),
-                          borderRadius: BorderRadius.circular(11),
+                          borderRadius: BorderRadius.circular(18),
                           border: Border.all(color: p.border),
                         ),
                         child: Row(
@@ -3089,7 +3109,7 @@ class _SpyJamInviteDialogState extends State<_SpyJamInviteDialog> {
                                                           : m.displayName[0]
                                                                 .toUpperCase(),
                                                       style: TextStyle(
-                                                        fontSize: 12,
+                                                        fontSize: 14,
                                                         fontWeight:
                                                             FontWeight.w700,
                                                         color: p.accent,
@@ -3109,7 +3129,7 @@ class _SpyJamInviteDialogState extends State<_SpyJamInviteDialog> {
                                                     : m.displayName[0]
                                                           .toUpperCase(),
                                                 style: TextStyle(
-                                                  fontSize: 12,
+                                                  fontSize: 14,
                                                   fontWeight: FontWeight.w700,
                                                   color: p.accent,
                                                 ),
@@ -3148,7 +3168,7 @@ class _SpyJamInviteDialogState extends State<_SpyJamInviteDialog> {
                                     maxLines: 1,
                                     overflow: TextOverflow.ellipsis,
                                     style: TextStyle(
-                                      fontSize: 12,
+                                      fontSize: 14,
                                       fontWeight: FontWeight.w700,
                                       color: p.textPrimary,
                                     ),
@@ -3158,7 +3178,7 @@ class _SpyJamInviteDialogState extends State<_SpyJamInviteDialog> {
                                     maxLines: 1,
                                     overflow: TextOverflow.ellipsis,
                                     style: TextStyle(
-                                      fontSize: 10.5,
+                                      fontSize: 13,
                                       color: p.textMuted,
                                     ),
                                   ),
@@ -3183,7 +3203,7 @@ class _SpyJamInviteDialogState extends State<_SpyJamInviteDialog> {
                                           content: Text(
                                             'Đã gửi lời mời tới ${m.displayName}.',
                                             style: const TextStyle(
-                                              fontSize: 12,
+                                              fontSize: 14,
                                             ),
                                           ),
                                           duration: const Duration(seconds: 2),
@@ -3205,7 +3225,7 @@ class _SpyJamInviteDialogState extends State<_SpyJamInviteDialog> {
                               ),
                               child: Text(
                                 done ? 'Đã mời' : 'Mời',
-                                style: const TextStyle(fontSize: 11),
+                                style: const TextStyle(fontSize: 13),
                               ),
                             ),
                           ],
@@ -3250,11 +3270,15 @@ class _VoiceVideoSettingsDialog extends StatefulWidget {
 }
 
 class _VoiceVideoSettingsDialogState extends State<_VoiceVideoSettingsDialog> {
-  int _tab = 0; // 0: Microphone, 1: Loa & Tai nghe, 2: Lọc tạp âm, 3: Chia sẻ màn hình
+  int _tab =
+      0; // 0: Microphone, 1: Loa & Tai nghe, 2: Lọc tạp âm, 3: Chia sẻ màn hình
   final ScrollController _voiceScrollController = ScrollController();
   final GlobalKey _voiceViewportKey = GlobalKey();
   bool _isProgrammaticVoiceScroll = false;
-  final List<GlobalKey> _voiceSectionKeys = List.generate(4, (_) => GlobalKey());
+  final List<GlobalKey> _voiceSectionKeys = List.generate(
+    4,
+    (_) => GlobalKey(),
+  );
 
   @override
   void initState() {
@@ -3323,6 +3347,7 @@ class _VoiceVideoSettingsDialogState extends State<_VoiceVideoSettingsDialog> {
       }
     });
   }
+
   String _inputDevice = 'Mặc định hệ thống (Default Microphone)';
   String _outputDevice = 'Mặc định hệ thống (Default Speakers)';
   double _inputVolume = 1.0;
@@ -3370,11 +3395,11 @@ class _VoiceVideoSettingsDialogState extends State<_VoiceVideoSettingsDialog> {
   @override
   Widget build(BuildContext context) {
     final p = widget.palette;
-    final opaqueDialog = p.isLight ? Colors.white : const Color(0xFF10121A);
+    final opaqueDialog = p.dialogSurface;
     return Dialog(
       backgroundColor: opaqueDialog,
       shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(18),
+        borderRadius: BorderRadius.circular(28),
         side: BorderSide(color: p.borderStrong),
       ),
       child: ConstrainedBox(
@@ -3391,11 +3416,15 @@ class _VoiceVideoSettingsDialogState extends State<_VoiceVideoSettingsDialog> {
                     height: 34,
                     decoration: BoxDecoration(
                       color: p.surfaceElevated,
-                      borderRadius: BorderRadius.circular(10),
+                      borderRadius: BorderRadius.circular(14),
                       border: Border.all(color: p.border),
                     ),
                     alignment: Alignment.center,
-                    child: Icon(Icons.tune_rounded, size: 17, color: p.textPrimary),
+                    child: Icon(
+                      Icons.tune_rounded,
+                      size: 17,
+                      color: p.textPrimary,
+                    ),
                   ),
                   const SizedBox(width: 12),
                   Expanded(
@@ -3403,17 +3432,13 @@ class _VoiceVideoSettingsDialogState extends State<_VoiceVideoSettingsDialog> {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(
-                          'Cài đặt Thoại & Video',
-                          style: TextStyle(
-                            fontSize: 15,
-                            fontWeight: FontWeight.w800,
-                            color: p.textPrimary,
-                          ),
+                          'Thoại và video',
+                          style: spyDisplayStyle(p, size: 24),
                         ),
                         const SizedBox(height: 1),
                         Text(
                           'Cấu hình micro, loa, lọc tạp âm và chia sẻ màn hình',
-                          style: TextStyle(fontSize: 11, color: p.textMuted),
+                          style: TextStyle(fontSize: 13, color: p.textMuted),
                         ),
                       ],
                     ),
@@ -3424,7 +3449,11 @@ class _VoiceVideoSettingsDialogState extends State<_VoiceVideoSettingsDialog> {
                       minimumSize: const Size(28, 28),
                       padding: EdgeInsets.zero,
                     ),
-                    icon: Icon(Icons.close_rounded, size: 18, color: p.textMuted),
+                    icon: Icon(
+                      Icons.close_rounded,
+                      size: 18,
+                      color: p.textMuted,
+                    ),
                   ),
                 ],
               ),
@@ -3434,75 +3463,77 @@ class _VoiceVideoSettingsDialogState extends State<_VoiceVideoSettingsDialog> {
               child: Row(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  Container(
-                    width: 176,
-                    padding: const EdgeInsets.all(10),
-                    decoration: BoxDecoration(
-                      border: Border(right: BorderSide(color: p.border)),
-                    ),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        for (var i = 0; i < _tabs.length; i++)
-                          InkWell(
-                            onTap: () => _jumpToVoiceSection(i),
-                            borderRadius: BorderRadius.circular(10),
-                            child: Container(
-                              margin: const EdgeInsets.only(bottom: 4),
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 8,
-                                vertical: 9,
-                              ),
-                              decoration: BoxDecoration(
-                                color: _tab == i
-                                    ? p.surfaceElevated.withValues(alpha: 0.85)
-                                    : Colors.transparent,
-                                borderRadius: BorderRadius.circular(10),
-                              ),
-                              child: Row(
-                                children: [
-                                  Container(
-                                    width: 3,
-                                    height: 16,
-                                    decoration: BoxDecoration(
-                                      color: _tab == i
-                                          ? p.accent
-                                          : Colors.transparent,
-                                      borderRadius: BorderRadius.circular(99),
-                                    ),
-                                  ),
-                                  const SizedBox(width: 8),
-                                  Icon(
-                                    _tabs[i].icon,
-                                    size: 14,
-                                    color: _tab == i
-                                        ? p.accent
-                                        : p.textMuted,
-                                  ),
-                                  const SizedBox(width: 8),
-                                  Expanded(
-                                    child: Text(
-                                      _tabs[i].label,
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: TextStyle(
-                                        fontSize: 12,
-                                        fontWeight: _tab == i
-                                            ? FontWeight.w700
-                                            : FontWeight.w500,
+                  // Màn hẹp thì bỏ mục lục, các phần vẫn cuộn được liền nhau.
+                  if (MediaQuery.sizeOf(context).width >= 640)
+                    Container(
+                      width: 176,
+                      padding: const EdgeInsets.all(10),
+                      decoration: BoxDecoration(
+                        border: Border(right: BorderSide(color: p.border)),
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          for (var i = 0; i < _tabs.length; i++)
+                            InkWell(
+                              onTap: () => _jumpToVoiceSection(i),
+                              borderRadius: BorderRadius.circular(14),
+                              child: Container(
+                                margin: const EdgeInsets.only(bottom: 4),
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 8,
+                                  vertical: 9,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: _tab == i
+                                      ? p.surfaceElevated.withValues(
+                                          alpha: 0.85,
+                                        )
+                                      : Colors.transparent,
+                                  borderRadius: BorderRadius.circular(14),
+                                ),
+                                child: Row(
+                                  children: [
+                                    Container(
+                                      width: 3,
+                                      height: 16,
+                                      decoration: BoxDecoration(
                                         color: _tab == i
-                                            ? p.textPrimary
-                                            : p.textSecondary,
+                                            ? p.accent
+                                            : Colors.transparent,
+                                        borderRadius: BorderRadius.circular(99),
                                       ),
                                     ),
-                                  ),
-                                ],
+                                    const SizedBox(width: 8),
+                                    Icon(
+                                      _tabs[i].icon,
+                                      size: 14,
+                                      color: _tab == i ? p.accent : p.textMuted,
+                                    ),
+                                    const SizedBox(width: 8),
+                                    Expanded(
+                                      child: Text(
+                                        _tabs[i].label,
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: TextStyle(
+                                          fontSize: 14,
+                                          fontWeight: _tab == i
+                                              ? FontWeight.w700
+                                              : FontWeight.w500,
+                                          color: _tab == i
+                                              ? p.textPrimary
+                                              : p.textSecondary,
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                ),
                               ),
                             ),
-                          ),
-                      ],
+                        ],
+                      ),
                     ),
-                  ),
                   Expanded(
                     child: SingleChildScrollView(
                       key: _voiceViewportKey,
@@ -3523,20 +3554,16 @@ class _VoiceVideoSettingsDialogState extends State<_VoiceVideoSettingsDialog> {
                     onPressed: _resetDefaults,
                     child: Text(
                       'Khôi phục mặc định',
-                      style: TextStyle(fontSize: 12, color: p.textMuted),
+                      style: TextStyle(fontSize: 14, color: p.textMuted),
                     ),
                   ),
                   const Spacer(),
                   FilledButton(
                     onPressed: () => Navigator.of(context).pop(),
                     style: FilledButton.styleFrom(
-                      backgroundColor:
-                          p.isLight ? const Color(0xFF0F172A) : Colors.white,
-                      foregroundColor:
-                          p.isLight ? Colors.white : const Color(0xFF09090D),
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(10),
-                      ),
+                      backgroundColor: p.textPrimary,
+                      foregroundColor: p.canvas,
+                      shape: const StadiumBorder(),
                       padding: const EdgeInsets.symmetric(
                         horizontal: 20,
                         vertical: 10,
@@ -3545,7 +3572,7 @@ class _VoiceVideoSettingsDialogState extends State<_VoiceVideoSettingsDialog> {
                     child: const Text(
                       'Xong',
                       style: TextStyle(
-                        fontSize: 12.5,
+                        fontSize: 14,
                         fontWeight: FontWeight.w700,
                       ),
                     ),
@@ -3560,10 +3587,8 @@ class _VoiceVideoSettingsDialogState extends State<_VoiceVideoSettingsDialog> {
   }
 
   Widget _buildVoiceTabContent(SpyPalette p) {
-    final opaqueCard = p.isLight
-        ? const Color(0xFFF6F8FB)
-        : const Color(0xFF161923);
-    final opaqueDropdown = p.isLight ? Colors.white : const Color(0xFF1B1E2B);
+    final opaqueCard = p.surfaceElevated;
+    final opaqueDropdown = p.dialogSurface;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -3575,7 +3600,7 @@ class _VoiceVideoSettingsDialogState extends State<_VoiceVideoSettingsDialog> {
               Text(
                 'MICROPHONE',
                 style: TextStyle(
-                  fontSize: 10.5,
+                  fontSize: 13,
                   fontWeight: FontWeight.w700,
                   letterSpacing: 0.8,
                   color: p.textMuted,
@@ -3586,7 +3611,7 @@ class _VoiceVideoSettingsDialogState extends State<_VoiceVideoSettingsDialog> {
                 padding: const EdgeInsets.all(14),
                 decoration: BoxDecoration(
                   color: opaqueCard,
-                  borderRadius: BorderRadius.circular(14),
+                  borderRadius: BorderRadius.circular(18),
                   border: Border.all(color: p.border),
                 ),
                 child: Column(
@@ -3598,7 +3623,7 @@ class _VoiceVideoSettingsDialogState extends State<_VoiceVideoSettingsDialog> {
                           child: Text(
                             'Thiết bị đầu vào (Microphone)',
                             style: TextStyle(
-                              fontSize: 12.5,
+                              fontSize: 14,
                               fontWeight: FontWeight.w700,
                               color: p.textPrimary,
                             ),
@@ -3610,7 +3635,7 @@ class _VoiceVideoSettingsDialogState extends State<_VoiceVideoSettingsDialog> {
                               const SnackBar(
                                 content: Text(
                                   'Đã quét lại danh sách Microphone.',
-                                  style: TextStyle(fontSize: 12),
+                                  style: TextStyle(fontSize: 14),
                                 ),
                                 duration: Duration(seconds: 2),
                               ),
@@ -3626,7 +3651,10 @@ class _VoiceVideoSettingsDialogState extends State<_VoiceVideoSettingsDialog> {
                             minimumSize: Size.zero,
                           ),
                           icon: const Icon(Icons.refresh_rounded, size: 13),
-                          label: const Text('Quét lại', style: TextStyle(fontSize: 11)),
+                          label: const Text(
+                            'Quét lại',
+                            style: TextStyle(fontSize: 13),
+                          ),
                         ),
                       ],
                     ),
@@ -3653,13 +3681,17 @@ class _VoiceVideoSettingsDialogState extends State<_VoiceVideoSettingsDialog> {
                     const SizedBox(height: 14),
                     Row(
                       children: [
-                        Icon(Icons.mic_none_rounded, size: 14, color: p.textSecondary),
+                        Icon(
+                          Icons.mic_none_rounded,
+                          size: 14,
+                          color: p.textSecondary,
+                        ),
                         const SizedBox(width: 6),
                         Expanded(
                           child: Text(
                             'Âm Lượng Micro (Input Volume)',
                             style: TextStyle(
-                              fontSize: 12,
+                              fontSize: 14,
                               fontWeight: FontWeight.w600,
                               color: p.textPrimary,
                             ),
@@ -3678,7 +3710,7 @@ class _VoiceVideoSettingsDialogState extends State<_VoiceVideoSettingsDialog> {
                           child: Text(
                             '${(_inputVolume * 100).round()}%',
                             style: TextStyle(
-                              fontSize: 11,
+                              fontSize: 13,
                               fontWeight: FontWeight.w700,
                               color: p.textPrimary,
                             ),
@@ -3713,20 +3745,25 @@ class _VoiceVideoSettingsDialogState extends State<_VoiceVideoSettingsDialog> {
                     const SizedBox(height: 8),
                     Row(
                       children: [
-                        Icon(Icons.graphic_eq_rounded, size: 14, color: p.textSecondary),
+                        Icon(
+                          Icons.graphic_eq_rounded,
+                          size: 14,
+                          color: p.textSecondary,
+                        ),
                         const SizedBox(width: 6),
                         Expanded(
                           child: Text(
                             'Kiểm tra Micro thực tế (Live VU Meter)',
                             style: TextStyle(
-                              fontSize: 12,
+                              fontSize: 14,
                               fontWeight: FontWeight.w600,
                               color: p.textPrimary,
                             ),
                           ),
                         ),
                         OutlinedButton(
-                          onPressed: () => setState(() => _testingMic = !_testingMic),
+                          onPressed: () =>
+                              setState(() => _testingMic = !_testingMic),
                           style: OutlinedButton.styleFrom(
                             foregroundColor: p.textPrimary,
                             side: BorderSide(color: p.border),
@@ -3738,7 +3775,7 @@ class _VoiceVideoSettingsDialogState extends State<_VoiceVideoSettingsDialog> {
                           ),
                           child: Text(
                             _testingMic ? 'Dừng thử Mic' : 'Bắt đầu thử Mic',
-                            style: const TextStyle(fontSize: 11),
+                            style: const TextStyle(fontSize: 13),
                           ),
                         ),
                       ],
@@ -3747,7 +3784,9 @@ class _VoiceVideoSettingsDialogState extends State<_VoiceVideoSettingsDialog> {
                     ClipRRect(
                       borderRadius: BorderRadius.circular(999),
                       child: LinearProgressIndicator(
-                        value: _testingMic ? (0.42 * _inputVolume).clamp(0.05, 1.0) : 0.0,
+                        value: _testingMic
+                            ? (0.42 * _inputVolume).clamp(0.05, 1.0)
+                            : 0.0,
                         minHeight: 6,
                         backgroundColor: p.dialogSurface,
                         valueColor: AlwaysStoppedAnimation(p.success),
@@ -3759,12 +3798,13 @@ class _VoiceVideoSettingsDialogState extends State<_VoiceVideoSettingsDialog> {
                         Expanded(
                           child: Text(
                             'Nhấn "Bắt đầu thử Mic" rồi nói vào mic để kiểm tra',
-                            style: TextStyle(fontSize: 10.5, color: p.textMuted),
+                            style: TextStyle(fontSize: 13, color: p.textMuted),
                           ),
                         ),
+                        const SizedBox(width: 12),
                         Text(
-                          'Ngưỡng kích hoạt: 14',
-                          style: TextStyle(fontSize: 10.5, color: p.textMuted),
+                          'Ngưỡng: 14',
+                          style: TextStyle(fontSize: 13, color: p.textMuted),
                         ),
                       ],
                     ),
@@ -3783,7 +3823,7 @@ class _VoiceVideoSettingsDialogState extends State<_VoiceVideoSettingsDialog> {
               Text(
                 'LOA & TAI NGHE',
                 style: TextStyle(
-                  fontSize: 10.5,
+                  fontSize: 13,
                   fontWeight: FontWeight.w700,
                   letterSpacing: 0.8,
                   color: p.textMuted,
@@ -3794,7 +3834,7 @@ class _VoiceVideoSettingsDialogState extends State<_VoiceVideoSettingsDialog> {
                 padding: const EdgeInsets.all(14),
                 decoration: BoxDecoration(
                   color: opaqueCard,
-                  borderRadius: BorderRadius.circular(14),
+                  borderRadius: BorderRadius.circular(18),
                   border: Border.all(color: p.border),
                 ),
                 child: Column(
@@ -3803,7 +3843,7 @@ class _VoiceVideoSettingsDialogState extends State<_VoiceVideoSettingsDialog> {
                     Text(
                       'Thiết bị đầu ra (Output)',
                       style: TextStyle(
-                        fontSize: 12.5,
+                        fontSize: 14,
                         fontWeight: FontWeight.w700,
                         color: p.textPrimary,
                       ),
@@ -3835,7 +3875,7 @@ class _VoiceVideoSettingsDialogState extends State<_VoiceVideoSettingsDialog> {
                           child: Text(
                             'Âm lượng đầu ra',
                             style: TextStyle(
-                              fontSize: 12,
+                              fontSize: 14,
                               fontWeight: FontWeight.w600,
                               color: p.textSecondary,
                             ),
@@ -3844,7 +3884,7 @@ class _VoiceVideoSettingsDialogState extends State<_VoiceVideoSettingsDialog> {
                         Text(
                           '${(_outputVolume * 100).round()}%',
                           style: TextStyle(
-                            fontSize: 11.5,
+                            fontSize: 13,
                             fontWeight: FontWeight.w700,
                             color: p.textPrimary,
                           ),
@@ -3878,13 +3918,10 @@ class _VoiceVideoSettingsDialogState extends State<_VoiceVideoSettingsDialog> {
                             ),
                             shape: const StadiumBorder(),
                           ),
-                          icon: const Icon(
-                            Icons.ring_volume_rounded,
-                            size: 15,
-                          ),
+                          icon: const Icon(Icons.ring_volume_rounded, size: 15),
                           label: const Text(
                             'Nghe thử chuông gọi',
-                            style: TextStyle(fontSize: 11.5),
+                            style: TextStyle(fontSize: 13),
                           ),
                         ),
                         OutlinedButton.icon(
@@ -3897,7 +3934,7 @@ class _VoiceVideoSettingsDialogState extends State<_VoiceVideoSettingsDialog> {
                           icon: const Icon(Icons.stop_rounded, size: 15),
                           label: const Text(
                             'Dừng chuông',
-                            style: TextStyle(fontSize: 11.5),
+                            style: TextStyle(fontSize: 13),
                           ),
                         ),
                       ],
@@ -3917,7 +3954,7 @@ class _VoiceVideoSettingsDialogState extends State<_VoiceVideoSettingsDialog> {
               Text(
                 'LỌC TẠP ÂM & XỬ LÝ GIỌNG',
                 style: TextStyle(
-                  fontSize: 10.5,
+                  fontSize: 13,
                   fontWeight: FontWeight.w700,
                   letterSpacing: 0.8,
                   color: p.textMuted,
@@ -3928,7 +3965,7 @@ class _VoiceVideoSettingsDialogState extends State<_VoiceVideoSettingsDialog> {
                 padding: const EdgeInsets.all(14),
                 decoration: BoxDecoration(
                   color: opaqueCard,
-                  borderRadius: BorderRadius.circular(14),
+                  borderRadius: BorderRadius.circular(18),
                   border: Border.all(color: p.border),
                 ),
                 child: Material(
@@ -3942,14 +3979,14 @@ class _VoiceVideoSettingsDialogState extends State<_VoiceVideoSettingsDialog> {
                         title: Text(
                           'Khử tiếng ồn AI (RNNoise)',
                           style: TextStyle(
-                            fontSize: 12.5,
+                            fontSize: 14,
                             fontWeight: FontWeight.w700,
                             color: p.textPrimary,
                           ),
                         ),
                         subtitle: Text(
                           'Loại bỏ tiếng quạt gió, bàn phím cơ và tạp âm nền',
-                          style: TextStyle(fontSize: 11, color: p.textMuted),
+                          style: TextStyle(fontSize: 13, color: p.textMuted),
                         ),
                         onChanged: (v) {
                           setState(() => _rnnoise = v);
@@ -3964,14 +4001,14 @@ class _VoiceVideoSettingsDialogState extends State<_VoiceVideoSettingsDialog> {
                         title: Text(
                           'Triệt vọng (Echo Cancellation)',
                           style: TextStyle(
-                            fontSize: 12.5,
+                            fontSize: 14,
                             fontWeight: FontWeight.w700,
                             color: p.textPrimary,
                           ),
                         ),
                         subtitle: Text(
                           'Ngăn tiếng nhạc lọt ngược vào micro khi dùng loa ngoài',
-                          style: TextStyle(fontSize: 11, color: p.textMuted),
+                          style: TextStyle(fontSize: 13, color: p.textMuted),
                         ),
                         onChanged: (v) {
                           setState(() => _echoCancel = v);
@@ -3994,7 +4031,7 @@ class _VoiceVideoSettingsDialogState extends State<_VoiceVideoSettingsDialog> {
               Text(
                 'CHIA SẺ MÀN HÌNH',
                 style: TextStyle(
-                  fontSize: 10.5,
+                  fontSize: 13,
                   fontWeight: FontWeight.w700,
                   letterSpacing: 0.8,
                   color: p.textMuted,
@@ -4005,7 +4042,7 @@ class _VoiceVideoSettingsDialogState extends State<_VoiceVideoSettingsDialog> {
                 padding: const EdgeInsets.all(14),
                 decoration: BoxDecoration(
                   color: opaqueCard,
-                  borderRadius: BorderRadius.circular(14),
+                  borderRadius: BorderRadius.circular(18),
                   border: Border.all(color: p.border),
                 ),
                 child: Material(
@@ -4016,7 +4053,7 @@ class _VoiceVideoSettingsDialogState extends State<_VoiceVideoSettingsDialog> {
                       Text(
                         'Độ phân giải',
                         style: TextStyle(
-                          fontSize: 12.5,
+                          fontSize: 14,
                           fontWeight: FontWeight.w700,
                           color: p.textPrimary,
                         ),
@@ -4028,7 +4065,7 @@ class _VoiceVideoSettingsDialogState extends State<_VoiceVideoSettingsDialog> {
                           return ChoiceChip(
                             label: Text(
                               res,
-                              style: const TextStyle(fontSize: 11.5),
+                              style: const TextStyle(fontSize: 13),
                             ),
                             selected: _shareResolution == res,
                             onSelected: (_) {
@@ -4044,7 +4081,7 @@ class _VoiceVideoSettingsDialogState extends State<_VoiceVideoSettingsDialog> {
                       Text(
                         'Tốc độ khung hình',
                         style: TextStyle(
-                          fontSize: 12.5,
+                          fontSize: 14,
                           fontWeight: FontWeight.w700,
                           color: p.textPrimary,
                         ),
@@ -4056,13 +4093,14 @@ class _VoiceVideoSettingsDialogState extends State<_VoiceVideoSettingsDialog> {
                           return ChoiceChip(
                             label: Text(
                               fps,
-                              style: const TextStyle(fontSize: 11.5),
+                              style: const TextStyle(fontSize: 13),
                             ),
                             selected: _shareFps == fps,
                             onSelected: (_) {
                               setState(() => _shareFps = fps);
                               widget.controller.updateScreenShareConfig(
-                                fps: int.tryParse(fps.replaceAll('fps', '')) ??
+                                fps:
+                                    int.tryParse(fps.replaceAll('fps', '')) ??
                                     30,
                               );
                             },
@@ -4077,7 +4115,7 @@ class _VoiceVideoSettingsDialogState extends State<_VoiceVideoSettingsDialog> {
                         title: Text(
                           'Chia sẻ âm thanh hệ thống',
                           style: TextStyle(
-                            fontSize: 12.5,
+                            fontSize: 14,
                             fontWeight: FontWeight.w700,
                             color: p.textPrimary,
                           ),
@@ -4184,10 +4222,8 @@ class _ScreenSharePickerDialogState extends State<_ScreenSharePickerDialog> {
   @override
   Widget build(BuildContext context) {
     final p = widget.palette;
-    final opaqueDialog = p.isLight ? Colors.white : const Color(0xFF10121A);
-    final opaqueCard = p.isLight
-        ? const Color(0xFFF6F8FB)
-        : const Color(0xFF161923);
+    final opaqueDialog = p.dialogSurface;
+    final opaqueCard = p.surfaceElevated;
     final screenSources = _sources.where((s) => s.kind == 'screen').toList();
     final windowSources = _sources.where((s) => s.kind == 'window').toList();
     final visibleSources = _tab == 0 ? screenSources : windowSources;
@@ -4195,448 +4231,438 @@ class _ScreenSharePickerDialogState extends State<_ScreenSharePickerDialog> {
     return Dialog(
       backgroundColor: opaqueDialog,
       shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(18),
+        borderRadius: BorderRadius.circular(28),
         side: BorderSide(color: p.borderStrong),
       ),
       child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 560, maxHeight: 540),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(18, 16, 12, 12),
-              child: Row(
-                children: [
-                  Container(
-                    width: 34,
-                    height: 34,
-                    decoration: BoxDecoration(
-                      color: p.accent.withValues(alpha: 0.14),
-                      borderRadius: BorderRadius.circular(10),
-                      border: Border.all(
-                        color: p.accent.withValues(alpha: 0.35),
-                      ),
-                    ),
-                    alignment: Alignment.center,
-                    child: Icon(
-                      Icons.screen_share_rounded,
-                      size: 17,
-                      color: p.accent,
-                    ),
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          'Chia sẻ màn hình',
-                          style: TextStyle(
-                            fontSize: 15,
-                            fontWeight: FontWeight.w800,
-                            color: p.textPrimary,
-                          ),
-                        ),
-                        Text(
-                          'Chọn nguồn phát, độ phân giải và tốc độ khung hình',
-                          style: TextStyle(fontSize: 11, color: p.textMuted),
-                        ),
-                      ],
-                    ),
-                  ),
-                  IconButton(
-                    tooltip: 'Làm mới danh sách cửa sổ',
-                    onPressed: _loadSources,
-                    icon: Icon(
-                      Icons.refresh_rounded,
-                      size: 17,
-                      color: p.textSecondary,
-                    ),
-                  ),
-                  IconButton(
-                    onPressed: () => Navigator.of(context).pop(false),
-                    icon: Icon(
-                      Icons.close_rounded,
-                      size: 18,
-                      color: p.textMuted,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            Divider(height: 1, color: p.border),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(18, 12, 18, 10),
-              child: Container(
-                padding: const EdgeInsets.all(3),
-                decoration: BoxDecoration(
-                  color: opaqueCard,
-                  borderRadius: BorderRadius.circular(11),
-                  border: Border.all(color: p.border),
-                ),
+        constraints: const BoxConstraints(maxWidth: 560, maxHeight: 640),
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(18, 16, 12, 12),
                 child: Row(
                   children: [
-                    for (final item in const [
-                      (0, 'Toàn màn hình', Icons.desktop_windows_outlined),
-                      (1, 'Cửa sổ ứng dụng', Icons.web_asset_rounded),
-                    ])
-                      Expanded(
-                        child: InkWell(
-                          borderRadius: BorderRadius.circular(8),
-                          onTap: () {
-                            setState(() {
-                              _tab = item.$1;
-                              final list = _tab == 0
-                                  ? screenSources
-                                  : windowSources;
-                              if (list.isNotEmpty &&
-                                  !list.any((s) => s.id == _selectedId)) {
-                                _selectedId = list.first.id;
-                                _selectedTitle = list.first.title;
-                              }
-                            });
-                          },
-                          child: AnimatedContainer(
-                            duration: const Duration(milliseconds: 140),
-                            padding: const EdgeInsets.symmetric(vertical: 8),
-                            decoration: BoxDecoration(
-                              color: _tab == item.$1
-                                  ? (p.isLight
-                                        ? Colors.white
-                                        : const Color(0xFF232736))
-                                  : Colors.transparent,
-                              borderRadius: BorderRadius.circular(8),
-                              border: Border.all(
-                                color: _tab == item.$1
-                                    ? p.borderStrong
-                                    : Colors.transparent,
-                              ),
-                            ),
-                            child: Row(
-                              mainAxisAlignment: MainAxisAlignment.center,
-                              children: [
-                                Icon(
-                                  item.$3,
-                                  size: 14,
-                                  color: _tab == item.$1
-                                      ? p.textPrimary
-                                      : p.textMuted,
-                                ),
-                                const SizedBox(width: 7),
-                                Text(
-                                  item.$2,
-                                  style: TextStyle(
-                                    fontSize: 12,
-                                    fontWeight: _tab == item.$1
-                                        ? FontWeight.w700
-                                        : FontWeight.w500,
-                                    color: _tab == item.$1
-                                        ? p.textPrimary
-                                        : p.textSecondary,
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
+                    Container(
+                      width: 34,
+                      height: 34,
+                      decoration: BoxDecoration(
+                        color: p.accent.withValues(alpha: 0.14),
+                        borderRadius: BorderRadius.circular(14),
+                        border: Border.all(
+                          color: p.accent.withValues(alpha: 0.35),
                         ),
                       ),
+                      alignment: Alignment.center,
+                      child: Icon(
+                        Icons.screen_share_rounded,
+                        size: 17,
+                        color: p.accent,
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            'Chia sẻ màn hình',
+                            style: spyDisplayStyle(p, size: 24),
+                          ),
+                          Text(
+                            'Chọn nguồn phát, độ phân giải và tốc độ khung hình',
+                            style: TextStyle(fontSize: 13, color: p.textMuted),
+                          ),
+                        ],
+                      ),
+                    ),
+                    IconButton(
+                      tooltip: 'Làm mới danh sách cửa sổ',
+                      onPressed: _loadSources,
+                      icon: Icon(
+                        Icons.refresh_rounded,
+                        size: 17,
+                        color: p.textSecondary,
+                      ),
+                    ),
+                    IconButton(
+                      onPressed: () => Navigator.of(context).pop(false),
+                      icon: Icon(
+                        Icons.close_rounded,
+                        size: 18,
+                        color: p.textMuted,
+                      ),
+                    ),
                   ],
                 ),
               ),
-            ),
-            Container(
-              height: 196,
-              margin: const EdgeInsets.symmetric(horizontal: 18),
-              padding: const EdgeInsets.all(8),
-              decoration: BoxDecoration(
-                color: opaqueCard,
-                borderRadius: BorderRadius.circular(12),
-                border: Border.all(color: p.border),
-              ),
-              child: _loading
-                  ? const Center(
-                      child: SizedBox(
-                        width: 22,
-                        height: 22,
-                        child: CircularProgressIndicator(strokeWidth: 2),
-                      ),
-                    )
-                  : visibleSources.isEmpty
-                  ? Center(
-                      child: Text(
-                        'Không tìm thấy cửa sổ đang mở nào.',
-                        style: TextStyle(fontSize: 12, color: p.textMuted),
-                      ),
-                    )
-                  : ListView.separated(
-                      itemCount: visibleSources.length,
-                      separatorBuilder: (_, _) => const SizedBox(height: 4),
-                      itemBuilder: (_, idx) {
-                        final src = visibleSources[idx];
-                        final selected = src.id == _selectedId;
-                        return InkWell(
-                          borderRadius: BorderRadius.circular(9),
-                          onTap: () => setState(() {
-                            _selectedId = src.id;
-                            _selectedTitle = src.title;
-                          }),
-                          child: Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 11,
-                              vertical: 10,
-                            ),
-                            decoration: BoxDecoration(
-                              color: selected
-                                  ? p.accent.withValues(alpha: 0.14)
-                                  : Colors.transparent,
-                              borderRadius: BorderRadius.circular(9),
-                              border: Border.all(
-                                color: selected
-                                    ? p.accent.withValues(alpha: 0.6)
+              Divider(height: 1, color: p.border),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(18, 12, 18, 10),
+                child: Container(
+                  padding: const EdgeInsets.all(3),
+                  decoration: BoxDecoration(
+                    color: opaqueCard,
+                    borderRadius: BorderRadius.circular(18),
+                    border: Border.all(color: p.border),
+                  ),
+                  child: Row(
+                    children: [
+                      for (final item in const [
+                        (0, 'Toàn màn hình', Icons.desktop_windows_outlined),
+                        (1, 'Cửa sổ', Icons.web_asset_rounded),
+                      ])
+                        Expanded(
+                          child: InkWell(
+                            borderRadius: BorderRadius.circular(14),
+                            onTap: () {
+                              setState(() {
+                                _tab = item.$1;
+                                final list = _tab == 0
+                                    ? screenSources
+                                    : windowSources;
+                                if (list.isNotEmpty &&
+                                    !list.any((s) => s.id == _selectedId)) {
+                                  _selectedId = list.first.id;
+                                  _selectedTitle = list.first.title;
+                                }
+                              });
+                            },
+                            child: AnimatedContainer(
+                              duration: const Duration(milliseconds: 140),
+                              padding: const EdgeInsets.symmetric(vertical: 8),
+                              decoration: BoxDecoration(
+                                color: _tab == item.$1
+                                    ? (p.surfaceElevated)
                                     : Colors.transparent,
+                                borderRadius: BorderRadius.circular(14),
+                                border: Border.all(
+                                  color: _tab == item.$1
+                                      ? p.borderStrong
+                                      : Colors.transparent,
+                                ),
+                              ),
+                              child: Row(
+                                mainAxisAlignment: MainAxisAlignment.center,
+                                children: [
+                                  Icon(
+                                    item.$3,
+                                    size: 14,
+                                    color: _tab == item.$1
+                                        ? p.textPrimary
+                                        : p.textMuted,
+                                  ),
+                                  const SizedBox(width: 7),
+                                  Flexible(
+                                    child: Text(
+                                      item.$2,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: TextStyle(
+                                        fontSize: 14,
+                                        fontWeight: _tab == item.$1
+                                            ? FontWeight.w700
+                                            : FontWeight.w500,
+                                        color: _tab == item.$1
+                                            ? p.textPrimary
+                                            : p.textSecondary,
+                                      ),
+                                    ),
+                                  ),
+                                ],
                               ),
                             ),
-                            child: Row(
-                              children: [
-                                Icon(
-                                  src.kind == 'screen'
-                                      ? Icons.monitor_rounded
-                                      : Icons.window_rounded,
-                                  size: 16,
-                                  color: selected
-                                      ? p.accent
-                                      : p.textSecondary,
-                                ),
-                                const SizedBox(width: 10),
-                                Expanded(
-                                  child: Text(
-                                    src.title,
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: TextStyle(
-                                      fontSize: 12,
-                                      fontWeight: selected
-                                          ? FontWeight.w700
-                                          : FontWeight.w500,
-                                      color: p.textPrimary,
-                                    ),
-                                  ),
-                                ),
-                                if (selected)
-                                  Icon(
-                                    Icons.check_circle_rounded,
-                                    size: 16,
-                                    color: p.accent,
-                                  ),
-                              ],
-                            ),
-                          ),
-                        );
-                      },
-                    ),
-            ),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(18, 14, 18, 6),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          'Độ phân giải',
-                          style: TextStyle(
-                            fontSize: 11,
-                            fontWeight: FontWeight.w700,
-                            color: p.textMuted,
                           ),
                         ),
-                        const SizedBox(height: 6),
-                        Container(
-                          padding: const EdgeInsets.all(3),
-                          decoration: BoxDecoration(
-                            color: opaqueCard,
-                            borderRadius: BorderRadius.circular(9),
-                            border: Border.all(color: p.border),
-                          ),
-                          child: Row(
-                            children: ['720p', '1080p'].map((res) {
-                              final active = _resolution == res;
-                              return Expanded(
-                                child: InkWell(
-                                  borderRadius: BorderRadius.circular(6),
-                                  onTap: () =>
-                                      setState(() => _resolution = res),
-                                  child: Container(
-                                    padding: const EdgeInsets.symmetric(
-                                      vertical: 6,
-                                    ),
-                                    decoration: BoxDecoration(
-                                      color: active
-                                          ? (p.isLight
-                                                ? const Color(0xFF0F172A)
-                                                : Colors.white)
-                                          : Colors.transparent,
-                                      borderRadius: BorderRadius.circular(6),
-                                    ),
-                                    alignment: Alignment.center,
-                                    child: Text(
-                                      res,
-                                      style: TextStyle(
-                                        fontSize: 11.5,
-                                        fontWeight: FontWeight.w700,
-                                        color: active
-                                            ? (p.isLight
-                                                  ? Colors.white
-                                                  : const Color(0xFF0B0D14))
-                                            : p.textSecondary,
-                                      ),
-                                    ),
-                                  ),
-                                ),
-                              );
-                            }).toList(),
-                          ),
-                        ),
-                      ],
-                    ),
+                    ],
                   ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          'Tốc độ khung hình',
-                          style: TextStyle(
-                            fontSize: 11,
-                            fontWeight: FontWeight.w700,
-                            color: p.textMuted,
-                          ),
-                        ),
-                        const SizedBox(height: 6),
-                        Container(
-                          padding: const EdgeInsets.all(3),
-                          decoration: BoxDecoration(
-                            color: opaqueCard,
-                            borderRadius: BorderRadius.circular(9),
-                            border: Border.all(color: p.border),
-                          ),
-                          child: Row(
-                            children: const [15, 30, 60].map((fps) {
-                              final active = _fps == fps;
-                              return Expanded(
-                                child: InkWell(
-                                  borderRadius: BorderRadius.circular(6),
-                                  onTap: () => setState(() => _fps = fps),
-                                  child: Container(
-                                    padding: const EdgeInsets.symmetric(
-                                      vertical: 6,
-                                    ),
-                                    decoration: BoxDecoration(
-                                      color: active
-                                          ? (p.isLight
-                                                ? const Color(0xFF0F172A)
-                                                : Colors.white)
-                                          : Colors.transparent,
-                                      borderRadius: BorderRadius.circular(6),
-                                    ),
-                                    alignment: Alignment.center,
-                                    child: Text(
-                                      '$fps FPS',
-                                      style: TextStyle(
-                                        fontSize: 11.5,
-                                        fontWeight: FontWeight.w700,
-                                        color: active
-                                            ? (p.isLight
-                                                  ? Colors.white
-                                                  : const Color(0xFF0B0D14))
-                                            : p.textSecondary,
-                                      ),
-                                    ),
-                                  ),
-                                ),
-                              );
-                            }).toList(),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 18),
-              child: Material(
-                type: MaterialType.transparency,
-                child: SwitchListTile(
-                  contentPadding: EdgeInsets.zero,
-                  dense: true,
-                  value: _systemAudio,
-                  activeThumbColor: p.accent,
-                  title: Text(
-                    'Chia sẻ âm thanh hệ thống',
-                    style: TextStyle(
-                      fontSize: 12,
-                      fontWeight: FontWeight.w600,
-                      color: p.textPrimary,
-                    ),
-                  ),
-                  onChanged: (v) => setState(() => _systemAudio = v),
                 ),
               ),
-            ),
-            Divider(height: 1, color: p.border),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(18, 12, 18, 14),
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.end,
-                children: [
-                  TextButton(
-                    onPressed: () => Navigator.of(context).pop(false),
-                    child: Text(
-                      'Hủy',
-                      style: TextStyle(fontSize: 12.5, color: p.textMuted),
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  FilledButton.icon(
-                    onPressed: () {
-                      widget.controller.updateScreenShareConfig(
-                        sourceId: _selectedId,
-                        sourceTitle: _selectedTitle,
-                        resolution: _resolution,
-                        fps: _fps,
-                        systemAudio: _systemAudio,
-                      );
-                      Navigator.of(context).pop(true);
-                    },
-                    style: FilledButton.styleFrom(
-                      backgroundColor: p.accent,
-                      foregroundColor: p.onAccent,
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(10),
+              Container(
+                height: 196,
+                margin: const EdgeInsets.symmetric(horizontal: 18),
+                padding: const EdgeInsets.all(8),
+                decoration: BoxDecoration(
+                  color: opaqueCard,
+                  borderRadius: BorderRadius.circular(18),
+                  border: Border.all(color: p.border),
+                ),
+                child: _loading
+                    ? const Center(
+                        child: SizedBox(
+                          width: 22,
+                          height: 22,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        ),
+                      )
+                    : visibleSources.isEmpty
+                    ? Center(
+                        child: Text(
+                          'Không tìm thấy cửa sổ đang mở nào.',
+                          style: TextStyle(fontSize: 14, color: p.textMuted),
+                        ),
+                      )
+                    : ListView.separated(
+                        itemCount: visibleSources.length,
+                        separatorBuilder: (_, _) => const SizedBox(height: 4),
+                        itemBuilder: (_, idx) {
+                          final src = visibleSources[idx];
+                          final selected = src.id == _selectedId;
+                          return InkWell(
+                            borderRadius: BorderRadius.circular(14),
+                            onTap: () => setState(() {
+                              _selectedId = src.id;
+                              _selectedTitle = src.title;
+                            }),
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 11,
+                                vertical: 10,
+                              ),
+                              decoration: BoxDecoration(
+                                color: selected
+                                    ? p.accent.withValues(alpha: 0.14)
+                                    : Colors.transparent,
+                                borderRadius: BorderRadius.circular(14),
+                                border: Border.all(
+                                  color: selected
+                                      ? p.accent.withValues(alpha: 0.6)
+                                      : Colors.transparent,
+                                ),
+                              ),
+                              child: Row(
+                                children: [
+                                  Icon(
+                                    src.kind == 'screen'
+                                        ? Icons.monitor_rounded
+                                        : Icons.window_rounded,
+                                    size: 16,
+                                    color: selected
+                                        ? p.accent
+                                        : p.textSecondary,
+                                  ),
+                                  const SizedBox(width: 10),
+                                  Expanded(
+                                    child: Text(
+                                      src.title,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: TextStyle(
+                                        fontSize: 14,
+                                        fontWeight: selected
+                                            ? FontWeight.w700
+                                            : FontWeight.w500,
+                                        color: p.textPrimary,
+                                      ),
+                                    ),
+                                  ),
+                                  if (selected)
+                                    Icon(
+                                      Icons.check_circle_rounded,
+                                      size: 16,
+                                      color: p.accent,
+                                    ),
+                                ],
+                              ),
+                            ),
+                          );
+                        },
                       ),
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 16,
-                        vertical: 10,
-                      ),
-                    ),
-                    icon: const Icon(Icons.screen_share_rounded, size: 15),
-                    label: const Text(
-                      'Bắt đầu chia sẻ',
-                      style: TextStyle(
-                        fontSize: 12.5,
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
-                  ),
-                ],
               ),
-            ),
-          ],
+              Padding(
+                padding: const EdgeInsets.fromLTRB(18, 14, 18, 6),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            'Độ phân giải',
+                            style: TextStyle(
+                              fontSize: 13,
+                              fontWeight: FontWeight.w700,
+                              color: p.textMuted,
+                            ),
+                          ),
+                          const SizedBox(height: 6),
+                          Container(
+                            padding: const EdgeInsets.all(3),
+                            decoration: BoxDecoration(
+                              color: opaqueCard,
+                              borderRadius: BorderRadius.circular(14),
+                              border: Border.all(color: p.border),
+                            ),
+                            child: Row(
+                              children: ['720p', '1080p'].map((res) {
+                                final active = _resolution == res;
+                                return Expanded(
+                                  child: InkWell(
+                                    borderRadius: BorderRadius.circular(6),
+                                    onTap: () =>
+                                        setState(() => _resolution = res),
+                                    child: Container(
+                                      padding: const EdgeInsets.symmetric(
+                                        vertical: 6,
+                                      ),
+                                      decoration: BoxDecoration(
+                                        color: active
+                                            ? (p.textPrimary)
+                                            : Colors.transparent,
+                                        borderRadius: BorderRadius.circular(6),
+                                      ),
+                                      alignment: Alignment.center,
+                                      child: Text(
+                                        res,
+                                        style: TextStyle(
+                                          fontSize: 13,
+                                          fontWeight: FontWeight.w700,
+                                          color: active
+                                              ? (p.canvas)
+                                              : p.textSecondary,
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                );
+                              }).toList(),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            'Khung hình/giây',
+                            style: TextStyle(
+                              fontSize: 13,
+                              fontWeight: FontWeight.w700,
+                              color: p.textMuted,
+                            ),
+                          ),
+                          const SizedBox(height: 6),
+                          Container(
+                            padding: const EdgeInsets.all(3),
+                            decoration: BoxDecoration(
+                              color: opaqueCard,
+                              borderRadius: BorderRadius.circular(14),
+                              border: Border.all(color: p.border),
+                            ),
+                            child: Row(
+                              children: const [15, 30, 60].map((fps) {
+                                final active = _fps == fps;
+                                return Expanded(
+                                  child: InkWell(
+                                    borderRadius: BorderRadius.circular(6),
+                                    onTap: () => setState(() => _fps = fps),
+                                    child: Container(
+                                      padding: const EdgeInsets.symmetric(
+                                        vertical: 6,
+                                      ),
+                                      decoration: BoxDecoration(
+                                        color: active
+                                            ? (p.textPrimary)
+                                            : Colors.transparent,
+                                        borderRadius: BorderRadius.circular(6),
+                                      ),
+                                      alignment: Alignment.center,
+                                      child: Text(
+                                        '$fps',
+                                        style: TextStyle(
+                                          fontSize: 13,
+                                          fontWeight: FontWeight.w700,
+                                          color: active
+                                              ? (p.canvas)
+                                              : p.textSecondary,
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                );
+                              }).toList(),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 18),
+                child: Material(
+                  type: MaterialType.transparency,
+                  child: SwitchListTile(
+                    contentPadding: EdgeInsets.zero,
+                    dense: true,
+                    value: _systemAudio,
+                    activeThumbColor: p.accent,
+                    title: Text(
+                      'Chia sẻ âm thanh hệ thống',
+                      style: TextStyle(
+                        fontSize: 14,
+                        fontWeight: FontWeight.w600,
+                        color: p.textPrimary,
+                      ),
+                    ),
+                    onChanged: (v) => setState(() => _systemAudio = v),
+                  ),
+                ),
+              ),
+              Divider(height: 1, color: p.border),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(18, 12, 18, 14),
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.end,
+                  children: [
+                    TextButton(
+                      onPressed: () => Navigator.of(context).pop(false),
+                      child: Text(
+                        'Hủy',
+                        style: TextStyle(fontSize: 14, color: p.textMuted),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    FilledButton.icon(
+                      onPressed: () {
+                        widget.controller.updateScreenShareConfig(
+                          sourceId: _selectedId,
+                          sourceTitle: _selectedTitle,
+                          resolution: _resolution,
+                          fps: _fps,
+                          systemAudio: _systemAudio,
+                        );
+                        Navigator.of(context).pop(true);
+                      },
+                      style: FilledButton.styleFrom(
+                        backgroundColor: p.accent,
+                        foregroundColor: p.onAccent,
+                        shape: const StadiumBorder(),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 16,
+                          vertical: 10,
+                        ),
+                      ),
+                      icon: const Icon(Icons.screen_share_rounded, size: 15),
+                      label: const Text(
+                        'Bắt đầu chia sẻ',
+                        style: TextStyle(
+                          fontSize: 14,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     );
@@ -4800,10 +4826,8 @@ class _MemberProfileDialog extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final p = palette;
-    final opaqueSurface = p.isLight ? Colors.white : const Color(0xFF111218);
-    final opaqueAvatarBg = p.isLight
-        ? const Color(0xFFEFF3F8)
-        : const Color(0xFF1C2030);
+    final opaqueSurface = p.dialogSurface;
+    final opaqueAvatarBg = p.surfaceElevated;
     final nameLower = name.trim().toLowerCase();
     SpyJamMember? matchedMember;
     for (final m in controller.spyMembers) {
@@ -4821,13 +4845,13 @@ class _MemberProfileDialog extends StatelessWidget {
     return Dialog(
       backgroundColor: opaqueSurface,
       shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(16),
+        borderRadius: BorderRadius.circular(28),
         side: BorderSide(color: p.border),
       ),
       child: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 320),
         child: ClipRRect(
-          borderRadius: BorderRadius.circular(16),
+          borderRadius: BorderRadius.circular(28),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -4861,7 +4885,7 @@ class _MemberProfileDialog extends StatelessWidget {
                         child: Text(
                           role,
                           style: const TextStyle(
-                            fontSize: 10,
+                            fontSize: 13,
                             fontWeight: FontWeight.w700,
                             color: Colors.white,
                           ),
@@ -4909,12 +4933,8 @@ class _MemberProfileDialog extends StatelessWidget {
                             onMessage?.call();
                           },
                           style: FilledButton.styleFrom(
-                            backgroundColor: p.isLight
-                                ? const Color(0xFF0F172A)
-                                : Colors.white,
-                            foregroundColor: p.isLight
-                                ? Colors.white
-                                : const Color(0xFF09090D),
+                            backgroundColor: p.textPrimary,
+                            foregroundColor: p.canvas,
                             padding: const EdgeInsets.symmetric(
                               horizontal: 12,
                               vertical: 6,
@@ -4924,7 +4944,7 @@ class _MemberProfileDialog extends StatelessWidget {
                           child: const Text(
                             'Nhắn tin',
                             style: TextStyle(
-                              fontSize: 11.5,
+                              fontSize: 13,
                               fontWeight: FontWeight.w700,
                             ),
                           ),
@@ -4946,7 +4966,7 @@ class _MemberProfileDialog extends StatelessWidget {
                           ),
                           child: const Text(
                             'Gọi',
-                            style: TextStyle(fontSize: 11.5),
+                            style: TextStyle(fontSize: 13),
                           ),
                         ),
                       ],
@@ -4954,7 +4974,7 @@ class _MemberProfileDialog extends StatelessWidget {
                     Text(
                       name,
                       style: TextStyle(
-                        fontSize: 14.5,
+                        fontSize: 15,
                         fontWeight: FontWeight.w800,
                         color: p.textPrimary,
                       ),
@@ -4962,13 +4982,13 @@ class _MemberProfileDialog extends StatelessWidget {
                     const SizedBox(height: 1),
                     Text(
                       '@$handle',
-                      style: TextStyle(fontSize: 11, color: p.textMuted),
+                      style: TextStyle(fontSize: 13, color: p.textMuted),
                     ),
                     const SizedBox(height: 12),
                     Text(
                       'Tiểu sử',
                       style: TextStyle(
-                        fontSize: 10.5,
+                        fontSize: 13,
                         fontWeight: FontWeight.w700,
                         color: p.textSecondary,
                       ),
@@ -4979,15 +4999,12 @@ class _MemberProfileDialog extends StatelessWidget {
                       padding: const EdgeInsets.all(10),
                       decoration: BoxDecoration(
                         color: p.surfaceElevated.withValues(alpha: 0.5),
-                        borderRadius: BorderRadius.circular(10),
+                        borderRadius: BorderRadius.circular(14),
                         border: Border.all(color: p.border),
                       ),
                       child: Text(
                         bioText,
-                        style: TextStyle(
-                          fontSize: 11.5,
-                          color: p.textSecondary,
-                        ),
+                        style: TextStyle(fontSize: 13, color: p.textSecondary),
                       ),
                     ),
                     const SizedBox(height: 10),
@@ -5000,7 +5017,7 @@ class _MemberProfileDialog extends StatelessWidget {
                             Text(
                               'Sở thích · ${tags.length}',
                               style: TextStyle(
-                                fontSize: 10.5,
+                                fontSize: 13,
                                 fontWeight: FontWeight.w700,
                                 color: p.textSecondary,
                               ),
@@ -5010,7 +5027,7 @@ class _MemberProfileDialog extends StatelessWidget {
                               Text(
                                 'Chưa có thẻ sở thích.',
                                 style: TextStyle(
-                                  fontSize: 11,
+                                  fontSize: 13,
                                   color: p.textMuted,
                                 ),
                               )
@@ -5047,7 +5064,7 @@ class _MemberProfileDialog extends StatelessWidget {
                                                 Text(
                                                   tag.icon!,
                                                   style: const TextStyle(
-                                                    fontSize: 10,
+                                                    fontSize: 13,
                                                   ),
                                                 ),
                                                 const SizedBox(width: 4),
@@ -5065,7 +5082,7 @@ class _MemberProfileDialog extends StatelessWidget {
                                               Text(
                                                 tag.name,
                                                 style: TextStyle(
-                                                  fontSize: 10.5,
+                                                  fontSize: 13,
                                                   fontWeight: FontWeight.w600,
                                                   color: c,
                                                 ),
@@ -5101,10 +5118,8 @@ Future<void> showSpyJamProfileEditorDialog(
     context: context,
     useRootNavigator: true,
     barrierColor: Colors.black.withValues(alpha: 0.72),
-    builder: (_) => _SpyJamProfileEditorDialog(
-      controller: controller,
-      palette: palette,
-    ),
+    builder: (_) =>
+        _SpyJamProfileEditorDialog(controller: controller, palette: palette),
   );
 }
 
@@ -5145,9 +5160,7 @@ class _SpyJamProfileEditorDialogState
   void initState() {
     super.initState();
     final c = widget.controller;
-    _nameCtrl = TextEditingController(
-      text: c.authSession.displayName.trim(),
-    );
+    _nameCtrl = TextEditingController(text: c.authSession.displayName.trim());
     _thoughtCtrl = TextEditingController(text: c.profileThought);
     _bioCtrl = TextEditingController(text: c.profileBio);
     _bannerColor = c.profileBannerColor.trim().isNotEmpty
@@ -5163,7 +5176,11 @@ class _SpyJamProfileEditorDialogState
     super.dispose();
   }
 
-  Widget _mediaImage(String? raw, {required Widget fallback, bool circle = false}) {
+  Widget _mediaImage(
+    String? raw, {
+    required Widget fallback,
+    bool circle = false,
+  }) {
     final src = raw?.trim() ?? '';
     if (src.isEmpty) return fallback;
     Widget img;
@@ -5255,7 +5272,7 @@ class _SpyJamProfileEditorDialogState
       const SnackBar(
         content: Text(
           'Đã cập nhật hồ sơ Spy Jam.',
-          style: TextStyle(fontSize: 12),
+          style: TextStyle(fontSize: 14),
         ),
         duration: Duration(seconds: 2),
       ),
@@ -5266,18 +5283,18 @@ class _SpyJamProfileEditorDialogState
   Widget build(BuildContext context) {
     final c = widget.controller;
     final p = widget.palette;
-    final opaqueSurface = p.isLight ? Colors.white : const Color(0xFF0E0F15);
-    final opaqueAvatarBg = p.isLight
-        ? const Color(0xFFEFF3F8)
-        : const Color(0xFF1C2030);
-    final selectedBannerColor = _parseHexColor(_bannerColor) ?? const Color(0xFF18181B);
+    final opaqueSurface = p.dialogSurface;
+    final opaqueAvatarBg = p.surfaceElevated;
+    final narrow = MediaQuery.sizeOf(context).width < 640;
+    final selectedBannerColor =
+        _parseHexColor(_bannerColor) ?? const Color(0xFF18181B);
     final handle = c.profileUsername.trim().isNotEmpty
         ? c.profileUsername.trim()
         : (c.authSession.displayName.trim().isNotEmpty
-              ? c.authSession.displayName
-                    .trim()
-                    .toLowerCase()
-                    .replaceAll(RegExp(r'\s+'), '')
+              ? c.authSession.displayName.trim().toLowerCase().replaceAll(
+                  RegExp(r'\s+'),
+                  '',
+                )
               : 'spytify_user');
     final previewName = _nameCtrl.text.trim().isNotEmpty
         ? _nameCtrl.text.trim()
@@ -5291,16 +5308,16 @@ class _SpyJamProfileEditorDialogState
 
     InputDecoration fieldDeco(String hint) => InputDecoration(
       hintText: hint,
-      hintStyle: TextStyle(fontSize: 12, color: p.textMuted),
+      hintStyle: TextStyle(fontSize: 14, color: p.textMuted),
       filled: true,
-      fillColor: p.isLight ? p.surface : const Color(0xFF151720),
+      fillColor: p.surfaceElevated,
       contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
       enabledBorder: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(10),
+        borderRadius: BorderRadius.circular(14),
         borderSide: BorderSide(color: p.border),
       ),
       focusedBorder: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(10),
+        borderRadius: BorderRadius.circular(14),
         borderSide: BorderSide(color: p.accent),
       ),
     );
@@ -5308,7 +5325,7 @@ class _SpyJamProfileEditorDialogState
     return Dialog(
       backgroundColor: opaqueSurface,
       shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(18),
+        borderRadius: BorderRadius.circular(28),
         side: BorderSide(color: p.borderStrong),
       ),
       child: SizedBox(
@@ -5332,16 +5349,12 @@ class _SpyJamProfileEditorDialogState
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(
-                          'Sửa Hồ Sơ Spy Jam',
-                          style: TextStyle(
-                            fontSize: 15,
-                            fontWeight: FontWeight.w800,
-                            color: p.textPrimary,
-                          ),
+                          'Sửa hồ sơ Spy Jam',
+                          style: spyDisplayStyle(p, size: 24),
                         ),
                         Text(
                           'Tùy chỉnh ảnh đại diện, ảnh nền, màu biểu ngữ và thông tin cá nhân',
-                          style: TextStyle(fontSize: 11.5, color: p.textMuted),
+                          style: TextStyle(fontSize: 13, color: p.textMuted),
                         ),
                       ],
                     ),
@@ -5358,377 +5371,386 @@ class _SpyJamProfileEditorDialogState
               ),
             ),
             Divider(height: 1, color: p.border),
-            Padding(
-              padding: const EdgeInsets.all(20),
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Expanded(
-                    flex: 11,
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          'Tên hiển thị',
-                          style: TextStyle(
-                            fontSize: 11.5,
-                            fontWeight: FontWeight.w600,
-                            color: p.textSecondary,
+            Flexible(
+              child: SingleChildScrollView(
+                padding: const EdgeInsets.all(20),
+                child: Flex(
+                  direction: narrow ? Axis.vertical : Axis.horizontal,
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Flexible(
+                      flex: narrow ? 0 : 11,
+                      fit: narrow ? FlexFit.loose : FlexFit.tight,
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            'Tên hiển thị',
+                            style: TextStyle(
+                              fontSize: 13,
+                              fontWeight: FontWeight.w600,
+                              color: p.textSecondary,
+                            ),
                           ),
-                        ),
-                        const SizedBox(height: 6),
-                        TextField(
-                          controller: _nameCtrl,
-                          onChanged: (_) => setState(() {}),
-                          style: TextStyle(fontSize: 13, color: p.textPrimary),
-                          decoration: fieldDeco('Nhập tên hiển thị...'),
-                        ),
-                        const SizedBox(height: 14),
-                        Text(
-                          'Màu biểu ngữ (khi không dùng ảnh nền)',
-                          style: TextStyle(
-                            fontSize: 11.5,
-                            fontWeight: FontWeight.w600,
-                            color: p.textSecondary,
+                          const SizedBox(height: 6),
+                          TextField(
+                            controller: _nameCtrl,
+                            onChanged: (_) => setState(() {}),
+                            style: TextStyle(
+                              fontSize: 14,
+                              color: p.textPrimary,
+                            ),
+                            decoration: fieldDeco('Nhập tên hiển thị...'),
                           ),
-                        ),
-                        const SizedBox(height: 8),
-                        Container(
-                          padding: const EdgeInsets.all(10),
-                          decoration: BoxDecoration(
-                            color: p.isLight
-                                ? p.surface
-                                : const Color(0xFF151720),
-                            borderRadius: BorderRadius.circular(12),
-                            border: Border.all(color: p.border),
+                          const SizedBox(height: 14),
+                          Text(
+                            'Màu biểu ngữ (khi không dùng ảnh nền)',
+                            style: TextStyle(
+                              fontSize: 13,
+                              fontWeight: FontWeight.w600,
+                              color: p.textSecondary,
+                            ),
                           ),
-                          child: Wrap(
-                            spacing: 8,
-                            runSpacing: 8,
-                            children: [
-                              for (final hex in _bannerSwatches)
-                                InkWell(
-                                  onTap: () =>
-                                      setState(() => _bannerColor = hex),
-                                  borderRadius: BorderRadius.circular(8),
-                                  child: Container(
-                                    width: 28,
-                                    height: 28,
-                                    decoration: BoxDecoration(
-                                      color: _parseHexColor(hex),
-                                      borderRadius: BorderRadius.circular(8),
-                                      border: Border.all(
-                                        color:
-                                            _bannerColor.toUpperCase() ==
-                                                hex.toUpperCase()
-                                            ? Colors.white
-                                            : p.border,
-                                        width:
-                                            _bannerColor.toUpperCase() ==
-                                                hex.toUpperCase()
-                                            ? 2
-                                            : 1,
-                                      ),
-                                    ),
-                                    alignment: Alignment.center,
-                                    child:
-                                        _bannerColor.toUpperCase() ==
-                                            hex.toUpperCase()
-                                        ? const Icon(
-                                            Icons.check_rounded,
-                                            size: 14,
-                                            color: Colors.white,
-                                          )
-                                        : null,
-                                  ),
-                                ),
-                            ],
-                          ),
-                        ),
-                        const SizedBox(height: 14),
-                        Text(
-                          'Suy nghĩ / Trạng thái ngắn',
-                          style: TextStyle(
-                            fontSize: 11.5,
-                            fontWeight: FontWeight.w600,
-                            color: p.textSecondary,
-                          ),
-                        ),
-                        const SizedBox(height: 6),
-                        TextField(
-                          controller: _thoughtCtrl,
-                          onChanged: (_) => setState(() {}),
-                          style: TextStyle(fontSize: 13, color: p.textPrimary),
-                          decoration: fieldDeco('Ví dụ: Just vibing...'),
-                        ),
-                        const SizedBox(height: 14),
-                        Text(
-                          'Tiểu sử (Bio)',
-                          style: TextStyle(
-                            fontSize: 11.5,
-                            fontWeight: FontWeight.w600,
-                            color: p.textSecondary,
-                          ),
-                        ),
-                        const SizedBox(height: 6),
-                        TextField(
-                          controller: _bioCtrl,
-                          onChanged: (_) => setState(() {}),
-                          maxLines: 3,
-                          minLines: 3,
-                          style: TextStyle(fontSize: 13, color: p.textPrimary),
-                          decoration: fieldDeco('Giới thiệu ngắn về bạn...'),
-                        ),
-                      ],
-                    ),
-                  ),
-                  const SizedBox(width: 24),
-                  Expanded(
-                    flex: 9,
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          'XEM TRƯỚC HỒ SƠ',
-                          style: TextStyle(
-                            fontSize: 10.5,
-                            fontWeight: FontWeight.w700,
-                            letterSpacing: 0.6,
-                            color: p.textMuted,
-                          ),
-                        ),
-                        const SizedBox(height: 8),
-                        Container(
-                          decoration: BoxDecoration(
-                            color: p.isLight
-                                ? const Color(0xFFF8FAFC)
-                                : const Color(0xFF141620),
-                            borderRadius: BorderRadius.circular(14),
-                            border: Border.all(color: p.border),
-                          ),
-                          clipBehavior: Clip.antiAlias,
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Stack(
-                                clipBehavior: Clip.none,
-                                children: [
-                                  SizedBox(
-                                    height: 92,
-                                    width: double.infinity,
-                                    child: _mediaImage(
-                                      c.profileBannerPath,
-                                      fallback: DecoratedBox(
-                                        decoration: BoxDecoration(
-                                          gradient: LinearGradient(
-                                            begin: Alignment.topLeft,
-                                            end: Alignment.bottomRight,
-                                            colors: [
-                                              selectedBannerColor,
-                                              Color.lerp(
-                                                selectedBannerColor,
-                                                p.accent,
-                                                0.35,
-                                              )!,
-                                            ],
-                                          ),
-                                        ),
-                                      ),
-                                    ),
-                                  ),
-                                  Positioned(
-                                    left: 14,
-                                    bottom: -30,
-                                    child: Stack(
-                                      clipBehavior: Clip.none,
-                                      children: [
-                                        Container(
-                                          width: 64,
-                                          height: 64,
-                                          decoration: BoxDecoration(
-                                            shape: BoxShape.circle,
-                                            color: opaqueAvatarBg,
-                                            border: Border.all(
-                                              color: p.isLight
-                                                  ? const Color(0xFFF8FAFC)
-                                                  : const Color(0xFF141620),
-                                              width: 3.5,
-                                            ),
-                                          ),
-                                          clipBehavior: Clip.antiAlias,
-                                          alignment: Alignment.center,
-                                          child: _mediaImage(
-                                            c.profileAvatarPath,
-                                            circle: true,
-                                            fallback: Text(
-                                              previewName.isEmpty
-                                                  ? '?'
-                                                  : previewName[0]
-                                                        .toUpperCase(),
-                                              style: TextStyle(
-                                                fontSize: 22,
-                                                fontWeight: FontWeight.w800,
-                                                color: p.accent,
-                                              ),
-                                            ),
-                                          ),
-                                        ),
-                                        Positioned(
-                                          right: 2,
-                                          bottom: 2,
-                                          child: Container(
-                                            width: 12,
-                                            height: 12,
-                                            decoration: BoxDecoration(
-                                              color: const Color(0xFF10B981),
-                                              shape: BoxShape.circle,
-                                              border: Border.all(
-                                                color: p.isLight
-                                                    ? const Color(0xFFF8FAFC)
-                                                    : const Color(0xFF141620),
-                                                width: 2,
-                                              ),
-                                            ),
-                                          ),
-                                        ),
-                                      ],
-                                    ),
-                                  ),
-                                  Positioned(
-                                    left: 88,
-                                    bottom: -24,
+                          const SizedBox(height: 8),
+                          Container(
+                            padding: const EdgeInsets.all(10),
+                            decoration: BoxDecoration(
+                              color: p.surfaceElevated,
+                              borderRadius: BorderRadius.circular(18),
+                              border: Border.all(color: p.border),
+                            ),
+                            child: Wrap(
+                              spacing: 8,
+                              runSpacing: 8,
+                              children: [
+                                for (final hex in _bannerSwatches)
+                                  InkWell(
+                                    onTap: () =>
+                                        setState(() => _bannerColor = hex),
+                                    borderRadius: BorderRadius.circular(14),
                                     child: Container(
-                                      constraints: const BoxConstraints(
-                                        maxWidth: 180,
-                                      ),
-                                      padding: const EdgeInsets.symmetric(
-                                        horizontal: 10,
-                                        vertical: 4,
-                                      ),
+                                      width: 28,
+                                      height: 28,
                                       decoration: BoxDecoration(
-                                        color: p.isLight
-                                            ? Colors.white
-                                            : const Color(0xFF1E202B),
-                                        borderRadius: BorderRadius.circular(
-                                          999,
-                                        ),
-                                        border: Border.all(color: p.border),
-                                      ),
-                                      child: Text(
-                                        previewThought,
-                                        maxLines: 1,
-                                        overflow: TextOverflow.ellipsis,
-                                        style: TextStyle(
-                                          fontSize: 10.5,
-                                          fontWeight: FontWeight.w600,
-                                          color: p.textPrimary,
+                                        color: _parseHexColor(hex),
+                                        borderRadius: BorderRadius.circular(14),
+                                        border: Border.all(
+                                          color:
+                                              _bannerColor.toUpperCase() ==
+                                                  hex.toUpperCase()
+                                              ? Colors.white
+                                              : p.border,
+                                          width:
+                                              _bannerColor.toUpperCase() ==
+                                                  hex.toUpperCase()
+                                              ? 2
+                                              : 1,
                                         ),
                                       ),
+                                      alignment: Alignment.center,
+                                      child:
+                                          _bannerColor.toUpperCase() ==
+                                              hex.toUpperCase()
+                                          ? const Icon(
+                                              Icons.check_rounded,
+                                              size: 14,
+                                              color: Colors.white,
+                                            )
+                                          : null,
                                     ),
                                   ),
-                                ],
-                              ),
-                              Padding(
-                                padding: const EdgeInsets.fromLTRB(
-                                  14,
-                                  38,
-                                  14,
-                                  14,
-                                ),
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
+                              ],
+                            ),
+                          ),
+                          const SizedBox(height: 14),
+                          Text(
+                            'Suy nghĩ / Trạng thái ngắn',
+                            style: TextStyle(
+                              fontSize: 13,
+                              fontWeight: FontWeight.w600,
+                              color: p.textSecondary,
+                            ),
+                          ),
+                          const SizedBox(height: 6),
+                          TextField(
+                            controller: _thoughtCtrl,
+                            onChanged: (_) => setState(() {}),
+                            style: TextStyle(
+                              fontSize: 14,
+                              color: p.textPrimary,
+                            ),
+                            decoration: fieldDeco('Ví dụ: Just vibing...'),
+                          ),
+                          const SizedBox(height: 14),
+                          Text(
+                            'Tiểu sử (Bio)',
+                            style: TextStyle(
+                              fontSize: 13,
+                              fontWeight: FontWeight.w600,
+                              color: p.textSecondary,
+                            ),
+                          ),
+                          const SizedBox(height: 6),
+                          TextField(
+                            controller: _bioCtrl,
+                            onChanged: (_) => setState(() {}),
+                            maxLines: 3,
+                            minLines: 3,
+                            style: TextStyle(
+                              fontSize: 14,
+                              color: p.textPrimary,
+                            ),
+                            decoration: fieldDeco('Giới thiệu ngắn về bạn...'),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(width: 24, height: 24),
+                    Flexible(
+                      flex: narrow ? 0 : 9,
+                      fit: narrow ? FlexFit.loose : FlexFit.tight,
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            'XEM TRƯỚC HỒ SƠ',
+                            style: TextStyle(
+                              fontSize: 13,
+                              fontWeight: FontWeight.w700,
+                              letterSpacing: 0.6,
+                              color: p.textMuted,
+                            ),
+                          ),
+                          const SizedBox(height: 8),
+                          Container(
+                            decoration: BoxDecoration(
+                              color: p.surfaceElevated,
+                              borderRadius: BorderRadius.circular(18),
+                              border: Border.all(color: p.border),
+                            ),
+                            clipBehavior: Clip.antiAlias,
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Stack(
+                                  clipBehavior: Clip.none,
                                   children: [
-                                    Text(
-                                      previewName,
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: TextStyle(
-                                        fontSize: 15,
-                                        fontWeight: FontWeight.w800,
-                                        color: p.textPrimary,
+                                    SizedBox(
+                                      height: 92,
+                                      width: double.infinity,
+                                      child: _mediaImage(
+                                        c.profileBannerPath,
+                                        fallback: DecoratedBox(
+                                          decoration: BoxDecoration(
+                                            gradient: LinearGradient(
+                                              begin: Alignment.topLeft,
+                                              end: Alignment.bottomRight,
+                                              colors: [
+                                                selectedBannerColor,
+                                                Color.lerp(
+                                                  selectedBannerColor,
+                                                  p.accent,
+                                                  0.35,
+                                                )!,
+                                              ],
+                                            ),
+                                          ),
+                                        ),
                                       ),
                                     ),
-                                    Text(
-                                      handle,
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: TextStyle(
-                                        fontSize: 11.5,
-                                        color: p.textMuted,
+                                    Positioned(
+                                      left: 14,
+                                      bottom: -30,
+                                      child: Stack(
+                                        clipBehavior: Clip.none,
+                                        children: [
+                                          Container(
+                                            width: 64,
+                                            height: 64,
+                                            decoration: BoxDecoration(
+                                              shape: BoxShape.circle,
+                                              color: opaqueAvatarBg,
+                                              border: Border.all(
+                                                color: p.surfaceElevated,
+                                                width: 3.5,
+                                              ),
+                                            ),
+                                            clipBehavior: Clip.antiAlias,
+                                            alignment: Alignment.center,
+                                            child: _mediaImage(
+                                              c.profileAvatarPath,
+                                              circle: true,
+                                              fallback: Text(
+                                                previewName.isEmpty
+                                                    ? '?'
+                                                    : previewName[0]
+                                                          .toUpperCase(),
+                                                style: TextStyle(
+                                                  fontSize: 22,
+                                                  fontWeight: FontWeight.w800,
+                                                  color: p.accent,
+                                                ),
+                                              ),
+                                            ),
+                                          ),
+                                          Positioned(
+                                            right: 2,
+                                            bottom: 2,
+                                            child: Container(
+                                              width: 12,
+                                              height: 12,
+                                              decoration: BoxDecoration(
+                                                color: const Color(0xFF10B981),
+                                                shape: BoxShape.circle,
+                                                border: Border.all(
+                                                  color: p.surfaceElevated,
+                                                  width: 2,
+                                                ),
+                                              ),
+                                            ),
+                                          ),
+                                        ],
                                       ),
                                     ),
-                                    const SizedBox(height: 10),
-                                    Divider(height: 1, color: p.border),
-                                    const SizedBox(height: 10),
-                                    Text(
-                                      'Tiểu sử',
-                                      style: TextStyle(
-                                        fontSize: 10.5,
-                                        fontWeight: FontWeight.w600,
-                                        color: p.textMuted,
-                                      ),
-                                    ),
-                                    const SizedBox(height: 3),
-                                    Text(
-                                      previewBio.isEmpty
-                                          ? 'Chưa có tiểu sử.'
-                                          : previewBio,
-                                      maxLines: 2,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: TextStyle(
-                                        fontSize: 12,
-                                        color: p.textPrimary,
+                                    Positioned(
+                                      left: 88,
+                                      bottom: -24,
+                                      child: Container(
+                                        constraints: const BoxConstraints(
+                                          maxWidth: 180,
+                                        ),
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 10,
+                                          vertical: 4,
+                                        ),
+                                        decoration: BoxDecoration(
+                                          color: p.surfaceElevated,
+                                          borderRadius: BorderRadius.circular(
+                                            999,
+                                          ),
+                                          border: Border.all(color: p.border),
+                                        ),
+                                        child: Text(
+                                          previewThought,
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: TextStyle(
+                                            fontSize: 13,
+                                            fontWeight: FontWeight.w600,
+                                            color: p.textPrimary,
+                                          ),
+                                        ),
                                       ),
                                     ),
                                   ],
                                 ),
+                                Padding(
+                                  padding: const EdgeInsets.fromLTRB(
+                                    14,
+                                    38,
+                                    14,
+                                    14,
+                                  ),
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Text(
+                                        previewName,
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: TextStyle(
+                                          fontSize: 15,
+                                          fontWeight: FontWeight.w800,
+                                          color: p.textPrimary,
+                                        ),
+                                      ),
+                                      Text(
+                                        handle,
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: TextStyle(
+                                          fontSize: 13,
+                                          color: p.textMuted,
+                                        ),
+                                      ),
+                                      const SizedBox(height: 10),
+                                      Divider(height: 1, color: p.border),
+                                      const SizedBox(height: 10),
+                                      Text(
+                                        'Tiểu sử',
+                                        style: TextStyle(
+                                          fontSize: 13,
+                                          fontWeight: FontWeight.w600,
+                                          color: p.textMuted,
+                                        ),
+                                      ),
+                                      const SizedBox(height: 3),
+                                      Text(
+                                        previewBio.isEmpty
+                                            ? 'Chưa có tiểu sử.'
+                                            : previewBio,
+                                        maxLines: 2,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: TextStyle(
+                                          fontSize: 14,
+                                          color: p.textPrimary,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                          const SizedBox(height: 12),
+                          Wrap(
+                            spacing: 8,
+                            runSpacing: 8,
+                            children: [
+                              OutlinedButton.icon(
+                                onPressed: _pickAvatar,
+                                style: OutlinedButton.styleFrom(
+                                  foregroundColor: p.textPrimary,
+                                  side: BorderSide(color: p.borderStrong),
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 12,
+                                    vertical: 8,
+                                  ),
+                                ),
+                                icon: const Icon(
+                                  Icons.upload_rounded,
+                                  size: 14,
+                                ),
+                                label: const Text(
+                                  'Đổi ảnh đại diện',
+                                  style: TextStyle(fontSize: 13),
+                                ),
+                              ),
+                              OutlinedButton.icon(
+                                onPressed: _pickBanner,
+                                style: OutlinedButton.styleFrom(
+                                  foregroundColor: p.textPrimary,
+                                  side: BorderSide(color: p.borderStrong),
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 12,
+                                    vertical: 8,
+                                  ),
+                                ),
+                                icon: const Icon(Icons.crop_rounded, size: 14),
+                                label: const Text(
+                                  'Đổi ảnh nền',
+                                  style: TextStyle(fontSize: 13),
+                                ),
                               ),
                             ],
                           ),
-                        ),
-                        const SizedBox(height: 12),
-                        Wrap(
-                          spacing: 8,
-                          runSpacing: 8,
-                          children: [
-                            OutlinedButton.icon(
-                              onPressed: _pickAvatar,
-                              style: OutlinedButton.styleFrom(
-                                foregroundColor: p.textPrimary,
-                                side: BorderSide(color: p.borderStrong),
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 12,
-                                  vertical: 8,
-                                ),
-                              ),
-                              icon: const Icon(Icons.upload_rounded, size: 14),
-                              label: const Text(
-                                'Đổi ảnh đại diện',
-                                style: TextStyle(fontSize: 11.5),
-                              ),
-                            ),
-                            OutlinedButton.icon(
-                              onPressed: _pickBanner,
-                              style: OutlinedButton.styleFrom(
-                                foregroundColor: p.textPrimary,
-                                side: BorderSide(color: p.borderStrong),
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 12,
-                                  vertical: 8,
-                                ),
-                              ),
-                              icon: const Icon(Icons.crop_rounded, size: 14),
-                              label: const Text(
-                                'Đổi ảnh nền',
-                                style: TextStyle(fontSize: 11.5),
-                              ),
-                            ),
-                          ],
-                        ),
-                      ],
+                        ],
+                      ),
                     ),
-                  ),
-                ],
+                  ],
+                ),
               ),
             ),
             Divider(height: 1, color: p.border),
@@ -5740,28 +5762,19 @@ class _SpyJamProfileEditorDialogState
                   TextButton(
                     onPressed: _saving
                         ? null
-                        : () => Navigator.of(
-                            context,
-                            rootNavigator: true,
-                          ).pop(),
+                        : () =>
+                              Navigator.of(context, rootNavigator: true).pop(),
                     child: Text(
                       'Hủy',
-                      style: TextStyle(
-                        fontSize: 12.5,
-                        color: p.textSecondary,
-                      ),
+                      style: TextStyle(fontSize: 14, color: p.textSecondary),
                     ),
                   ),
                   const SizedBox(width: 8),
                   FilledButton(
                     onPressed: _saving ? null : _save,
                     style: FilledButton.styleFrom(
-                      backgroundColor: p.isLight
-                          ? const Color(0xFF0F172A)
-                          : Colors.white,
-                      foregroundColor: p.isLight
-                          ? Colors.white
-                          : const Color(0xFF09090D),
+                      backgroundColor: p.textPrimary,
+                      foregroundColor: p.canvas,
                       padding: const EdgeInsets.symmetric(
                         horizontal: 18,
                         vertical: 10,
@@ -5770,7 +5783,7 @@ class _SpyJamProfileEditorDialogState
                     child: Text(
                       _saving ? 'Đang lưu...' : 'Lưu thay đổi',
                       style: const TextStyle(
-                        fontSize: 12.5,
+                        fontSize: 14,
                         fontWeight: FontWeight.w700,
                       ),
                     ),

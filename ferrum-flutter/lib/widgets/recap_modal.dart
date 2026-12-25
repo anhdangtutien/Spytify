@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:spytify_ferrum/state/ferrum_controller.dart';
 import 'package:spytify_ferrum/theme/spytify_theme.dart';
+import 'package:spytify_ferrum/widgets/spy_dialog.dart';
 
 Future<void> showRecapModal(
   BuildContext context,
@@ -10,7 +11,7 @@ Future<void> showRecapModal(
   if (!context.mounted) return;
   await showDialog<void>(
     context: context,
-    builder: (ctx) => _RecapDialog(controller: controller),
+    builder: (_) => _RecapDialog(controller: controller),
   );
 }
 
@@ -25,205 +26,70 @@ class _RecapDialog extends StatelessWidget {
       listenable: controller,
       builder: (context, _) {
         final p = controller.palette;
-        final r = controller.recap;
-
-        return Dialog(
-          backgroundColor: p.dialogSurface,
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(16),
-            side: BorderSide(color: p.border),
-          ),
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 560, maxHeight: 560),
-            child: Padding(
-              padding: const EdgeInsets.all(20),
-              child: SingleChildScrollView(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
+        final recap = controller.recap;
+        if (recap == null) {
+          return SpyDialog(
+            palette: p,
+            title: 'Spytify Recap',
+            body: const Padding(
+              padding: EdgeInsets.all(24),
+              child: Center(child: CircularProgressIndicator()),
+            ),
+          );
+        }
+        return SpyDialog(
+          palette: p,
+          title: 'Spytify Recap',
+          subtitle: 'Gu nhạc của bạn: ${recap.vibeLabel}',
+          width: 560,
+          body: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Wrap(
+                spacing: 32,
+                runSpacing: 16,
+                children: [
+                  for (final (value, label) in [
+                    ('${recap.totalPlays}', 'Lượt phát'),
+                    ('${recap.estimatedMinutes}', 'Phút nghe'),
+                    ('${recap.favoritesCount}', 'Yêu thích'),
+                    ('${recap.albumsCount}', 'Album'),
+                  ])
+                    Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Icon(Icons.auto_graph_rounded, size: 20, color: p.accent),
-                        const SizedBox(width: 8),
+                        Text(value, style: spyDisplayStyle(p, size: 34)),
+                        const SizedBox(height: 4),
                         Text(
-                          'Spytify Recap & Thống kê',
+                          label,
                           style: TextStyle(
-                            fontSize: 16,
-                            fontWeight: FontWeight.w700,
-                            color: p.textPrimary,
-                          ),
-                        ),
-                        const Spacer(),
-                        IconButton(
-                          onPressed: () => Navigator.of(context).pop(),
-                          icon: Icon(
-                            Icons.close_rounded,
-                            size: 18,
+                            fontSize: 14,
                             color: p.textSecondary,
                           ),
                         ),
                       ],
                     ),
-                    const SizedBox(height: 12),
-                    if (r == null)
-                      const Padding(
-                        padding: EdgeInsets.all(24),
-                        child: Center(child: CircularProgressIndicator()),
-                      )
-                    else ...[
-                      Container(
-                        width: double.infinity,
-                        padding: const EdgeInsets.all(14),
-                        decoration: BoxDecoration(
-                          color: p.accent.withValues(alpha: 0.14),
-                          borderRadius: BorderRadius.circular(12),
-                          border: Border.all(
-                            color: p.accent.withValues(alpha: 0.4),
-                          ),
-                        ),
-                        child: Row(
-                          children: [
-                            Expanded(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Text(
-                                    'ÂM SẮC ĐẶC TRƯNG',
-                                    style: TextStyle(
-                                      fontSize: 10,
-                                      fontWeight: FontWeight.w700,
-                                      letterSpacing: 0.8,
-                                      color: p.accent,
-                                    ),
-                                  ),
-                                  const SizedBox(height: 4),
-                                  Text(
-                                    r.vibeLabel,
-                                    style: TextStyle(
-                                      fontSize: 18,
-                                      fontWeight: FontWeight.w800,
-                                      color: p.textPrimary,
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
-                            _StatPill(
-                              palette: p,
-                              value: '${r.totalPlays}',
-                              label: 'Lượt phát',
-                            ),
-                            const SizedBox(width: 8),
-                            _StatPill(
-                              palette: p,
-                              value: '${r.estimatedMinutes}p',
-                              label: 'Thời gian',
-                            ),
-                            const SizedBox(width: 8),
-                            _StatPill(
-                              palette: p,
-                              value: '${r.favoritesCount}',
-                              label: 'Yêu thích',
-                            ),
-                            const SizedBox(width: 8),
-                            _StatPill(
-                              palette: p,
-                              value: '${r.albumsCount}',
-                              label: 'Album',
-                            ),
-                          ],
-                        ),
-                      ),
-                      const SizedBox(height: 14),
-                      Text(
-                        'Nghệ sĩ nghe nhiều',
-                        style: TextStyle(
-                          fontSize: 13,
-                          fontWeight: FontWeight.w700,
-                          color: p.textPrimary,
-                        ),
-                      ),
-                      const SizedBox(height: 6),
-                      if (r.topArtists.isEmpty)
-                        Text(
-                          'Chưa có dữ liệu nghệ sĩ.',
-                          style: TextStyle(fontSize: 12, color: p.textMuted),
-                        )
-                      else
-                        ...r.topArtists.map(
-                          (a) => Padding(
-                            padding: const EdgeInsets.only(bottom: 6),
-                            child: Row(
-                              children: [
-                                Expanded(
-                                  child: Text(
-                                    a.name,
-                                    style: TextStyle(
-                                      fontSize: 12,
-                                      color: p.textPrimary,
-                                    ),
-                                  ),
-                                ),
-                                Text(
-                                  '${a.plays} lượt (${a.percent}%)',
-                                  style: TextStyle(
-                                    fontSize: 12,
-                                    color: p.textSecondary,
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                        ),
-                      const SizedBox(height: 12),
-                      Text(
-                        'Top bài hát gần đây',
-                        style: TextStyle(
-                          fontSize: 13,
-                          fontWeight: FontWeight.w700,
-                          color: p.textPrimary,
-                        ),
-                      ),
-                      const SizedBox(height: 6),
-                      if (r.topTracks.isEmpty)
-                        Text(
-                          'Chưa có dữ liệu bài hát.',
-                          style: TextStyle(fontSize: 12, color: p.textMuted),
-                        )
-                      else
-                        ...r.topTracks.map(
-                          (t) => Padding(
-                            padding: const EdgeInsets.only(bottom: 6),
-                            child: Row(
-                              children: [
-                                Expanded(
-                                  child: Text(
-                                    '${t.title} · ${t.artist}',
-                                    style: TextStyle(
-                                      fontSize: 12,
-                                      color: p.textPrimary,
-                                    ),
-                                    overflow: TextOverflow.ellipsis,
-                                  ),
-                                ),
-                                Text(
-                                  '${t.plays}x',
-                                  style: TextStyle(
-                                    fontSize: 12,
-                                    fontWeight: FontWeight.w700,
-                                    color: p.accent,
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                        ),
-                    ],
-                  ],
-                ),
+                ],
               ),
-            ),
+              _RankedList(
+                palette: p,
+                title: 'Nghệ sĩ nghe nhiều',
+                emptyText: 'Chưa có dữ liệu nghệ sĩ.',
+                rows: [
+                  for (final artist in recap.topArtists)
+                    (artist.name, null, '${artist.plays} lượt'),
+                ],
+              ),
+              _RankedList(
+                palette: p,
+                title: 'Bài nghe nhiều',
+                emptyText: 'Chưa có dữ liệu bài hát.',
+                rows: [
+                  for (final track in recap.topTracks)
+                    (track.title, track.artist, '${track.plays} lượt'),
+                ],
+              ),
+            ],
           ),
         );
       },
@@ -231,40 +97,71 @@ class _RecapDialog extends StatelessWidget {
   }
 }
 
-class _StatPill extends StatelessWidget {
-  const _StatPill({
+class _RankedList extends StatelessWidget {
+  const _RankedList({
     required this.palette,
-    required this.value,
-    required this.label,
+    required this.title,
+    required this.emptyText,
+    required this.rows,
   });
 
   final SpyPalette palette;
-  final String value;
-  final String label;
+  final String title;
+  final String emptyText;
+
+  /// Tên, dòng phụ và số lượt nghe.
+  final List<(String, String?, String)> rows;
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-      decoration: BoxDecoration(
-        color: palette.surface,
-        borderRadius: BorderRadius.circular(8),
-        border: Border.all(color: palette.border),
-      ),
+    final p = palette;
+    final muted = TextStyle(fontSize: 14, color: p.textSecondary);
+    return Padding(
+      padding: const EdgeInsets.only(top: 26),
       child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Text(
-            value,
-            style: TextStyle(
-              fontSize: 13,
-              fontWeight: FontWeight.w700,
-              color: palette.textPrimary,
+          Text(title, style: spyDisplayStyle(p, size: 20)),
+          const SizedBox(height: 6),
+          if (rows.isEmpty) Text(emptyText, style: muted),
+          for (final (index, (name, note, plays)) in rows.indexed)
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 7),
+              child: Row(
+                children: [
+                  SizedBox(
+                    width: 28,
+                    child: Text('${index + 1}', style: muted),
+                  ),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          name,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 16,
+                            fontWeight: FontWeight.w600,
+                            color: p.textPrimary,
+                          ),
+                        ),
+                        if (note != null)
+                          Text(
+                            note,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: muted,
+                          ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Text(plays, style: muted),
+                ],
+              ),
             ),
-          ),
-          Text(
-            label,
-            style: TextStyle(fontSize: 10, color: palette.textMuted),
-          ),
         ],
       ),
     );

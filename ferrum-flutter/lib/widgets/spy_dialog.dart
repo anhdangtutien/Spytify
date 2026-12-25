@@ -1,0 +1,266 @@
+import 'package:material_ui/material_ui.dart';
+import 'package:spytify_ferrum/theme/spytify_theme.dart';
+import 'package:spytify_ferrum/widgets/spy_controls.dart';
+
+/// Khung hộp thoại dùng chung: tiêu đề lớn, nút đóng, nội dung cuộn được và
+/// hàng nút ở cuối.
+class SpyDialog extends StatelessWidget {
+  const SpyDialog({
+    super.key,
+    required this.palette,
+    required this.title,
+    this.subtitle,
+    this.body,
+    this.actions = const [],
+    this.width = 460,
+    this.scrollable = true,
+    this.dismissible = true,
+  });
+
+  final SpyPalette palette;
+  final String title;
+  final String? subtitle;
+  final Widget? body;
+  final List<Widget> actions;
+  final double width;
+
+  /// Tắt khi [body] tự cuộn, ví dụ một danh sách dài.
+  final bool scrollable;
+
+  /// Tạm khóa nút đóng trong lúc đang lưu hoặc gửi.
+  final bool dismissible;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = palette;
+    final content = body == null
+        ? null
+        : Padding(
+            padding: const EdgeInsets.fromLTRB(24, 16, 24, 0),
+            child: body,
+          );
+    return Dialog(
+      backgroundColor: p.dialogSurface,
+      surfaceTintColor: Colors.transparent,
+      insetPadding: const EdgeInsets.all(16),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(28),
+        side: BorderSide(color: p.border),
+      ),
+      child: ConstrainedBox(
+        constraints: BoxConstraints(maxWidth: width),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(24, 16, 12, 0),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Expanded(
+                    child: Padding(
+                      padding: const EdgeInsets.only(top: 8),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            title,
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            style: spyDisplayStyle(p, size: 26),
+                          ),
+                          if (subtitle != null) ...[
+                            const SizedBox(height: 6),
+                            Text(
+                              subtitle!,
+                              style: TextStyle(
+                                fontSize: 15,
+                                height: 1.45,
+                                color: p.textSecondary,
+                              ),
+                            ),
+                          ],
+                        ],
+                      ),
+                    ),
+                  ),
+                  IconButton(
+                    tooltip: 'Đóng',
+                    onPressed: dismissible
+                        ? () => Navigator.of(context).pop()
+                        : null,
+                    color: p.textSecondary,
+                    iconSize: 22,
+                    icon: const Icon(Icons.close_rounded),
+                  ),
+                ],
+              ),
+            ),
+            if (content != null)
+              Flexible(
+                child: scrollable
+                    ? SingleChildScrollView(child: content)
+                    : content,
+              ),
+            if (actions.isEmpty)
+              const SizedBox(height: 24)
+            else
+              Padding(
+                padding: const EdgeInsets.all(24),
+                child: Wrap(
+                  alignment: WrapAlignment.end,
+                  spacing: 10,
+                  runSpacing: 10,
+                  children: actions,
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Hỏi lại trước một việc không hoàn tác được. Trả về `true` khi đồng ý.
+Future<bool> showSpyConfirm(
+  BuildContext context, {
+  required SpyPalette palette,
+  required String title,
+  required String message,
+  required String confirmLabel,
+}) async {
+  final confirmed = await showDialog<bool>(
+    context: context,
+    builder: (ctx) => SpyDialog(
+      palette: palette,
+      title: title,
+      subtitle: message,
+      actions: [
+        SpyPillButton(
+          palette: palette,
+          label: 'Hủy',
+          height: 44,
+          onTap: () => Navigator.of(ctx).pop(false),
+        ),
+        SpyPillButton(
+          palette: palette,
+          label: confirmLabel,
+          danger: true,
+          height: 44,
+          onTap: () => Navigator.of(ctx).pop(true),
+        ),
+      ],
+    ),
+  );
+  return confirmed ?? false;
+}
+
+/// Kiểu ô nhập dùng chung, nền trung tính và bo tròn theo nút viên thuốc.
+InputDecoration spyFieldDecoration(
+  SpyPalette p, {
+  String? hint,
+  Widget? prefix,
+  Widget? suffix,
+}) {
+  OutlineInputBorder border(Color color, [double width = 1]) =>
+      OutlineInputBorder(
+        borderRadius: BorderRadius.circular(18),
+        borderSide: BorderSide(color: color, width: width),
+      );
+  return InputDecoration(
+    hintText: hint,
+    hintStyle: TextStyle(fontSize: 15, color: p.textMuted),
+    isDense: true,
+    filled: true,
+    fillColor: p.surfaceElevated,
+    contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+    prefixIcon: prefix,
+    suffixIcon: suffix,
+    counterText: '',
+    border: border(Colors.transparent),
+    enabledBorder: border(Colors.transparent),
+    disabledBorder: border(Colors.transparent),
+    focusedBorder: border(p.accent, 1.5),
+  );
+}
+
+/// Ô nhập có nhãn phía trên.
+class SpyField extends StatelessWidget {
+  const SpyField({
+    super.key,
+    required this.palette,
+    required this.controller,
+    this.label,
+    this.hint,
+    this.autofocus = false,
+    this.obscure = false,
+    this.enabled = true,
+    this.maxLines = 1,
+    this.maxLength,
+    this.keyboardType,
+    this.suffix,
+    this.onChanged,
+    this.onSubmitted,
+  });
+
+  final SpyPalette palette;
+  final TextEditingController controller;
+  final String? label;
+  final String? hint;
+  final bool autofocus;
+  final bool obscure;
+  final bool enabled;
+  final int maxLines;
+  final int? maxLength;
+  final TextInputType? keyboardType;
+  final Widget? suffix;
+  final ValueChanged<String>? onChanged;
+  final ValueChanged<String>? onSubmitted;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = palette;
+    final field = TextField(
+      controller: controller,
+      autofocus: autofocus,
+      obscureText: obscure,
+      enabled: enabled,
+      maxLines: maxLines,
+      maxLength: maxLength,
+      keyboardType: keyboardType,
+      onChanged: onChanged,
+      onSubmitted: onSubmitted,
+      style: TextStyle(fontSize: 15, color: p.textPrimary),
+      decoration: spyFieldDecoration(p, hint: hint, suffix: suffix),
+    );
+    if (label == null) return field;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        SpyFieldLabel(palette: p, label: label!),
+        field,
+      ],
+    );
+  }
+}
+
+class SpyFieldLabel extends StatelessWidget {
+  const SpyFieldLabel({super.key, required this.palette, required this.label});
+
+  final SpyPalette palette;
+  final String label;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.only(bottom: 8),
+    child: Text(
+      label,
+      style: TextStyle(
+        fontSize: 14,
+        fontWeight: FontWeight.w600,
+        color: palette.textPrimary,
+      ),
+    ),
+  );
+}

@@ -1,5 +1,5 @@
 import 'package:material_ui/material_ui.dart';
-import 'package:spytify_ferrum/screens/library_screen.dart';
+import 'package:spytify_ferrum/widgets/album_dialogs.dart';
 import 'package:spytify_ferrum/src/rust/models.dart';
 import 'package:spytify_ferrum/state/ferrum_controller.dart';
 import 'package:spytify_ferrum/widgets/animated_popover.dart';
@@ -32,7 +32,7 @@ Future<void> enqueueWithNotice(
     );
 }
 
-enum _TrackAction { queue, album, download }
+enum _TrackAction { queue, album, download, remove }
 
 /// Một dòng bài hát, dùng chung cho máy tính và điện thoại ([compact]).
 class SpyTrackRow extends StatelessWidget {
@@ -43,6 +43,7 @@ class SpyTrackRow extends StatelessWidget {
     required this.number,
     required this.onPlay,
     this.compact = false,
+    this.onRemove,
   });
 
   final FerrumController controller;
@@ -50,6 +51,9 @@ class SpyTrackRow extends StatelessWidget {
   final int number;
   final VoidCallback onPlay;
   final bool compact;
+
+  /// Bỏ bài khỏi album đang mở; để trống ở những danh sách khác.
+  final VoidCallback? onRemove;
 
   Future<void> _openMenu(BuildContext anchor, BuildContext context) async {
     final action = await showSpyAnchoredPopover<_TrackAction>(
@@ -73,6 +77,12 @@ class SpyTrackRow extends StatelessWidget {
             label: 'Tải xuống',
             icon: Icons.download_rounded,
           ),
+        if (onRemove != null)
+          const SpyPopoverItem(
+            value: _TrackAction.remove,
+            label: 'Bỏ khỏi album này',
+            icon: Icons.playlist_remove_rounded,
+          ),
       ],
     );
     if (action == null || !context.mounted) return;
@@ -83,6 +93,8 @@ class SpyTrackRow extends StatelessWidget {
         await showAddToAlbumDialog(context, controller, track);
       case _TrackAction.download:
         await showDownloadOptionsModal(context, controller, track);
+      case _TrackAction.remove:
+        onRemove?.call();
     }
   }
 

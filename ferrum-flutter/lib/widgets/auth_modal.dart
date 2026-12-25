@@ -1,12 +1,15 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:spytify_ferrum/src/rust/cloud_auth.dart';
 import 'package:spytify_ferrum/state/ferrum_controller.dart';
+import 'package:spytify_ferrum/theme/spytify_theme.dart';
 import 'package:spytify_ferrum/widgets/spy_icon.dart';
 
 Future<void> showAuthModal(
   BuildContext context,
   FerrumController controller,
 ) async {
+  // Thông báo cũ của trang khác sẽ bị hiểu nhầm là lỗi đăng nhập.
+  controller.statusNotice = null;
   await showDialog<void>(
     context: context,
     barrierColor: Colors.black.withValues(alpha: 0.72),
@@ -231,7 +234,7 @@ class _AuthDialogState extends State<_AuthDialog> {
         return Dialog(
           backgroundColor: p.dialogSurface,
           shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(18),
+            borderRadius: BorderRadius.circular(28),
             side: BorderSide(color: p.borderStrong),
           ),
           child: ConstrainedBox(
@@ -253,7 +256,7 @@ class _AuthDialogState extends State<_AuthDialog> {
                               height: 26,
                               decoration: BoxDecoration(
                                 color: p.accent.withValues(alpha: 0.16),
-                                borderRadius: BorderRadius.circular(8),
+                                borderRadius: BorderRadius.circular(14),
                                 border: Border.all(
                                   color: p.accent.withValues(alpha: 0.35),
                                 ),
@@ -266,12 +269,10 @@ class _AuthDialogState extends State<_AuthDialog> {
                               ),
                             ),
                             const SizedBox(width: 8),
-                            Text(
-                              'Welcome to Spy Jam',
-                              style: TextStyle(
-                                fontSize: 15.5,
-                                fontWeight: FontWeight.w800,
-                                color: p.textPrimary,
+                            Flexible(
+                              child: Text(
+                                'Đăng nhập Spytify',
+                                style: spyDisplayStyle(p, size: 24),
                               ),
                             ),
                           ],
@@ -297,7 +298,7 @@ class _AuthDialogState extends State<_AuthDialog> {
                     padding: const EdgeInsets.all(4),
                     decoration: BoxDecoration(
                       color: p.background,
-                      borderRadius: BorderRadius.circular(10),
+                      borderRadius: BorderRadius.circular(14),
                       border: Border.all(color: p.border),
                     ),
                     child: Row(
@@ -308,14 +309,14 @@ class _AuthDialogState extends State<_AuthDialog> {
                               _accountMode = 0;
                               _needs2fa = false;
                             }),
-                            borderRadius: BorderRadius.circular(8),
+                            borderRadius: BorderRadius.circular(14),
                             child: Container(
                               padding: const EdgeInsets.symmetric(vertical: 8),
                               decoration: BoxDecoration(
                                 color: _accountMode == 0
                                     ? p.surfaceElevated
                                     : Colors.transparent,
-                                borderRadius: BorderRadius.circular(8),
+                                borderRadius: BorderRadius.circular(14),
                               ),
                               child: Row(
                                 mainAxisAlignment: MainAxisAlignment.center,
@@ -326,7 +327,7 @@ class _AuthDialogState extends State<_AuthDialog> {
                                       maxLines: 1,
                                       overflow: TextOverflow.ellipsis,
                                       style: TextStyle(
-                                        fontSize: 12,
+                                        fontSize: 14,
                                         fontWeight: _accountMode == 0
                                             ? FontWeight.w700
                                             : FontWeight.w500,
@@ -350,7 +351,7 @@ class _AuthDialogState extends State<_AuthDialog> {
                                     child: Text(
                                       '$savedCount',
                                       style: TextStyle(
-                                        fontSize: 10,
+                                        fontSize: 13,
                                         fontWeight: FontWeight.w700,
                                         color: p.textSecondary,
                                       ),
@@ -368,20 +369,20 @@ class _AuthDialogState extends State<_AuthDialog> {
                               _selectedSavedAccount = null;
                               _needs2fa = false;
                             }),
-                            borderRadius: BorderRadius.circular(8),
+                            borderRadius: BorderRadius.circular(14),
                             child: Container(
                               padding: const EdgeInsets.symmetric(vertical: 8),
                               decoration: BoxDecoration(
                                 color: _accountMode == 1
                                     ? p.surfaceElevated
                                     : Colors.transparent,
-                                borderRadius: BorderRadius.circular(8),
+                                borderRadius: BorderRadius.circular(14),
                               ),
                               alignment: Alignment.center,
                               child: Text(
                                 'Tài khoản khác',
                                 style: TextStyle(
-                                  fontSize: 12,
+                                  fontSize: 14,
                                   fontWeight: _accountMode == 1
                                       ? FontWeight.w700
                                       : FontWeight.w500,
@@ -410,15 +411,9 @@ class _AuthDialogState extends State<_AuthDialog> {
                               }
                             },
                       style: FilledButton.styleFrom(
-                        backgroundColor: p.isLight
-                            ? const Color(0xFF111827)
-                            : Colors.white,
-                        foregroundColor: p.isLight
-                            ? Colors.white
-                            : const Color(0xFF09090B),
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(10),
-                        ),
+                        backgroundColor: p.textPrimary,
+                        foregroundColor: p.canvas,
+                        shape: const StadiumBorder(),
                       ),
                       child: Row(
                         mainAxisAlignment: MainAxisAlignment.center,
@@ -442,7 +437,7 @@ class _AuthDialogState extends State<_AuthDialog> {
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                               style: const TextStyle(
-                                fontSize: 12.5,
+                                fontSize: 14,
                                 fontWeight: FontWeight.w700,
                               ),
                             ),
@@ -459,7 +454,7 @@ class _AuthDialogState extends State<_AuthDialog> {
                         padding: const EdgeInsets.symmetric(horizontal: 10),
                         child: Text(
                           'hoặc',
-                          style: TextStyle(fontSize: 11, color: p.textMuted),
+                          style: TextStyle(fontSize: 13, color: p.textMuted),
                         ),
                       ),
                       Expanded(child: Divider(height: 1, color: p.border)),
@@ -471,7 +466,7 @@ class _AuthDialogState extends State<_AuthDialog> {
                       padding: const EdgeInsets.all(12),
                       decoration: BoxDecoration(
                         color: p.background.withValues(alpha: 0.7),
-                        borderRadius: BorderRadius.circular(14),
+                        borderRadius: BorderRadius.circular(18),
                         border: Border.all(color: p.border),
                       ),
                       child: c.savedAccounts.isEmpty
@@ -479,7 +474,7 @@ class _AuthDialogState extends State<_AuthDialog> {
                               'Chưa có tài khoản nào được lưu trên máy. Đăng nhập bằng Google hoặc tick "Lưu mật khẩu trên thiết bị này" để đăng nhập nhanh lần sau.',
                               textAlign: TextAlign.center,
                               style: TextStyle(
-                                fontSize: 12,
+                                fontSize: 14,
                                 height: 1.45,
                                 color: p.textMuted,
                               ),
@@ -517,7 +512,7 @@ class _AuthDialogState extends State<_AuthDialog> {
                                           });
                                         }
                                       },
-                                      borderRadius: BorderRadius.circular(10),
+                                      borderRadius: BorderRadius.circular(14),
                                       child: Container(
                                         padding: const EdgeInsets.symmetric(
                                           horizontal: 10,
@@ -545,7 +540,7 @@ class _AuthDialogState extends State<_AuthDialog> {
                                                     .substring(0, 1)
                                                     .toUpperCase(),
                                                 style: TextStyle(
-                                                  fontSize: 12,
+                                                  fontSize: 14,
                                                   fontWeight: FontWeight.w800,
                                                   color: p.accent,
                                                 ),
@@ -563,7 +558,7 @@ class _AuthDialogState extends State<_AuthDialog> {
                                                     overflow:
                                                         TextOverflow.ellipsis,
                                                     style: TextStyle(
-                                                      fontSize: 12.5,
+                                                      fontSize: 14,
                                                       fontWeight:
                                                           FontWeight.w700,
                                                       color: p.textPrimary,
@@ -577,7 +572,7 @@ class _AuthDialogState extends State<_AuthDialog> {
                                                     overflow:
                                                         TextOverflow.ellipsis,
                                                     style: TextStyle(
-                                                      fontSize: 11,
+                                                      fontSize: 13,
                                                       color: p.textMuted,
                                                     ),
                                                   ),
@@ -605,7 +600,7 @@ class _AuthDialogState extends State<_AuthDialog> {
                                                           ? 'Đã lưu'
                                                           : 'Nhập MK'),
                                                 style: TextStyle(
-                                                  fontSize: 10,
+                                                  fontSize: 13,
                                                   fontWeight: FontWeight.w600,
                                                   color: p.textSecondary,
                                                 ),
@@ -653,7 +648,7 @@ class _AuthDialogState extends State<_AuthDialog> {
                         padding: const EdgeInsets.all(12),
                         decoration: BoxDecoration(
                           color: p.background.withValues(alpha: 0.7),
-                          borderRadius: BorderRadius.circular(14),
+                          borderRadius: BorderRadius.circular(18),
                           border: Border.all(color: p.border),
                         ),
                         child: Column(
@@ -673,7 +668,7 @@ class _AuthDialogState extends State<_AuthDialog> {
                                     maxLines: 1,
                                     overflow: TextOverflow.ellipsis,
                                     style: TextStyle(
-                                      fontSize: 12,
+                                      fontSize: 14,
                                       fontWeight: FontWeight.w700,
                                       color: p.textPrimary,
                                     ),
@@ -688,7 +683,7 @@ class _AuthDialogState extends State<_AuthDialog> {
                                   child: Text(
                                     'Đóng',
                                     style: TextStyle(
-                                      fontSize: 11,
+                                      fontSize: 13,
                                       color: p.textMuted,
                                     ),
                                   ),
@@ -702,13 +697,13 @@ class _AuthDialogState extends State<_AuthDialog> {
                               obscureText: _obscurePassword,
                               onSubmitted: (_) => _submitSavedPassword(),
                               style: TextStyle(
-                                fontSize: 13,
+                                fontSize: 14,
                                 color: p.textPrimary,
                               ),
                               decoration: InputDecoration(
                                 hintText: 'Nhập mật khẩu...',
                                 hintStyle: TextStyle(
-                                  fontSize: 12.5,
+                                  fontSize: 14,
                                   color: p.textMuted,
                                 ),
                                 prefixIcon: Icon(
@@ -734,11 +729,11 @@ class _AuthDialogState extends State<_AuthDialog> {
                                   alpha: 0.45,
                                 ),
                                 enabledBorder: OutlineInputBorder(
-                                  borderRadius: BorderRadius.circular(10),
+                                  borderRadius: BorderRadius.circular(14),
                                   borderSide: BorderSide(color: p.border),
                                 ),
                                 focusedBorder: OutlineInputBorder(
-                                  borderRadius: BorderRadius.circular(10),
+                                  borderRadius: BorderRadius.circular(14),
                                   borderSide: BorderSide(color: p.accent),
                                 ),
                               ),
@@ -768,7 +763,7 @@ class _AuthDialogState extends State<_AuthDialog> {
                                       maxLines: 1,
                                       overflow: TextOverflow.ellipsis,
                                       style: TextStyle(
-                                        fontSize: 11.5,
+                                        fontSize: 13,
                                         color: p.textSecondary,
                                       ),
                                     ),
@@ -784,14 +779,14 @@ class _AuthDialogState extends State<_AuthDialog> {
                                 maxLength: 6,
                                 onSubmitted: (_) => _submitSavedPassword(),
                                 style: TextStyle(
-                                  fontSize: 13,
+                                  fontSize: 14,
                                   color: p.textPrimary,
                                 ),
                                 decoration: InputDecoration(
                                   counterText: '',
                                   hintText: 'Mã 2FA từ Authenticator (6 số)',
                                   hintStyle: TextStyle(
-                                    fontSize: 12.5,
+                                    fontSize: 14,
                                     color: p.textMuted,
                                   ),
                                   prefixIcon: Icon(
@@ -805,11 +800,11 @@ class _AuthDialogState extends State<_AuthDialog> {
                                     alpha: 0.45,
                                   ),
                                   enabledBorder: OutlineInputBorder(
-                                    borderRadius: BorderRadius.circular(10),
+                                    borderRadius: BorderRadius.circular(14),
                                     borderSide: BorderSide(color: p.accent),
                                   ),
                                   focusedBorder: OutlineInputBorder(
-                                    borderRadius: BorderRadius.circular(10),
+                                    borderRadius: BorderRadius.circular(14),
                                     borderSide: BorderSide(color: p.accent),
                                   ),
                                 ),
@@ -821,7 +816,7 @@ class _AuthDialogState extends State<_AuthDialog> {
                                 c.statusNotice!.contains('REQUIRES_2FA')
                                     ? 'Tài khoản đang bật 2FA. Nhập mã 6 số để tiếp tục.'
                                     : c.statusNotice!,
-                                style: TextStyle(fontSize: 12, color: p.accent),
+                                style: TextStyle(fontSize: 14, color: p.accent),
                               ),
                             ],
                             const SizedBox(height: 10),
@@ -834,14 +829,12 @@ class _AuthDialogState extends State<_AuthDialog> {
                                 style: FilledButton.styleFrom(
                                   backgroundColor: p.accent,
                                   foregroundColor: p.onAccent,
-                                  shape: RoundedRectangleBorder(
-                                    borderRadius: BorderRadius.circular(10),
-                                  ),
+                                  shape: const StadiumBorder(),
                                 ),
                                 child: Text(
                                   c.authLoading ? 'Đang xử lý...' : 'Đăng nhập',
                                   style: const TextStyle(
-                                    fontSize: 12.5,
+                                    fontSize: 14,
                                     fontWeight: FontWeight.w700,
                                   ),
                                 ),
@@ -854,157 +847,76 @@ class _AuthDialogState extends State<_AuthDialog> {
                     const SizedBox(height: 12),
                   ],
                   if (_accountMode != 0 || c.savedAccounts.isEmpty)
-                  Container(
-                    padding: const EdgeInsets.all(14),
-                    decoration: BoxDecoration(
-                      color: p.background.withValues(alpha: 0.7),
-                      borderRadius: BorderRadius.circular(14),
-                      border: Border.all(color: p.border),
-                    ),
-                    child: _isForgotPassword
-                        ? Column(
-                            crossAxisAlignment: CrossAxisAlignment.stretch,
-                            children: [
-                              Row(
-                                children: [
-                                  Icon(
-                                    Icons.lock_reset_rounded,
-                                    size: 15,
-                                    color: p.accent,
-                                  ),
-                                  const SizedBox(width: 6),
-                                  Expanded(
-                                    child: Text(
-                                      'Khôi phục mật khẩu',
-                                      style: TextStyle(
-                                        fontSize: 12.5,
-                                        fontWeight: FontWeight.w700,
-                                        color: p.textPrimary,
-                                      ),
+                    Container(
+                      padding: const EdgeInsets.all(14),
+                      decoration: BoxDecoration(
+                        color: p.background.withValues(alpha: 0.7),
+                        borderRadius: BorderRadius.circular(18),
+                        border: Border.all(color: p.border),
+                      ),
+                      child: _isForgotPassword
+                          ? Column(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [
+                                Row(
+                                  children: [
+                                    Icon(
+                                      Icons.lock_reset_rounded,
+                                      size: 15,
+                                      color: p.accent,
                                     ),
-                                  ),
-                                  InkWell(
-                                    onTap: () => setState(() {
-                                      _isForgotPassword = false;
-                                      _resetSent = false;
-                                      _forgotError = null;
-                                    }),
-                                    child: Text(
-                                      'Quay lại đăng nhập',
-                                      style: TextStyle(
-                                        fontSize: 11,
-                                        fontWeight: FontWeight.w600,
-                                        color: p.accent,
-                                      ),
-                                    ),
-                                  ),
-                                ],
-                              ),
-                              const SizedBox(height: 8),
-                              Text(
-                                'Nhập email hoặc username để nhận liên kết đặt lại mật khẩu qua hệ thống Spytify.',
-                                style: TextStyle(
-                                  fontSize: 11.5,
-                                  color: p.textMuted,
-                                ),
-                              ),
-                              const SizedBox(height: 10),
-                              TextField(
-                                controller: _emailCtrl,
-                                onSubmitted: (_) => _sendResetLink(),
-                                style: TextStyle(
-                                  fontSize: 13,
-                                  color: p.textPrimary,
-                                ),
-                                decoration: InputDecoration(
-                                  hintText: 'Email hoặc username...',
-                                  hintStyle: TextStyle(
-                                    fontSize: 12.5,
-                                    color: p.textMuted,
-                                  ),
-                                  prefixIcon: Icon(
-                                    Icons.mail_outline_rounded,
-                                    size: 16,
-                                    color: p.textMuted,
-                                  ),
-                                  isDense: true,
-                                  filled: true,
-                                  fillColor: p.surfaceElevated.withValues(
-                                    alpha: 0.45,
-                                  ),
-                                  enabledBorder: OutlineInputBorder(
-                                    borderRadius: BorderRadius.circular(10),
-                                    borderSide: BorderSide(color: p.border),
-                                  ),
-                                  focusedBorder: OutlineInputBorder(
-                                    borderRadius: BorderRadius.circular(10),
-                                    borderSide: BorderSide(color: p.accent),
-                                  ),
-                                ),
-                              ),
-                              if (_forgotError != null) ...[
-                                const SizedBox(height: 8),
-                                Text(
-                                  _forgotError!,
-                                  style: const TextStyle(
-                                    fontSize: 11.5,
-                                    color: Color(0xFFF87171),
-                                  ),
-                                ),
-                              ],
-                              if (_resetSent) ...[
-                                const SizedBox(height: 10),
-                                Container(
-                                  padding: const EdgeInsets.all(10),
-                                  decoration: BoxDecoration(
-                                    color: const Color(0xFF22C55E)
-                                        .withValues(alpha: 0.14),
-                                    borderRadius: BorderRadius.circular(10),
-                                    border: Border.all(
-                                      color: const Color(0xFF22C55E)
-                                          .withValues(alpha: 0.45),
-                                    ),
-                                  ),
-                                  child: Row(
-                                    children: [
-                                      const Icon(
-                                        Icons.check_circle_outline_rounded,
-                                        size: 16,
-                                        color: Color(0xFF4ADE80),
-                                      ),
-                                      const SizedBox(width: 8),
-                                      Expanded(
-                                        child: Text(
-                                          _use2faReset
-                                              ? 'Tài khoản đã bật 2FA. Nhập mã 6 số từ ứng dụng Authenticator và mật khẩu mới.'
-                                              : 'Đã gửi mã OTP tới "${_emailCtrl.text.trim()}". Nhập mã 6 số và mật khẩu mới bên dưới.',
-                                          style: const TextStyle(
-                                            fontSize: 11.5,
-                                            color: Color(0xFF4ADE80),
-                                          ),
+                                    const SizedBox(width: 6),
+                                    Expanded(
+                                      child: Text(
+                                        'Khôi phục mật khẩu',
+                                        style: TextStyle(
+                                          fontSize: 14,
+                                          fontWeight: FontWeight.w700,
+                                          color: p.textPrimary,
                                         ),
                                       ),
-                                    ],
+                                    ),
+                                    InkWell(
+                                      onTap: () => setState(() {
+                                        _isForgotPassword = false;
+                                        _resetSent = false;
+                                        _forgotError = null;
+                                      }),
+                                      child: Text(
+                                        'Quay lại đăng nhập',
+                                        style: TextStyle(
+                                          fontSize: 13,
+                                          fontWeight: FontWeight.w600,
+                                          color: p.accent,
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                                const SizedBox(height: 8),
+                                Text(
+                                  'Nhập email hoặc username để nhận liên kết đặt lại mật khẩu qua hệ thống Spytify.',
+                                  style: TextStyle(
+                                    fontSize: 13,
+                                    color: p.textMuted,
                                   ),
                                 ),
                                 const SizedBox(height: 10),
                                 TextField(
-                                  controller: _otpCtrl,
-                                  keyboardType: TextInputType.number,
+                                  controller: _emailCtrl,
+                                  onSubmitted: (_) => _sendResetLink(),
                                   style: TextStyle(
-                                    fontSize: 13,
+                                    fontSize: 14,
                                     color: p.textPrimary,
                                   ),
                                   decoration: InputDecoration(
-                                    hintText: _use2faReset
-                                        ? 'Mã 2FA (6 chữ số)'
-                                        : 'Mã OTP từ email (6 chữ số)',
+                                    hintText: 'Email hoặc username...',
                                     hintStyle: TextStyle(
-                                      fontSize: 12.5,
+                                      fontSize: 14,
                                       color: p.textMuted,
                                     ),
                                     prefixIcon: Icon(
-                                      Icons.pin_outlined,
+                                      Icons.mail_outline_rounded,
                                       size: 16,
                                       color: p.textMuted,
                                     ),
@@ -1014,27 +926,455 @@ class _AuthDialogState extends State<_AuthDialog> {
                                       alpha: 0.45,
                                     ),
                                     enabledBorder: OutlineInputBorder(
-                                      borderRadius: BorderRadius.circular(10),
+                                      borderRadius: BorderRadius.circular(14),
                                       borderSide: BorderSide(color: p.border),
                                     ),
                                     focusedBorder: OutlineInputBorder(
-                                      borderRadius: BorderRadius.circular(10),
+                                      borderRadius: BorderRadius.circular(14),
                                       borderSide: BorderSide(color: p.accent),
                                     ),
                                   ),
                                 ),
-                                const SizedBox(height: 8),
+                                if (_forgotError != null) ...[
+                                  const SizedBox(height: 8),
+                                  Text(
+                                    _forgotError!,
+                                    style: TextStyle(
+                                      fontSize: 13,
+                                      color: p.danger,
+                                    ),
+                                  ),
+                                ],
+                                if (_resetSent) ...[
+                                  const SizedBox(height: 10),
+                                  Container(
+                                    padding: const EdgeInsets.all(10),
+                                    decoration: BoxDecoration(
+                                      color: p.success.withValues(alpha: 0.14),
+                                      borderRadius: BorderRadius.circular(14),
+                                      border: Border.all(
+                                        color: p.success.withValues(
+                                          alpha: 0.45,
+                                        ),
+                                      ),
+                                    ),
+                                    child: Row(
+                                      children: [
+                                        Icon(
+                                          Icons.check_circle_outline_rounded,
+                                          size: 16,
+                                          color: p.success,
+                                        ),
+                                        const SizedBox(width: 8),
+                                        Expanded(
+                                          child: Text(
+                                            _use2faReset
+                                                ? 'Tài khoản đã bật 2FA. Nhập mã 6 số từ ứng dụng Authenticator và mật khẩu mới.'
+                                                : 'Đã gửi mã OTP tới "${_emailCtrl.text.trim()}". Nhập mã 6 số và mật khẩu mới bên dưới.',
+                                            style: TextStyle(
+                                              fontSize: 13,
+                                              color: p.success,
+                                            ),
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                  const SizedBox(height: 10),
+                                  TextField(
+                                    controller: _otpCtrl,
+                                    keyboardType: TextInputType.number,
+                                    style: TextStyle(
+                                      fontSize: 14,
+                                      color: p.textPrimary,
+                                    ),
+                                    decoration: InputDecoration(
+                                      hintText: _use2faReset
+                                          ? 'Mã 2FA (6 chữ số)'
+                                          : 'Mã OTP từ email (6 chữ số)',
+                                      hintStyle: TextStyle(
+                                        fontSize: 14,
+                                        color: p.textMuted,
+                                      ),
+                                      prefixIcon: Icon(
+                                        Icons.pin_outlined,
+                                        size: 16,
+                                        color: p.textMuted,
+                                      ),
+                                      isDense: true,
+                                      filled: true,
+                                      fillColor: p.surfaceElevated.withValues(
+                                        alpha: 0.45,
+                                      ),
+                                      enabledBorder: OutlineInputBorder(
+                                        borderRadius: BorderRadius.circular(14),
+                                        borderSide: BorderSide(color: p.border),
+                                      ),
+                                      focusedBorder: OutlineInputBorder(
+                                        borderRadius: BorderRadius.circular(14),
+                                        borderSide: BorderSide(color: p.accent),
+                                      ),
+                                    ),
+                                  ),
+                                  const SizedBox(height: 8),
+                                  TextField(
+                                    controller: _newPassCtrl,
+                                    obscureText: true,
+                                    style: TextStyle(
+                                      fontSize: 14,
+                                      color: p.textPrimary,
+                                    ),
+                                    decoration: InputDecoration(
+                                      hintText:
+                                          'Mật khẩu mới (tối thiểu 6 ký tự)',
+                                      hintStyle: TextStyle(
+                                        fontSize: 14,
+                                        color: p.textMuted,
+                                      ),
+                                      prefixIcon: Icon(
+                                        Icons.lock_outline_rounded,
+                                        size: 16,
+                                        color: p.textMuted,
+                                      ),
+                                      isDense: true,
+                                      filled: true,
+                                      fillColor: p.surfaceElevated.withValues(
+                                        alpha: 0.45,
+                                      ),
+                                      enabledBorder: OutlineInputBorder(
+                                        borderRadius: BorderRadius.circular(14),
+                                        borderSide: BorderSide(color: p.border),
+                                      ),
+                                      focusedBorder: OutlineInputBorder(
+                                        borderRadius: BorderRadius.circular(14),
+                                        borderSide: BorderSide(color: p.accent),
+                                      ),
+                                    ),
+                                  ),
+                                  const SizedBox(height: 8),
+                                  TextField(
+                                    controller: _confirmPassCtrl,
+                                    obscureText: true,
+                                    onSubmitted: (_) => _submitResetPassword(),
+                                    style: TextStyle(
+                                      fontSize: 14,
+                                      color: p.textPrimary,
+                                    ),
+                                    decoration: InputDecoration(
+                                      hintText: 'Xác nhận mật khẩu mới',
+                                      hintStyle: TextStyle(
+                                        fontSize: 14,
+                                        color: p.textMuted,
+                                      ),
+                                      prefixIcon: Icon(
+                                        Icons.lock_reset_rounded,
+                                        size: 16,
+                                        color: p.textMuted,
+                                      ),
+                                      isDense: true,
+                                      filled: true,
+                                      fillColor: p.surfaceElevated.withValues(
+                                        alpha: 0.45,
+                                      ),
+                                      enabledBorder: OutlineInputBorder(
+                                        borderRadius: BorderRadius.circular(14),
+                                        borderSide: BorderSide(color: p.border),
+                                      ),
+                                      focusedBorder: OutlineInputBorder(
+                                        borderRadius: BorderRadius.circular(14),
+                                        borderSide: BorderSide(color: p.accent),
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                                const SizedBox(height: 12),
+                                SizedBox(
+                                  height: 40,
+                                  child: FilledButton.icon(
+                                    onPressed: _forgotBusy
+                                        ? null
+                                        : (_resetSent
+                                              ? _submitResetPassword
+                                              : _sendResetLink),
+                                    style: FilledButton.styleFrom(
+                                      backgroundColor: p.accent,
+                                      foregroundColor: p.onAccent,
+                                      shape: const StadiumBorder(),
+                                    ),
+                                    icon: Icon(
+                                      _resetSent
+                                          ? Icons.check_rounded
+                                          : Icons.send_rounded,
+                                      size: 14,
+                                    ),
+                                    label: Text(
+                                      _forgotBusy
+                                          ? 'Đang xử lý...'
+                                          : (_resetSent
+                                                ? 'Đặt lại mật khẩu'
+                                                : 'Gửi mã OTP khôi phục'),
+                                      style: const TextStyle(
+                                        fontSize: 14,
+                                        fontWeight: FontWeight.w700,
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                                if (_resetSent && !_use2faReset) ...[
+                                  const SizedBox(height: 6),
+                                  Align(
+                                    alignment: Alignment.center,
+                                    child: TextButton(
+                                      onPressed: _forgotBusy
+                                          ? null
+                                          : _sendResetLink,
+                                      child: Text(
+                                        'Gửi lại mã OTP',
+                                        style: TextStyle(
+                                          fontSize: 13,
+                                          color: p.textSecondary,
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ],
+                            )
+                          : Column(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [
+                                if (_resetComplete) ...[
+                                  const SizedBox(height: 8),
+                                  Container(
+                                    padding: const EdgeInsets.all(9),
+                                    decoration: BoxDecoration(
+                                      color: p.success.withValues(alpha: 0.14),
+                                      borderRadius: BorderRadius.circular(14),
+                                      border: Border.all(
+                                        color: p.success.withValues(
+                                          alpha: 0.45,
+                                        ),
+                                      ),
+                                    ),
+                                    child: Text(
+                                      'Đã đặt lại mật khẩu thành công! Vui lòng đăng nhập bằng mật khẩu mới.',
+                                      style: TextStyle(
+                                        fontSize: 13,
+                                        color: p.success,
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                                const SizedBox(height: 10),
+                                Row(
+                                  children: [
+                                    Icon(
+                                      Icons.person_outline_rounded,
+                                      size: 14,
+                                      color: p.textSecondary,
+                                    ),
+                                    const SizedBox(width: 6),
+                                    Text(
+                                      _isSignUp ? 'Tạo tài khoản' : 'Đăng nhập',
+                                      style: TextStyle(
+                                        fontSize: 14,
+                                        fontWeight: FontWeight.w700,
+                                        color: p.textPrimary,
+                                      ),
+                                    ),
+                                    const Spacer(),
+                                    InkWell(
+                                      onTap: () => setState(() {
+                                        _isForgotPassword = true;
+                                        _resetSent = false;
+                                        _forgotError = null;
+                                      }),
+                                      child: Text(
+                                        'Quên mật khẩu?',
+                                        style: TextStyle(
+                                          fontSize: 13,
+                                          color: p.textMuted,
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                                const SizedBox(height: 10),
+                                if (_isSignUp) ...[
+                                  TextField(
+                                    controller: _nameCtrl,
+                                    style: TextStyle(
+                                      fontSize: 14,
+                                      color: p.textPrimary,
+                                    ),
+                                    decoration: InputDecoration(
+                                      hintText: 'Tên hiển thị...',
+                                      hintStyle: TextStyle(
+                                        fontSize: 14,
+                                        color: p.textMuted,
+                                      ),
+                                      prefixIcon: Icon(
+                                        Icons.badge_outlined,
+                                        size: 16,
+                                        color: p.textMuted,
+                                      ),
+                                      isDense: true,
+                                      filled: true,
+                                      fillColor: p.surfaceElevated.withValues(
+                                        alpha: 0.45,
+                                      ),
+                                      border: OutlineInputBorder(
+                                        borderRadius: BorderRadius.circular(14),
+                                      ),
+                                    ),
+                                  ),
+                                  const SizedBox(height: 10),
+                                  Row(
+                                    children: [
+                                      Expanded(
+                                        child: TextField(
+                                          controller: _signUpOtpCtrl,
+                                          keyboardType: TextInputType.number,
+                                          maxLength: 6,
+                                          style: TextStyle(
+                                            fontSize: 14,
+                                            color: p.textPrimary,
+                                          ),
+                                          decoration: InputDecoration(
+                                            counterText: '',
+                                            hintText:
+                                                'Mã OTP xác thực email (6 số)',
+                                            hintStyle: TextStyle(
+                                              fontSize: 14,
+                                              color: p.textMuted,
+                                            ),
+                                            prefixIcon: Icon(
+                                              Icons.pin_outlined,
+                                              size: 16,
+                                              color: p.textMuted,
+                                            ),
+                                            isDense: true,
+                                            filled: true,
+                                            fillColor: p.surfaceElevated
+                                                .withValues(alpha: 0.45),
+                                            enabledBorder: OutlineInputBorder(
+                                              borderRadius:
+                                                  BorderRadius.circular(14),
+                                              borderSide: BorderSide(
+                                                color: p.border,
+                                              ),
+                                            ),
+                                            focusedBorder: OutlineInputBorder(
+                                              borderRadius:
+                                                  BorderRadius.circular(14),
+                                              borderSide: BorderSide(
+                                                color: p.accent,
+                                              ),
+                                            ),
+                                          ),
+                                        ),
+                                      ),
+                                      const SizedBox(width: 8),
+                                      OutlinedButton(
+                                        onPressed: _signUpOtpBusy
+                                            ? null
+                                            : () async {
+                                                final em = _emailCtrl.text
+                                                    .trim();
+                                                if (!em.contains('@')) {
+                                                  c.statusNotice = 'Vui lòng nhập email hợp lệ để nhận mã OTP.';
+                                                  setState(() {});
+                                                  return;
+                                                }
+                                                setState(
+                                                  () => _signUpOtpBusy = true,
+                                                );
+                                                final ok = await c.sendOtpEmail(
+                                                  em,
+                                                  createUser: true,
+                                                );
+                                                if (!mounted) return;
+                                                setState(() {
+                                                  _signUpOtpBusy = false;
+                                                  _signUpOtpSent = ok;
+                                                });
+                                              },
+                                        style: OutlinedButton.styleFrom(
+                                          foregroundColor: p.accent,
+                                          side: BorderSide(
+                                            color: p.accent.withValues(
+                                              alpha: 0.55,
+                                            ),
+                                          ),
+                                          padding: const EdgeInsets.symmetric(
+                                            horizontal: 10,
+                                            vertical: 11,
+                                          ),
+                                          shape: const StadiumBorder(),
+                                        ),
+                                        child: Text(
+                                          _signUpOtpBusy
+                                              ? 'Đang gửi...'
+                                              : (_signUpOtpSent
+                                                    ? 'Gửi lại OTP'
+                                                    : 'Gửi OTP'),
+                                          style: const TextStyle(
+                                            fontSize: 13,
+                                            fontWeight: FontWeight.w700,
+                                          ),
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                  const SizedBox(height: 10),
+                                ],
                                 TextField(
-                                  controller: _newPassCtrl,
-                                  obscureText: true,
+                                  controller: _emailCtrl,
                                   style: TextStyle(
-                                    fontSize: 13,
+                                    fontSize: 14,
                                     color: p.textPrimary,
                                   ),
                                   decoration: InputDecoration(
-                                    hintText: 'Mật khẩu mới (tối thiểu 6 ký tự)',
+                                    hintText: _isSignUp
+                                        ? 'Email (vd: ten@gmail.com)...'
+                                        : 'Username hoặc email...',
                                     hintStyle: TextStyle(
-                                      fontSize: 12.5,
+                                      fontSize: 14,
+                                      color: p.textMuted,
+                                    ),
+                                    prefixIcon: Icon(
+                                      Icons.person_outline_rounded,
+                                      size: 16,
+                                      color: p.textMuted,
+                                    ),
+                                    isDense: true,
+                                    filled: true,
+                                    fillColor: p.surfaceElevated.withValues(
+                                      alpha: 0.45,
+                                    ),
+                                    enabledBorder: OutlineInputBorder(
+                                      borderRadius: BorderRadius.circular(14),
+                                      borderSide: BorderSide(color: p.border),
+                                    ),
+                                    focusedBorder: OutlineInputBorder(
+                                      borderRadius: BorderRadius.circular(14),
+                                      borderSide: BorderSide(color: p.accent),
+                                    ),
+                                  ),
+                                ),
+                                const SizedBox(height: 10),
+                                TextField(
+                                  controller: _passCtrl,
+                                  obscureText: _obscurePassword,
+                                  onSubmitted: (_) => _submit(),
+                                  style: TextStyle(
+                                    fontSize: 14,
+                                    color: p.textPrimary,
+                                  ),
+                                  decoration: InputDecoration(
+                                    hintText: 'Tối thiểu 6 ký tự',
+                                    hintStyle: TextStyle(
+                                      fontSize: 14,
                                       color: p.textMuted,
                                     ),
                                     prefixIcon: Icon(
@@ -1042,507 +1382,186 @@ class _AuthDialogState extends State<_AuthDialog> {
                                       size: 16,
                                       color: p.textMuted,
                                     ),
-                                    isDense: true,
-                                    filled: true,
-                                    fillColor: p.surfaceElevated.withValues(
-                                      alpha: 0.45,
-                                    ),
-                                    enabledBorder: OutlineInputBorder(
-                                      borderRadius: BorderRadius.circular(10),
-                                      borderSide: BorderSide(color: p.border),
-                                    ),
-                                    focusedBorder: OutlineInputBorder(
-                                      borderRadius: BorderRadius.circular(10),
-                                      borderSide: BorderSide(color: p.accent),
-                                    ),
-                                  ),
-                                ),
-                                const SizedBox(height: 8),
-                                TextField(
-                                  controller: _confirmPassCtrl,
-                                  obscureText: true,
-                                  onSubmitted: (_) => _submitResetPassword(),
-                                  style: TextStyle(
-                                    fontSize: 13,
-                                    color: p.textPrimary,
-                                  ),
-                                  decoration: InputDecoration(
-                                    hintText: 'Xác nhận mật khẩu mới',
-                                    hintStyle: TextStyle(
-                                      fontSize: 12.5,
-                                      color: p.textMuted,
-                                    ),
-                                    prefixIcon: Icon(
-                                      Icons.lock_reset_rounded,
-                                      size: 16,
-                                      color: p.textMuted,
-                                    ),
-                                    isDense: true,
-                                    filled: true,
-                                    fillColor: p.surfaceElevated.withValues(
-                                      alpha: 0.45,
-                                    ),
-                                    enabledBorder: OutlineInputBorder(
-                                      borderRadius: BorderRadius.circular(10),
-                                      borderSide: BorderSide(color: p.border),
-                                    ),
-                                    focusedBorder: OutlineInputBorder(
-                                      borderRadius: BorderRadius.circular(10),
-                                      borderSide: BorderSide(color: p.accent),
-                                    ),
-                                  ),
-                                ),
-                              ],
-                              const SizedBox(height: 12),
-                              SizedBox(
-                                height: 40,
-                                child: FilledButton.icon(
-                                  onPressed: _forgotBusy
-                                      ? null
-                                      : (_resetSent
-                                            ? _submitResetPassword
-                                            : _sendResetLink),
-                                  style: FilledButton.styleFrom(
-                                    backgroundColor: p.accent,
-                                    foregroundColor: p.onAccent,
-                                    shape: RoundedRectangleBorder(
-                                      borderRadius: BorderRadius.circular(10),
-                                    ),
-                                  ),
-                                  icon: Icon(
-                                    _resetSent
-                                        ? Icons.check_rounded
-                                        : Icons.send_rounded,
-                                    size: 14,
-                                  ),
-                                  label: Text(
-                                    _forgotBusy
-                                        ? 'Đang xử lý...'
-                                        : (_resetSent
-                                              ? 'Đặt lại mật khẩu'
-                                              : 'Gửi mã OTP khôi phục'),
-                                    style: const TextStyle(
-                                      fontSize: 12.5,
-                                      fontWeight: FontWeight.w700,
-                                    ),
-                                  ),
-                                ),
-                              ),
-                              if (_resetSent && !_use2faReset) ...[
-                                const SizedBox(height: 6),
-                                Align(
-                                  alignment: Alignment.center,
-                                  child: TextButton(
-                                    onPressed: _forgotBusy
-                                        ? null
-                                        : _sendResetLink,
-                                    child: Text(
-                                      'Gửi lại mã OTP',
-                                      style: TextStyle(
-                                        fontSize: 11.5,
-                                        color: p.textSecondary,
+                                    suffixIcon: IconButton(
+                                      onPressed: () => setState(
+                                        () => _obscurePassword =
+                                            !_obscurePassword,
                                       ),
-                                    ),
-                                  ),
-                                ),
-                              ],
-                            ],
-                          )
-                        : Column(
-                            crossAxisAlignment: CrossAxisAlignment.stretch,
-                            children: [
-                              if (_resetComplete) ...[
-                                const SizedBox(height: 8),
-                                Container(
-                                  padding: const EdgeInsets.all(9),
-                                  decoration: BoxDecoration(
-                                    color: const Color(0xFF22C55E)
-                                        .withValues(alpha: 0.14),
-                                    borderRadius: BorderRadius.circular(10),
-                                    border: Border.all(
-                                      color: const Color(0xFF22C55E)
-                                          .withValues(alpha: 0.45),
-                                    ),
-                                  ),
-                                  child: const Text(
-                                    'Đã đặt lại mật khẩu thành công! Vui lòng đăng nhập bằng mật khẩu mới.',
-                                    style: TextStyle(
-                                      fontSize: 11.5,
-                                      color: Color(0xFF4ADE80),
-                                    ),
-                                  ),
-                                ),
-                              ],
-                              const SizedBox(height: 10),
-                              Row(
-                                children: [
-                                  Icon(
-                                    Icons.person_outline_rounded,
-                                    size: 14,
-                                    color: p.textSecondary,
-                                  ),
-                                  const SizedBox(width: 6),
-                                  Text(
-                                    _isSignUp ? 'Tạo tài khoản' : 'Đăng nhập',
-                                    style: TextStyle(
-                                      fontSize: 12.5,
-                                      fontWeight: FontWeight.w700,
-                                      color: p.textPrimary,
-                                    ),
-                                  ),
-                                  const Spacer(),
-                                  InkWell(
-                                    onTap: () => setState(() {
-                                      _isForgotPassword = true;
-                                      _resetSent = false;
-                                      _forgotError = null;
-                                    }),
-                                    child: Text(
-                                      'Quên mật khẩu?',
-                                      style: TextStyle(
-                                        fontSize: 11,
+                                      icon: Icon(
+                                        _obscurePassword
+                                            ? Icons.visibility_outlined
+                                            : Icons.visibility_off_outlined,
+                                        size: 16,
                                         color: p.textMuted,
                                       ),
                                     ),
-                                  ),
-                                ],
-                              ),
-                        const SizedBox(height: 10),
-                        if (_isSignUp) ...[
-                          TextField(
-                            controller: _nameCtrl,
-                            style: TextStyle(fontSize: 13, color: p.textPrimary),
-                            decoration: InputDecoration(
-                              hintText: 'Tên hiển thị...',
-                              hintStyle: TextStyle(
-                                fontSize: 12.5,
-                                color: p.textMuted,
-                              ),
-                              prefixIcon: Icon(
-                                Icons.badge_outlined,
-                                size: 16,
-                                color: p.textMuted,
-                              ),
-                              isDense: true,
-                              filled: true,
-                              fillColor: p.surfaceElevated.withValues(
-                                alpha: 0.45,
-                              ),
-                              border: OutlineInputBorder(
-                                borderRadius: BorderRadius.circular(10),
-                              ),
-                            ),
-                          ),
-                          const SizedBox(height: 10),
-                          Row(
-                            children: [
-                              Expanded(
-                                child: TextField(
-                                  controller: _signUpOtpCtrl,
-                                  keyboardType: TextInputType.number,
-                                  maxLength: 6,
-                                  style: TextStyle(
-                                    fontSize: 13,
-                                    color: p.textPrimary,
-                                  ),
-                                  decoration: InputDecoration(
-                                    counterText: '',
-                                    hintText: 'Mã OTP xác thực email (6 số)',
-                                    hintStyle: TextStyle(
-                                      fontSize: 12,
-                                      color: p.textMuted,
-                                    ),
-                                    prefixIcon: Icon(
-                                      Icons.pin_outlined,
-                                      size: 16,
-                                      color: p.textMuted,
-                                    ),
                                     isDense: true,
                                     filled: true,
                                     fillColor: p.surfaceElevated.withValues(
                                       alpha: 0.45,
                                     ),
                                     enabledBorder: OutlineInputBorder(
-                                      borderRadius: BorderRadius.circular(10),
+                                      borderRadius: BorderRadius.circular(14),
                                       borderSide: BorderSide(color: p.border),
                                     ),
                                     focusedBorder: OutlineInputBorder(
-                                      borderRadius: BorderRadius.circular(10),
+                                      borderRadius: BorderRadius.circular(14),
                                       borderSide: BorderSide(color: p.accent),
                                     ),
                                   ),
                                 ),
-                              ),
-                              const SizedBox(width: 8),
-                              OutlinedButton(
-                                onPressed: _signUpOtpBusy
-                                    ? null
-                                    : () async {
-                                        final em = _emailCtrl.text.trim();
-                                        if (!em.contains('@')) {
-                                          c.statusNotice =
-                                              'Vui lòng nhập email hợp lệ để nhận mã OTP.';
-                                          setState(() {});
-                                          return;
-                                        }
-                                        setState(() => _signUpOtpBusy = true);
-                                        final ok = await c.sendOtpEmail(
-                                          em,
-                                          createUser: true,
-                                        );
-                                        if (!mounted) return;
-                                        setState(() {
-                                          _signUpOtpBusy = false;
-                                          _signUpOtpSent = ok;
-                                        });
-                                      },
-                                style: OutlinedButton.styleFrom(
-                                  foregroundColor: p.accent,
-                                  side: BorderSide(
-                                    color: p.accent.withValues(alpha: 0.55),
+                                const SizedBox(height: 8),
+                                InkWell(
+                                  onTap: () => setState(
+                                    () => _rememberDevice = !_rememberDevice,
                                   ),
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 10,
-                                    vertical: 11,
-                                  ),
-                                  shape: RoundedRectangleBorder(
-                                    borderRadius: BorderRadius.circular(10),
+                                  child: Row(
+                                    children: [
+                                      SizedBox(
+                                        width: 18,
+                                        height: 18,
+                                        child: Checkbox(
+                                          value: _rememberDevice,
+                                          activeColor: p.accent,
+                                          onChanged: (v) => setState(
+                                            () => _rememberDevice = v ?? false,
+                                          ),
+                                        ),
+                                      ),
+                                      const SizedBox(width: 8),
+                                      Expanded(
+                                        child: Text(
+                                          'Lưu mật khẩu trên thiết bị này',
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: TextStyle(
+                                            fontSize: 13,
+                                            color: p.textSecondary,
+                                          ),
+                                        ),
+                                      ),
+                                    ],
                                   ),
                                 ),
-                                child: Text(
-                                  _signUpOtpBusy
-                                      ? 'Đang gửi...'
-                                      : (_signUpOtpSent
-                                            ? 'Gửi lại OTP'
-                                            : 'Gửi OTP'),
-                                  style: const TextStyle(
-                                    fontSize: 11.5,
-                                    fontWeight: FontWeight.w700,
-                                  ),
-                                ),
-                              ),
-                            ],
-                          ),
-                          const SizedBox(height: 10),
-                        ],
-                        TextField(
-                          controller: _emailCtrl,
-                          style: TextStyle(fontSize: 13, color: p.textPrimary),
-                          decoration: InputDecoration(
-                            hintText: _isSignUp
-                                ? 'Email (vd: ten@gmail.com)...'
-                                : 'Username hoặc email...',
-                            hintStyle: TextStyle(
-                              fontSize: 12.5,
-                              color: p.textMuted,
-                            ),
-                            prefixIcon: Icon(
-                              Icons.person_outline_rounded,
-                              size: 16,
-                              color: p.textMuted,
-                            ),
-                            isDense: true,
-                            filled: true,
-                            fillColor: p.surfaceElevated.withValues(
-                              alpha: 0.45,
-                            ),
-                            enabledBorder: OutlineInputBorder(
-                              borderRadius: BorderRadius.circular(10),
-                              borderSide: BorderSide(color: p.border),
-                            ),
-                            focusedBorder: OutlineInputBorder(
-                              borderRadius: BorderRadius.circular(10),
-                              borderSide: BorderSide(color: p.accent),
-                            ),
-                          ),
-                        ),
-                        const SizedBox(height: 10),
-                        TextField(
-                          controller: _passCtrl,
-                          obscureText: _obscurePassword,
-                          onSubmitted: (_) => _submit(),
-                          style: TextStyle(fontSize: 13, color: p.textPrimary),
-                          decoration: InputDecoration(
-                            hintText: 'Tối thiểu 6 ký tự',
-                            hintStyle: TextStyle(
-                              fontSize: 12.5,
-                              color: p.textMuted,
-                            ),
-                            prefixIcon: Icon(
-                              Icons.lock_outline_rounded,
-                              size: 16,
-                              color: p.textMuted,
-                            ),
-                            suffixIcon: IconButton(
-                              onPressed: () => setState(
-                                () => _obscurePassword = !_obscurePassword,
-                              ),
-                              icon: Icon(
-                                _obscurePassword
-                                    ? Icons.visibility_outlined
-                                    : Icons.visibility_off_outlined,
-                                size: 16,
-                                color: p.textMuted,
-                              ),
-                            ),
-                            isDense: true,
-                            filled: true,
-                            fillColor: p.surfaceElevated.withValues(
-                              alpha: 0.45,
-                            ),
-                            enabledBorder: OutlineInputBorder(
-                              borderRadius: BorderRadius.circular(10),
-                              borderSide: BorderSide(color: p.border),
-                            ),
-                            focusedBorder: OutlineInputBorder(
-                              borderRadius: BorderRadius.circular(10),
-                              borderSide: BorderSide(color: p.accent),
-                            ),
-                          ),
-                        ),
-                        const SizedBox(height: 8),
-                        InkWell(
-                          onTap: () => setState(
-                            () => _rememberDevice = !_rememberDevice,
-                          ),
-                          child: Row(
-                            children: [
-                              SizedBox(
-                                width: 18,
-                                height: 18,
-                                child: Checkbox(
-                                  value: _rememberDevice,
-                                  activeColor: p.accent,
-                                  onChanged: (v) => setState(
-                                    () => _rememberDevice = v ?? false,
-                                  ),
-                                ),
-                              ),
-                              const SizedBox(width: 8),
-                              Expanded(
-                                child: Text(
-                                  'Lưu mật khẩu trên thiết bị này',
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: TextStyle(
-                                    fontSize: 11.5,
-                                    color: p.textSecondary,
-                                  ),
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                        if (_needs2fa && !_isSignUp) ...[
-                          const SizedBox(height: 10),
-                          TextField(
-                            controller: _login2faCtrl,
-                            keyboardType: TextInputType.number,
-                            maxLength: 6,
-                            onSubmitted: (_) => _submit(),
-                            style: TextStyle(fontSize: 13, color: p.textPrimary),
-                            decoration: InputDecoration(
-                              counterText: '',
-                              hintText: 'Mã 2FA từ Authenticator (6 số)',
-                              hintStyle: TextStyle(
-                                fontSize: 12.5,
-                                color: p.textMuted,
-                              ),
-                              prefixIcon: Icon(
-                                Icons.verified_user_outlined,
-                                size: 16,
-                                color: p.accent,
-                              ),
-                              isDense: true,
-                              filled: true,
-                              fillColor: p.surfaceElevated.withValues(
-                                alpha: 0.45,
-                              ),
-                              enabledBorder: OutlineInputBorder(
-                                borderRadius: BorderRadius.circular(10),
-                                borderSide: BorderSide(color: p.accent),
-                              ),
-                              focusedBorder: OutlineInputBorder(
-                                borderRadius: BorderRadius.circular(10),
-                                borderSide: BorderSide(color: p.accent),
-                              ),
-                            ),
-                          ),
-                        ],
-                        if (c.statusNotice != null) ...[
-                          const SizedBox(height: 8),
-                          Text(
-                            c.statusNotice!.contains('REQUIRES_2FA')
-                                ? 'Tài khoản đang bật 2FA. Nhập mã 6 số từ ứng dụng Authenticator để tiếp tục.'
-                                : c.statusNotice!,
-                            style: TextStyle(fontSize: 12, color: p.accent),
-                          ),
-                        ],
-                        const SizedBox(height: 12),
-                        SizedBox(
-                          height: 40,
-                          child: FilledButton(
-                            onPressed: c.authLoading ? null : _submit,
-                            style: FilledButton.styleFrom(
-                              backgroundColor: p.surfaceElevated,
-                              foregroundColor: p.textPrimary,
-                              side: BorderSide(color: p.borderStrong),
-                              shape: RoundedRectangleBorder(
-                                borderRadius: BorderRadius.circular(10),
-                              ),
-                            ),
-                            child: Text(
-                              c.authLoading
-                                  ? 'Đang xử lý...'
-                                  : (_isSignUp ? 'Tạo tài khoản' : 'Đăng nhập'),
-                              style: const TextStyle(
-                                fontSize: 13,
-                                fontWeight: FontWeight.w700,
-                              ),
-                            ),
-                          ),
-                        ),
-                        const SizedBox(height: 10),
-                        Divider(height: 1, color: p.border),
-                        const SizedBox(height: 8),
-                        Center(
-                          child: InkWell(
-                            onTap: c.authLoading
-                                ? null
-                                : () {
-                                    c.statusNotice = null;
-                                    setState(() => _isSignUp = !_isSignUp);
-                                  },
-                            child: Text.rich(
-                              TextSpan(
-                                style: TextStyle(
-                                  fontSize: 11.5,
-                                  color: p.textMuted,
-                                ),
-                                children: [
-                                  TextSpan(
-                                    text: _isSignUp
-                                        ? 'Đã có tài khoản? '
-                                        : 'Chưa có tài khoản? ',
-                                  ),
-                                  TextSpan(
-                                    text: _isSignUp
-                                        ? 'Đăng nhập'
-                                        : 'Tạo tài khoản',
+                                if (_needs2fa && !_isSignUp) ...[
+                                  const SizedBox(height: 10),
+                                  TextField(
+                                    controller: _login2faCtrl,
+                                    keyboardType: TextInputType.number,
+                                    maxLength: 6,
+                                    onSubmitted: (_) => _submit(),
                                     style: TextStyle(
-                                      fontWeight: FontWeight.w700,
-                                      decoration: TextDecoration.underline,
+                                      fontSize: 14,
                                       color: p.textPrimary,
+                                    ),
+                                    decoration: InputDecoration(
+                                      counterText: '',
+                                      hintText:
+                                          'Mã 2FA từ Authenticator (6 số)',
+                                      hintStyle: TextStyle(
+                                        fontSize: 14,
+                                        color: p.textMuted,
+                                      ),
+                                      prefixIcon: Icon(
+                                        Icons.verified_user_outlined,
+                                        size: 16,
+                                        color: p.accent,
+                                      ),
+                                      isDense: true,
+                                      filled: true,
+                                      fillColor: p.surfaceElevated.withValues(
+                                        alpha: 0.45,
+                                      ),
+                                      enabledBorder: OutlineInputBorder(
+                                        borderRadius: BorderRadius.circular(14),
+                                        borderSide: BorderSide(color: p.accent),
+                                      ),
+                                      focusedBorder: OutlineInputBorder(
+                                        borderRadius: BorderRadius.circular(14),
+                                        borderSide: BorderSide(color: p.accent),
+                                      ),
                                     ),
                                   ),
                                 ],
-                              ),
+                                if (c.statusNotice != null) ...[
+                                  const SizedBox(height: 8),
+                                  Text(
+                                    c.statusNotice!.contains('REQUIRES_2FA')
+                                        ? 'Tài khoản đang bật 2FA. Nhập mã 6 số từ ứng dụng Authenticator để tiếp tục.'
+                                        : c.statusNotice!,
+                                    style: TextStyle(
+                                      fontSize: 14,
+                                      color: p.accent,
+                                    ),
+                                  ),
+                                ],
+                                const SizedBox(height: 12),
+                                SizedBox(
+                                  height: 40,
+                                  child: FilledButton(
+                                    onPressed: c.authLoading ? null : _submit,
+                                    style: FilledButton.styleFrom(
+                                      backgroundColor: p.accent,
+                                      foregroundColor: p.onAccent,
+                                      shape: const StadiumBorder(),
+                                    ),
+                                    child: Text(
+                                      c.authLoading
+                                          ? 'Đang xử lý...'
+                                          : (_isSignUp
+                                                ? 'Tạo tài khoản'
+                                                : 'Đăng nhập'),
+                                      style: const TextStyle(
+                                        fontSize: 14,
+                                        fontWeight: FontWeight.w700,
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                                const SizedBox(height: 10),
+                                Divider(height: 1, color: p.border),
+                                const SizedBox(height: 8),
+                                Center(
+                                  child: InkWell(
+                                    onTap: c.authLoading
+                                        ? null
+                                        : () {
+                                            c.statusNotice = null;
+                                            setState(
+                                              () => _isSignUp = !_isSignUp,
+                                            );
+                                          },
+                                    child: Text.rich(
+                                      TextSpan(
+                                        style: TextStyle(
+                                          fontSize: 13,
+                                          color: p.textMuted,
+                                        ),
+                                        children: [
+                                          TextSpan(
+                                            text: _isSignUp
+                                                ? 'Đã có tài khoản? '
+                                                : 'Chưa có tài khoản? ',
+                                          ),
+                                          TextSpan(
+                                            text: _isSignUp
+                                                ? 'Đăng nhập'
+                                                : 'Tạo tài khoản',
+                                            style: TextStyle(
+                                              fontWeight: FontWeight.w700,
+                                              decoration:
+                                                  TextDecoration.underline,
+                                              color: p.textPrimary,
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ],
                             ),
-                          ),
-                        ),
-                      ],
                     ),
-                  ),
                   const SizedBox(height: 10),
                   SizedBox(
                     width: double.infinity,
@@ -1551,14 +1570,12 @@ class _AuthDialogState extends State<_AuthDialog> {
                       style: OutlinedButton.styleFrom(
                         foregroundColor: p.textSecondary,
                         side: BorderSide(color: p.border),
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(10),
-                        ),
+                        shape: const StadiumBorder(),
                       ),
                       icon: const Icon(Icons.home_outlined, size: 15),
                       label: const Text(
                         'Quay lại trang chủ',
-                        style: TextStyle(fontSize: 12),
+                        style: TextStyle(fontSize: 14),
                       ),
                     ),
                   ),
@@ -1566,7 +1583,7 @@ class _AuthDialogState extends State<_AuthDialog> {
                   Text(
                     'Điều khoản & Chính sách',
                     style: TextStyle(
-                      fontSize: 11,
+                      fontSize: 13,
                       decoration: TextDecoration.underline,
                       color: p.textMuted,
                     ),
