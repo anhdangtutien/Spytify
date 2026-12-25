@@ -3,7 +3,7 @@ import 'package:spytify_ferrum/app_version.dart';
 import 'package:spytify_ferrum/src/rust/models.dart';
 import 'package:spytify_ferrum/state/ferrum_controller.dart';
 import 'package:spytify_ferrum/theme/ref_art.dart';
-import 'package:spytify_ferrum/theme/spytify_theme.dart';
+import 'package:spytify_ferrum/widgets/appearance_picker.dart';
 import 'package:spytify_ferrum/widgets/auth_modal.dart';
 import 'package:spytify_ferrum/widgets/cover_image.dart';
 import 'package:spytify_ferrum/widgets/onboarding_modal.dart';
@@ -902,23 +902,7 @@ class _MobileProfileBody extends StatelessWidget {
           ),
         ),
         const SizedBox(height: 8),
-        Wrap(
-          spacing: 8,
-          runSpacing: 8,
-          children: [
-            for (final mode in const [
-              (SpyThemeMode.liquidGlassDark, 'Kính tối'),
-              (SpyThemeMode.dark, 'Tối'),
-              (SpyThemeMode.light, 'Sáng'),
-              (SpyThemeMode.christmas, 'Giáng sinh'),
-            ])
-              ChoiceChip(
-                label: Text(mode.$2, style: const TextStyle(fontSize: 11.5)),
-                selected: c.themeMode == mode.$1,
-                onSelected: (_) => c.setThemeMode(mode.$1),
-              ),
-          ],
-        ),
+        SpyAppearancePicker(controller: c),
         const SizedBox(height: 16),
         Text(
           'Crossfade (${c.crossfadeSecs}s)',

@@ -1,52 +1,140 @@
 import 'package:material_ui/material_ui.dart';
 
 enum SpyThemeMode {
-  liquidGlassDark,
-  liquidGlassLight,
   dark,
   light,
   christmas,
-  christmasLight,
+  christmasLight;
+
+  /// Đọc tên đã lưu. Bản cũ có thêm hai kiểu kính, nay gộp vào Đen và Trắng.
+  static SpyThemeMode fromName(String name) => switch (name) {
+    'light' || 'liquidGlassLight' => light,
+    'christmas' => christmas,
+    'christmasLight' => christmasLight,
+    _ => dark,
+  };
+
+  bool get isLight => this == light || this == christmasLight;
+
+  /// Bản sáng hoặc tối còn lại của cùng một kiểu.
+  SpyThemeMode get counterpart => switch (this) {
+    dark => light,
+    light => dark,
+    christmas => christmasLight,
+    christmasLight => christmas,
+  };
 }
 
 class SpyAccentPreset {
   const SpyAccentPreset({
     required this.id,
     required this.label,
+    required this.labelEn,
     required this.color,
   });
 
+  /// Màu người dùng tự chọn, lưu bằng chính mã `#RRGGBB` trong [id].
+  factory SpyAccentPreset.custom(Color color) {
+    final rgb = color.toARGB32() & 0xFFFFFF;
+    final id = '#${rgb.toRadixString(16).padLeft(6, '0').toUpperCase()}';
+    return SpyAccentPreset(
+      id: id,
+      label: id,
+      labelEn: id,
+      color: Color(0xFF000000 | rgb),
+    );
+  }
+
+  /// Đọc id đã lưu; giá trị lạ thì trở về màu mặc định.
+  factory SpyAccentPreset.fromId(String id) {
+    for (final preset in kSpyAccentPresets) {
+      if (preset.id == id) return preset;
+    }
+    final color = id.startsWith('#') ? parseHex(id) : null;
+    return color == null
+        ? kSpyAccentPresets.first
+        : SpyAccentPreset.custom(color);
+  }
+
+  static Color? parseHex(String text) {
+    final hex = text.startsWith('#') ? text.substring(1) : text;
+    if (!RegExp(r'^[0-9a-fA-F]{6}$').hasMatch(hex)) return null;
+    return Color(0xFF000000 | int.parse(hex, radix: 16));
+  }
+
   final String id;
   final String label;
+  final String labelEn;
   final Color color;
+
+  bool get isCustom => id.startsWith('#');
+
+  /// Màu thật trên nền đang dùng. Đơn sắc đảo theo nền, còn màu tự chọn quá sát
+  /// màu nền thì được kéo ra để nút không biến mất.
+  Color resolve({required bool isLight}) {
+    if (id == 'titanium') return isLight ? const Color(0xFF0A0A0A) : color;
+    final canvas = isLight ? Colors.white : Colors.black;
+    if (_contrast(color, canvas) >= 1.6) return color;
+    return Color.lerp(color, isLight ? Colors.black : Colors.white, 0.35)!;
+  }
 }
 
 const List<SpyAccentPreset> kSpyAccentPresets = [
-  SpyAccentPreset(id: 'rose', label: 'Spy Rose', color: Color(0xFFFF2A55)),
-  SpyAccentPreset(id: 'sky', label: 'Cyber Sky', color: Color(0xFF38BDF8)),
+  SpyAccentPreset(
+    id: 'rose',
+    label: 'Hồng Spy',
+    labelEn: 'Spy Rose',
+    color: Color(0xFFFF4163),
+  ),
+  SpyAccentPreset(
+    id: 'sky',
+    label: 'Xanh trời',
+    labelEn: 'Sky',
+    color: Color(0xFF38BDF8),
+  ),
   SpyAccentPreset(
     id: 'emerald',
-    label: 'Matrix Green',
-    color: Color(0xFF10B981),
+    label: 'Lục',
+    labelEn: 'Green',
+    color: Color(0xFF34D399),
+  ),
+  SpyAccentPreset(
+    id: 'gold',
+    label: 'Vàng',
+    labelEn: 'Gold',
+    color: Color(0xFFFBBF24),
   ),
   SpyAccentPreset(
     id: 'violet',
-    label: 'Phantom Violet',
-    color: Color(0xFFA855F7),
-  ),
-  SpyAccentPreset(id: 'gold', label: 'Solar Gold', color: Color(0xFFFACC15)),
-  SpyAccentPreset(
-    id: 'titanium',
-    label: 'Titanium White',
-    color: Color(0xFFE4E4E7),
+    label: 'Tím',
+    labelEn: 'Violet',
+    color: Color(0xFFA78BFA),
   ),
   SpyAccentPreset(
     id: 'orange',
-    label: 'Agent Orange',
+    label: 'Cam',
+    labelEn: 'Orange',
     color: Color(0xFFF97316),
   ),
-  SpyAccentPreset(id: 'cobalt', label: 'Cobalt Blue', color: Color(0xFF3B82F6)),
+  SpyAccentPreset(
+    id: 'cobalt',
+    label: 'Xanh dương',
+    labelEn: 'Blue',
+    color: Color(0xFF3B82F6),
+  ),
+  SpyAccentPreset(
+    id: 'titanium',
+    label: 'Đơn sắc',
+    labelEn: 'Monochrome',
+    color: Color(0xFFFFFFFF),
+  ),
 ];
+
+double _contrast(Color a, Color b) {
+  final la = a.computeLuminance() + 0.05;
+  final lb = b.computeLuminance() + 0.05;
+  return la > lb ? la / lb : lb / la;
+}
 
 class SpyPalette {
   const SpyPalette({
@@ -87,105 +175,63 @@ class SpyPalette {
   final Color warning;
   final Color danger;
 
-  bool get isLight =>
-      mode == SpyThemeMode.light ||
-      mode == SpyThemeMode.liquidGlassLight ||
-      mode == SpyThemeMode.christmasLight;
+  bool get isLight => mode.isLight;
 
-  bool get isGlass =>
-      mode == SpyThemeMode.liquidGlassDark ||
-      mode == SpyThemeMode.liquidGlassLight;
+  /// Đen và Trắng dùng kính trên nền sóng; Giáng sinh dùng mảng màu đặc.
+  bool get isGlass => !isChristmas;
 
   bool get isChristmas =>
       mode == SpyThemeMode.christmas || mode == SpyThemeMode.christmasLight;
 
   Color get dialogSurface => isGlass
-      ? (isLight ? const Color(0xFFFFFFFF) : const Color(0xFF111114))
+      ? (isLight ? const Color(0xFFFFFFFF) : const Color(0xFF101010))
       : surface;
 
   static SpyPalette of(SpyThemeMode mode, Color accent) {
-    final onAccent = accent.computeLuminance() > 0.55
-        ? const Color(0xFF09090B)
+    const ink = Color(0xFF0A0A0A);
+    final onAccent =
+        _contrast(accent, ink) >= _contrast(accent, Colors.white)
+        ? ink
         : Colors.white;
     switch (mode) {
-      case SpyThemeMode.liquidGlassDark:
-        return SpyPalette(
-          mode: mode,
-          canvas: const Color(0xFF070810),
-          background: const Color(0x38080A12),
-          chrome: const Color(0x660B0D18),
-          surface: const Color(0x52121522),
-          surfaceElevated: const Color(0x6E1B1F30),
-          sidebarBg: const Color(0x590A0C15),
-          border: const Color(0x0FFFFFFF),
-          borderStrong: const Color(0x1CFFFFFF),
-          textPrimary: const Color(0xFFFFFFFF),
-          textSecondary: const Color(0xFFA0A0AA),
-          textMuted: const Color(0xFF71717A),
-          accent: accent,
-          onAccent: onAccent,
-          success: const Color(0xFF10B981),
-          warning: const Color(0xFFF59E0B),
-          danger: const Color(0xFFEF4444),
-        );
-      case SpyThemeMode.liquidGlassLight:
-        return SpyPalette(
-          mode: mode,
-          canvas: const Color(0xFFD2E3F8),
-          background: const Color(0x3DF4F8FF),
-          chrome: const Color(0x6BFFFFFF),
-          surface: const Color(0x6BFFFFFF),
-          surfaceElevated: const Color(0x8CFFFFFF),
-          sidebarBg: const Color(0x61FFFFFF),
-          border: const Color(0xBDFFFFFF),
-          borderStrong: const Color(0xF0FFFFFF),
-          textPrimary: const Color(0xFF0F172A),
-          textSecondary: const Color(0xFF334155),
-          textMuted: const Color(0xFF52627A),
-          accent: accent,
-          onAccent: onAccent,
-          success: const Color(0xFF059669),
-          warning: const Color(0xFFD97706),
-          danger: const Color(0xFFDC2626),
-        );
       case SpyThemeMode.dark:
         return SpyPalette(
           mode: mode,
-          canvas: const Color(0xFF060608),
-          background: const Color(0xFF060608),
-          chrome: const Color(0xFF08080B),
-          surface: const Color(0xFF0E0E12),
-          surfaceElevated: const Color(0xFF16161C),
-          sidebarBg: const Color(0xFF07070A),
-          border: const Color(0x0CFFFFFF),
-          borderStrong: const Color(0x18FFFFFF),
+          canvas: const Color(0xFF000000),
+          background: const Color(0x66000000),
+          chrome: const Color(0x9E101010),
+          surface: const Color(0x9E101010),
+          surfaceElevated: const Color(0xB81C1C1C),
+          sidebarBg: const Color(0x9E101010),
+          border: const Color(0x1AFFFFFF),
+          borderStrong: const Color(0x33FFFFFF),
           textPrimary: const Color(0xFFFFFFFF),
-          textSecondary: const Color(0xFFA0A0AA),
-          textMuted: const Color(0xFF71717A),
+          textSecondary: const Color(0xFFB8B8B8),
+          textMuted: const Color(0xFF969696),
           accent: accent,
           onAccent: onAccent,
-          success: const Color(0xFF10B981),
-          warning: const Color(0xFFF59E0B),
-          danger: const Color(0xFFEF4444),
+          success: const Color(0xFF34D399),
+          warning: const Color(0xFFFBBF24),
+          danger: const Color(0xFFF87171),
         );
       case SpyThemeMode.light:
         return SpyPalette(
           mode: mode,
-          canvas: const Color(0xFFECE9E2),
-          background: const Color(0xFFECE9E2),
-          chrome: const Color(0xFFF4F2EC),
-          surface: const Color(0xFFFFFFFF),
-          surfaceElevated: const Color(0xFFE5E1D8),
-          sidebarBg: const Color(0xFFF4F2EC),
-          border: const Color(0xFFD8D3C8),
-          borderStrong: const Color(0xFFC7C1B4),
-          textPrimary: const Color(0xFF1F242D),
-          textSecondary: const Color(0xFF434A56),
-          textMuted: const Color(0xFF69707D),
+          canvas: const Color(0xFFFFFFFF),
+          background: const Color(0x66FFFFFF),
+          chrome: const Color(0xA8FFFFFF),
+          surface: const Color(0xA8FFFFFF),
+          surfaceElevated: const Color(0xCCF2F2F2),
+          sidebarBg: const Color(0xA8FFFFFF),
+          border: const Color(0x1A000000),
+          borderStrong: const Color(0x33000000),
+          textPrimary: const Color(0xFF0A0A0A),
+          textSecondary: const Color(0xFF444444),
+          textMuted: const Color(0xFF5C5C5C),
           accent: accent,
           onAccent: onAccent,
-          success: const Color(0xFF059669),
-          warning: const Color(0xFFD97706),
+          success: const Color(0xFF047857),
+          warning: const Color(0xFFB45309),
           danger: const Color(0xFFDC2626),
         );
       case SpyThemeMode.christmas:
@@ -240,7 +286,7 @@ class SpyHairlineDivider extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final color = palette.isLight
-        ? const Color(0x180F172A)
+        ? const Color(0x18000000)
         : (palette.isChristmas
               ? const Color(0x1AA7F3D0)
               : const Color(0x1CFFFFFF));
@@ -256,6 +302,23 @@ class SpyHairlineDivider extends StatelessWidget {
     );
   }
 }
+
+const String kSpyTextFont = 'Be Vietnam Pro';
+const String kSpyDisplayFont = 'Phudu';
+
+/// Kiểu chữ tiêu đề lớn. Phudu chỉ có dáng chữ hoa nên không dùng cho đoạn văn.
+TextStyle spyDisplayStyle(
+  SpyPalette p, {
+  required double size,
+  FontWeight weight = FontWeight.w700,
+}) => TextStyle(
+  fontFamily: kSpyDisplayFont,
+  fontFamilyFallback: const [kSpyTextFont],
+  fontSize: size,
+  fontWeight: weight,
+  height: 1.1,
+  color: p.textPrimary,
+);
 
 ThemeData buildSpytifyThemeData(SpyPalette p) {
   final brightness = p.isLight ? Brightness.light : Brightness.dark;
@@ -278,7 +341,7 @@ ThemeData buildSpytifyThemeData(SpyPalette p) {
     dialogTheme: DialogThemeData(backgroundColor: p.dialogSurface),
     snackBarTheme: SnackBarThemeData(
       backgroundColor:
-          p.isLight ? const Color(0xFF0F172A) : const Color(0xFF181B26),
+          p.isLight ? const Color(0xFF0A0A0A) : const Color(0xFF1C1C1C),
       contentTextStyle: const TextStyle(
         fontSize: 12.5,
         fontWeight: FontWeight.w600,
@@ -290,11 +353,11 @@ ThemeData buildSpytifyThemeData(SpyPalette p) {
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(12),
         side: BorderSide(
-          color: p.isLight ? const Color(0xFF334155) : p.borderStrong,
+          color: p.isLight ? const Color(0xFF444444) : p.borderStrong,
         ),
       ),
     ),
-    fontFamily: 'Spotify Mix',
+    fontFamily: kSpyTextFont,
     fontFamilyFallback: const [
       'Plus Jakarta Sans',
       'Montserrat',
@@ -303,12 +366,7 @@ ThemeData buildSpytifyThemeData(SpyPalette p) {
       'Segoe UI',
     ],
     textTheme: TextTheme(
-      headlineMedium: TextStyle(
-        fontSize: 26,
-        fontWeight: FontWeight.w800,
-        letterSpacing: -0.6,
-        color: p.textPrimary,
-      ),
+      headlineMedium: spyDisplayStyle(p, size: 28),
       titleLarge: TextStyle(
         fontSize: 18,
         fontWeight: FontWeight.w700,

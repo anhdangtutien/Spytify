@@ -409,6 +409,8 @@ class _FerrumShell extends StatelessWidget {
                         KeyedSubtree(
                           key: OnboardingTourTargets.sidebar,
                           child: SpySidebar(
+                            lowPowerEffects:
+                                controller.profile.lowPowerEffects,
                             palette: p,
                             expanded: controller.sidebarExpanded,
                             activeSection: controller.section,

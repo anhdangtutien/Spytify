@@ -1,12 +1,12 @@
 import 'dart:async';
 import 'dart:math' as math;
-import 'dart:ui' as ui;
 
 import 'package:material_ui/material_ui.dart';
 import 'package:spytify_ferrum/screens/library_screen.dart';
 import 'package:spytify_ferrum/src/rust/models.dart';
 import 'package:spytify_ferrum/state/ferrum_controller.dart';
 import 'package:spytify_ferrum/theme/spytify_theme.dart';
+import 'package:spytify_ferrum/widgets/spy_glass.dart';
 import 'package:spytify_ferrum/widgets/download_options_modal.dart';
 import 'package:spytify_ferrum/widgets/equalizer_modal.dart';
 import 'package:spytify_ferrum/widgets/marquee_text.dart';
@@ -1092,12 +1092,9 @@ class _PlayerBarState extends State<PlayerBar> {
         ],
       ),
     );
-    if (!p.isGlass) return barBody;
-    return ClipRect(
-      child: BackdropFilter(
-        filter: ui.ImageFilter.blur(sigmaX: 20, sigmaY: 20),
-        child: barBody,
-      ),
+    return SpyGlassBlur(
+      enabled: p.isGlass && !controller.profile.lowPowerEffects,
+      child: barBody,
     );
   }
 }

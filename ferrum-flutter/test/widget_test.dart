@@ -502,20 +502,17 @@ void main() {
       await tester.tap(find.text('Hồ sơ & giao diện').first);
       await tester.pumpAndSettle();
       expect(find.text('Đổi ảnh bìa (3:1)'), findsOneWidget);
-      await tester.ensureVisible(find.text('Kính tối (Tối)'));
+      await tester.ensureVisible(find.text('White'));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Kính tối (Tối)'));
+      await tester.tap(find.text('White'));
       await tester.pumpAndSettle();
-      expect(controller.themeMode, SpyThemeMode.liquidGlassDark);
-      expect(controller.palette.isGlass, isTrue);
+      expect(controller.themeMode, SpyThemeMode.light);
+      expect(controller.palette.canvas, const Color(0xFFFFFFFF));
 
-      await tester.ensureVisible(find.text('Kính băng (Sáng)'));
+      await tester.tap(find.text('Black'));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Kính băng (Sáng)'));
-      await tester.pumpAndSettle();
-      expect(controller.themeMode, SpyThemeMode.liquidGlassLight);
-      expect(controller.palette.isGlass, isTrue);
-      expect(controller.palette.isLight, isTrue);
+      expect(controller.themeMode, SpyThemeMode.dark);
+      expect(controller.palette.canvas, const Color(0xFF000000));
 
       await tester.tap(find.text('Ngôn ngữ').first);
       await tester.pumpAndSettle();
@@ -523,9 +520,9 @@ void main() {
       await tester.tap(find.text('Hồ sơ & giao diện').first);
       await tester.pumpAndSettle();
 
-      await tester.ensureVisible(find.text('Giáng sinh'));
+      await tester.ensureVisible(find.text('Christmas'));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Giáng sinh'));
+      await tester.tap(find.text('Christmas'));
       await tester.pump();
       expect(controller.themeMode, SpyThemeMode.christmas);
       expect(controller.palette.isChristmas, isTrue);

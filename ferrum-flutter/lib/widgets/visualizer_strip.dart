@@ -4,7 +4,6 @@ import 'dart:typed_data';
 import 'package:flutter/scheduler.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:spytify_ferrum/state/ferrum_controller.dart';
-import 'package:spytify_ferrum/theme/spytify_theme.dart';
 
 class VisualizerStrip extends StatefulWidget {
   const VisualizerStrip({super.key, required this.controller});
@@ -312,11 +311,7 @@ class _VisualizerStripState extends State<VisualizerStrip>
       height: 46,
       padding: const EdgeInsets.symmetric(horizontal: 16),
       decoration: BoxDecoration(
-        color: p.isLight
-            ? p.surface
-            : (p.mode == SpyThemeMode.liquidGlassDark
-                  ? const Color(0xD909090D)
-                  : p.surface),
+        color: p.surface,
         borderRadius: BorderRadius.circular(12),
         border: Border.all(color: p.border),
       ),

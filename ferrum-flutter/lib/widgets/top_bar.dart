@@ -1,7 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
-import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/services.dart';
@@ -10,6 +9,7 @@ import 'package:spytify_ferrum/l10n/app_strings.dart';
 import 'package:spytify_ferrum/platform/win32_bridge.dart';
 import 'package:spytify_ferrum/state/ferrum_controller.dart';
 import 'package:spytify_ferrum/theme/spytify_theme.dart';
+import 'package:spytify_ferrum/widgets/spy_glass.dart';
 import 'package:spytify_ferrum/widgets/animated_popover.dart';
 import 'package:spytify_ferrum/widgets/auth_modal.dart';
 import 'package:spytify_ferrum/widgets/hover_impact.dart';
@@ -851,12 +851,9 @@ class _SpyTopBarState extends State<SpyTopBar> {
       onPanStart: (_) => Win32Bridge.dragWindow(),
       child: bar,
     );
-    if (!p.isGlass) return draggableBar;
-    return ClipRect(
-      child: BackdropFilter(
-        filter: ui.ImageFilter.blur(sigmaX: 20, sigmaY: 20),
-        child: draggableBar,
-      ),
+    return SpyGlassBlur(
+      enabled: p.isGlass && !c.profile.lowPowerEffects,
+      child: draggableBar,
     );
   }
 

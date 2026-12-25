@@ -1,10 +1,10 @@
-import 'dart:ui' as ui;
 
 import 'package:material_ui/material_ui.dart';
 import 'package:spytify_ferrum/app_version.dart';
 import 'package:spytify_ferrum/l10n/app_strings.dart';
 import 'package:spytify_ferrum/state/ferrum_controller.dart';
 import 'package:spytify_ferrum/theme/spytify_theme.dart';
+import 'package:spytify_ferrum/widgets/spy_glass.dart';
 import 'package:spytify_ferrum/widgets/spy_icon.dart';
 
 class SpySidebar extends StatelessWidget {
@@ -26,6 +26,7 @@ class SpySidebar extends StatelessWidget {
     this.onSourceFilter,
     this.inVoiceCall = false,
     this.version = kSpytifyFerrumVersion,
+    this.lowPowerEffects = false,
   });
 
   final SpyPalette palette;
@@ -43,6 +44,7 @@ class SpySidebar extends StatelessWidget {
   final String searchFilter;
   final ValueChanged<String>? onSourceFilter;
   final bool inVoiceCall;
+  final bool lowPowerEffects;
   final String version;
 
   @override
@@ -302,12 +304,9 @@ class SpySidebar extends StatelessWidget {
         },
       ),
     );
-    if (!palette.isGlass) return sideBarBody;
-    return ClipRect(
-      child: BackdropFilter(
-        filter: ui.ImageFilter.blur(sigmaX: 20, sigmaY: 20),
-        child: sideBarBody,
-      ),
+    return SpyGlassBlur(
+      enabled: palette.isGlass && !lowPowerEffects,
+      child: sideBarBody,
     );
   }
 }

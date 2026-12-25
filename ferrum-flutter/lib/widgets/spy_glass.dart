@@ -1,0 +1,141 @@
+import 'dart:ui' as ui;
+
+import 'package:material_ui/material_ui.dart';
+import 'package:spytify_ferrum/theme/spytify_theme.dart';
+
+/// Làm mờ phần nền phía sau một thanh hoặc bảng, không thêm màu hay viền.
+class SpyGlassBlur extends StatelessWidget {
+  const SpyGlassBlur({
+    super.key,
+    required this.enabled,
+    required this.child,
+    this.sigma = 20,
+    this.borderRadius = BorderRadius.zero,
+  });
+
+  final bool enabled;
+  final double sigma;
+  final BorderRadius borderRadius;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    if (!enabled) return child;
+    return ClipRRect(
+      borderRadius: borderRadius,
+      child: BackdropFilter(
+        filter: ui.ImageFilter.blur(sigmaX: sigma, sigmaY: sigma),
+        child: child,
+      ),
+    );
+  }
+}
+
+/// Tấm kính nổi: vành ngoài trong hơn, lõi đậm để chữ dễ đọc, mép trên bắt sáng.
+class SpyGlass extends StatelessWidget {
+  const SpyGlass({
+    super.key,
+    required this.palette,
+    required this.child,
+    this.blurEnabled = true,
+    this.radius = 28,
+    this.rim = 7,
+    this.padding = EdgeInsets.zero,
+  });
+
+  final SpyPalette palette;
+  final bool blurEnabled;
+  final double radius;
+
+  /// Bề dày vành kính quanh phần lõi.
+  final double rim;
+  final EdgeInsetsGeometry padding;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = palette;
+    final outer = BorderRadius.circular(radius);
+    final inner = BorderRadius.circular(
+      (radius - rim).clamp(0.0, double.infinity),
+    );
+    final edge = p.isLight ? const Color(0x29000000) : const Color(0x80FFFFFF);
+    // Không làm mờ được nền thì lõi phải đục, nếu không chữ sẽ lẫn vào sóng.
+    final core = blurEnabled && p.isGlass
+        ? (p.isLight ? const Color(0xA8FFFFFF) : const Color(0x9E101010))
+        : p.dialogSurface;
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        borderRadius: outer,
+        boxShadow: [
+          BoxShadow(
+            color: p.isLight
+                ? const Color(0x24000000)
+                : const Color(0x80000000),
+            blurRadius: 40,
+            offset: const Offset(0, 16),
+          ),
+        ],
+      ),
+      child: SpyGlassBlur(
+        enabled: blurEnabled,
+        sigma: 22,
+        borderRadius: outer,
+        child: DecoratedBox(
+          decoration: BoxDecoration(
+            borderRadius: outer,
+            color: p.isLight
+                ? const Color(0x8CFFFFFF)
+                : const Color(0x1AFFFFFF),
+          ),
+          child: CustomPaint(
+            foregroundPainter: _GlassEdgePainter(radius: radius, color: edge),
+            child: Padding(
+              padding: EdgeInsets.all(rim),
+              child: DecoratedBox(
+                decoration: BoxDecoration(borderRadius: inner, color: core),
+                child: ClipRRect(
+                  borderRadius: inner,
+                  child: Padding(padding: padding, child: child),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _GlassEdgePainter extends CustomPainter {
+  const _GlassEdgePainter({required this.radius, required this.color});
+
+  final double radius;
+  final Color color;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final rect = (Offset.zero & size).deflate(0.5);
+    canvas.drawRRect(
+      RRect.fromRectAndRadius(rect, Radius.circular(radius)),
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1
+        ..shader = LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          stops: const [0, 0.4, 0.7, 1],
+          colors: [
+            color,
+            color.withValues(alpha: color.a * 0.2),
+            color.withValues(alpha: color.a * 0.16),
+            color.withValues(alpha: color.a * 0.6),
+          ],
+        ).createShader(rect),
+    );
+  }
+
+  @override
+  bool shouldRepaint(covariant _GlassEdgePainter oldDelegate) =>
+      oldDelegate.radius != radius || oldDelegate.color != color;
+}

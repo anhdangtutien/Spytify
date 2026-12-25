@@ -2052,33 +2052,21 @@ class _HeroBillboard extends StatelessWidget {
   Widget build(BuildContext context) {
     final p = palette;
     final heroBg = switch (p.mode) {
-      SpyThemeMode.liquidGlassDark => const Color(0x57121218),
-      SpyThemeMode.liquidGlassLight => const Color(0x80FFFFFF),
-      SpyThemeMode.dark => const Color(0xFF0A0A0D),
-      SpyThemeMode.light => const Color(0xFFF5F2EB),
+      SpyThemeMode.dark => const Color(0x57101010),
+      SpyThemeMode.light => const Color(0x80FFFFFF),
       SpyThemeMode.christmas => const Color(0xFF091A14),
       SpyThemeMode.christmasLight => const Color(0xFFF6FAFE),
     };
     final scrimGradient = switch (p.mode) {
-      SpyThemeMode.liquidGlassDark => const LinearGradient(
-        begin: Alignment.centerLeft,
-        end: Alignment.centerRight,
-        colors: [Color(0xF2050508), Color(0xE007070A), Color(0xC709090F)],
-      ),
-      SpyThemeMode.liquidGlassLight => const LinearGradient(
-        begin: Alignment.centerLeft,
-        end: Alignment.centerRight,
-        colors: [Color(0xE6FFFFFF), Color(0xB8F4F8FF), Color(0x80EBF3FF)],
-      ),
       SpyThemeMode.dark => const LinearGradient(
         begin: Alignment.centerLeft,
         end: Alignment.centerRight,
-        colors: [Color(0xF2060608), Color(0xE00A0A0C), Color(0xC20D0D10)],
+        colors: [Color(0xE6050505), Color(0xC7080808), Color(0x940A0A0A)],
       ),
       SpyThemeMode.light => const LinearGradient(
         begin: Alignment.centerLeft,
         end: Alignment.centerRight,
-        colors: [Color(0xF0F6F3EC), Color(0xD6F4F0E8), Color(0xADEEE9DF)],
+        colors: [Color(0xE6FFFFFF), Color(0xC7FFFFFF), Color(0x94FFFFFF)],
       ),
       SpyThemeMode.christmas => const LinearGradient(
         begin: Alignment.centerLeft,
@@ -2098,7 +2086,7 @@ class _HeroBillboard extends StatelessWidget {
         borderRadius: BorderRadius.circular(24),
         border: Border.all(
           color: p.isGlass
-              ? (p.isLight ? const Color(0xE0FFFFFF) : const Color(0x14FFFFFF))
+              ? p.border
               : p.border,
         ),
         boxShadow: [

@@ -273,7 +273,7 @@ class FerrumController extends ChangeNotifier {
   final List<NavSection> _navForwardStack = [];
   bool get canGoBack => _navBackStack.isNotEmpty;
   bool get canGoForward => _navForwardStack.isNotEmpty;
-  SpyThemeMode themeMode = SpyThemeMode.liquidGlassDark;
+  SpyThemeMode themeMode = SpyThemeMode.dark;
   SpyAccentPreset accentPreset = kSpyAccentPresets[0];
 
   rust.CoreInfo? coreInfo;
@@ -596,7 +596,10 @@ class FerrumController extends ChangeNotifier {
     }
   }
 
-  SpyPalette get palette => SpyPalette.of(themeMode, accentPreset.color);
+  SpyPalette get palette => SpyPalette.of(
+    themeMode,
+    accentPreset.resolve(isLight: themeMode.isLight),
+  );
 
   Future<void> bootstrap() async {
     if (!rustReady) {
@@ -608,14 +611,8 @@ class FerrumController extends ChangeNotifier {
     try {
       coreInfo = await rust.coreInfo();
       final saved = await rust.loadAppSettings();
-      themeMode = SpyThemeMode.values.firstWhere(
-        (m) => m.name == saved.themeMode,
-        orElse: () => SpyThemeMode.liquidGlassDark,
-      );
-      accentPreset = kSpyAccentPresets.firstWhere(
-        (a) => a.id == saved.accentId,
-        orElse: () => kSpyAccentPresets[0],
-      );
+      themeMode = SpyThemeMode.fromName(saved.themeMode);
+      accentPreset = SpyAccentPreset.fromId(saved.accentId);
       locale = saved.locale == 'en' ? 'en' : 'vi';
       crossfadeSecs = saved.crossfadeSecs.clamp(0, 12);
       visualizerStyle = switch (saved.visualizerStyle) {
@@ -1097,16 +1094,18 @@ class FerrumController extends ChangeNotifier {
     notifyListeners();
   }
 
-  void cycleThemeMode() {
-    const order = SpyThemeMode.values;
-    final nextIdx = (order.indexOf(themeMode) + 1) % order.length;
-    setThemeMode(order[nextIdx]);
-  }
+  void cycleThemeMode() => setThemeMode(themeMode.counterpart);
 
   void setAccentPreset(SpyAccentPreset preset) {
-    if (accentPreset.id == preset.id) return;
     accentPreset = preset;
     _persistSettings();
+    notifyListeners();
+  }
+
+  /// Đổi màu nhấn trên màn hình mà chưa lưu, dùng khi đang kéo chọn màu.
+  void previewAccentPreset(SpyAccentPreset preset) {
+    if (accentPreset.id == preset.id) return;
+    accentPreset = preset;
     notifyListeners();
   }
 
