@@ -279,12 +279,14 @@ class _FerrumShell extends StatelessWidget {
     final isMobile = MediaQuery.sizeOf(context).width < 760;
     final showPlayerBar =
         (controller.snapshot.hasTrack || controller.playerBarOpen) &&
-        !controller.playerBarHidden;
-    // Spy Jam có bài đang phát ngay trong bảng bên trái.
+        !controller.playerBarHidden &&
+        !controller.inListeningRoom;
+    // Spy Jam có bài đang phát trong bảng bên trái hoặc trong phòng nghe.
     final playerInPanel =
         !showPlayerBar &&
         controller.section == NavSection.spyjam &&
         (!controller.rustReady ||
+            controller.inListeningRoom ||
             (controller.authSession.authenticated && controller.spyJamLoaded));
     final playerBarHeight = ShellMetrics.playerInset(open: showPlayerBar);
     return Focus(

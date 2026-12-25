@@ -58,8 +58,12 @@ class SpyMobileShell extends StatelessWidget {
     // Bàn phím đang mở thì nhường chỗ, không để menu nổi đè lên ô nhập.
     final typing = View.of(context).viewInsets.bottom > 0;
     final edge = view.padding.bottom > 0 ? view.padding.bottom : 12.0;
+    // Phòng nghe chiếm trọn màn hình và có thanh điều khiển riêng.
+    final inRoom = c.inListeningRoom;
     final dockHeight = typing
         ? 0.0
+        : inRoom
+        ? edge
         : edge + _navHeight + (snap.hasTrack ? _playerHeight + 8 : 0);
 
     return SafeArea(
@@ -68,73 +72,74 @@ class SpyMobileShell extends StatelessWidget {
         children: [
           Column(
             children: [
-              SizedBox(
-                height: 56,
-                child: Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 0, 10, 0),
-                  child: Row(
-                    children: [
-                      SpyIcon('spytify_mark', size: 28, color: p.textPrimary),
-                      const SizedBox(width: 10),
-                      Expanded(
-                        child: Text.rich(
-                          TextSpan(
-                            text: 'Spytify',
-                            style: spyDisplayStyle(p, size: 24),
-                            children: [
-                              TextSpan(
-                                text: '  $kSpytifyFerrumMobileBadge',
-                                style: TextStyle(
-                                  fontFamily: kSpyTextFont,
-                                  fontSize: 13,
-                                  fontWeight: FontWeight.w400,
-                                  color: p.textMuted,
+              if (!inRoom)
+                SizedBox(
+                  height: 56,
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 0, 10, 0),
+                    child: Row(
+                      children: [
+                        SpyIcon('spytify_mark', size: 28, color: p.textPrimary),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: Text.rich(
+                            TextSpan(
+                              text: 'Spytify',
+                              style: spyDisplayStyle(p, size: 24),
+                              children: [
+                                TextSpan(
+                                  text: '  $kSpytifyFerrumMobileBadge',
+                                  style: TextStyle(
+                                    fontFamily: kSpyTextFont,
+                                    fontSize: 13,
+                                    fontWeight: FontWeight.w400,
+                                    color: p.textMuted,
+                                  ),
                                 ),
-                              ),
-                            ],
+                              ],
+                            ),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
                           ),
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
                         ),
-                      ),
-                      IconButton(
-                        tooltip: 'Remote LAN',
-                        onPressed: () => showRemoteModal(context, c),
-                        color: p.textPrimary,
-                        iconSize: 22,
-                        icon: const Icon(Icons.phonelink_rounded),
-                      ),
-                      IconButton(
-                        tooltip: 'Giao diện',
-                        onPressed: () => showAppearanceDialog(context, c),
-                        color: p.textPrimary,
-                        iconSize: 22,
-                        icon: const Icon(Icons.palette_outlined),
-                      ),
-                      IconButton(
-                        tooltip: 'Hồ sơ và cài đặt',
-                        onPressed: () => c.setSection(NavSection.settings),
-                        icon: CircleAvatar(
-                          radius: 16,
-                          backgroundColor: c.section == NavSection.settings
-                              ? p.accent
-                              : p.surfaceElevated,
-                          child: Text(
-                            initial,
-                            style: TextStyle(
-                              fontSize: 14,
-                              fontWeight: FontWeight.w700,
-                              color: c.section == NavSection.settings
-                                  ? p.onAccent
-                                  : p.textPrimary,
+                        IconButton(
+                          tooltip: 'Remote LAN',
+                          onPressed: () => showRemoteModal(context, c),
+                          color: p.textPrimary,
+                          iconSize: 22,
+                          icon: const Icon(Icons.phonelink_rounded),
+                        ),
+                        IconButton(
+                          tooltip: 'Giao diện',
+                          onPressed: () => showAppearanceDialog(context, c),
+                          color: p.textPrimary,
+                          iconSize: 22,
+                          icon: const Icon(Icons.palette_outlined),
+                        ),
+                        IconButton(
+                          tooltip: 'Hồ sơ và cài đặt',
+                          onPressed: () => c.setSection(NavSection.settings),
+                          icon: CircleAvatar(
+                            radius: 16,
+                            backgroundColor: c.section == NavSection.settings
+                                ? p.accent
+                                : p.surfaceElevated,
+                            child: Text(
+                              initial,
+                              style: TextStyle(
+                                fontSize: 14,
+                                fontWeight: FontWeight.w700,
+                                color: c.section == NavSection.settings
+                                    ? p.onAccent
+                                    : p.textPrimary,
+                              ),
                             ),
                           ),
                         ),
-                      ),
-                    ],
+                      ],
+                    ),
                   ),
                 ),
-              ),
               Expanded(
                 child: MediaQuery(
                   data: view.copyWith(
@@ -145,7 +150,7 @@ class SpyMobileShell extends StatelessWidget {
               ),
             ],
           ),
-          if (!typing)
+          if (!typing && !inRoom)
             Positioned(
               left: 12,
               right: 12,

@@ -1,10 +1,12 @@
 import 'dart:async';
+import 'dart:io';
 import 'dart:math' as math;
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
 import 'package:material_ui/material_ui.dart';
 import 'package:spytify_ferrum/state/ferrum_controller.dart';
+import 'package:spytify_ferrum/widgets/cover_image.dart';
 import 'package:spytify_ferrum/widgets/spy_logo_grid.dart';
 
 /// Ngưỡng Bayer 4x4, làm hạt tan dần thay vì cắt thành mép cứng.
@@ -491,5 +493,260 @@ class _LogoPainter extends CustomPainter {
       oldDelegate.clock != clock ||
       oldDelegate.color != color ||
       oldDelegate.grid != grid ||
+      oldDelegate.pixel != pixel;
+}
+
+/// Độ sáng của ảnh bìa sau khi thu về lưới vuông, đã kéo giãn tương phản.
+class _CoverGrid {
+  const _CoverGrid(this.columns, this.luminance);
+
+  final int columns;
+  final Float32List luminance;
+
+  static Future<_CoverGrid> sample(
+    ui.Image image,
+    int columns, {
+    double zoom = 1,
+  }) async {
+    final side = math.min(image.width, image.height) / zoom;
+    final recorder = ui.PictureRecorder();
+    Canvas(recorder).drawImageRect(
+      image,
+      Rect.fromCenter(
+        center: Offset(image.width / 2, image.height / 2),
+        width: side,
+        height: side,
+      ),
+      Rect.fromLTWH(0, 0, columns.toDouble(), columns.toDouble()),
+      Paint()..filterQuality = FilterQuality.medium,
+    );
+    final picture = recorder.endRecording();
+    final small = await picture.toImage(columns, columns);
+    picture.dispose();
+    final data = await small.toByteData();
+    small.dispose();
+
+    final values = Float32List(columns * columns);
+    if (data == null) return _CoverGrid(columns, values);
+    for (var i = 0; i < values.length; i++) {
+      values[i] =
+          (0.299 * data.getUint8(i * 4) +
+              0.587 * data.getUint8(i * 4 + 1) +
+              0.114 * data.getUint8(i * 4 + 2)) /
+          255;
+    }
+    // Bìa quá tối hoặc quá nhạt vẫn phải thấy hình, nên kéo giãn về đủ dải.
+    final sorted = Float32List.fromList(values)..sort();
+    final low = sorted[(sorted.length * 0.04).floor()];
+    final high = sorted[(sorted.length * 0.96).floor()];
+    final range = math.max(0.08, high - low);
+    for (var i = 0; i < values.length; i++) {
+      values[i] = ((values[i] - low) / range).clamp(0.0, 1.0);
+    }
+    return _CoverGrid(columns, values);
+  }
+}
+
+/// Bìa bài hát hình tròn ghép từ hạt pixel, tan dần ở vành ngoài.
+///
+/// Không có bìa hoặc không tải được thì hiện logo hạt thay thế.
+class SpyGrainCover extends StatefulWidget {
+  const SpyGrainCover({
+    super.key,
+    required this.controller,
+    required this.url,
+    required this.size,
+    this.assetPath,
+  });
+
+  final FerrumController controller;
+
+  /// Địa chỉ mạng hoặc đường dẫn tệp trên máy.
+  final String? url;
+
+  /// Ảnh đi kèm app, dùng khi không có [url].
+  final String? assetPath;
+  final double size;
+
+  @override
+  State<SpyGrainCover> createState() => _SpyGrainCoverState();
+}
+
+class _SpyGrainCoverState extends State<SpyGrainCover> {
+  _CoverGrid? _grid;
+  String? _loadedKey;
+  int _request = 0;
+  ImageStream? _stream;
+  ImageStreamListener? _listener;
+
+  bool get _isRemote {
+    final url = widget.url ?? '';
+    return url.startsWith('http://') || url.startsWith('https://');
+  }
+
+  ImageProvider? _provider() {
+    final url = widget.url ?? '';
+    if (_isRemote) return NetworkImage(url);
+    if (url.isNotEmpty) return FileImage(File(url));
+    final asset = widget.assetPath;
+    return asset == null ? null : AssetImage(asset);
+  }
+
+  void _load(int columns) {
+    final key = '${widget.url}|${widget.assetPath}|$columns';
+    if (key == _loadedKey) return;
+    _loadedKey = key;
+    final request = ++_request;
+    _stopListening();
+    final provider = _provider();
+    if (provider == null) {
+      _grid = null;
+      return;
+    }
+    final listener = ImageStreamListener(
+      (info, _) async {
+        final image = info.image;
+        try {
+          final zoom = await SpyCoverAutoZoom.scaleFor(
+            url: _isRemote ? widget.url : null,
+            assetPath: widget.assetPath,
+          );
+          if (request != _request) return;
+          final grid = await _CoverGrid.sample(image, columns, zoom: zoom);
+          if (mounted && request == _request) setState(() => _grid = grid);
+        } finally {
+          info.dispose();
+        }
+      },
+      onError: (_, _) {
+        if (mounted && request == _request) setState(() => _grid = null);
+      },
+    );
+    _listener = listener;
+    _stream = provider.resolve(createLocalImageConfiguration(context))
+      ..addListener(listener);
+  }
+
+  void _stopListening() {
+    final listener = _listener;
+    if (listener != null) _stream?.removeListener(listener);
+    _stream = null;
+    _listener = null;
+  }
+
+  @override
+  void dispose() {
+    _request++;
+    _stopListening();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final ratio = MediaQuery.devicePixelRatioOf(context);
+    final cell = math.max(2, ((widget.size >= 260 ? 5 : 3.2) * ratio).round());
+    final columns = (widget.size * ratio / cell).floor();
+    _load(columns);
+    final grid = _grid;
+    final p = widget.controller.palette;
+    return SizedBox.square(
+      dimension: widget.size,
+      child: Center(
+        child: grid == null
+            ? SpyGrainLogo(
+                controller: widget.controller,
+                width: widget.size * 0.86,
+              )
+            : Semantics(
+                label: 'Bìa bài đang phát',
+                image: true,
+                child: _GrainPaint(
+                  controller: widget.controller,
+                  size: Size.square(grid.columns * cell / ratio),
+                  painter: (clock) => _CoverPainter(
+                    clock: clock,
+                    grid: grid,
+                    color: p.textPrimary,
+                    accent: p.accent,
+                    inverted: p.isLight,
+                    pixel: 1 / ratio,
+                  ),
+                ),
+              ),
+      ),
+    );
+  }
+}
+
+class _CoverPainter extends CustomPainter {
+  _CoverPainter({
+    required this.clock,
+    required this.grid,
+    required this.color,
+    required this.accent,
+    required this.inverted,
+    required this.pixel,
+  }) : super(repaint: clock);
+
+  final SpyGrainClock clock;
+  final _CoverGrid grid;
+  final Color color;
+  final Color accent;
+
+  /// Nền trắng thì chỗ tối của bìa mới là hạt to.
+  final bool inverted;
+  final double pixel;
+  final List<_GrainBatch> _batches = List.generate(5, (_) => _GrainBatch());
+  final List<_GrainBatch> _accents = List.generate(5, (_) => _GrainBatch());
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final n = grid.columns;
+    final pitch = size.width / n;
+    final t = clock.time;
+    final half = n / 2;
+    for (var gy = 0; gy < n; gy++) {
+      for (var gx = 0; gx < n; gx++) {
+        final dx = (gx + 0.5 - half) / half;
+        final dy = (gy + 0.5 - half) / half;
+        final r = math.sqrt(dx * dx + dy * dy);
+        if (r > 1) continue;
+        final raw = grid.luminance[gy * n + gx];
+        final ink = inverted ? 1 - raw : raw;
+        final threshold = _bayer[(gy & 3) * 4 + (gx & 3)] / 16;
+        // Vành ngoài thưa dần theo ngưỡng Bayer thay vì cắt thành mép cứng.
+        if (r > 0.8 && (1 - r) / 0.2 < threshold) continue;
+        final ripple =
+            0.88 +
+            0.14 * math.sin(r * 9 - t * 2.4) +
+            0.16 * clock.bass * (1 - r * 0.5);
+        final grain = math.pow(ink, 1.25) * ripple;
+        if (grain < 0.04 + threshold * 0.09) continue;
+        final level = (grain * 5 + threshold * 0.6 - 0.3).round().clamp(1, 5);
+        // Màu nhấn lấp lánh rải rác theo một dải sáng quét chậm qua bìa.
+        final crest = math.sin(gx * 0.13 + gy * 0.07 - t * 0.7);
+        final scatter = ((gx * 73856093) ^ (gy * 19349663)) % 100;
+        final lit = ink > 0.45 && scatter < (crest - 0.3) * 40;
+        (lit ? _accents : _batches)[level - 1].add(
+          (gx + 0.5) * pitch,
+          (gy + 0.5) * pitch,
+        );
+      }
+    }
+    for (var i = 0; i < _batches.length; i++) {
+      final grain = (pitch * (0.2 + i * 0.16) / pixel).round() * pixel;
+      final width = math.max(pixel, math.min(grain, pitch - pixel));
+      _batches[i].flush(canvas, color, width);
+      _accents[i].flush(canvas, accent, width);
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant _CoverPainter oldDelegate) =>
+      oldDelegate.clock != clock ||
+      oldDelegate.grid != grid ||
+      oldDelegate.color != color ||
+      oldDelegate.accent != accent ||
+      oldDelegate.inverted != inverted ||
       oldDelegate.pixel != pixel;
 }

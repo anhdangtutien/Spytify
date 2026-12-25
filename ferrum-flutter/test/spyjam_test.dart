@@ -2,6 +2,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:spytify_ferrum/main.dart';
 import 'package:spytify_ferrum/services/realtime_presence_service.dart';
+import 'package:spytify_ferrum/src/rust/models.dart';
 import 'package:spytify_ferrum/src/rust/spyjam.dart';
 import 'package:spytify_ferrum/state/ferrum_controller.dart';
 
@@ -35,6 +36,12 @@ void main() {
       ]
       ..spyChannels = const [
         SpyJamChannelDto(id: 'c1', serverId: 's1', name: 'sảnh', kind: 'text'),
+        SpyJamChannelDto(
+          id: 'c2',
+          serverId: 's1',
+          name: 'Hầm Cú',
+          kind: 'voice',
+        ),
       ]
       ..spyMembers = const [
         SpyJamMember(
@@ -99,6 +106,74 @@ void main() {
       await tester.tap(find.byTooltip('Đóng đoạn chat'));
       await tester.pumpAndSettle();
       expect(find.text('Chào nhé'), findsNothing);
+    });
+
+    testWidgets('Listening room works on $label', (tester) async {
+      final controller = await openSpyJam(tester, size);
+      final tracks = [
+        for (final title in ['Bài một', 'Bài hai', 'Bài ba'])
+          TrackItem(
+            id: title,
+            title: title,
+            artist: 'Ca sĩ',
+            album: '',
+            durationSecs: BigInt.from(200),
+            pathOrUrl: title,
+            source: TrackSource.catalog,
+          ),
+      ];
+      await controller.playTrack(tracks.first, queue: tracks);
+      await tester.pumpAndSettle();
+
+      await tester.ensureVisible(find.text('Hầm Cú').first);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Hầm Cú').first);
+      await tester.pumpAndSettle();
+      expect(controller.inListeningRoom, isTrue);
+      expect(find.text('Bài một'), findsOneWidget);
+      expect(find.byTooltip('Tạm dừng'), findsOneWidget);
+
+      await tester.tap(find.text('Hàng chờ'));
+      await tester.pumpAndSettle();
+      expect(find.text('Bài hai'), findsOneWidget);
+      await tester.tap(find.byTooltip('Bỏ khỏi hàng chờ').first);
+      await tester.pumpAndSettle();
+      expect(find.text('Bài hai'), findsNothing);
+      expect(find.text('Bài ba'), findsOneWidget);
+
+      await tester.tap(find.text('Lời'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('To tell you how I feel'));
+      await tester.pumpAndSettle();
+      expect(controller.snapshot.positionSec, 8);
+
+      await tester.tap(find.byTooltip('Tắt mic'));
+      await tester.pumpAndSettle();
+      expect(find.text('Đã tắt mic'), findsOneWidget);
+
+      await tester.tap(find.byTooltip('Xem YouTube cùng nhau'));
+      await tester.pumpAndSettle();
+      expect(find.text('Dán link YouTube để xem'), findsOneWidget);
+      await tester.tap(find.byTooltip('Đóng xem chung'));
+      await tester.pumpAndSettle();
+
+      controller
+        ..activeRadioStreamUrl = 'https://www.youtube.com/watch?v=jfKfPfyJRdk'
+        ..activeRadioStreamTitle = 'Lofi đêm'
+        ..activeRadioIsStation = true
+        ..activeRadioVoiceRoomName = controller.voiceRoomName
+        ..setRadioBotVolume(0.5);
+      await tester.pumpAndSettle();
+      expect(find.text('Lofi đêm'), findsOneWidget);
+      await tester.tap(find.byTooltip('Tắt tiếng bot'));
+      await tester.pumpAndSettle();
+      expect(controller.radioBotMuted, isTrue);
+
+      await tester.tap(find.byTooltip('Rời phòng'));
+      await tester.pumpAndSettle();
+      expect(controller.inVoiceCall, isFalse);
+      expect(controller.inListeningRoom, isFalse);
+      expect(find.byTooltip('Rời phòng'), findsNothing);
     });
   }
 }

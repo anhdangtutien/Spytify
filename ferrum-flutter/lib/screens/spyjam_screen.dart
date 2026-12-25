@@ -12,17 +12,21 @@ import 'package:spytify_ferrum/services/youtube_embed_server.dart';
 import 'package:spytify_ferrum/services/youtube_video_resolver.dart';
 import 'package:spytify_ferrum/src/rust/api.dart' as rust;
 import 'package:spytify_ferrum/src/rust/library_db.dart';
+import 'package:spytify_ferrum/src/rust/models.dart';
 import 'package:spytify_ferrum/src/rust/spyjam.dart';
 import 'package:spytify_ferrum/state/ferrum_controller.dart';
+import 'package:spytify_ferrum/theme/ref_art.dart';
 import 'package:spytify_ferrum/theme/spytify_theme.dart';
 import 'package:spytify_ferrum/widgets/animated_popover.dart';
 import 'package:spytify_ferrum/widgets/auth_modal.dart';
 import 'package:spytify_ferrum/widgets/hover_impact.dart';
+import 'package:spytify_ferrum/widgets/shell_metrics.dart';
 import 'package:spytify_ferrum/widgets/spy_controls.dart';
 import 'package:spytify_ferrum/widgets/spy_glass.dart';
 import 'package:spytify_ferrum/widgets/spy_grain.dart';
 import 'package:spytify_ferrum/widgets/spy_icon.dart';
 import 'package:spytify_ferrum/widgets/spyjam_dialogs.dart';
+import 'package:spytify_ferrum/widgets/track_table.dart';
 import 'package:webview_windows/webview_windows.dart';
 
 part 'spyjam/spyjam_chat.dart';
@@ -30,6 +34,7 @@ part 'spyjam/spyjam_dialogs.dart';
 part 'spyjam/spyjam_friends.dart';
 part 'spyjam/spyjam_members.dart';
 part 'spyjam/spyjam_message.dart';
+part 'spyjam/spyjam_room.dart';
 part 'spyjam/spyjam_shared.dart';
 part 'spyjam/spyjam_side_panel.dart';
 part 'spyjam/spyjam_voice.dart';
@@ -139,7 +144,6 @@ class _SpyJamScreenState extends State<SpyJamScreen> {
   SpyJamMessageDto? _replyingTo;
   bool _showFriends = false;
   bool? _showMembers;
-  bool _viewingVoiceStage = false;
   bool _watchPartyOpen = false;
   bool _screenSharing = false;
   bool _deafened = false;
@@ -276,16 +280,17 @@ class _SpyJamScreenState extends State<SpyJamScreen> {
           );
 
     final showFriends = _showFriends || server == null;
+    if (c.inListeningRoom && !showFriends) {
+      return _buildRoom(context, c, p, server, channel);
+    }
     final serverRow = _ServerRow(
       controller: c,
       palette: p,
       showFriends: showFriends,
       onShowFriends: () => setState(() => _showFriends = true),
       onSelectServer: (id) {
-        setState(() {
-          _showFriends = false;
-          _viewingVoiceStage = false;
-        });
+        setState(() => _showFriends = false);
+        c.setListeningRoomOpen(false);
         c.selectServer(id);
       },
     );
@@ -389,7 +394,6 @@ class _SpyJamScreenState extends State<SpyJamScreen> {
     SpyJamChannelDto? channel,
     bool showFriends,
   ) {
-    final onStage = c.inVoiceCall && _viewingVoiceStage;
     final chatting = showFriends && _directMessages.activeFriend != null;
     return Column(
       children: [
@@ -398,7 +402,7 @@ class _SpyJamScreenState extends State<SpyJamScreen> {
             padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
             child: serverRow,
           ),
-        if (c.inVoiceCall && !(onStage && !showFriends))
+        if (c.inVoiceCall)
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
             child: _ConnectedVoiceCard(
@@ -417,29 +421,28 @@ class _SpyJamScreenState extends State<SpyJamScreen> {
             ),
           )
         else ...[
-          if (!onStage)
-            _CompactServerHeader(
-              controller: c,
-              palette: p,
-              server: server,
-              onSelectTextChannel: _openTextChannel,
-              onSelectVoiceChannel: _openVoiceRoom,
-              onShowMembers: () => showModalBottomSheet<void>(
-                context: context,
-                backgroundColor: p.dialogSurface,
-                showDragHandle: true,
-                builder: (sheet) => ListenableBuilder(
-                  listenable: c,
-                  builder: (_, _) => Center(
-                    child: _buildMembers(
-                      c,
-                      p,
-                      beforeMessage: () => Navigator.pop(sheet),
-                    ),
+          _CompactServerHeader(
+            controller: c,
+            palette: p,
+            server: server,
+            onSelectTextChannel: _openTextChannel,
+            onSelectVoiceChannel: _openVoiceRoom,
+            onShowMembers: () => showModalBottomSheet<void>(
+              context: context,
+              backgroundColor: p.dialogSurface,
+              showDragHandle: true,
+              builder: (sheet) => ListenableBuilder(
+                listenable: c,
+                builder: (_, _) => Center(
+                  child: _buildMembers(
+                    c,
+                    p,
+                    beforeMessage: () => Navigator.pop(sheet),
                   ),
                 ),
               ),
             ),
+          ),
           Expanded(
             child: _buildChatPane(context, c, p, server, channel, false),
           ),
@@ -449,19 +452,18 @@ class _SpyJamScreenState extends State<SpyJamScreen> {
   }
 
   void _openTextChannel(String id) {
-    setState(() => _viewingVoiceStage = false);
+    widget.controller.setListeningRoomOpen(false);
     widget.controller.selectChannel(id);
   }
 
   void _openVoiceRoom(String name) {
-    widget.controller.joinVoiceRoom(name);
-    setState(() {
-      // Cuộc gọi riêng nằm trong đoạn chat với người đó.
-      final friend = name.startsWith('DM · ') ? name.substring(5) : null;
-      _showFriends = friend != null;
-      _viewingVoiceStage = friend == null;
-      if (friend != null) _directMessages.open(friend);
-    });
+    // Cuộc gọi riêng nằm trong đoạn chat với người đó.
+    final friend = name.startsWith('DM · ') ? name.substring(5) : null;
+    setState(() => _showFriends = friend != null);
+    if (friend != null) _directMessages.open(friend);
+    widget.controller
+      ..joinVoiceRoom(name)
+      ..setListeningRoomOpen(friend == null);
   }
 
   Widget _buildMembers(
@@ -486,8 +488,9 @@ class _SpyJamScreenState extends State<SpyJamScreen> {
     SpyPalette p,
     SpyJamServerDto server,
     SpyJamChannelDto? channel,
-    bool showMembers,
-  ) {
+    bool showMembers, {
+    bool compact = false,
+  }) {
     return _ChatPane(
       controller: c,
       palette: p,
@@ -496,16 +499,40 @@ class _SpyJamScreenState extends State<SpyJamScreen> {
       msgCtrl: _msgCtrl,
       replyingTo: _replyingTo,
       showMembers: showMembers,
-      viewingVoiceStage: c.inVoiceCall && _viewingVoiceStage,
-      watchPartyOpen: _watchPartyOpen,
-      screenSharing: _screenSharing,
-      deafened: _deafened,
-      cameraOn: _cameraOn,
       onReply: (m) => setState(() => _replyingTo = m),
       onCancelReply: () => setState(() => _replyingTo = null),
       onSend: _send,
       onToggleMembers: () => setState(() => _showMembers = !showMembers),
+      compact: compact || widget.compact,
+      onUnavailable: (msg) => _notAvailable(context, msg),
+    );
+  }
+
+  Widget _buildRoom(
+    BuildContext context,
+    FerrumController c,
+    SpyPalette p,
+    SpyJamServerDto server,
+    SpyJamChannelDto? channel,
+  ) {
+    return _ListeningRoom(
+      controller: c,
+      palette: p,
+      serverName: server.name,
       compact: widget.compact,
+      chat: _buildChatPane(
+        context,
+        c,
+        p,
+        server,
+        channel,
+        false,
+        compact: true,
+      ),
+      watchPartyOpen: _watchPartyOpen,
+      screenSharing: _screenSharing,
+      deafened: _deafened,
+      cameraOn: _cameraOn,
       onToggleWatchParty: () =>
           setState(() => _watchPartyOpen = !_watchPartyOpen),
       onToggleScreenShare: () async {
@@ -524,9 +551,17 @@ class _SpyJamScreenState extends State<SpyJamScreen> {
         c.setRadioBotMuted(next);
       },
       onToggleCamera: () => setState(() => _cameraOn = !_cameraOn),
-      onOpenVoiceStage: () => setState(() => _viewingVoiceStage = true),
-      onMinimizeVoiceStage: () => setState(() => _viewingVoiceStage = false),
-      onUnavailable: (msg) => _notAvailable(context, msg),
+      onMinimize: () => c.setListeningRoomOpen(false),
+      onLeave: () {
+        setState(() {
+          _watchPartyOpen = false;
+          _screenSharing = false;
+          _cameraOn = false;
+        });
+        c
+          ..setListeningRoomOpen(false)
+          ..toggleVoiceCall();
+      },
     );
   }
 }

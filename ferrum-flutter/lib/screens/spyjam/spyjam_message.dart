@@ -72,47 +72,59 @@ class _MessageTileState extends State<_MessageTile> {
                 children: [
                   Row(
                     children: [
-                      spyJamGlassTooltip(
-                        palette: p,
-                        message: message.senderName,
-                        hint: '@$handle • Thành viên SpyJam',
-                        child: Text(
-                          message.senderName,
-                          style: TextStyle(
-                            fontSize: 16,
-                            fontWeight: FontWeight.w700,
-                            color: p.textPrimary,
-                          ),
-                        ),
-                      ),
-                      if (roleBadge != null && roleBadge.isNotEmpty) ...[
-                        const SizedBox(width: 6),
-                        Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 6,
-                            vertical: 1.5,
-                          ),
-                          decoration: BoxDecoration(
-                            color: p.surfaceElevated,
-                            borderRadius: BorderRadius.circular(6),
-                          ),
-                          child: Text(
-                            roleBadge.toUpperCase(),
-                            style: TextStyle(
-                              fontSize: 12,
-                              fontWeight: FontWeight.w800,
-                              letterSpacing: 0.4,
-                              color: p.textSecondary,
+                      Expanded(
+                        child: Row(
+                          children: [
+                            Flexible(
+                              child: spyJamGlassTooltip(
+                                palette: p,
+                                message: message.senderName,
+                                hint: '@$handle • Thành viên SpyJam',
+                                child: Text(
+                                  message.senderName,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    fontSize: 16,
+                                    fontWeight: FontWeight.w700,
+                                    color: p.textPrimary,
+                                  ),
+                                ),
+                              ),
                             ),
-                          ),
+                            if (roleBadge != null && roleBadge.isNotEmpty) ...[
+                              const SizedBox(width: 6),
+                              Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 6,
+                                  vertical: 1.5,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: p.surfaceElevated,
+                                  borderRadius: BorderRadius.circular(6),
+                                ),
+                                child: Text(
+                                  roleBadge.toUpperCase(),
+                                  style: TextStyle(
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.w800,
+                                    letterSpacing: 0.4,
+                                    color: p.textSecondary,
+                                  ),
+                                ),
+                              ),
+                            ],
+                            const SizedBox(width: 8),
+                            Text(
+                              message.createdAt,
+                              style: TextStyle(
+                                fontSize: 14,
+                                color: p.textSecondary,
+                              ),
+                            ),
+                          ],
                         ),
-                      ],
-                      const SizedBox(width: 8),
-                      Text(
-                        message.createdAt,
-                        style: TextStyle(fontSize: 14, color: p.textSecondary),
                       ),
-                      const Spacer(),
                       AnimatedOpacity(
                         duration: const Duration(milliseconds: 120),
                         opacity: _hovered || widget.pinned ? 1.0 : 0.0,

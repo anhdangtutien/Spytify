@@ -733,6 +733,7 @@ class _RoundButton extends StatelessWidget {
       style: IconButton.styleFrom(
         backgroundColor: background,
         foregroundColor: foreground,
+        disabledBackgroundColor: background,
         shape: const CircleBorder(),
         tapTargetSize: MaterialTapTargetSize.shrinkWrap,
       ),

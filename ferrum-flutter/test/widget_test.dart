@@ -405,7 +405,7 @@ void main() {
       await tester.tap(find.text('Phòng thoại chung'));
       await tester.pumpAndSettle();
       expect(controller.inVoiceCall, isTrue);
-      expect(find.text('Đã nối thoại'), findsOneWidget);
+      expect(controller.inListeningRoom, isTrue);
       expect(find.byTooltip('Rời phòng'), findsOneWidget);
       expect(find.textContaining('Phòng thoại chung của'), findsOneWidget);
       await tester.tap(find.byTooltip('Thu nhỏ về kênh chat'));
@@ -415,6 +415,8 @@ void main() {
       await tester.tap(find.text('Đã nối thoại'));
       await tester.pumpAndSettle();
       expect(find.byTooltip('Rời phòng'), findsOneWidget);
+      await tester.tap(find.byTooltip('Thu nhỏ về kênh chat'));
+      await tester.pumpAndSettle();
       await tester.tap(find.byKey(const ValueKey('spyjam-toggle-friends')));
       await tester.pumpAndSettle();
       expect(find.text('Bạn bè đang nghe'), findsOneWidget);

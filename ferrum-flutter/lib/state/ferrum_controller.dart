@@ -498,6 +498,7 @@ class FerrumController extends ChangeNotifier {
   bool radioBotMuted = false;
   bool radioBotScreenSharing = false;
   bool cameraEnabled = false;
+  bool _listeningRoomOpen = false;
   bool remoteLivekitVideoActive = false;
   final List<TrackItem> radioBotQueue = [];
   int radioBotQueueIndex = 0;
@@ -4466,6 +4467,20 @@ class FerrumController extends ChangeNotifier {
     if (next > 0 && radioBotMuted) {
       radioBotMuted = false;
     }
+    notifyListeners();
+  }
+
+  /// Đang xem phòng nghe trong Spy Jam. Phòng có thanh điều khiển riêng nên
+  /// khung app ẩn trình phát, và cả menu dưới trên điện thoại.
+  bool get inListeningRoom =>
+      _listeningRoomOpen &&
+      inVoiceCall &&
+      section == NavSection.spyjam &&
+      spyServers.isNotEmpty;
+
+  void setListeningRoomOpen(bool open) {
+    if (_listeningRoomOpen == open) return;
+    _listeningRoomOpen = open;
     notifyListeners();
   }
 
