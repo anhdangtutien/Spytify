@@ -156,7 +156,7 @@ class _VisualizerStripState extends State<VisualizerStrip>
     final c = widget.controller;
     final snap = c.snapshot;
     final playing = snap.isPlaying && c.isAppVisible;
-    final bins = snap.spectrumLevels;
+    final bins = c.spectrumLevels;
     final style = c.visualizerStyle;
 
     var targetEnergy = 0.08;

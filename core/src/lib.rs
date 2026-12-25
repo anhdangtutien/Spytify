@@ -15,6 +15,7 @@ pub mod models;
 pub mod offline_dl;
 pub mod performance;
 pub mod playback_extras;
+pub mod playback_tracker;
 pub mod playlist_import;
 pub mod r2_storage;
 pub mod remote_server;

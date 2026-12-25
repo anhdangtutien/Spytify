@@ -1,5 +1,6 @@
 use crate::audio_dsp::{EqDspParams, EqSpectrumSource};
 use crate::models::{TrackItem, TrackSource};
+use crate::playback_tracker::PlaybackTracker;
 use crate::sources;
 use rodio::source::SeekError;
 use rodio::{Decoder, OutputStream, OutputStreamHandle, Sink, Source};
@@ -18,7 +19,7 @@ use symphonia::core::io::{MediaSource, MediaSourceStream};
 use symphonia::core::meta::MetadataOptions;
 use symphonia::core::probe::Hint;
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct PlaybackSnapshot {
     pub is_playing: bool,
     pub is_loading: bool,
@@ -135,6 +136,7 @@ pub struct AudioEngine {
     eq_params: Arc<Mutex<EqDspParams>>,
     spectrum_24: Arc<Mutex<[f32; 24]>>,
     queue_state: Arc<Mutex<QueueState>>,
+    tracker: Arc<PlaybackTracker>,
 }
 
 struct QueueState {
@@ -148,6 +150,37 @@ struct FadeState {
     old_sink: Sink,
     started: Instant,
     duration_secs: f64,
+}
+
+fn compose_snapshot(
+    status: &Mutex<PlaybackSnapshot>,
+    queue_state: &Mutex<QueueState>,
+    eq_params: &Mutex<EqDspParams>,
+    spectrum_24: &Mutex<[f32; 24]>,
+) -> PlaybackSnapshot {
+    let mut snap = status.lock().map(|g| g.clone()).unwrap_or_default();
+    if let Ok(q) = queue_state.lock() {
+        snap.queue_len = q.tracks.len() as u32;
+        snap.queue_index = q.index as u32;
+        snap.repeat_mode = q.repeat_mode.clone();
+        snap.shuffle = q.shuffle;
+    }
+    if let Ok(eq) = eq_params.lock() {
+        snap.eq_enabled = eq.enabled;
+        snap.vocal_cut = eq.vocal_cut;
+        snap.eq_bands = eq.gains.to_vec();
+        snap.bass_db = (eq.gains[0] + eq.gains[1] + eq.gains[2]) / 3.0;
+        snap.mid_db = (eq.gains[3] + eq.gains[4] + eq.gains[5] + eq.gains[6]) / 4.0;
+        snap.treble_db = (eq.gains[7] + eq.gains[8] + eq.gains[9]) / 3.0;
+    }
+    if snap.is_playing {
+        if let Ok(bins) = spectrum_24.lock() {
+            snap.spectrum_levels = bins.to_vec();
+        }
+    } else {
+        snap.spectrum_levels = vec![0.0; 24];
+    }
+    snap
 }
 
 fn next_auto_index(
@@ -759,6 +792,7 @@ impl AudioEngine {
             repeat_mode: "all".to_string(),
             shuffle: false,
         }));
+        let tracker = Arc::new(PlaybackTracker::default());
 
         Self::spawn_audio_thread(
             rx,
@@ -767,6 +801,7 @@ impl AudioEngine {
             Arc::clone(&status),
             Arc::clone(&eq_params),
             Arc::clone(&spectrum_24),
+            Arc::clone(&tracker),
         );
 
         Self {
@@ -775,6 +810,7 @@ impl AudioEngine {
             eq_params,
             spectrum_24,
             queue_state,
+            tracker,
         }
     }
 
@@ -1084,6 +1120,7 @@ impl AudioEngine {
         thread_status: Arc<Mutex<PlaybackSnapshot>>,
         eq_params: Arc<Mutex<EqDspParams>>,
         spectrum_24: Arc<Mutex<[f32; 24]>>,
+        tracker: Arc<PlaybackTracker>,
     ) {
         thread::spawn(move || {
             let mut _stream: Option<OutputStream> = None;
@@ -1233,6 +1270,7 @@ impl AudioEngine {
 
                             // Đổi sang bài mới ngay để giao diện không quay về bài cũ khi tải lỗi.
                             let generation = load_generation.fetch_add(1, Ordering::SeqCst) + 1;
+                            tracker.track_started();
                             prefetch = None;
                             loading = true;
                             play_when_ready = true;
@@ -1492,7 +1530,15 @@ impl AudioEngine {
                                 .map(|t| t.id == track_id)
                                 .unwrap_or(false)
                                 && sink.as_ref().map(|s| s.empty()).unwrap_or(false);
-                            if still_current {
+                            let sleep_now = still_current
+                                && queue_state
+                                    .lock()
+                                    .is_ok_and(|q| tracker.stops_after(q.index, q.tracks.len()));
+                            if sleep_now {
+                                tracker.sleep_done();
+                                let (reply, _reply_rx) = channel();
+                                let _ = thread_sender.send(AudioCommand::Stop { reply });
+                            } else if still_current {
                                 let seed = SystemTime::now()
                                     .duration_since(UNIX_EPOCH)
                                     .map(|d| d.subsec_nanos() as u64)
@@ -1649,12 +1695,21 @@ impl AudioEngine {
                         }
                     }
 
+                    if tracker.sleep_time_reached(Instant::now()) {
+                        tracker.sleep_done();
+                        let (reply, _reply_rx) = channel();
+                        let _ = thread_sender.send(AudioCommand::Stop { reply });
+                    }
+
                     if fade.is_none()
                         && crossfade_secs > 0
                         && !loading
                         && !is_paused
                         && active_track.is_some()
                         && duration_sec > 0
+                        && !queue_state
+                            .lock()
+                            .is_ok_and(|q| tracker.stops_after(q.index, q.tracks.len()))
                     {
                         let cf = crossfade_secs as f64;
                         let pos = elapsed_before_pause
@@ -1761,6 +1816,7 @@ impl AudioEngine {
                                     }
                                     sink = Some(new_sink);
                                     active_track = Some(p.next_track);
+                                    tracker.track_started();
                                     if let Ok(mut guard) = thread_status.lock() {
                                         guard.substitute_source = prepared
                                             .substitute_source
@@ -1801,6 +1857,11 @@ impl AudioEngine {
                         elapsed_before_pause,
                         volume,
                         &last_error,
+                    );
+                    tracker.observe(
+                        compose_snapshot(&thread_status, &queue_state, &eq_params, &spectrum_24),
+                        active_track.as_ref(),
+                        Instant::now(),
                     );
                     true
                 }));
@@ -2073,29 +2134,24 @@ impl AudioEngine {
     }
 
     pub fn snapshot(&self) -> PlaybackSnapshot {
-        let mut snap = self.status.lock().map(|g| g.clone()).unwrap_or_default();
-        if let Ok(q) = self.queue_state.lock() {
-            snap.queue_len = q.tracks.len() as u32;
-            snap.queue_index = q.index as u32;
-            snap.repeat_mode = q.repeat_mode.clone();
-            snap.shuffle = q.shuffle;
-        }
-        if let Ok(eq) = self.eq_params.lock() {
-            snap.eq_enabled = eq.enabled;
-            snap.vocal_cut = eq.vocal_cut;
-            snap.eq_bands = eq.gains.to_vec();
-            snap.bass_db = (eq.gains[0] + eq.gains[1] + eq.gains[2]) / 3.0;
-            snap.mid_db = (eq.gains[3] + eq.gains[4] + eq.gains[5] + eq.gains[6]) / 4.0;
-            snap.treble_db = (eq.gains[7] + eq.gains[8] + eq.gains[9]) / 3.0;
-        }
-        if snap.is_playing {
-            if let Ok(bins) = self.spectrum_24.lock() {
-                snap.spectrum_levels = bins.to_vec();
-            }
-        } else {
-            snap.spectrum_levels = vec![0.0; 24];
-        }
-        snap
+        compose_snapshot(
+            &self.status,
+            &self.queue_state,
+            &self.eq_params,
+            &self.spectrum_24,
+        )
+    }
+
+    /// Phổ âm lúc này, để hình sóng tự lấy theo nhịp vẽ của nó.
+    pub fn spectrum(&self) -> Vec<f32> {
+        self.spectrum_24
+            .lock()
+            .map(|bins| bins.to_vec())
+            .unwrap_or_default()
+    }
+
+    pub fn tracker(&self) -> &PlaybackTracker {
+        &self.tracker
     }
 }
 
@@ -2227,6 +2283,58 @@ mod tests {
         assert!(restarted.has_track);
 
         engine.stop();
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn end_of_track_sleep_stops_instead_of_advancing() {
+        use crate::playback_tracker::SleepModeDto;
+        let dir = std::env::temp_dir().join(format!("ferrum_sleep_test_{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let tracks: Vec<TrackItem> = ["loc_sleep_1", "loc_sleep_2"]
+            .iter()
+            .map(|id| {
+                let path = dir.join(format!("{id}.wav"));
+                write_test_wav(&path, 4);
+                TrackItem {
+                    id: id.to_string(),
+                    title: id.to_string(),
+                    artist: "Tester".to_string(),
+                    album: "Test".to_string(),
+                    duration_secs: 4,
+                    path_or_url: path.to_string_lossy().to_string(),
+                    cover_art: None,
+                    source: TrackSource::Local,
+                    file_size_bytes: None,
+                }
+            })
+            .collect();
+
+        let engine = AudioEngine::new();
+        let events = Arc::new(Mutex::new(Vec::new()));
+        let seen = Arc::clone(&events);
+        engine.tracker().listen(move |event| {
+            seen.lock().unwrap().push(event);
+            true
+        });
+        engine.tracker().set_visible(false);
+        // Chuyển bài mượt cũng không được sang bài kế.
+        engine.set_crossfade_secs(1);
+        engine.tracker().set_sleep(SleepModeDto::EndOfTrack, 0);
+        engine.set_queue_and_play(tracks, 0).expect("play first");
+
+        wait_for_snapshot(&engine, Duration::from_secs(8), |s| !s.has_track)
+            .expect("stop at the end of the first track");
+        thread::sleep(Duration::from_millis(300));
+
+        let events = events.lock().unwrap();
+        assert_eq!(events.iter().filter(|e| e.sleep_fired).count(), 1);
+        assert!(events.iter().all(|e| e.snapshot.track_id != "loc_sleep_2"));
+        let played: Vec<_> = events
+            .iter()
+            .filter_map(|e| e.played_track.as_ref().map(|t| t.id.as_str()))
+            .collect();
+        assert_eq!(played, ["loc_sleep_1"]);
         let _ = std::fs::remove_dir_all(&dir);
     }
 

@@ -22,7 +22,9 @@ import 'package:spytify_ferrum/src/rust/library_db.dart';
 import 'package:spytify_ferrum/src/rust/lyrics.dart';
 import 'package:spytify_ferrum/src/rust/models.dart';
 import 'package:spytify_ferrum/src/rust/playback_extras.dart';
+import 'package:spytify_ferrum/src/rust/playback_tracker.dart';
 import 'package:spytify_ferrum/src/rust/settings_store.dart';
+import 'package:spytify_ferrum/src/rust/sources/youtube_video.dart';
 import 'package:spytify_ferrum/src/rust/spyjam.dart';
 import 'package:spytify_ferrum/src/rust/updater.dart';
 import 'package:spytify_ferrum/state/voice_room.dart';
@@ -406,13 +408,10 @@ class FerrumController extends ChangeNotifier {
   RecapSummaryDto? recap;
   SleepTimerMode sleepMode = SleepTimerMode.off;
   DateTime? sleepEndsAt;
-  Timer? _sleepTimer;
-  String _lastPolledTrackId = '';
 
   /// Tăng mỗi lần bấm phát, để kết quả của lần bấm cũ không đè lên lần mới.
   int _playSeq = 0;
   bool _resolvingTrack = false;
-  int _lastPolledQueueIndex = 0;
 
   String searchQuery = '';
   String searchFilter = 'all';
@@ -730,10 +729,8 @@ class FerrumController extends ChangeNotifier {
   bool isAppVisible = true;
   String? statusNotice;
   String? dpapiStatus;
-  Timer? _pollTimer;
-  DateTime? _keepPollingUntil;
+  StreamSubscription<PlaybackEventDto>? _playbackEvents;
   int _relatedQueueSeq = 0;
-  String _recordedHistoryKey = '';
   Timer? _liveHistoryTimer;
 
   void setPlayerBarHovered(bool hovered) {
@@ -744,10 +741,6 @@ class FerrumController extends ChangeNotifier {
 
   void triggerSnowMelt() {
     snowMeltTrigger++;
-  }
-
-  void _extendPollingGrace([Duration duration = const Duration(seconds: 8)]) {
-    _keepPollingUntil = DateTime.now().add(duration);
   }
 
   void _resetLyricsForTrackChange() {
@@ -807,6 +800,7 @@ class FerrumController extends ChangeNotifier {
       }
       profile = await rust.getPerformanceProfile(mode: saved.performanceMode);
       snapshot = await rust.audioSnapshot();
+      _listenToPlayback();
       await rust.audioSetCrossfade(secs: crossfadeSecs);
       await setVolume(saved.volume);
       authSession = await rust.authRestoreSession();
@@ -832,7 +826,7 @@ class FerrumController extends ChangeNotifier {
     } finally {
       isBootstrapping = false;
     }
-    _syncPollingTimer();
+    _syncPresenceActivity();
     _persistSettings();
     notifyListeners();
     unawaited(prefetchTopArtistMixes());
@@ -1008,7 +1002,7 @@ class FerrumController extends ChangeNotifier {
     // quay lại là thấy ngay.
     spyJamMounted = false;
     // Lightweight presence & now-playing listeners (authSession, snapshot,
-    // _pollTimer) intentionally remain active in the background.
+    // _playbackEvents) intentionally remain active in the background.
     notifyListeners();
   }
 
@@ -1281,7 +1275,8 @@ class FerrumController extends ChangeNotifier {
   void setAppVisible(bool visible) {
     if (isAppVisible == visible) return;
     isAppVisible = visible;
-    _syncPollingTimer();
+    _syncPresenceActivity();
+    if (rustReady) unawaited(rust.playbackSetVisible(visible: visible));
     _syncSpyJamPollTimer();
     _persistSettings();
     notifyListeners();
@@ -1317,7 +1312,6 @@ class FerrumController extends ChangeNotifier {
         ),
       };
     }
-    _syncPollingTimer();
     _persistSettings();
     notifyListeners();
   }
@@ -1488,7 +1482,7 @@ class FerrumController extends ChangeNotifier {
         YoutubeVideoResolver.extractVideoId(resolvedTrack.id);
     if (vid == null) return false;
 
-    YoutubeVideoStreams? streams;
+    YoutubeVideoStreamsDto? streams;
     try {
       streams = await YoutubeVideoResolver.resolveVideoStreams(vid)
           .timeout(const Duration(seconds: 7));
@@ -1526,9 +1520,6 @@ class FerrumController extends ChangeNotifier {
       queueIndex: startIdx,
       clearLastError: true,
     );
-    _lastPolledTrackId = resolvedTrack.id;
-    _lastPolledQueueIndex = startIdx;
-    _recordedHistoryKey = '';
     _liveHistoryTimer?.cancel();
     if (rustReady) {
       _liveHistoryTimer = Timer(const Duration(seconds: 5), () async {
@@ -1537,14 +1528,11 @@ class FerrumController extends ChangeNotifier {
             snapshot.trackId != resolvedTrack.id) {
           return;
         }
-        final hKey = '${resolvedTrack.id}|$startIdx';
-        if (_recordedHistoryKey == hKey) return;
-        _recordedHistoryKey = hKey;
         _recordHistoryEntry(resolvedTrack);
         notifyListeners();
       });
     }
-    _syncPollingTimer();
+    _syncPresenceActivity();
     _persistSettings();
     notifyListeners();
     return true;
@@ -1751,8 +1739,6 @@ class FerrumController extends ChangeNotifier {
         queueLen: resolvedQueue.length,
         queueIndex: startIdx,
       );
-      _lastPolledTrackId = resolvedTrack.id;
-      _lastPolledQueueIndex = startIdx;
       _resetLyricsForTrackChange();
       _recordHistoryEntry(resolvedTrack);
       notifyListeners();
@@ -1782,9 +1768,6 @@ class FerrumController extends ChangeNotifier {
       );
       if (seq != _playSeq) return;
       snapshot = next;
-      _lastPolledTrackId = snapshot.trackId;
-      _lastPolledQueueIndex = snapshot.queueIndex;
-      _extendPollingGrace();
       final snapErr = snapshot.lastError?.trim() ?? '';
       final errLower = snapErr.toLowerCase();
       final maybeLiveFailure =
@@ -1804,7 +1787,7 @@ class FerrumController extends ChangeNotifier {
         return;
       }
       statusNotice = snapErr.isNotEmpty ? snapErr : null;
-      _syncPollingTimer();
+      _syncPresenceActivity();
       notifyListeners();
       // Refresh queue, library stats, Discord RPC, and persisted settings in
       // the background so track start/UI transition is never blocked.
@@ -1846,7 +1829,7 @@ class FerrumController extends ChangeNotifier {
         lastError: e.toString(),
       );
     }
-    _syncPollingTimer();
+    _syncPresenceActivity();
     _persistSettings();
     notifyListeners();
   }
@@ -1900,11 +1883,7 @@ class FerrumController extends ChangeNotifier {
       queueIndex: index,
       clearLastError: true,
     );
-    _lastPolledTrackId = track.id;
-    _lastPolledQueueIndex = index;
-    _recordedHistoryKey = '';
     _liveHistoryTimer?.cancel();
-    _extendPollingGrace();
     notifyListeners();
   }
 
@@ -1940,44 +1919,36 @@ class FerrumController extends ChangeNotifier {
 
   Future<void> nextTrack() async {
     if (!rustReady) return;
-    _extendPollingGrace();
     try {
       final seq = ++_playSeq;
       _resolvingTrack = false;
       final next = await rust.audioNextTrack();
       if (seq != _playSeq) return;
       snapshot = next;
-      _lastPolledTrackId = snapshot.trackId;
-      _lastPolledQueueIndex = snapshot.queueIndex;
-      _recordedHistoryKey = '';
       _resetLyricsForTrackChange();
       await _syncDiscordRpc();
     } catch (e) {
       statusNotice = e.toString();
     }
-    _syncPollingTimer();
+    _syncPresenceActivity();
     _persistSettings();
     notifyListeners();
   }
 
   Future<void> prevTrack() async {
     if (!rustReady) return;
-    _extendPollingGrace();
     try {
       final seq = ++_playSeq;
       _resolvingTrack = false;
       final next = await rust.audioPrevTrack();
       if (seq != _playSeq) return;
       snapshot = next;
-      _lastPolledTrackId = snapshot.trackId;
-      _lastPolledQueueIndex = snapshot.queueIndex;
-      _recordedHistoryKey = '';
       _resetLyricsForTrackChange();
       await _syncDiscordRpc();
     } catch (e) {
       statusNotice = e.toString();
     }
-    _syncPollingTimer();
+    _syncPresenceActivity();
     _persistSettings();
     notifyListeners();
   }
@@ -2143,18 +2114,17 @@ class FerrumController extends ChangeNotifier {
   Future<void> togglePause() async {
     if (isLiveStream && snapshot.hasTrack) {
       snapshot = _copySnapshot(isPlaying: !snapshot.isPlaying);
-      _syncPollingTimer();
+      _syncPresenceActivity();
       _persistSettings();
       notifyListeners();
       return;
     }
     if (rustReady) {
-      _extendPollingGrace(const Duration(seconds: 3));
       // Optimistically flip play/pause state so the UI responds immediately
       // without waiting for FFI + Discord IPC round-trips.
       if (snapshot.hasTrack) {
         snapshot = _copySnapshot(isPlaying: !snapshot.isPlaying);
-        _syncPollingTimer();
+        _syncPresenceActivity();
         notifyListeners();
       }
       snapshot = await rust.audioTogglePause();
@@ -2162,7 +2132,7 @@ class FerrumController extends ChangeNotifier {
     } else if (snapshot.hasTrack) {
       snapshot = _copySnapshot(isPlaying: !snapshot.isPlaying);
     }
-    _syncPollingTimer();
+    _syncPresenceActivity();
     _persistSettings();
     notifyListeners();
   }
@@ -2183,7 +2153,7 @@ class FerrumController extends ChangeNotifier {
       positionSec: 0,
       durationSec: BigInt.zero,
     );
-    _syncPollingTimer();
+    _syncPresenceActivity();
     notifyListeners();
     if (rustReady) {
       snapshot = await rust.audioStop();
@@ -2191,7 +2161,7 @@ class FerrumController extends ChangeNotifier {
         unawaited(rust.discordClearPresence().catchError((_) {}));
       }
     }
-    _syncPollingTimer();
+    _syncPresenceActivity();
     _persistSettings();
     notifyListeners();
   }
@@ -2439,8 +2409,7 @@ class FerrumController extends ChangeNotifier {
     } catch (_) {
       return false;
     } finally {
-      _extendPollingGrace();
-      _syncPollingTimer();
+      _syncPresenceActivity();
       notifyListeners();
     }
   }
@@ -2590,18 +2559,32 @@ class FerrumController extends ChangeNotifier {
   }
 
   void setSleepDurationMinutes(int minutes) {
-    _sleepTimer?.cancel();
     if (minutes <= 0) {
       cancelSleepTimer();
       return;
     }
     final clamped = minutes.clamp(1, 1440);
-    sleepMode = SleepTimerMode.duration;
-    sleepEndsAt = DateTime.now().add(Duration(minutes: clamped));
-    _sleepTimer = Timer(Duration(minutes: clamped), () {
-      stopPlayback();
-      cancelSleepTimer();
-    });
+    _setSleep(SleepTimerMode.duration, minutes: clamped);
+  }
+
+  void _setSleep(SleepTimerMode mode, {int minutes = 0}) {
+    sleepMode = mode;
+    sleepEndsAt = mode == SleepTimerMode.duration
+        ? DateTime.now().add(Duration(minutes: minutes))
+        : null;
+    if (rustReady) {
+      unawaited(
+        rust.playbackSetSleep(
+          mode: switch (mode) {
+            SleepTimerMode.off => SleepModeDto.off,
+            SleepTimerMode.duration => SleepModeDto.duration,
+            SleepTimerMode.endOfTrack => SleepModeDto.endOfTrack,
+            SleepTimerMode.endOfAlbum => SleepModeDto.endOfAlbum,
+          },
+          minutes: minutes,
+        ),
+      );
+    }
     notifyListeners();
   }
 
@@ -2614,23 +2597,9 @@ class FerrumController extends ChangeNotifier {
     setSleepDurationMinutes(total);
   }
 
-  void setSleepMode(SleepTimerMode mode) {
-    _sleepTimer?.cancel();
-    _sleepTimer = null;
-    sleepEndsAt = null;
-    sleepMode = mode;
-    _lastPolledTrackId = snapshot.trackId;
-    _lastPolledQueueIndex = snapshot.queueIndex;
-    notifyListeners();
-  }
+  void setSleepMode(SleepTimerMode mode) => _setSleep(mode);
 
-  void cancelSleepTimer() {
-    _sleepTimer?.cancel();
-    _sleepTimer = null;
-    sleepEndsAt = null;
-    sleepMode = SleepTimerMode.off;
-    notifyListeners();
-  }
+  void cancelSleepTimer() => _setSleep(SleepTimerMode.off);
 
   Future<void> loadRecap() async {
     if (rustReady) {
@@ -3217,52 +3186,16 @@ class FerrumController extends ChangeNotifier {
 
     statusNotice = 'Đang lấy luồng MP4 ${maxHeight}p "${track.title}"...';
     notifyListeners();
-    final url = await YoutubeVideoResolver.resolveMp4DownloadUrl(
-      vid,
-      maxHeight: maxHeight,
-    );
-    if (url == null || url.isEmpty) {
-      statusNotice =
-          'Không tìm thấy luồng MP4 ${maxHeight}p cho "${track.title}".';
-      notifyListeners();
-      return null;
-    }
-
-    final client = HttpClient()
-      ..connectionTimeout = const Duration(seconds: 15);
     try {
       final downloads = AppPaths.userFilesDir ?? 'Downloads';
-      final destDirPath = localFolderPath.trim().isNotEmpty
-          ? localFolderPath.trim()
-          : '$downloads${Platform.pathSeparator}Spytify';
-      final destDir = Directory(destDirPath);
-      if (!await destDir.exists()) {
-        await destDir.create(recursive: true);
-      }
-
-      final safeTitle = track.title
-          .replaceAll(RegExp(r'[\\/:*?"<>|]'), '_')
-          .trim();
-      final baseName = safeTitle.isEmpty ? vid : safeTitle;
-      final outPath =
-          '$destDirPath${Platform.pathSeparator}${baseName}_${maxHeight}p.mp4';
-
-      final req = await client.getUrl(Uri.parse(url));
-      req.headers.set('User-Agent', YoutubeVideoResolver.userAgent);
-      req.headers.set('Origin', 'https://www.youtube.com');
-      req.headers.set('Referer', 'https://www.youtube.com/');
-      final resp = await req.close();
-      if (resp.statusCode < 200 || resp.statusCode >= 300) {
-        statusNotice = 'Tải MP4 thất bại (HTTP ${resp.statusCode}).';
-        notifyListeners();
-        return null;
-      }
-
-      final sink = File(outPath).openWrite();
-      await resp.forEach(sink.add);
-      await sink.flush();
-      await sink.close();
-
+      final outPath = await rust.youtubeDownloadMp4(
+        videoId: vid,
+        title: track.title,
+        maxHeight: maxHeight,
+        targetDir: localFolderPath.trim().isNotEmpty
+            ? localFolderPath.trim()
+            : '$downloads${Platform.pathSeparator}Spytify',
+      );
       downloadedTrackIds.add(track.id);
       downloadedVideoTrackIds.add(track.id);
       _rememberDownloadedSource(
@@ -3279,8 +3212,6 @@ class FerrumController extends ChangeNotifier {
       statusNotice = 'Tải MP4 thất bại: $e';
       notifyListeners();
       return null;
-    } finally {
-      client.close(force: true);
     }
   }
 
@@ -3461,7 +3392,6 @@ class FerrumController extends ChangeNotifier {
       authLoading = false;
       _artistMixCache.clear();
       history = [];
-      _recordedHistoryKey = '';
       _startRealtimePresence();
       notifyListeners();
       unawaited(_loadAccountHistory());
@@ -3503,7 +3433,6 @@ class FerrumController extends ChangeNotifier {
       if (authSession.authenticated) {
         _artistMixCache.clear();
         history = [];
-        _recordedHistoryKey = '';
         _startRealtimePresence();
         unawaited(_loadAccountHistory());
         unawaited(_preloadSpyJam());
@@ -3561,7 +3490,6 @@ class FerrumController extends ChangeNotifier {
     favorites = [];
     favoriteIds = {};
     _artistMixCache.clear();
-    _recordedHistoryKey = '';
     _presenceService.stop();
     _spyJamPollTimer?.cancel();
     _spyJamPollTimer = null;
@@ -3615,7 +3543,6 @@ class FerrumController extends ChangeNotifier {
           'Đăng nhập Google thành công (${authSession.displayName}).';
       _artistMixCache.clear();
       history = [];
-      _recordedHistoryKey = '';
       _startRealtimePresence();
       notifyListeners();
       unawaited(_loadAccountHistory());
@@ -8299,10 +8226,6 @@ class FerrumController extends ChangeNotifier {
     } catch (_) {}
   }
 
-  /// iOS keeps playing behind the lock screen, whose track info comes from the
-  /// snapshot, so keep a slow poll there instead of stopping it.
-  bool get _pollsInBackground => !kIsWeb && Platform.isIOS;
-
   /// Re-reads playback state after iOS interrupts or restores the audio session.
   Future<void> refreshPlaybackSnapshot() async {
     if (!rustReady) return;
@@ -8310,105 +8233,37 @@ class FerrumController extends ChangeNotifier {
     try {
       snapshot = await rust.audioSnapshot();
     } catch (_) {}
-    // Restoring a stream may re-download it; keep polling until it settles.
-    _extendPollingGrace(const Duration(seconds: 20));
-    _syncPollingTimer();
     notifyListeners();
   }
 
-  void _syncPollingTimer() {
-    _syncPresenceActivity();
-    _pollTimer?.cancel();
-    _pollTimer = null;
-    final inGrace =
-        _keepPollingUntil != null &&
-        DateTime.now().isBefore(_keepPollingUntil!);
-    if (!rustReady ||
-        (!isAppVisible && !_pollsInBackground) ||
-        isLiveStream ||
-        (!snapshot.isPlaying && !snapshot.isLoading && !inGrace)) {
+  /// Phổ âm lúc này, đọc thẳng từ lõi Rust theo nhịp vẽ của hình sóng.
+  Float32List get spectrumLevels => rustReady && snapshot.isPlaying
+      ? rust.audioSpectrum()
+      : snapshot.spectrumLevels;
+
+  void _listenToPlayback() {
+    _playbackEvents?.cancel();
+    _playbackEvents = rust.playbackEvents().listen(_onPlaybackEvent);
+    unawaited(rust.playbackSetVisible(visible: isAppVisible));
+  }
+
+  void _onPlaybackEvent(PlaybackEventDto event) {
+    if (event.playedTrack case final track?) _recordHistoryEntry(track);
+    if (event.sleepFired) {
+      cancelSleepTimer();
+      unawaited(stopPlayback());
       return;
     }
-    final fps = profile.visualizerFps.clamp(30, 120);
-    final intervalMs = isAppVisible ? (1000 / fps).round().clamp(8, 33) : 1000;
-    _pollTimer = Timer.periodic(Duration(milliseconds: intervalMs), (_) async {
-      if ((!isAppVisible && !_pollsInBackground) || _resolvingTrack) return;
-      final playSeq = _playSeq;
-      try {
-        final next = await rust.audioSnapshot();
-        if (_resolvingTrack || playSeq != _playSeq) return;
-        final trackChanged =
-            _lastPolledTrackId.isNotEmpty && next.trackId != _lastPolledTrackId;
-        final wrappedAlbum =
-            _lastPolledQueueIndex > 0 && next.queueIndex == 0 && trackChanged;
-        _lastPolledTrackId = next.trackId;
-        _lastPolledQueueIndex = next.queueIndex;
-        snapshot = next;
-        if (next.isPlaying) {
-          _keepPollingUntil = null;
-        }
-        if (trackChanged) {
-          _recordedHistoryKey = '';
-          _extendPollingGrace();
-          _resetLyricsForTrackChange();
-        }
-        if (next.hasTrack && next.isPlaying && next.trackId.isNotEmpty) {
-          final durSecs = next.durationSec.toInt();
-          final threshold = (durSecs > 0 && durSecs < 10) ? durSecs * 0.5 : 5.0;
-          final hKey = '${next.trackId}|${next.queueIndex}';
-          if (next.positionSec >= threshold && _recordedHistoryKey != hKey) {
-            _recordedHistoryKey = hKey;
-            TrackItem? playedItem;
-            for (final t in queue) {
-              if (t.id == next.trackId) {
-                playedItem = t;
-                break;
-              }
-            }
-            final item =
-                playedItem ??
-                TrackItem(
-                  id: next.trackId,
-                  title: next.title,
-                  artist: next.artist,
-                  album: next.source.toUpperCase(),
-                  durationSecs: next.durationSec,
-                  pathOrUrl: next.path.isNotEmpty ? next.path : next.trackId,
-                  coverArt: (next.coverArt == null || next.coverArt!.isEmpty)
-                      ? null
-                      : next.coverArt,
-                  source: switch (next.source.toLowerCase()) {
-                    'youtube' => TrackSource.youTube,
-                    'audius' => TrackSource.audius,
-                    'soundcloud' => TrackSource.soundCloud,
-                    'local' => TrackSource.local,
-                    _ => TrackSource.catalog,
-                  },
-                );
-            _recordHistoryEntry(item);
-          }
-        }
-        if (sleepMode == SleepTimerMode.endOfTrack &&
-            (trackChanged || !next.isPlaying)) {
-          await stopPlayback();
-          cancelSleepTimer();
-          return;
-        }
-        if (sleepMode == SleepTimerMode.endOfAlbum &&
-            (wrappedAlbum || !next.isPlaying)) {
-          await stopPlayback();
-          cancelSleepTimer();
-          return;
-        }
-        final stillInGrace =
-            _keepPollingUntil != null &&
-            DateTime.now().isBefore(_keepPollingUntil!);
-        if (!next.isPlaying && !next.isLoading && !stillInGrace) {
-          _syncPollingTimer();
-        }
-        notifyListeners();
-      } catch (_) {}
-    });
+    // Video trực tiếp không phát qua lõi Rust. Bài đang được tìm thì giữ
+    // nguyên trạng thái đang tải của bài đó.
+    if (isLiveStream || _resolvingTrack) return;
+    final next = event.snapshot;
+    final trackChanged = next.trackId != snapshot.trackId;
+    final playingChanged = next.isPlaying != snapshot.isPlaying;
+    snapshot = next;
+    if (trackChanged) _resetLyricsForTrackChange();
+    if (trackChanged || playingChanged) _syncPresenceActivity();
+    notifyListeners();
   }
 
   PlaybackSnapshot _copySnapshot({
@@ -8665,8 +8520,7 @@ class FerrumController extends ChangeNotifier {
   @override
   void dispose() {
     _voiceSettingsSave?.cancel();
-    _pollTimer?.cancel();
-    _sleepTimer?.cancel();
+    unawaited(_playbackEvents?.cancel());
     _spyJamUnmountTimer?.cancel();
     _spyJamPollTimer?.cancel();
     _liveHistoryTimer?.cancel();

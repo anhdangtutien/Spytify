@@ -2,6 +2,7 @@ pub mod audius;
 pub mod soundcloud;
 pub mod substitute;
 pub mod youtube;
+pub mod youtube_video;
 
 use crate::models::SearchResultItem;
 use std::time::Duration;

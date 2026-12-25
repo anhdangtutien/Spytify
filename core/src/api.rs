@@ -10,13 +10,15 @@ use crate::models::{SearchResultItem, TrackItem};
 use crate::offline_dl;
 use crate::performance::{self, PerformanceMode};
 use crate::playback_extras::{self, EqPresetDto, RecapSummaryDto};
+use crate::playback_tracker::{PlaybackEventDto, SleepModeDto};
 use crate::playlist_import::{self, ExternalPlaylistResult};
 use crate::r2_storage::{self, R2UploadResultDto};
 use crate::remote_server::{self, RemoteServerInfoDto};
 use crate::screen_capture::{self, ScreenShareSourceDto};
 use crate::security;
 use crate::settings_store::{self, AppSettingsDto};
-use crate::sources;
+use crate::frb_generated::StreamSink;
+use crate::sources::{self, youtube_video::YoutubeVideoStreamsDto};
 use crate::spyjam::{self, SpyJamChannelDto, SpyJamMessageDto, SpyJamServerDto};
 use crate::totp;
 use crate::updater::{self, ReleaseInfoDto};
@@ -206,6 +208,44 @@ pub fn audio_reset_eq() -> PlaybackSnapshot {
 
 pub fn audio_snapshot() -> PlaybackSnapshot {
     audio_engine::global_audio().snapshot()
+}
+
+/// Báo cho giao diện mỗi khi trạng thái phát thay đổi, kèm nhịp vị trí khi đang phát.
+pub fn playback_events(sink: StreamSink<PlaybackEventDto>) {
+    audio_engine::global_audio()
+        .tracker()
+        .listen(move |event| sink.add(event).is_ok());
+}
+
+pub fn playback_set_visible(visible: bool) {
+    audio_engine::global_audio().tracker().set_visible(visible);
+}
+
+pub fn playback_set_sleep(mode: SleepModeDto, minutes: u32) {
+    audio_engine::global_audio().tracker().set_sleep(mode, minutes);
+}
+
+/// Phổ âm lúc này. Gọi đồng bộ vì hình sóng đọc ở mỗi khung hình.
+#[flutter_rust_bridge::frb(sync)]
+pub fn audio_spectrum() -> Vec<f32> {
+    audio_engine::global_audio().spectrum()
+}
+
+pub async fn youtube_video_streams(video_id: String) -> Result<YoutubeVideoStreamsDto, String> {
+    sources::youtube_video::resolve_streams(&video_id).await
+}
+
+pub async fn youtube_mp4_url(video_id: String, max_height: u32) -> Result<String, String> {
+    sources::youtube_video::resolve_mp4_url(&video_id, max_height).await
+}
+
+pub async fn youtube_download_mp4(
+    video_id: String,
+    title: String,
+    max_height: u32,
+    target_dir: Option<String>,
+) -> Result<String, String> {
+    sources::youtube_video::download_mp4(&video_id, &title, max_height, target_dir.as_deref()).await
 }
 
 pub fn library_scan_folder(dir_path: String) -> Result<Vec<TrackItem>, String> {

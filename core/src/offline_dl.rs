@@ -68,7 +68,7 @@ const YT_USER_AGENT: &str =
     "Mozilla/5.0 (Macintosh; Intel Mac OS X 15_7_3) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Safari/605.1.15";
 const YT_CHUNK_BYTES: u64 = 512 * 1024;
 
-async fn fetch_yt_chunk(
+pub(crate) async fn fetch_yt_chunk(
     client: &reqwest::Client,
     base_url: &str,
     start: u64,
@@ -107,11 +107,8 @@ async fn fetch_yt_chunk(
     Err(last_err)
 }
 
-async fn download_youtube_bytes(
-    client: &reqwest::Client,
-    stream_url: &str,
-) -> Result<Vec<u8>, String> {
-    let total_len: Option<u64> = client
+pub(crate) async fn fetch_yt_length(client: &reqwest::Client, stream_url: &str) -> Option<u64> {
+    client
         .head(stream_url)
         .header("User-Agent", YT_USER_AGENT)
         .header("Referer", "https://music.youtube.com/")
@@ -123,7 +120,14 @@ async fn download_youtube_bytes(
                 .get(reqwest::header::CONTENT_LENGTH)
                 .and_then(|v| v.to_str().ok())
                 .and_then(|s| s.parse::<u64>().ok())
-        });
+        })
+}
+
+async fn download_youtube_bytes(
+    client: &reqwest::Client,
+    stream_url: &str,
+) -> Result<Vec<u8>, String> {
+    let total_len = fetch_yt_length(client, stream_url).await;
 
     let first_end = total_len
         .map(|t| t.saturating_sub(1).min(YT_CHUNK_BYTES - 1))

@@ -95,7 +95,7 @@ class _GrainPaintState extends State<_GrainPaint> {
 
   void _tick(Duration frame) {
     final snap = widget.controller.snapshot;
-    final bins = snap.spectrumLevels;
+    final bins = widget.controller.spectrumLevels;
     var bass = 0.0;
     if (snap.isPlaying && bins.isNotEmpty) {
       final count = math.min(8, bins.length);
