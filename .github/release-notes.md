@@ -4,6 +4,8 @@ Spytify has been rebuilt from the ground up: a new look, a faster core and, for 
 
 - **Everyone should update.** 0.0.3 and older versions can't call each other or see each other online.
 - **Security.** Google sign-in now asks for your 6-digit code if two-factor authentication is on, and you turn it on by scanning a QR code. Calls, messages and online status are better protected, and sign-in data is encrypted on Linux and Android.
+- **Albums follow your account.** You only see your own albums, and they appear when you sign in on another computer.
+- **Tray menu.** On Windows, the system tray menu is redesigned with the current song, playback buttons, volume, the pinned player and the sleep timer.
 - **Queue.** It opens from a faint button floating at the middle of the left side, and has a new Spytify filter.
 - **Sound.** The speed slider, Preamp and 3D audio now change the music itself, and the equalizer is remembered when you reopen the app.
 - **SoundCloud.** Songs play and download again.
@@ -11,6 +13,7 @@ Spytify has been rebuilt from the ground up: a new look, a faster core and, for 
 - **Downloads.** Downloaded songs show a tick instead of the download button, and the download window can also save the instrumental version.
 - **Discord.** The song you're playing shows on Discord again and follows when the song changes or you seek.
 - **Your data.** Listening history, albums and settings are stored more safely, so closing the app in the middle of a save no longer damages them. Your data is brought over the first time you open the app.
+- **Captions.** The CC button in the video window shows YouTube's own captions, and tells you when a video has none.
 - **Pictures.** Images over 1.5 MB, animated GIFs included, are shrunk when you upload them. If an upload fails, the app says why.
 - **Listening rooms.** The room list shows who is inside, and owners and Mods can rename a room from its three-dot menu. Turning your microphone back on now works after it failed once, and the room tells you when it can't open it.
 - **Music bots.** A bot plays the same song at the same moment for everyone in the room, once they all have this version. A server can have up to 10 bots, each with its own command character.
@@ -67,6 +70,8 @@ Spytify được làm lại từ đầu: giao diện mới, lõi nhanh hơn, và
 
 - **Mọi người nên cập nhật.** Bản 0.0.3 và các bản cũ hơn không gọi được cho nhau và không thấy nhau trực tuyến.
 - **Bảo mật.** Đăng nhập bằng Google sẽ hỏi mã 6 số nếu bạn đã bật xác thực hai lớp, và bật lớp này bằng cách quét mã QR. Cuộc gọi, tin nhắn và trạng thái trực tuyến được bảo vệ tốt hơn, dữ liệu đăng nhập trên Linux và Android được mã hóa.
+- **Album theo tài khoản.** Mỗi người chỉ thấy album của mình, và đăng nhập ở máy khác thì album tự hiện ra.
+- **Menu khay hệ thống.** Trên Windows, menu được thiết kế lại, có bài đang phát, nút điều khiển, âm lượng, trình phát ghim và hẹn giờ tắt nhạc.
 - **Hàng chờ.** Mở từ nút mờ nổi ở giữa bên trái, có thêm bộ lọc Spytify.
 - **Âm thanh.** Thanh tốc độ, Preamp và âm thanh 3D giờ tác động thật lên nhạc, và EQ được nhớ khi mở lại app.
 - **SoundCloud.** Bài hát phát và tải về được trở lại.
@@ -74,6 +79,7 @@ Spytify được làm lại từ đầu: giao diện mới, lõi nhanh hơn, và
 - **Tải xuống.** Bài đã tải hiện dấu tích thay cho nút tải, và hộp tải xuống có ô chọn tải thêm bản không lời.
 - **Discord.** Bài đang nghe lại hiện trên Discord, đổi theo khi chuyển bài hoặc tua.
 - **Dữ liệu của bạn.** Lịch sử nghe, album và cài đặt được lưu an toàn hơn, tắt app đúng lúc đang lưu cũng không hỏng. Dữ liệu cũ được chuyển sang khi mở app lần đầu.
+- **Phụ đề.** Nút CC trong cửa sổ video hiện phụ đề thật của YouTube, và báo rõ khi video không có phụ đề.
 - **Hình ảnh.** Ảnh nặng hơn 1,5 MB, kể cả GIF động, được tự thu nhỏ khi tải lên. Khi không tải được, app nói rõ lý do.
 - **Phòng nghe.** Danh sách phòng hiện ảnh đại diện của người đang ở trong, chủ máy chủ và Mod đổi được tên phòng từ nút ba chấm. Bật lại micro sau một lần lỗi đã có tiếng, và phòng báo rõ khi không mở được micro.
 - **Bot nhạc.** Bot phát cùng bài, cùng đoạn cho cả phòng khi mọi người đều dùng bản này. Mỗi máy chủ có tối đa 10 bot, mỗi bot một ký tự gọi riêng.
