@@ -26,8 +26,8 @@ const Map<String, String> _kArtistMoods = {
   'hieuthuhai': 'V-Pop',
   'rosé': 'US-UK',
   'joji': 'Lo-fi Chill',
-  'yoasobi': 'US-UK',
-  'newjeans': 'US-UK',
+  'yoasobi': 'J-Pop',
+  'newjeans': 'K-Pop',
 };
 
 const List<String> _kSmartDjMoods = [
@@ -57,20 +57,6 @@ const List<(String, String)> _kQuickMoods = [
   ('EDM', 'EDM'),
 ];
 
-/// Gợi ý khi chưa tải được bảng xếp hạng, chạm vào để tìm bài.
-const List<(String, String)> _kTrendFallback = [
-  ('Die With A Smile', 'Lady Gaga & Bruno Mars'),
-  ('APT. (feat. Bruno Mars)', 'ROSÉ & Bruno Mars'),
-  ('Espresso', 'Sabrina Carpenter'),
-  ('Birds of a Feather', 'Billie Eilish'),
-  ('Cruel Summer', 'Taylor Swift'),
-  ('Beautiful Things', 'Benson Boone'),
-  ('Lose Control', 'Teddy Swims'),
-  ('Blinding Lights', 'The Weeknd'),
-  ('Houdini', 'Dua Lipa'),
-  ('Taste', 'Sabrina Carpenter'),
-];
-
 List<String> get _dailyMixTitles => [
   tr('Giai điệu hôm nay', 'Tunes for today'),
   tr('Khám phá trong ngày', 'Daily discovery'),
@@ -95,7 +81,7 @@ String _moodLabel(String mood) {
     'Rock / Indie' => 'Rock & Alternative',
     'Ballad' => tr('Ballad Việt', 'Vietnamese Ballads'),
     'Latin' => 'Latin & Reggaeton',
-    'Acoustic' => 'Acoustic & Indie',
+    'Acoustic' => 'Acoustic',
     'Lo-fi Chill' => 'Lo-Fi & Chill',
     _ => mood,
   };
@@ -329,37 +315,49 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
-  List<Widget> _trendingCards(double size) {
+  /// Chỉ hiện bài của mục đang chọn, không lấy bài khác lấp vào.
+  Widget _buildTrending(double size) {
     final c = widget.controller;
-    final history = c.realArtistHistory;
-    final tracks = c.smartDjTracks.length >= 4
-        ? c.smartDjTracks
-        : (history.length >= 4
-              ? history.take(10).toList()
-              : const <TrackItem>[]);
-    if (tracks.isEmpty) {
-      return [
-        for (final (title, artist) in _kTrendFallback)
+    final p = c.palette;
+    final tracks = c.smartDjTracks;
+    if (tracks.isNotEmpty) {
+      return _buildShelf([
+        for (final track in tracks)
           _CoverCard(
-            palette: c.palette,
+            palette: p,
             size: size,
-            title: title,
-            subtitle: artist,
-            onTap: () => _searchFor(title),
+            title: track.title,
+            subtitle: track.artist,
+            url: track.coverArt,
+            onTap: () => c.playTrack(track, queue: tracks),
           ),
-      ];
+      ], size);
     }
-    return [
-      for (final track in tracks)
-        _CoverCard(
-          palette: c.palette,
-          size: size,
-          title: track.title,
-          subtitle: track.artist,
-          url: track.coverArt,
-          onTap: () => c.playTrack(track, queue: tracks),
-        ),
-    ];
+    return SizedBox(
+      height: size + 58,
+      child: Center(
+        child: c.smartDjFailed
+            ? Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    tr(
+                      'Chưa tải được bảng xếp hạng này.',
+                      "Couldn't load this chart.",
+                    ),
+                    textAlign: TextAlign.center,
+                    style: TextStyle(fontSize: 15, color: p.textSecondary),
+                  ),
+                  const SizedBox(height: 8),
+                  TextButton(
+                    onPressed: () => c.loadSmartDj(c.selectedMood),
+                    child: Text(tr('Thử lại', 'Try again')),
+                  ),
+                ],
+              )
+            : CircularProgressIndicator(color: p.accent),
+      ),
+    );
   }
 
   Widget _buildShelf(List<Widget> cards, double size) => SpyShelf(
@@ -419,22 +417,21 @@ class _HomeScreenState extends State<HomeScreen> {
           : tr('Đang thịnh hành', 'Trending now'),
       compact: compact,
       trailing: hasHistory ? null : _buildMoodPicker(),
-      child: _buildShelf([
-        if (hasHistory)
-          for (final mix in mixes)
-            _CoverCard(
-              palette: p,
-              size: cardSize,
-              title: mix.title,
-              subtitle: mix.artists.join(', '),
-              url: mix.coverUrl,
-              artLabel: mix.artists.first,
-              onTap: () => _openDailyMix(mix),
-              onPlay: () => _playAll(mix.tracks),
-            )
-        else
-          ..._trendingCards(cardSize),
-      ], cardSize),
+      child: !hasHistory
+          ? _buildTrending(cardSize)
+          : _buildShelf([
+              for (final mix in mixes)
+                _CoverCard(
+                  palette: p,
+                  size: cardSize,
+                  title: mix.title,
+                  subtitle: mix.artists.join(', '),
+                  url: mix.coverUrl,
+                  artLabel: mix.artists.first,
+                  onTap: () => _openDailyMix(mix),
+                  onPlay: () => _playAll(mix.tracks),
+                ),
+            ], cardSize),
     );
 
     return LayoutBuilder(
@@ -448,7 +445,7 @@ class _HomeScreenState extends State<HomeScreen> {
           title: tr('Đang thịnh hành', 'Trending now'),
           compact: compact,
           trailing: _buildMoodPicker(),
-          child: _buildShelf(_trendingCards(cardSize), cardSize),
+          child: _buildTrending(cardSize),
         );
         // Cột phải có thêm bài tiếp theo thì cao hơn một hàng bìa nhạc.
         final trendingBeside = beside && upNext != null && hasHistory;

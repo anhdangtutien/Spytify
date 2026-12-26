@@ -357,7 +357,7 @@ class _OnboardingDialogState extends State<_OnboardingDialog> {
       case 1:
         if (Navigator.of(context).canPop()) Navigator.of(context).pop();
         c.setSection(NavSection.home);
-        c.loadSmartDjForCurrentTrack(force: true);
+        c.loadSmartDj(c.selectedMood);
       case 2:
         if (Navigator.of(context).canPop()) Navigator.of(context).pop();
         c.setSection(NavSection.search);

@@ -101,7 +101,9 @@ class _QueueDialogState extends State<_QueueDialog> {
             _showYouTube && _showSoundCloud && _showAudius && _showLocal;
         final canClearQueue =
             items.isNotEmpty && !(snap.hasTrack && items.length <= 1);
-        final suggestions = c.smartDjTracks;
+        final suggestions = c.similarTracks.isNotEmpty
+            ? c.similarTracks
+            : c.smartDjTracks;
         final featured = suggestions.isNotEmpty ? suggestions.first : null;
         final restSuggestions = suggestions.length > 1
             ? suggestions.sublist(1)

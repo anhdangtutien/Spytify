@@ -725,7 +725,13 @@ class FerrumController extends ChangeNotifier {
   String selectedMood = 'US-UK';
   List<TrackItem> smartDjTracks = [];
   bool smartDjLoading = false;
-  String? _lastSmartDjSeedKey;
+  bool smartDjFailed = false;
+  int _smartDjSeq = 0;
+
+  /// Bài gần với bài đang phát, hiện trong hàng chờ. Tách khỏi
+  /// [smartDjTracks] để bảng xếp hạng ở Home luôn đúng mục đang chọn.
+  List<TrackItem> similarTracks = [];
+  String? _similarSeedKey;
   final Map<String, Map<String, String>> _albumMetaOverrides = {};
   bool _albumMetaLoaded = false;
   final Set<String> downloadedTrackIds = {};
@@ -8590,25 +8596,18 @@ class FerrumController extends ChangeNotifier {
     final seedLabel = info.label;
     final seedCanon = _canonicalSongKey(snapshot.title, snapshot.artist);
 
-    if (!snapshot.hasTrack || seedArtist.isEmpty) {
-      if (force || smartDjTracks.isEmpty) {
-        await loadSmartDj(selectedMood);
-      }
+    if (!rustReady || !snapshot.hasTrack || seedArtist.isEmpty) {
+      similarTracks = [];
+      _similarSeedKey = null;
+      if (smartDjTracks.isEmpty) await loadSmartDj(selectedMood);
+      notifyListeners();
       return;
     }
 
     final seedKey = '${seedArtist.toLowerCase()}|${snapshot.trackId}';
-    if (!force && _lastSmartDjSeedKey == seedKey && smartDjTracks.isNotEmpty) {
+    if (!force && _similarSeedKey == seedKey && similarTracks.isNotEmpty) {
       return;
     }
-
-    if (!rustReady) {
-      await loadSmartDj(selectedMood);
-      return;
-    }
-
-    smartDjLoading = true;
-    notifyListeners();
 
     try {
       final seenIds = <String>{
@@ -8661,43 +8660,24 @@ class FerrumController extends ChangeNotifier {
         absorb(labelHits, 4);
       }
 
-      if (filtered.isNotEmpty) {
-        smartDjTracks = filtered.take(12).toList();
-        _lastSmartDjSeedKey = seedKey;
-      } else {
-        smartDjLoading = false;
-        await loadSmartDj(selectedMood);
-        return;
-      }
+      similarTracks = filtered;
+      _similarSeedKey = seedKey;
     } catch (_) {
-      smartDjLoading = false;
-      await loadSmartDj(selectedMood);
-      return;
+      similarTracks = [];
+      _similarSeedKey = null;
     } finally {
-      smartDjLoading = false;
       notifyListeners();
     }
   }
 
   Future<void> loadSmartDj(String mood) async {
+    final seq = ++_smartDjSeq;
+    // Không để bài của mục cũ nằm dưới tên mục mới trong lúc chờ.
+    if (selectedMood != mood) smartDjTracks = [];
     selectedMood = mood;
     smartDjLoading = true;
+    smartDjFailed = false;
     notifyListeners();
-
-    final query = switch (mood) {
-      'V-Pop' => 'nhac tre viet nam moi nhat official mv',
-      'US-UK' => 'billboard hot 100 pop hits official audio',
-      'K-Pop' => 'kpop trending songs official mv',
-      'J-Pop' => 'jpop anime trending songs official mv',
-      'Rap / Hip-Hop' => 'viet rap hip hop trending official mv',
-      'Lo-fi Chill' => 'lofi hip hop chill song official',
-      'EDM' => 'edm festival hits official audio',
-      'Ballad' => 'nhac ballad viet nam hay nhat official mv',
-      'Synthwave' => 'synthwave retro pop song official audio',
-      'Gaming' => 'phonk gaming hits official audio',
-      'Acoustic' => 'acoustic ballad cover official audio',
-      _ => 'nhac tre viet nam moi nhat official mv',
-    };
 
     if (!rustReady) {
       smartDjTracks = [
@@ -8725,23 +8705,13 @@ class FerrumController extends ChangeNotifier {
       return;
     }
 
-    try {
-      final chart = await MusicChartsService.fetchChart(mood);
-      if (chart.isNotEmpty) {
-        smartDjTracks = chart.take(15).toList();
-      } else {
-        final raw = await rust.searchTracks(
-          query: query,
-          sourceFilter: 'youtube',
-        );
-        smartDjTracks = raw.take(12).map(searchResultToTrackItem).toList();
-      }
-    } catch (_) {
-      smartDjTracks = [];
-    } finally {
-      smartDjLoading = false;
-      notifyListeners();
-    }
+    final chart = await MusicChartsService.fetchChart(mood);
+    // Đã chọn mục khác trong lúc chờ bảng xếp hạng này.
+    if (seq != _smartDjSeq) return;
+    if (chart.isNotEmpty) smartDjTracks = chart.take(15).toList();
+    smartDjFailed = smartDjTracks.isEmpty;
+    smartDjLoading = false;
+    notifyListeners();
   }
 
   Future<void> loadLyricsForCurrentTrack() async {
