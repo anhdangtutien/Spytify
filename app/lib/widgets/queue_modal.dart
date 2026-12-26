@@ -477,13 +477,10 @@ class _QueueDialogState extends State<_QueueDialog> {
                                 c.reorderQueue(oldIndex, newIndex);
                                 return;
                               }
-                              final safeNew = newIndex > oldIndex
-                                  ? newIndex - 1
-                                  : newIndex;
                               final origOld =
                                   filteredEntries[oldIndex].origIndex;
                               final origNew =
-                                  filteredEntries[safeNew].origIndex;
+                                  filteredEntries[newIndex].origIndex;
                               if (origOld != origNew) {
                                 c.reorderQueue(origOld, origNew);
                               }
