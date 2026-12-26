@@ -112,7 +112,7 @@ fn rebase_library_db(path: &Path, old: &str, new: &str) {
     let Ok(conn) = Connection::open(path) else {
         return;
     };
-    const COLUMNS: [(&str, &str); 12] = [
+    const COLUMNS: [(&str, &str); 13] = [
         ("favorites", "id"),
         ("favorites", "path_or_url"),
         ("favorites", "cover_art"),
@@ -125,6 +125,7 @@ fn rebase_library_db(path: &Path, old: &str, new: &str) {
         ("album_tracks", "track_id"),
         ("album_tracks", "path_or_url"),
         ("album_tracks", "cover_art"),
+        ("documents", "body"),
     ];
     for (table, column) in COLUMNS {
         let sql = format!(

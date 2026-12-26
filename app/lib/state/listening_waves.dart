@@ -1,8 +1,8 @@
-import 'dart:convert';
-import 'dart:io';
+import 'dart:async';
 import 'dart:ui' show Offset;
 
 import 'package:spytify_ferrum/l10n/tr.dart';
+import 'package:spytify_ferrum/services/local_store.dart';
 
 /// Các kiểu sóng nền, xếp theo thứ tự mở khóa.
 enum SpyWave {
@@ -71,10 +71,10 @@ String listeningTimeLabel(int minutes) {
 
 /// Đếm thời gian nhạc thật sự phát trên máy này và kiểu sóng đang dùng.
 class ListeningWaves {
-  ListeningWaves(this._file);
+  ListeningWaves(this._store);
 
-  /// Null thì chỉ giữ trong bộ nhớ, dùng khi chạy thử.
-  final File? _file;
+  static const _name = 'listening_waves';
+  final LocalStore _store;
 
   /// Hai lần báo cách nhau lâu hơn mức này nghĩa là máy vừa ngủ, không tính.
   static const _maxGap = Duration(seconds: 3);
@@ -97,37 +97,26 @@ class ListeningWaves {
       SpyWave.values.where((wave) => !isUnlocked(wave)).firstOrNull;
 
   void load() {
-    try {
-      final file = _file;
-      if (file == null || !file.existsSync()) return;
-      final data = jsonDecode(file.readAsStringSync());
-      if (data is! Map) return;
-      final seconds = data['listenedSeconds'];
-      if (seconds is num && seconds.isFinite && seconds > 0) {
-        listened = _saved = Duration(seconds: seconds.toInt());
-      }
-      _historyCounted = data['historyCounted'] == true;
-      selected = SpyWave.fromName(data['wave']);
-      if (!isUnlocked(selected)) selected = SpyWave.ribbon;
-    } catch (_) {
-      // File hỏng thì đếm lại từ đầu, không chặn việc mở app.
+    final data = _store.read(_name);
+    if (data is! Map) return;
+    final seconds = data['listenedSeconds'];
+    if (seconds is num && seconds.isFinite && seconds > 0) {
+      listened = _saved = Duration(seconds: seconds.toInt());
     }
+    _historyCounted = data['historyCounted'] == true;
+    selected = SpyWave.fromName(data['wave']);
+    if (!isUnlocked(selected)) selected = SpyWave.ribbon;
   }
 
   void save() {
     _saved = listened;
-    try {
-      final file = _file;
-      if (file == null) return;
-      file.parent.createSync(recursive: true);
-      file.writeAsStringSync(
-        jsonEncode({
-          'listenedSeconds': listened.inSeconds,
-          'historyCounted': _historyCounted,
-          'wave': selected.name,
-        }),
-      );
-    } catch (_) {}
+    unawaited(
+      _store.write(_name, {
+        'listenedSeconds': listened.inSeconds,
+        'historyCounted': _historyCounted,
+        'wave': selected.name,
+      }),
+    );
   }
 
   /// Cộng thời lượng các bài đã nghe trước khi có tính năng này, chỉ một lần.

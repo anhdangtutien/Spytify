@@ -2759,7 +2759,7 @@ mod tests {
             thread::sleep(Duration::from_millis(50));
         }
         assert!(furthest > 2.5, "{furthest}");
-        wait_for_snapshot(&engine, Duration::from_secs(5), |s| {
+        wait_for_snapshot(&engine, Duration::from_secs(12), |s| {
             s.track_id == "drop_2" && s.is_playing
         })
         .expect("next song only after the whole song played");

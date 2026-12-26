@@ -11,8 +11,7 @@ import 'package:spytify_ferrum/app_version.dart';
 import 'package:spytify_ferrum/platform/app_paths.dart';
 import 'package:spytify_ferrum/platform/unix_login_item.dart';
 import 'package:spytify_ferrum/platform/win32_bridge.dart';
-import 'package:spytify_ferrum/services/music_charts_service.dart';
-import 'package:spytify_ferrum/services/instrumental_finder.dart';
+import 'package:spytify_ferrum/services/local_store.dart';
 import 'package:spytify_ferrum/services/offline_instrumentals.dart';
 import 'package:spytify_ferrum/services/realtime_presence_service.dart';
 import 'package:spytify_ferrum/services/remote/ferrum_remote_player.dart';
@@ -761,7 +760,7 @@ class FerrumController extends ChangeNotifier {
   /// Bài gần với bài đang phát, hiện trong hàng chờ. Tách khỏi
   /// [smartDjTracks] để bảng xếp hạng ở Home luôn đúng mục đang chọn.
   List<TrackItem> similarTracks = [];
-  String? _similarSeedKey;
+  String? _similarSeedId;
   final Map<String, Map<String, String>> _albumMetaOverrides = {};
   bool _albumMetaLoaded = false;
   final Set<String> downloadedTrackIds = {};
@@ -769,15 +768,15 @@ class FerrumController extends ChangeNotifier {
   final Map<String, String> downloadedSourceUrls = {};
   final OfflineInstrumentals _offlineInstrumentals = OfflineInstrumentals();
   bool _offlineDownloadsLoaded = false;
-  final Map<String, List<TrackItem>> _artistMixCache = {};
-  final Map<String, Future<List<TrackItem>>> _artistMixInFlight = {};
-  bool _artistMixCacheLoaded = false;
   LyricsDataDto? currentLyrics;
   bool lyricsLoading = false;
 
   /// Không tải được lời do mạng hoặc máy chủ, khác với bài không có lời.
   bool lyricsFailed = false;
   int _lyricsRequestSeq = 0;
+  late final LocalStore _store = rustReady
+      ? LocalStore.rust()
+      : LocalStore.memory();
   String _lyricsTrackId = '';
   String? totpSecret;
   String? totpUri;
@@ -789,9 +788,7 @@ class FerrumController extends ChangeNotifier {
   SpyIconSet iconSet = SpyIconSet.solid;
 
   /// Sóng nền và số phút đã nghe để mở khóa chúng.
-  late final ListeningWaves waves = ListeningWaves(
-    AppPaths.dataFile('listening_waves.json'),
-  )..load();
+  late final ListeningWaves waves = ListeningWaves(_store)..load();
   final Stopwatch _listenClock = Stopwatch()..start();
 
   /// Kiểu sóng vừa mở khóa mà người dùng chưa xem thông báo.
@@ -890,7 +887,7 @@ class FerrumController extends ChangeNotifier {
       _settingsLoaded.complete();
       unawaited(Win32Bridge.setMinimizeToTray(minimizeToTray));
       launchAtStartup = saved.launchAtStartup;
-      _loadOnboardingPrefsSync();
+      _loadOnboardingPrefs();
       profileAvatarPreset = saved.profileAvatarPreset.clamp(0, 5);
       profileAvatarPath = saved.profileAvatarPath.trim().isEmpty
           ? null
@@ -926,7 +923,6 @@ class FerrumController extends ChangeNotifier {
       await loadEqPresets();
       await loadLibrary();
       await loadRecap();
-      await _loadArtistMixCache();
       await loadAlbums();
       await _loadOfflineDownloads();
       await _restoreLocalMusicState();
@@ -1006,44 +1002,19 @@ class FerrumController extends ChangeNotifier {
     return raw.toLowerCase().replaceAll(RegExp(r'[^a-z0-9_-]'), '_');
   }
 
-  File? _accountHistoryFile([String? keyOverride]) {
-    if (kIsWeb) return null;
-    final key = keyOverride ?? _accountHistoryKey();
-    if (!Platform.isWindows) {
-      final file = AppPaths.dataFile('account_history_$key.json');
-      if (file != null) return file;
-    }
-    final appData = Platform.environment['APPDATA'];
-    final baseDir = (appData != null && appData.isNotEmpty)
-        ? '$appData\\Spytify Ferrum'
-        : Directory.systemTemp.path;
-    return File('$baseDir${Platform.pathSeparator}account_history_$key.json');
-  }
-
   Future<void> _loadAccountHistory() async {
     final key = _accountHistoryKey();
-    final file = _accountHistoryFile(key);
-    if (file != null) {
-      try {
-        if (await file.exists()) {
-          final decoded = jsonDecode(await file.readAsString());
-          if (decoded is List) {
-            final parsed = <TrackItem>[];
-            for (final raw in decoded) {
-              final item = _trackFromJson(raw);
-              if (item != null && !isNonArtistTrack(item)) {
-                parsed.add(item);
-              }
-            }
-            if (_accountHistoryKey() == key) {
-              history = parsed.take(80).toList();
-              _countOldHistory();
-              notifyListeners();
-            }
-            return;
-          }
-        }
-      } catch (_) {}
+    final decoded = _store.read('account_history_$key');
+    if (decoded is List) {
+      history = decoded
+          .map(_trackFromJson)
+          .whereType<TrackItem>()
+          .where((t) => !isNonArtistTrack(t))
+          .take(80)
+          .toList();
+      _countOldHistory();
+      notifyListeners();
+      return;
     }
 
     if (key != 'guest') {
@@ -1070,15 +1041,10 @@ class FerrumController extends ChangeNotifier {
     for (final track in history) Duration(seconds: track.durationSecs.toInt()),
   ]);
 
-  Future<void> _persistAccountHistory() async {
-    final file = _accountHistoryFile();
-    if (file == null) return;
-    try {
-      await file.parent.create(recursive: true);
-      final encoded = realArtistHistory.take(80).map(_trackToJson).toList();
-      await file.writeAsString(jsonEncode(encoded));
-    } catch (_) {}
-  }
+  Future<void> _persistAccountHistory() => _store.write(
+    'account_history_${_accountHistoryKey()}',
+    realArtistHistory.take(80).map(_trackToJson).toList(),
+  );
 
   void _recordHistoryEntry(TrackItem track) {
     if (isNonArtistTrack(track)) return;
@@ -1726,127 +1692,33 @@ class FerrumController extends ChangeNotifier {
     TrackItem track, {
     List<TrackItem>? searchPool,
   }) async {
-    final seedCanon = _canonicalSongKey(track.title, track.artist);
-    final seenIds = <String>{if (track.id.isNotEmpty) track.id};
-    final seenKeys = <String>{if (seedCanon.isNotEmpty) seedCanon};
-    final initialQueue = <TrackItem>[track];
-
-    if (searchPool != null && searchPool.isNotEmpty) {
-      for (final candidate in searchPool) {
-        if (initialQueue.length >= 4) break;
-        if (candidate.id == track.id) continue;
-        if (candidate.durationSecs.toInt() > 600) continue;
-        if (_isNonSongCompilation(candidate.title) ||
-            _isVariantOrCover(candidate.title)) {
-          continue;
-        }
-        final key = _canonicalSongKey(candidate.title, candidate.artist);
-        if (candidate.id.isNotEmpty && seenIds.contains(candidate.id)) continue;
-        if (key.isNotEmpty && seenKeys.contains(key)) continue;
-        if (seedCanon.isNotEmpty &&
-            key.isNotEmpty &&
-            (key.contains(seedCanon) || seedCanon.contains(key))) {
-          continue;
-        }
-        if (candidate.id.isNotEmpty) seenIds.add(candidate.id);
-        if (key.isNotEmpty) seenKeys.add(key);
-        initialQueue.add(candidate);
-      }
-    }
-
+    final initialQueue = rustReady
+        ? rust.queueFromSearch(track: track, results: searchPool ?? const [])
+        : [track];
     final seq = ++_relatedQueueSeq;
     await playTrack(track, queue: initialQueue);
     if (rustReady) {
-      unawaited(
-        _enrichQueueWithRelatedTracks(
-          track,
-          seq: seq,
-          existingIds: seenIds,
-          existingKeys: seenKeys,
-        ),
-      );
+      unawaited(_enrichQueueWithRelatedTracks(track, initialQueue, seq: seq));
     }
   }
 
   Future<void> _enrichQueueWithRelatedTracks(
-    TrackItem seed, {
+    TrackItem seed,
+    List<TrackItem> already, {
     required int seq,
-    required Set<String> existingIds,
-    required Set<String> existingKeys,
   }) async {
-    final info = _extractArtistAndLabel(seed);
-    final primaryArtist = info.primaryArtist;
-    final label = info.label;
-    if (primaryArtist.isEmpty) return;
-
-    final seedCanon = _canonicalSongKey(seed.title, seed.artist);
-    final seenIds = Set<String>.from(existingIds);
-    final seenKeys = Set<String>.from(existingKeys);
-
-    List<TrackItem> pickUnique(List<SearchResultItem> raw, int maxCount) {
-      final picked = <TrackItem>[];
-      for (final r in raw) {
-        if (picked.length >= maxCount) break;
-        final t = searchResultToTrackItem(r);
-        if (t.durationSecs.toInt() > 600) continue;
-        if (_isNonSongCompilation(t.title) || _isVariantOrCover(t.title)) {
-          continue;
-        }
-        final key = _canonicalSongKey(t.title, t.artist);
-        if (t.id.isNotEmpty && seenIds.contains(t.id)) continue;
-        if (key.isNotEmpty && seenKeys.contains(key)) continue;
-        if (seedCanon.isNotEmpty &&
-            key.isNotEmpty &&
-            (key.contains(seedCanon) || seedCanon.contains(key))) {
-          continue;
-        }
-        if (t.id.isNotEmpty) seenIds.add(t.id);
-        if (key.isNotEmpty) seenKeys.add(key);
-        picked.add(t);
-      }
-      return picked;
-    }
-
+    bool stale() => seq != _relatedQueueSeq || snapshot.trackId != seed.id;
     try {
-      final futures = <Future<List<SearchResultItem>>>[
-        rust
-            .searchTracks(
-              query: '$primaryArtist top songs official audio',
-              sourceFilter: 'youtube',
-            )
-            .catchError((_) => <SearchResultItem>[]),
-        rust
-            .searchTracks(
-              query: '$primaryArtist similar artists songs',
-              sourceFilter: 'youtube',
-            )
-            .catchError((_) => <SearchResultItem>[]),
-        if (label != null && label.isNotEmpty)
-          rust
-              .searchTracks(
-                query: '$label official audio',
-                sourceFilter: 'youtube',
-              )
-              .catchError((_) => <SearchResultItem>[]),
-      ];
-      final results = await Future.wait(futures);
-      if (seq != _relatedQueueSeq || snapshot.trackId != seed.id) return;
-
-      final toAppend = <TrackItem>[
-        ...pickUnique(results[0], 5),
-        ...pickUnique(results[1], 5),
-        if (results.length > 2) ...pickUnique(results[2], 4),
-      ];
-      for (final item in toAppend) {
-        if (seq != _relatedQueueSeq || snapshot.trackId != seed.id) return;
+      final related = await rust.relatedTracks(seed: seed, already: already);
+      for (final item in related) {
+        if (stale()) return;
         try {
           await rust.audioAppendToQueue(track: item);
         } catch (_) {}
       }
-      if (seq == _relatedQueueSeq && snapshot.trackId == seed.id) {
-        queue = await rust.audioGetQueue();
-        notifyListeners();
-      }
+      if (stale()) return;
+      queue = await rust.audioGetQueue();
+      notifyListeners();
     } catch (_) {}
   }
 
@@ -2216,32 +2088,19 @@ class FerrumController extends ChangeNotifier {
   bool get isCurrentTrackFavorite =>
       snapshot.trackId.isNotEmpty && favoriteIds.contains(snapshot.trackId);
 
-  File? _localMusicStateFile() {
-    return AppPaths.dataFile('local_music_state.json');
-  }
-
-  Future<void> _saveLocalMusicState() async {
-    try {
-      final file = _localMusicStateFile();
-      if (file == null) return;
-      await file.parent.create(recursive: true);
-      final standalone = localTracks
-          .where((t) => t.pathOrUrl.isNotEmpty)
-          .take(200)
-          .map((t) => t.pathOrUrl)
-          .toList();
-      await file.writeAsString(
-        jsonEncode({'folderPath': localFolderPath, 'files': standalone}),
-      );
-    } catch (_) {}
-  }
+  Future<void> _saveLocalMusicState() => _store.write('local_music_state', {
+    'folderPath': localFolderPath,
+    'files': localTracks
+        .where((t) => t.pathOrUrl.isNotEmpty)
+        .take(200)
+        .map((t) => t.pathOrUrl)
+        .toList(),
+  });
 
   Future<void> _restoreLocalMusicState() async {
     if (!rustReady) return;
     try {
-      final file = _localMusicStateFile();
-      if (file == null || !await file.exists()) return;
-      final decoded = jsonDecode(await file.readAsString());
+      final decoded = _store.read('local_music_state');
       if (decoded is! Map) return;
       final savedFolder = (decoded['folderPath'] as String?)?.trim() ?? '';
       if (savedFolder.isNotEmpty && Directory(savedFolder).existsSync()) {
@@ -2652,15 +2511,10 @@ class FerrumController extends ChangeNotifier {
     notifyListeners();
     TrackItem? found;
     try {
-      final candidates = await rust.searchTracks(
-        query: '${original.title} ${original.artist}',
-        sourceFilter: 'instrumental',
-      );
-      final match = findInstrumental(
-        candidates,
+      final match = await rust.findInstrumental(
         title: original.title,
         artist: original.artist,
-        durationSecs: duration.toInt(),
+        durationSecs: duration,
       );
       if (match != null) {
         found = TrackItem(
@@ -2944,39 +2798,26 @@ class FerrumController extends ChangeNotifier {
   }
 
   // --- Chặng 4: Albums, Playlist Import, Offline Download & Updater ---
-  File? _albumMetaFile() {
-    return AppPaths.dataFile('album_meta.json');
-  }
-
   Future<void> _loadAlbumMetaOverrides() async {
     if (_albumMetaLoaded) return;
     _albumMetaLoaded = true;
-    try {
-      final file = _albumMetaFile();
-      if (file == null || !await file.exists()) return;
-      final decoded = jsonDecode(await file.readAsString());
-      if (decoded is Map) {
-        decoded.forEach((k, v) {
-          if (k is String && v is Map) {
-            final entry = <String, String>{};
-            v.forEach((fk, fv) {
-              if (fk is String && fv is String) entry[fk] = fv;
-            });
-            _albumMetaOverrides[k] = entry;
-          }
-        });
+    if (_store.read('album_meta') case final Map saved) {
+      for (final MapEntry(:key, :value) in saved.entries) {
+        if (key is! String || value is! Map) continue;
+        _albumMetaOverrides[key] = {
+          for (final field in value.entries)
+            if ((field.key, field.value) case (
+              final String name,
+              final String text,
+            ))
+              name: text,
+        };
       }
-    } catch (_) {}
+    }
   }
 
-  Future<void> _saveAlbumMetaOverrides() async {
-    try {
-      final file = _albumMetaFile();
-      if (file == null) return;
-      await file.parent.create(recursive: true);
-      await file.writeAsString(jsonEncode(_albumMetaOverrides));
-    } catch (_) {}
-  }
+  Future<void> _saveAlbumMetaOverrides() =>
+      _store.write('album_meta', _albumMetaOverrides);
 
   String albumDescription(String albumId) {
     final desc = _albumMetaOverrides[albumId]?['description']?.trim();
@@ -3338,17 +3179,11 @@ class FerrumController extends ChangeNotifier {
     }
   }
 
-  File? _offlineDownloadsFile() {
-    return AppPaths.dataFile('offline_downloads.json');
-  }
-
   Future<void> _loadOfflineDownloads() async {
     if (_offlineDownloadsLoaded) return;
     _offlineDownloadsLoaded = true;
     try {
-      final file = _offlineDownloadsFile();
-      if (file == null || !await file.exists()) return;
-      final decoded = jsonDecode(await file.readAsString());
+      final decoded = _store.read('offline_downloads');
       if (decoded is Map) {
         final audio = decoded['audio'];
         if (audio is List) {
@@ -3381,24 +3216,14 @@ class FerrumController extends ChangeNotifier {
     } catch (_) {}
   }
 
-  Future<void> _saveOfflineDownloads() async {
-    try {
-      final file = _offlineDownloadsFile();
-      if (file == null) return;
-      await file.parent.create(recursive: true);
-      await file.writeAsString(
-        jsonEncode({
-          'audio': downloadedTrackIds.toList(),
-          'video': downloadedVideoTrackIds.toList(),
-          'sourceUrls': downloadedSourceUrls,
-          'instrumentals': [
-            for (final item in _offlineInstrumentals.items)
-              item.toJson(_trackToJson),
-          ],
-        }),
-      );
-    } catch (_) {}
-  }
+  Future<void> _saveOfflineDownloads() => _store.write('offline_downloads', {
+    'audio': downloadedTrackIds.toList(),
+    'video': downloadedVideoTrackIds.toList(),
+    'sourceUrls': downloadedSourceUrls,
+    'instrumentals': [
+      for (final item in _offlineInstrumentals.items) item.toJson(_trackToJson),
+    ],
+  });
 
   void _rememberDownloadedSource(
     TrackItem sourceTrack, {
@@ -3429,7 +3254,7 @@ class FerrumController extends ChangeNotifier {
     if (savedPath != null && savedPath.isNotEmpty) {
       downloadedSourceUrls[savedPath.toLowerCase()] = bestUrl;
     }
-    final titleNorm = _normalizeTrackTitle(sourceTrack.title);
+    final titleNorm = _titleKey(sourceTrack.title);
     if (titleNorm.isNotEmpty) {
       downloadedSourceUrls['title:$titleNorm'] = bestUrl;
     }
@@ -3442,7 +3267,7 @@ class FerrumController extends ChangeNotifier {
       final byPath = downloadedSourceUrls[track.pathOrUrl.toLowerCase()];
       if (byPath != null && byPath.isNotEmpty) return byPath;
     }
-    final titleNorm = _normalizeTrackTitle(track.title);
+    final titleNorm = _titleKey(track.title);
     if (titleNorm.isNotEmpty) {
       final byTitle = downloadedSourceUrls['title:$titleNorm'];
       if (byTitle != null && byTitle.isNotEmpty) return byTitle;
@@ -3566,9 +3391,11 @@ class FerrumController extends ChangeNotifier {
     return id == null ? null : 'https://www.youtube.com/watch?v=$id';
   }
 
-  /// [_canonicalSongKey] bỏ hết chữ Nhật, Hàn nên khi đó dùng nguyên tên bài.
-  static String _instrumentalKey(TrackItem track) {
-    final key = _canonicalSongKey(track.title, track.artist);
+  /// Khóa của lõi Rust bỏ hết chữ Nhật, Hàn nên khi đó dùng nguyên tên bài.
+  String _instrumentalKey(TrackItem track) {
+    final key = rustReady
+        ? rust.songKey(title: track.title, artist: track.artist)
+        : '';
     return key.isNotEmpty ? key : track.title.trim().toLowerCase();
   }
 
@@ -3619,14 +3446,10 @@ class FerrumController extends ChangeNotifier {
       if (savedInstrumental(track, durationSecs: duration) != null) {
         return InstrumentalDownload.alreadySaved;
       }
-      final match = findInstrumental(
-        await rust.searchTracks(
-          query: '${track.title} ${track.artist}',
-          sourceFilter: 'instrumental',
-        ),
+      final match = await rust.findInstrumental(
         title: track.title,
         artist: track.artist,
-        durationSecs: duration.toInt(),
+        durationSecs: duration,
       );
       if (match == null) return InstrumentalDownload.notFound;
 
@@ -3974,7 +3797,7 @@ class FerrumController extends ChangeNotifier {
         'Signed in (${authSession.displayName}).',
       );
       authLoading = false;
-      _artistMixCache.clear();
+      _clearArtistMixes();
       history = [];
       _startRealtimePresence();
       notifyListeners();
@@ -4015,7 +3838,7 @@ class FerrumController extends ChangeNotifier {
       authLoading = false;
       notifyListeners();
       if (authSession.authenticated) {
-        _artistMixCache.clear();
+        _clearArtistMixes();
         history = [];
         _startRealtimePresence();
         unawaited(_loadAccountHistory());
@@ -4073,7 +3896,7 @@ class FerrumController extends ChangeNotifier {
     history = [];
     favorites = [];
     favoriteIds = {};
-    _artistMixCache.clear();
+    _clearArtistMixes();
     _presenceService.stop();
     _spyJamPollTimer?.cancel();
     _spyJamPollTimer = null;
@@ -4132,7 +3955,7 @@ class FerrumController extends ChangeNotifier {
         'Đăng nhập Google thành công (${authSession.displayName}).',
         'Signed in with Google (${authSession.displayName}).',
       );
-      _artistMixCache.clear();
+      _clearArtistMixes();
       history = [];
       _startRealtimePresence();
       notifyListeners();
@@ -5926,18 +5749,13 @@ class FerrumController extends ChangeNotifier {
       }
     }
     notifyListeners();
-    try {
-      final file = AppPaths.dataFile('bot.json');
-      if (file == null) return;
-      file.parent.createSync(recursive: true);
-      file.writeAsStringSync(
-        jsonEncode({
-          'name': customBotName,
-          'prefix': customBotPrefix,
-          'avatar': customBotAvatarUrl,
-        }),
-      );
-    } catch (_) {}
+    unawaited(
+      _store.write('bot', {
+        'name': customBotName,
+        'prefix': customBotPrefix,
+        'avatar': customBotAvatarUrl,
+      }),
+    );
   }
 
   SpyMusicBot get _baseMusicBot => SpyMusicBot(
@@ -6091,20 +5909,16 @@ class FerrumController extends ChangeNotifier {
   }
 
   void _loadCustomBot() {
-    try {
-      final file = AppPaths.dataFile('bot.json');
-      if (file == null || !file.existsSync()) return;
-      final saved = jsonDecode(file.readAsStringSync());
-      if (saved is! Map) return;
-      final name = saved['name'];
-      final prefix = saved['prefix'];
-      final avatar = saved['avatar'];
-      if (name is String && name.trim().isNotEmpty) customBotName = name.trim();
-      if (const ['/', '!', '.'].contains(prefix)) {
-        customBotPrefix = prefix as String;
-      }
-      if (avatar is String && avatar.isNotEmpty) customBotAvatarUrl = avatar;
-    } catch (_) {}
+    final saved = _store.read('bot');
+    if (saved is! Map) return;
+    final name = saved['name'];
+    final prefix = saved['prefix'];
+    final avatar = saved['avatar'];
+    if (name is String && name.trim().isNotEmpty) customBotName = name.trim();
+    if (const ['/', '!', '.'].contains(prefix)) {
+      customBotPrefix = prefix as String;
+    }
+    if (avatar is String && avatar.isNotEmpty) customBotAvatarUrl = avatar;
   }
 
   void toggleCamera() {
@@ -6281,8 +6095,6 @@ class FerrumController extends ChangeNotifier {
     notifyListeners();
   }
 
-  static File? _voiceSettingsFile() => AppPaths.dataFile('voice_settings.json');
-
   late VoiceSettings _voiceSettings = _loadVoiceSettings();
   Timer? _voiceSettingsSave;
 
@@ -6290,11 +6102,8 @@ class FerrumController extends ChangeNotifier {
 
   VoiceSettings _loadVoiceSettings() {
     try {
-      final file = _voiceSettingsFile();
-      if (file != null && file.existsSync()) {
-        final saved = jsonDecode(file.readAsStringSync());
-        if (saved is Map) return VoiceSettings.fromJson(saved);
-      }
+      final saved = _store.read('voice_settings');
+      if (saved is Map) return VoiceSettings.fromJson(saved);
     } catch (_) {}
     return const VoiceSettings();
   }
@@ -6304,14 +6113,10 @@ class FerrumController extends ChangeNotifier {
     notifyListeners();
     // Kéo thanh âm lượng đổi liên tục nên chỉ ghi khi đã dừng tay.
     _voiceSettingsSave?.cancel();
-    _voiceSettingsSave = Timer(const Duration(milliseconds: 400), () {
-      try {
-        final file = _voiceSettingsFile();
-        if (file == null) return;
-        file.parent.createSync(recursive: true);
-        file.writeAsStringSync(jsonEncode(_voiceSettings.toJson()));
-      } catch (_) {}
-    });
+    _voiceSettingsSave = Timer(
+      const Duration(milliseconds: 400),
+      () => _store.write('voice_settings', _voiceSettings.toJson()),
+    );
   }
 
   static bool isLocalVideoPath(String? path) {
@@ -8646,107 +8451,8 @@ class FerrumController extends ChangeNotifier {
     }
   }
 
-  static String _cleanArtistForSearch(String raw) {
-    var s = raw.trim();
-    s = s.replaceAll(
-      RegExp(
-        r'\s*-\s*topic\s*$|\b(official(\s+(video|audio|music|channel|youtube))?|vevo|youtube|channel|music)\b',
-        caseSensitive: false,
-      ),
-      ' ',
-    );
-    s = s.replaceAll(RegExp(r'\s{2,}'), ' ').trim();
-    s = s.replaceAll(RegExp(r'^[-–—·•,|]+|[-–—·•,|]+$'), '').trim();
-    return s.isEmpty ? raw.trim() : s;
-  }
-
-  static String _normalizeTrackTitle(String raw) {
-    var s = raw.toLowerCase();
-    s = s.replaceAll(
-      RegExp(
-        r'\((official|music|lyric|lyrics|audio|video|mv|hq|hd|4k|live|visualizer)[^)]*\)|\[(official|music|lyric|lyrics|audio|video|mv|hq|hd|4k|live|visualizer)[^\]]*\]',
-        caseSensitive: false,
-      ),
-      ' ',
-    );
-    s = s.replaceAll(RegExp(r'[^a-z0-9\u00c0-\u024f\u1e00-\u1eff]+'), ' ');
-    return s.trim();
-  }
-
-  static bool _isVariantOrCover(String title) {
-    return RegExp(
-      r'\b(cover|slowed|reverb|sped\s*up|nightcore|8d\s*audio|instrumental|karaoke|kara|remix|mashup|edit|loop)\b',
-      caseSensitive: false,
-    ).hasMatch(title);
-  }
-
-  static String _canonicalSongKey(String title, String artist) {
-    var s = title.toLowerCase();
-    s = s.replaceAll(
-      RegExp(r'\([^)]*\)|\[[^\]]*\]', caseSensitive: false),
-      ' ',
-    );
-    final parts = s
-        .split(RegExp(r'\s+[-–—|]\s+'))
-        .map((p) => p.trim())
-        .where((p) => p.isNotEmpty)
-        .toList();
-    final cleanArtist = _cleanArtistForSearch(artist).toLowerCase();
-    if (parts.length >= 2) {
-      if (cleanArtist.isNotEmpty && parts.first.contains(cleanArtist)) {
-        s = parts.sublist(1).join(' ');
-      } else if (cleanArtist.isNotEmpty && parts.last.contains(cleanArtist)) {
-        s = parts.sublist(0, parts.length - 1).join(' ');
-      } else if (parts.first.length <= 28 && parts.last.length >= 3) {
-        s = parts.sublist(1).join(' ');
-      } else {
-        s = parts.first;
-      }
-    }
-    s = s.replaceAll(
-      RegExp(
-        r'\b(ft\.?|feat\.?|featuring|official|music|video|audio|lyrics?|mv|visualizer|hd|4k|hq|live|prod\.?)\b.*$',
-        caseSensitive: false,
-      ),
-      ' ',
-    );
-    s = s.replaceAll(RegExp(r'[^a-z0-9\u00c0-\u024f\u1e00-\u1eff]+'), ' ');
-    return s.trim();
-  }
-
-  static ({String primaryArtist, String? label}) _extractArtistAndLabel(
-    TrackItem track,
-  ) {
-    final cleanedArtist = _cleanArtistForSearch(track.artist);
-    final parts = track.title
-        .split(RegExp(r'\s+[-–—]\s+'))
-        .map((p) => p.trim())
-        .where((p) => p.isNotEmpty)
-        .toList();
-    if (parts.length >= 2) {
-      final candidateArtist = _cleanArtistForSearch(parts.first);
-      if (candidateArtist.isNotEmpty &&
-          candidateArtist.length <= 32 &&
-          candidateArtist.toLowerCase() != cleanedArtist.toLowerCase()) {
-        return (
-          primaryArtist: candidateArtist,
-          label: cleanedArtist.isNotEmpty ? cleanedArtist : null,
-        );
-      }
-    }
-    return (primaryArtist: cleanedArtist, label: null);
-  }
-
-  static bool _isNonSongCompilation(String title) {
-    return RegExp(
-      r'\b(my top|top\s*\d+|best of|full album|playlist|megamix|compilation|ranking|reaction|review|\d+\s*hour|hour loop|nonstop|medley)\b',
-      caseSensitive: false,
-    ).hasMatch(title);
-  }
-
-  File? _artistMixCacheFile() {
-    return AppPaths.dataFile('artist_mix_cache.json');
-  }
+  String _titleKey(String title) =>
+      rustReady ? rust.titleKey(title: title) : title.trim().toLowerCase();
 
   Map<String, dynamic> _trackToJson(TrackItem t) => {
     'id': t.id,
@@ -8784,216 +8490,48 @@ class FerrumController extends ChangeNotifier {
     );
   }
 
-  Future<void> _loadArtistMixCache() async {
-    if (_artistMixCacheLoaded) return;
-    _artistMixCacheLoaded = true;
-    try {
-      final file = _artistMixCacheFile();
-      if (file == null || !await file.exists()) return;
-      final decoded = jsonDecode(await file.readAsString());
-      if (decoded is Map) {
-        decoded.forEach((k, v) {
-          if (k is String && v is List) {
-            final parsed = <TrackItem>[];
-            for (final entry in v) {
-              final item = _trackFromJson(entry);
-              if (item != null && !_isNonSongCompilation(item.title)) {
-                parsed.add(item);
-              }
-            }
-            if (parsed.isNotEmpty) {
-              _artistMixCache[k] = parsed;
-            }
-          }
-        });
-      }
-    } catch (_) {}
-  }
-
-  Future<void> _saveArtistMixCache() async {
-    try {
-      final file = _artistMixCacheFile();
-      if (file == null) return;
-      await file.parent.create(recursive: true);
-      final encoded = <String, List<Map<String, dynamic>>>{};
-      _artistMixCache.forEach((k, list) {
-        encoded[k] = list.take(15).map(_trackToJson).toList();
-      });
-      await file.writeAsString(jsonEncode(encoded));
-    } catch (_) {}
-  }
-
-  List<TrackItem> _mergeUniqueTracks(
-    List<TrackItem> primary,
-    List<TrackItem> extra, {
-    int limit = 15,
-  }) {
-    final seenIds = <String>{};
-    final seenTitles = <String>{};
-    final out = <TrackItem>[];
-    for (final t in [...primary, ...extra]) {
-      if (out.length >= limit) break;
-      final norm = _normalizeTrackTitle(t.title);
-      if (t.id.isNotEmpty && seenIds.contains(t.id)) continue;
-      if (norm.isNotEmpty && seenTitles.contains(norm)) continue;
-      if (t.id.isNotEmpty) seenIds.add(t.id);
-      if (norm.isNotEmpty) seenTitles.add(norm);
-      out.add(t);
-    }
-    return out;
-  }
-
   List<TrackItem> getCachedArtistMix(
     String artistName, {
     List<TrackItem> seedTracks = const [],
-  }) {
-    final key = _cleanArtistForSearch(artistName).toLowerCase();
-    final cached = _artistMixCache[key];
-    if (cached == null || cached.isEmpty) {
-      return List<TrackItem>.from(seedTracks);
-    }
-    return _mergeUniqueTracks(seedTracks, cached, limit: 15);
-  }
+  }) => rustReady
+      ? rust.cachedArtistMix(artist: artistName, seeds: seedTracks)
+      : List.of(seedTracks);
 
   Future<List<TrackItem>> fetchArtistMix(
     String artistName, {
     List<TrackItem> seedTracks = const [],
-    bool force = false,
-  }) async {
-    final cleanArtist = _cleanArtistForSearch(artistName);
-    if (cleanArtist.isEmpty) return List<TrackItem>.from(seedTracks);
-    final key = cleanArtist.toLowerCase();
-    final cached = _artistMixCache[key];
-    if (!force && cached != null && cached.length >= 8) {
-      return _mergeUniqueTracks(seedTracks, cached, limit: 15);
-    }
-    if (!rustReady) {
-      return List<TrackItem>.from(seedTracks);
-    }
-    final existing = _artistMixInFlight[key];
-    if (existing != null) {
-      final result = await existing;
-      return _mergeUniqueTracks(seedTracks, result, limit: 15);
-    }
-
-    final future = () async {
-      final artistLower = cleanArtist.toLowerCase();
-      final results = await Future.wait([
-        rust
-            .searchTracks(
-              query: '$cleanArtist official audio mv',
-              sourceFilter: 'youtube',
-            )
-            .catchError((_) => <SearchResultItem>[]),
-        rust
-            .searchTracks(
-              query: '$cleanArtist feat similar artists',
-              sourceFilter: 'youtube',
-            )
-            .catchError((_) => <SearchResultItem>[]),
-      ]);
-
-      bool validSong(TrackItem t) {
-        final secs = t.durationSecs.toInt();
-        if (secs > 600) return false;
-        if (_isNonSongCompilation(t.title)) return false;
-        return true;
-      }
-
-      final ownItems = results[0]
-          .map(searchResultToTrackItem)
-          .where(validSong)
-          .toList();
-      ownItems.sort((a, b) {
-        final aMatch =
-            a.artist.toLowerCase().contains(artistLower) ||
-            a.title.toLowerCase().contains(artistLower);
-        final bMatch =
-            b.artist.toLowerCase().contains(artistLower) ||
-            b.title.toLowerCase().contains(artistLower);
-        if (aMatch == bMatch) return 0;
-        return aMatch ? -1 : 1;
-      });
-
-      final relatedItems = results[1]
-          .map(searchResultToTrackItem)
-          .where(validSong)
-          .toList();
-      relatedItems.sort((a, b) {
-        final aFeat = RegExp(
-          r'\b(feat|ft|with|x)\b',
-          caseSensitive: false,
-        ).hasMatch(a.title);
-        final bFeat = RegExp(
-          r'\b(feat|ft|with|x)\b',
-          caseSensitive: false,
-        ).hasMatch(b.title);
-        final aOther = !a.artist.toLowerCase().contains(artistLower);
-        final bOther = !b.artist.toLowerCase().contains(artistLower);
-        final aScore = (aFeat ? 2 : 0) + (aOther ? 1 : 0);
-        final bScore = (bFeat ? 2 : 0) + (bOther ? 1 : 0);
-        return bScore.compareTo(aScore);
-      });
-
-      final picked = _mergeUniqueTracks(seedTracks, [
-        ...ownItems.take(8),
-        ...relatedItems.take(3),
-      ], limit: 15);
-      if (picked.isNotEmpty) {
-        _artistMixCache[key] = picked;
-        unawaited(_saveArtistMixCache());
-        notifyListeners();
-      }
-      return picked;
-    }();
-
-    _artistMixInFlight[key] = future;
-    try {
-      return await future;
-    } finally {
-      _artistMixInFlight.remove(key);
-    }
-  }
+  }) async => rustReady
+      ? rust.artistMix(artist: artistName, seeds: seedTracks)
+      : List.of(seedTracks);
 
   Future<void> prefetchTopArtistMixes() async {
     if (!rustReady) return;
-    await _loadArtistMixCache();
-    final counts = <String, int>{};
-    final seedsByArtist = <String, List<TrackItem>>{};
-    for (final t in [...history, ...favorites, ...localTracks]) {
-      final raw = t.artist.trim();
-      if (raw.isEmpty) continue;
-      final clean = _cleanArtistForSearch(raw);
-      if (clean.isEmpty) continue;
-      final key = clean.toLowerCase();
-      counts[clean] = (counts[clean] ?? 0) + 1;
-      (seedsByArtist[key] ??= <TrackItem>[]).add(t);
-    }
-    final ranked = counts.entries.toList()
-      ..sort((a, b) => b.value.compareTo(a.value));
-    final targets = ranked.take(18).map((e) => e.key).where((name) {
-      final key = _cleanArtistForSearch(name).toLowerCase();
-      final cached = _artistMixCache[key];
-      return cached == null || cached.length < 8;
-    }).toList();
-
-    for (var i = 0; i < targets.length; i += 4) {
-      final batch = targets.skip(i).take(4).toList();
-      await Future.wait(
-        batch.map((name) {
-          final key = _cleanArtistForSearch(name).toLowerCase();
-          return fetchArtistMix(
-            name,
-            seedTracks: seedsByArtist[key] ?? const [],
-          );
-        }),
+    try {
+      await rust.prepareArtistMixes(
+        library_: [...history, ...favorites, ...localTracks],
       );
-    }
+      notifyListeners();
+    } catch (_) {}
+  }
+
+  void _clearArtistMixes() {
+    if (rustReady) rust.clearArtistMixes();
   }
 
   Future<void> loadSmartDjForCurrentTrack({bool force = false}) async {
-    final currentSeedItem = TrackItem(
-      id: snapshot.trackId,
+    final trackId = snapshot.trackId;
+    if (!rustReady || !snapshot.hasTrack) {
+      similarTracks = [];
+      _similarSeedId = null;
+      if (smartDjTracks.isEmpty) await loadSmartDj(selectedMood);
+      notifyListeners();
+      return;
+    }
+    if (!force && _similarSeedId == trackId && similarTracks.isNotEmpty) {
+      return;
+    }
+    final seed = TrackItem(
+      id: trackId,
       title: snapshot.title,
       artist: snapshot.artist,
       album: snapshot.source,
@@ -9001,83 +8539,18 @@ class FerrumController extends ChangeNotifier {
       pathOrUrl: snapshot.path,
       source: TrackSource.youTube,
     );
-    final info = _extractArtistAndLabel(currentSeedItem);
-    final seedArtist = info.primaryArtist;
-    final seedLabel = info.label;
-    final seedCanon = _canonicalSongKey(snapshot.title, snapshot.artist);
-
-    if (!rustReady || !snapshot.hasTrack || seedArtist.isEmpty) {
-      similarTracks = [];
-      _similarSeedKey = null;
-      if (smartDjTracks.isEmpty) await loadSmartDj(selectedMood);
-      notifyListeners();
-      return;
-    }
-
-    final seedKey = '${seedArtist.toLowerCase()}|${snapshot.trackId}';
-    if (!force && _similarSeedKey == seedKey && similarTracks.isNotEmpty) {
-      return;
-    }
-
+    var related = const <TrackItem>[];
     try {
-      final seenIds = <String>{
-        if (snapshot.trackId.isNotEmpty) snapshot.trackId,
-      };
-      final seenKeys = <String>{if (seedCanon.isNotEmpty) seedCanon};
-      final filtered = <TrackItem>[];
-
-      void absorb(List<SearchResultItem> raw, int limit) {
-        var added = 0;
-        for (final item in raw) {
-          if (filtered.length >= 12 || added >= limit) break;
-          final t = searchResultToTrackItem(item);
-          if (t.durationSecs.toInt() > 600) continue;
-          if (_isNonSongCompilation(t.title) || _isVariantOrCover(t.title)) {
-            continue;
-          }
-          final key = _canonicalSongKey(t.title, t.artist);
-          if (t.id.isNotEmpty && seenIds.contains(t.id)) continue;
-          if (key.isNotEmpty && seenKeys.contains(key)) continue;
-          if (seedCanon.isNotEmpty &&
-              key.isNotEmpty &&
-              (key.contains(seedCanon) || seedCanon.contains(key))) {
-            continue;
-          }
-          if (t.id.isNotEmpty) seenIds.add(t.id);
-          if (key.isNotEmpty) seenKeys.add(key);
-          filtered.add(t);
-          added++;
-        }
-      }
-
-      final related = await rust.searchTracks(
-        query: '$seedArtist similar artists songs',
-        sourceFilter: 'youtube',
-      );
-      absorb(related, 5);
-
-      final ownTop = await rust.searchTracks(
-        query: '$seedArtist top songs official audio',
-        sourceFilter: 'youtube',
-      );
-      absorb(ownTop, 5);
-
-      if (seedLabel != null && seedLabel.isNotEmpty && filtered.length < 12) {
-        final labelHits = await rust.searchTracks(
-          query: '$seedLabel official audio',
-          sourceFilter: 'youtube',
-        );
-        absorb(labelHits, 4);
-      }
-
-      similarTracks = filtered;
-      _similarSeedKey = seedKey;
-    } catch (_) {
-      similarTracks = [];
-      _similarSeedKey = null;
-    } finally {
-      notifyListeners();
+      related = await rust.relatedTracks(seed: seed, already: const []);
+    } catch (_) {}
+    // Đã sang bài khác trong lúc chờ.
+    if (snapshot.trackId != trackId) return;
+    similarTracks = related.take(12).toList();
+    _similarSeedId = related.isEmpty ? null : trackId;
+    if (related.isEmpty && smartDjTracks.isEmpty) {
+      await loadSmartDj(selectedMood);
     }
+    notifyListeners();
   }
 
   Future<void> loadSmartDj(String mood) async {
@@ -9115,7 +8588,10 @@ class FerrumController extends ChangeNotifier {
       return;
     }
 
-    final chart = await MusicChartsService.fetchChart(mood);
+    var chart = const <TrackItem>[];
+    try {
+      chart = await rust.fetchChart(mood: mood);
+    } catch (_) {}
     // Đã chọn mục khác trong lúc chờ bảng xếp hạng này.
     if (seq != _smartDjSeq) return;
     if (chart.isNotEmpty) smartDjTracks = chart.take(15).toList();
@@ -9414,15 +8890,9 @@ class FerrumController extends ChangeNotifier {
     );
   }
 
-  File? _onboardingPrefsFile() {
-    return AppPaths.dataFile('ferrum_onboarding_prefs.json');
-  }
-
-  void _loadOnboardingPrefsSync() {
+  void _loadOnboardingPrefs() {
     try {
-      final file = _onboardingPrefsFile();
-      if (file == null || !file.existsSync()) return;
-      final decoded = jsonDecode(file.readAsStringSync());
+      final decoded = _store.read('ferrum_onboarding_prefs');
       if (decoded is Map) {
         if (decoded['enabled'] is bool) {
           showOnboardingOnInstallOrUpdate = decoded['enabled'] as bool;
@@ -9438,31 +8908,24 @@ class FerrumController extends ChangeNotifier {
     } catch (_) {}
   }
 
-  void _saveOnboardingPrefsSync() {
-    try {
-      final file = _onboardingPrefsFile();
-      if (file == null) return;
-      file.parent.createSync(recursive: true);
-      file.writeAsStringSync(
-        jsonEncode({
-          'enabled': showOnboardingOnInstallOrUpdate,
-          'lastSeenVersion': _lastSeenOnboardingVersion,
-          'iconSet': iconSet.name,
-          'guideDone': guideDone.toList(),
-        }),
-      );
-    } catch (_) {}
-  }
+  void _saveOnboardingPrefs() => unawaited(
+    _store.write('ferrum_onboarding_prefs', {
+      'enabled': showOnboardingOnInstallOrUpdate,
+      'lastSeenVersion': _lastSeenOnboardingVersion,
+      'iconSet': iconSet.name,
+      'guideDone': guideDone.toList(),
+    }),
+  );
 
   void markGuideStepDone(String id) {
     if (!guideDone.add(id)) return;
-    _saveOnboardingPrefsSync();
+    _saveOnboardingPrefs();
     notifyListeners();
   }
 
   void restartGuide() {
     guideDone.clear();
-    _saveOnboardingPrefsSync();
+    _saveOnboardingPrefs();
     notifyListeners();
   }
 
@@ -9479,22 +8942,22 @@ class FerrumController extends ChangeNotifier {
   bool get isFirstLaunch => _lastSeenOnboardingVersion.isEmpty;
 
   bool shouldShowStartupOnboarding() {
-    _loadOnboardingPrefsSync();
+    _loadOnboardingPrefs();
     if (!showOnboardingOnInstallOrUpdate) return false;
     final currentVer = coreInfo?.version ?? kSpytifyBuildVersion;
     return _lastSeenOnboardingVersion != currentVer;
   }
 
   void markOnboardingSeenForCurrentVersion() {
-    _loadOnboardingPrefsSync();
+    _loadOnboardingPrefs();
     _lastSeenOnboardingVersion = coreInfo?.version ?? kSpytifyBuildVersion;
-    _saveOnboardingPrefsSync();
+    _saveOnboardingPrefs();
   }
 
   void setShowOnboardingOnInstallOrUpdate(bool enabled) {
     if (showOnboardingOnInstallOrUpdate == enabled) return;
     showOnboardingOnInstallOrUpdate = enabled;
-    _saveOnboardingPrefsSync();
+    _saveOnboardingPrefs();
     statusNotice = enabled
         ? tr(
             'Spytify Recap sẽ hiện sau khi cài hoặc cập nhật.',
@@ -9510,7 +8973,7 @@ class FerrumController extends ChangeNotifier {
   void setIconSet(SpyIconSet next) {
     if (iconSet == next) return;
     iconSet = next;
-    _saveOnboardingPrefsSync();
+    _saveOnboardingPrefs();
     notifyListeners();
   }
 

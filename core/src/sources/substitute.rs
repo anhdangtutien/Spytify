@@ -2,6 +2,7 @@
 
 use crate::lyrics::{compare_key, lyric_queries};
 use crate::models::{SearchResultItem, TrackItem, TrackSource};
+use crate::song_match::{artist_keys, is_altered};
 use crate::sources::youtube::is_instrumental_title;
 
 /// Lệch quá số giây này thì nhiều khả năng là bản dựng khác.
@@ -9,32 +10,6 @@ const MAX_GAP_SECS: u64 = 12;
 /// Mỗi nguồn chỉ thử vài bản, để nguồn đang hỏng không chiếm hết lượt.
 const PER_SOURCE: usize = 2;
 const MAX_CANDIDATES: usize = 4;
-
-/// Các kiểu bản dựng nghe khác hẳn bài gốc.
-const ALTERED: [&str; 18] = [
-    "live", "cover", "remix", "slowed", "sped", "nightcore", "karaoke", "instrumental", "reverb",
-    "8d", "acoustic", "piano", "guitar", "mashup", "remake", "loop", "reaction", "tutorial",
-];
-
-fn words(text: &str) -> Vec<String> {
-    text.to_lowercase()
-        .split(|c: char| !c.is_alphanumeric())
-        .filter(|word| !word.is_empty())
-        .map(str::to_string)
-        .collect()
-}
-
-/// Tách "A × B ft. C" thành từng nghệ sĩ.
-fn artist_keys(artist: &str) -> Vec<String> {
-    let mut text = format!(" {} ", artist.to_lowercase());
-    for separator in ["×", ",", "&", ";", "/", " x ", " ft. ", " ft ", " feat. ", " feat ", " and "] {
-        text = text.replace(separator, "\n");
-    }
-    text.lines()
-        .map(compare_key)
-        .filter(|key| key.chars().count() >= 2)
-        .collect()
-}
 
 /// Điểm khớp, càng nhỏ càng tốt. `None` nếu là bài khác hoặc bản dựng khác.
 fn score(track: &TrackItem, queries: &[(String, String)], item: &SearchResultItem) -> Option<u64> {
@@ -44,10 +19,8 @@ fn score(track: &TrackItem, queries: &[(String, String)], item: &SearchResultIte
     if is_instrumental_title(&track.title) && !is_instrumental_title(&item.title) {
         return None;
     }
-    let original = words(&track.title);
-    if words(&item.title)
-        .iter()
-        .any(|word| ALTERED.contains(&word.as_str()) && !original.contains(word))
+    if is_altered(&item.title, &track.title)
+        || (is_instrumental_title(&item.title) && !is_instrumental_title(&track.title))
     {
         return None;
     }

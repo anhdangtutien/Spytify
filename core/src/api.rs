@@ -1,10 +1,13 @@
 use crate::audio_engine::{self, PlaybackSnapshot};
 use crate::backend_api::{self, CloudLibrarySyncDto, LiveKitJoinInfoDto};
 use crate::catalog::{self, CatalogOverviewDto};
+use crate::charts;
 use crate::cloud_auth::{self, AccountLookupDto, AuthSessionDto};
 use crate::discord_rpc;
+use crate::discovery;
 use crate::library_db::{self, AlbumSummary, LibraryDb};
 use crate::livekit_auth;
+use crate::local_store;
 use crate::lyrics::{self, LyricsDataDto};
 use crate::models::{SearchResultItem, TrackItem};
 use crate::offline_dl;
@@ -17,6 +20,7 @@ use crate::remote_server::{self, RemoteServerInfoDto};
 use crate::screen_capture::{self, ScreenShareSourceDto};
 use crate::security;
 use crate::settings_store::{self, AppSettingsDto};
+use crate::song_match;
 use crate::frb_generated::StreamSink;
 use crate::sources::{self, youtube_video::YoutubeVideoStreamsDto};
 use crate::spyjam::{self, SpyJamChannelDto, SpyJamMessageDto, SpyJamServerDto};
@@ -331,6 +335,67 @@ pub fn library_album_get_tracks(album_id: String) -> Result<Vec<TrackItem>, Stri
 
 pub async fn import_external_playlist(url: String) -> Result<ExternalPlaylistResult, String> {
     playlist_import::import_external_playlist(&url).await
+}
+
+/// Dữ liệu JSON nhỏ của app, xem `local_store`.
+#[flutter_rust_bridge::frb(sync)]
+pub fn local_data_load(name: String) -> Result<Option<String>, String> {
+    local_store::load(&name)
+}
+
+pub fn local_data_save(name: String, json: String) -> Result<(), String> {
+    local_store::save(&name, &json)
+}
+
+/// Khóa chung cho mọi bản tải lên của một bài.
+#[flutter_rust_bridge::frb(sync)]
+pub fn song_key(title: String, artist: String) -> String {
+    song_match::song_key(&title, &artist)
+}
+
+/// Khóa so tên bài, bỏ phần mô tả bản ghi.
+#[flutter_rust_bridge::frb(sync)]
+pub fn title_key(title: String) -> String {
+    song_match::title_key(&title)
+}
+
+#[flutter_rust_bridge::frb(sync)]
+pub fn queue_from_search(track: TrackItem, results: Vec<TrackItem>) -> Vec<TrackItem> {
+    discovery::queue_from_search(&track, results)
+}
+
+pub async fn related_tracks(seed: TrackItem, already: Vec<TrackItem>) -> Vec<TrackItem> {
+    discovery::related_tracks(&seed, &already).await
+}
+
+pub async fn find_instrumental(
+    title: String,
+    artist: String,
+    duration_secs: u64,
+) -> Result<Option<SearchResultItem>, String> {
+    discovery::find_instrumental(&title, &artist, duration_secs).await
+}
+
+#[flutter_rust_bridge::frb(sync)]
+pub fn cached_artist_mix(artist: String, seeds: Vec<TrackItem>) -> Vec<TrackItem> {
+    discovery::cached_artist_mix(&artist, seeds)
+}
+
+pub async fn artist_mix(artist: String, seeds: Vec<TrackItem>) -> Vec<TrackItem> {
+    discovery::artist_mix(&artist, seeds).await
+}
+
+pub async fn prepare_artist_mixes(library: Vec<TrackItem>) {
+    discovery::prepare_artist_mixes(library).await
+}
+
+#[flutter_rust_bridge::frb(sync)]
+pub fn clear_artist_mixes() {
+    discovery::clear_artist_mixes()
+}
+
+pub async fn fetch_chart(mood: String) -> Vec<TrackItem> {
+    charts::fetch_chart(&mood).await
 }
 
 pub async fn match_external_track(track: TrackItem) -> Option<TrackItem> {

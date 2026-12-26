@@ -34,11 +34,6 @@ class AppPaths {
     return null;
   }
 
-  static File? dataFile(String name) {
-    final dir = dataDir;
-    return dir == null ? null : File('$dir${Platform.pathSeparator}$name');
-  }
-
   /// User-visible folder: Downloads on a computer; on iOS the app's Documents
   /// folder, which shows up in the Files app and over the cable; on Android the
   /// app's own folder on shared storage.

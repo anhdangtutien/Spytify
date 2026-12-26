@@ -72,6 +72,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   ClientAttestation dco_decode_box_autoadd_client_attestation(dynamic raw);
 
   @protected
+  SearchResultItem dco_decode_box_autoadd_search_result_item(dynamic raw);
+
+  @protected
   TrackItem dco_decode_box_autoadd_track_item(dynamic raw);
 
   @protected
@@ -180,6 +183,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   ClientAttestation? dco_decode_opt_box_autoadd_client_attestation(dynamic raw);
+
+  @protected
+  SearchResultItem? dco_decode_opt_box_autoadd_search_result_item(dynamic raw);
 
   @protected
   TrackItem? dco_decode_opt_box_autoadd_track_item(dynamic raw);
@@ -295,6 +301,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   ClientAttestation sse_decode_box_autoadd_client_attestation(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  SearchResultItem sse_decode_box_autoadd_search_result_item(
     SseDeserializer deserializer,
   );
 
@@ -433,6 +444,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   ClientAttestation? sse_decode_opt_box_autoadd_client_attestation(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  SearchResultItem? sse_decode_opt_box_autoadd_search_result_item(
     SseDeserializer deserializer,
   );
 
@@ -579,6 +595,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_box_autoadd_client_attestation(
     ClientAttestation self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_box_autoadd_search_result_item(
+    SearchResultItem self,
     SseSerializer serializer,
   );
 
@@ -759,6 +781,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_opt_box_autoadd_client_attestation(
     ClientAttestation? self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_opt_box_autoadd_search_result_item(
+    SearchResultItem? self,
     SseSerializer serializer,
   );
 

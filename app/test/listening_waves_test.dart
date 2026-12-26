@@ -1,7 +1,6 @@
-import 'dart:io';
-
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:spytify_ferrum/services/local_store.dart';
 import 'package:spytify_ferrum/state/ferrum_controller.dart';
 import 'package:spytify_ferrum/state/listening_waves.dart';
 import 'package:spytify_ferrum/theme/spytify_theme.dart';
@@ -10,13 +9,8 @@ import 'package:spytify_ferrum/widgets/spy_wave_fields.dart';
 import 'package:spytify_ferrum/widgets/wave_picker.dart';
 
 void main() {
-  late Directory dir;
-  late File file;
-  setUp(() {
-    dir = Directory.systemTemp.createTempSync('waves');
-    file = File('${dir.path}/waves.json');
-  });
-  tearDown(() => dir.deleteSync(recursive: true));
+  late LocalStore store;
+  setUp(() => store = LocalStore.memory());
 
   /// Phát nhạc liên tục trong [length], báo trạng thái mỗi giây.
   SpyWave? play(ListeningWaves waves, Duration length, {int from = 0}) {
@@ -30,7 +24,7 @@ void main() {
   }
 
   test('Chỉ đếm lúc nhạc đang phát, bỏ qua lúc máy ngủ', () {
-    final waves = ListeningWaves(null);
+    final waves = ListeningWaves(LocalStore.memory());
     play(waves, const Duration(minutes: 1));
     expect(waves.listened, const Duration(minutes: 1));
     waves.tick(playing: false, now: const Duration(seconds: 61));
@@ -42,7 +36,7 @@ void main() {
   });
 
   test('Đủ 30 phút thì mở Mưa đêm đúng một lần và nhớ sau khi mở lại app', () {
-    final waves = ListeningWaves(file)..load();
+    final waves = ListeningWaves(store)..load();
     expect(waves.next, SpyWave.rain);
     expect(play(waves, const Duration(minutes: 29)), isNull);
     expect(play(waves, const Duration(minutes: 1), from: 1740), SpyWave.rain);
@@ -51,35 +45,39 @@ void main() {
       ..selected = SpyWave.rain
       ..save();
 
-    final again = ListeningWaves(file)..load();
+    final again = ListeningWaves(store)..load();
     expect(again.minutes, 31);
     expect(again.selected, SpyWave.rain);
     expect(again.next, SpyWave.ripple);
   });
 
   test('Lịch sử cũ chỉ được cộng một lần', () {
-    final waves = ListeningWaves(file)
+    final waves = ListeningWaves(store)
       ..countHistory(const [])
       ..countHistory(const [Duration(minutes: 4), Duration(hours: 3)]);
     expect(waves.minutes, 14);
     waves.countHistory(const [Duration(minutes: 4)]);
-    final again = ListeningWaves(file)
+    final again = ListeningWaves(store)
       ..load()
       ..countHistory(const [Duration(minutes: 4)]);
     expect(again.minutes, 14);
 
     // Người dùng mới: lịch sử chính là các bài vừa được đếm.
-    final fresh = ListeningWaves(null);
+    final fresh = ListeningWaves(LocalStore.memory());
     play(fresh, const Duration(minutes: 5));
     fresh.countHistory(const [Duration(minutes: 5)]);
     expect(fresh.minutes, 5);
   });
 
-  test('File hỏng thì bắt đầu lại, không báo lỗi', () {
-    file.writeAsStringSync('{hỏng');
-    expect((ListeningWaves(file)..load()).listened, Duration.zero);
-    file.writeAsStringSync('{"wave":"galaxy","listenedSeconds":60}');
-    expect((ListeningWaves(file)..load()).selected, SpyWave.ribbon);
+  test('Dữ liệu hỏng thì bắt đầu lại, không báo lỗi', () {
+    ListeningWaves load(String json) =>
+        ListeningWaves(LocalStore(load: (_) => json, save: (_, _) async {}))
+          ..load();
+    expect(load('{hỏng').listened, Duration.zero);
+    expect(
+      load('{"wave":"galaxy","listenedSeconds":60}').selected,
+      SpyWave.ribbon,
+    );
   });
 
   test('Mỗi kiểu sóng đều có hình, chuyển động và nhịp theo bass', () {

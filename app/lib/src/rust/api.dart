@@ -308,6 +308,63 @@ Future<List<TrackItem>> libraryAlbumGetTracks({required String albumId}) =>
 Future<ExternalPlaylistResult> importExternalPlaylist({required String url}) =>
     RustLib.instance.api.crateApiImportExternalPlaylist(url: url);
 
+/// Dữ liệu JSON nhỏ của app, xem `local_store`.
+String? localDataLoad({required String name}) =>
+    RustLib.instance.api.crateApiLocalDataLoad(name: name);
+
+Future<void> localDataSave({required String name, required String json}) =>
+    RustLib.instance.api.crateApiLocalDataSave(name: name, json: json);
+
+/// Khóa chung cho mọi bản tải lên của một bài.
+String songKey({required String title, required String artist}) =>
+    RustLib.instance.api.crateApiSongKey(title: title, artist: artist);
+
+/// Khóa so tên bài, bỏ phần mô tả bản ghi.
+String titleKey({required String title}) =>
+    RustLib.instance.api.crateApiTitleKey(title: title);
+
+List<TrackItem> queueFromSearch({
+  required TrackItem track,
+  required List<TrackItem> results,
+}) => RustLib.instance.api.crateApiQueueFromSearch(
+  track: track,
+  results: results,
+);
+
+Future<List<TrackItem>> relatedTracks({
+  required TrackItem seed,
+  required List<TrackItem> already,
+}) => RustLib.instance.api.crateApiRelatedTracks(seed: seed, already: already);
+
+Future<SearchResultItem?> findInstrumental({
+  required String title,
+  required String artist,
+  required BigInt durationSecs,
+}) => RustLib.instance.api.crateApiFindInstrumental(
+  title: title,
+  artist: artist,
+  durationSecs: durationSecs,
+);
+
+List<TrackItem> cachedArtistMix({
+  required String artist,
+  required List<TrackItem> seeds,
+}) =>
+    RustLib.instance.api.crateApiCachedArtistMix(artist: artist, seeds: seeds);
+
+Future<List<TrackItem>> artistMix({
+  required String artist,
+  required List<TrackItem> seeds,
+}) => RustLib.instance.api.crateApiArtistMix(artist: artist, seeds: seeds);
+
+Future<void> prepareArtistMixes({required List<TrackItem> library_}) =>
+    RustLib.instance.api.crateApiPrepareArtistMixes(library_: library_);
+
+void clearArtistMixes() => RustLib.instance.api.crateApiClearArtistMixes();
+
+Future<List<TrackItem>> fetchChart({required String mood}) =>
+    RustLib.instance.api.crateApiFetchChart(mood: mood);
+
 Future<TrackItem?> matchExternalTrack({required TrackItem track}) =>
     RustLib.instance.api.crateApiMatchExternalTrack(track: track);
 
