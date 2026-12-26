@@ -28,7 +28,7 @@ class _ListeningRoom extends StatefulWidget {
   final String serverName;
   final bool compact;
 
-  /// Đoạn chat của kênh đang mở, dùng chung với trang Cộng đồng.
+  /// Đoạn chat riêng của phòng này.
   final Widget chat;
   final bool watchPartyOpen;
   final bool screenSharing;

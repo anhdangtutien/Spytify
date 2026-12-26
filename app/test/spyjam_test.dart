@@ -180,6 +180,34 @@ void main() {
     });
   }
 
+  testWidgets('each voice room keeps its own chat', (tester) async {
+    final controller = await openSpyJam(tester, const Size(1440, 900));
+    final textChannel = controller.activeChannelId;
+    await controller.sendSpyJamMessage('Tin ở kênh chữ');
+
+    await tester.tap(find.text('Hầm Cú').first);
+    await tester.pumpAndSettle();
+    expect(controller.activeChannelId, controller.voiceChannelId);
+    expect(controller.activeChannelId, isNot(textChannel));
+    expect(find.textContaining('Tin ở kênh chữ'), findsNothing);
+    await controller.sendSpyJamMessage('Tin trong phòng');
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Tin trong phòng'), findsOneWidget);
+
+    controller.setListeningRoomOpen(false);
+    await tester.pumpAndSettle();
+    expect(controller.activeChannelId, textChannel);
+    expect(find.textContaining('Tin ở kênh chữ'), findsOneWidget);
+    expect(find.textContaining('Tin trong phòng'), findsNothing);
+
+    await controller.openCurrentListeningRoom();
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Tin trong phòng'), findsOneWidget);
+    controller.toggleVoiceCall();
+    await tester.pumpAndSettle();
+    expect(controller.activeChannelId, textChannel);
+  });
+
   testWidgets('bot commands can be picked with the keyboard', (tester) async {
     await openSpyJam(tester, const Size(1440, 900));
     final input = find.byWidgetPredicate(

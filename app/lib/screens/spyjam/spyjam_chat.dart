@@ -322,6 +322,7 @@ class _ChatPaneState extends State<_ChatPane> {
     final c = controller;
     final p = palette;
     final name = channel?.name ?? 'general';
+    final isRoom = channel != null && channel!.kind != 'text';
     final topic = switch (name) {
       'chào-mừng' => tr(
         'Lời cảm ơn chân thành & giới thiệu Cộng đồng Spytify',
@@ -444,10 +445,15 @@ class _ChatPaneState extends State<_ChatPane> {
                               child: _ChannelWelcome(
                                 controller: c,
                                 palette: p,
-                                message: tr(
-                                  'Kênh #$name chưa có tin nhắn nào. Gửi lời chào đầu tiên nhé.',
-                                  'No messages in #$name yet. Say the first hello.',
-                                ),
+                                message: isRoom
+                                    ? tr(
+                                        'Đây là đoạn chat riêng của phòng $name. Gửi lời chào đầu tiên nhé.',
+                                        'This chat belongs to $name only. Say the first hello.',
+                                      )
+                                    : tr(
+                                        'Kênh #$name chưa có tin nhắn nào. Gửi lời chào đầu tiên nhé.',
+                                        'No messages in #$name yet. Say the first hello.',
+                                      ),
                               ),
                             ),
                     )
@@ -465,10 +471,15 @@ class _ChatPaneState extends State<_ChatPane> {
                           return _ChannelWelcome(
                             controller: c,
                             palette: p,
-                            message: tr(
-                              'Bạn đang ở kênh #$name.',
-                              'You are in #$name.',
-                            ),
+                            message: isRoom
+                                ? tr(
+                                    'Đoạn chat riêng của phòng $name.',
+                                    'Chat for $name only.',
+                                  )
+                                : tr(
+                                    'Bạn đang ở kênh #$name.',
+                                    'You are in #$name.',
+                                  ),
                           );
                         }
                         final m = c.spyMessages[idx - 1];

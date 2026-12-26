@@ -352,7 +352,7 @@ class _SpyJamScreenState extends State<SpyJamScreen> {
               controller: c,
               palette: p,
               serverRow: serverRow,
-              onOpenVoiceRoom: _openVoiceRoom,
+              onOpenVoiceRoom: _openCurrentRoom,
               body: showFriends || server == null
                   ? _DmList(
                       controller: c,
@@ -429,7 +429,7 @@ class _SpyJamScreenState extends State<SpyJamScreen> {
             child: _ConnectedVoiceCard(
               controller: c,
               palette: p,
-              onOpen: _openVoiceRoom,
+              onOpen: _openCurrentRoom,
             ),
           ),
         if (showFriends || server == null)
@@ -476,6 +476,13 @@ class _SpyJamScreenState extends State<SpyJamScreen> {
   void _openTextChannel(String id) {
     widget.controller.setListeningRoomOpen(false);
     widget.controller.selectChannel(id);
+  }
+
+  /// Mở phòng đang nghe từ thẻ cuộc gọi.
+  void _openCurrentRoom(String name) {
+    if (name.startsWith('DM · ')) return _openVoiceRoom(name);
+    setState(() => _showFriends = false);
+    unawaited(widget.controller.openCurrentListeningRoom());
   }
 
   void _openVoiceRoom(String name) {

@@ -653,6 +653,12 @@ class FerrumController extends ChangeNotifier {
   /// Kênh của phòng thoại đang ở, khác với kênh chat đang xem.
   String? voiceChannelId;
 
+  /// Máy chủ có phòng thoại đang nghe, có thể khác máy chủ đang xem.
+  String? _voiceServerId;
+
+  /// Kênh chữ đang xem trước khi mở phòng thoại, để quay về đúng kênh đó.
+  String? _textChannelBeforeRoom;
+
   /// Người và hình trong phòng thoại, do trang thoại báo về.
   final ValueNotifier<VoiceRoomState> voiceRoom = ValueNotifier(
     const VoiceRoomState(),
@@ -4537,7 +4543,7 @@ class FerrumController extends ChangeNotifier {
         if (channels.isEmpty) continue;
         _spyServerChannelsCache[server.id] = channels;
         // Lõi Rust tải tin nhắn theo cả máy chủ, nên các kênh sau lấy từ bộ nhớ.
-        for (final channel in channels.where((ch) => ch.kind == 'text')) {
+        for (final channel in channels) {
           final key = '${server.id}::${channel.id}';
           if (_spyChannelMessagesCache.containsKey(key)) continue;
           final messages = await rust.spyjamFetchMessages(channelId: key);
@@ -5373,15 +5379,17 @@ class FerrumController extends ChangeNotifier {
     if (switchingRoom) {
       inVoiceCall = true;
       voiceRoomName = ch.name;
+      voiceChannelId = ch.id;
+      _voiceServerId = ch.serverId;
       livekitStatus = rustReady
           ? tr('Đang lấy token LiveKit...', 'Getting a LiveKit token...')
           : 'Preview';
       if (rustReady) {
         unawaited(VoiceSoundService.stopRingtone());
         unawaited(VoiceSoundService.playJoin());
-        voiceChannelId = ch.id;
         _connectVoiceRoom('spytify_srv_${ch.serverId}_${ch.id}', ch.serverId);
       }
+      _syncRoomChat();
     }
     final meta = channelMetaFor(ch.serverId, ch);
     final url = meta?.resolvedStreamUrl;
@@ -5443,7 +5451,43 @@ class FerrumController extends ChangeNotifier {
   void setListeningRoomOpen(bool open) {
     if (_listeningRoomOpen == open) return;
     _listeningRoomOpen = open;
+    _syncRoomChat();
     notifyListeners();
+  }
+
+  /// Mở lại phòng thoại đang nghe, kể cả khi đang xem máy chủ khác.
+  Future<void> openCurrentListeningRoom() async {
+    final serverId = _voiceServerId;
+    if (serverId != null && serverId != activeServerId) {
+      await selectServer(serverId);
+    }
+    if (inVoiceCall) setListeningRoomOpen(true);
+  }
+
+  /// Mỗi phòng thoại có đoạn chat riêng, lưu theo mã của phòng. Mở phòng thì
+  /// hiện đoạn chat đó, thu nhỏ hoặc rời phòng thì trở về kênh chữ trước đó.
+  void _syncRoomChat() {
+    final inRoom =
+        _listeningRoomOpen && inVoiceCall && _voiceServerId == activeServerId;
+    final active = spyChannels
+        .where((ch) => ch.id == activeChannelId)
+        .firstOrNull;
+    final String? target;
+    if (inRoom && voiceChannelId != null) {
+      if (active != null && active.kind == 'text') {
+        _textChannelBeforeRoom = active.id;
+      }
+      target = voiceChannelId;
+    } else {
+      if (active == null || active.kind == 'text') return;
+      final texts = spyChannels.where((ch) => ch.kind == 'text');
+      target =
+          (texts.where((ch) => ch.id == _textChannelBeforeRoom).firstOrNull ??
+                  texts.firstOrNull)
+              ?.id;
+    }
+    if (target == null || target == activeChannelId) return;
+    unawaited(selectChannel(target).catchError((_) {}));
   }
 
   void setRadioBotMuted(bool muted) {
@@ -6991,8 +7035,13 @@ class FerrumController extends ChangeNotifier {
   }
 
   Future<void> selectChannel(String channelId) async {
-    activeChannelId = channelId;
     final serverId = activeServerId ?? 'srv_spytify_official';
+    if (!rustReady && activeChannelId != channelId) {
+      // Bản xem trước không có máy chủ, tin nhắn chỉ nằm trong bộ nhớ này.
+      _spyChannelMessagesCache['$serverId::$activeChannelId'] = spyMessages;
+      _spyChannelMessagesCache.putIfAbsent('$serverId::$channelId', () => []);
+    }
+    activeChannelId = channelId;
     final key = channelId.startsWith('dm::')
         ? channelId
         : '$serverId::$channelId';
@@ -7629,7 +7678,12 @@ class FerrumController extends ChangeNotifier {
   void joinVoiceRoom(String roomName) {
     final target = roomName.trim();
     if (target.isEmpty) return;
-    if (inVoiceCall && voiceRoomName == target) return;
+    // Hai máy chủ có thể có phòng trùng tên.
+    if (inVoiceCall &&
+        voiceRoomName == target &&
+        voiceChannelId == _voiceChannelIdFor(target)) {
+      return;
+    }
     if (inVoiceCall) {
       toggleVoiceCall();
     }
@@ -7719,6 +7773,7 @@ class FerrumController extends ChangeNotifier {
       screenSharing = false;
       voiceDeafened = false;
       voiceChannelId = null;
+      _voiceServerId = null;
       voiceRoom.value = const VoiceRoomState();
       livekitServerUrl = null;
       livekitRoomToken = null;
@@ -7747,6 +7802,7 @@ class FerrumController extends ChangeNotifier {
       voiceChannelId = dmUserId == null
           ? channelId ?? _voiceChannelIdFor(roomName)
           : null;
+      _voiceServerId = dmUserId == null ? activeServerId : null;
       if (activeRadioIsStation ||
           (activeRadioVoiceRoomName != null &&
               activeRadioVoiceRoomName != roomName)) {
@@ -7777,6 +7833,7 @@ class FerrumController extends ChangeNotifier {
         }
       }
     }
+    _syncRoomChat();
     notifyListeners();
   }
 
