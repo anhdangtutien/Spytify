@@ -28,6 +28,7 @@ import 'package:spytify_ferrum/src/rust/lyrics.dart';
 import 'package:spytify_ferrum/src/rust/models.dart';
 import 'package:spytify_ferrum/src/rust/playback_extras.dart';
 import 'package:spytify_ferrum/src/rust/playback_tracker.dart';
+import 'package:spytify_ferrum/src/rust/playlist_import.dart';
 import 'package:spytify_ferrum/src/rust/settings_store.dart';
 import 'package:spytify_ferrum/src/rust/sources/youtube_video.dart';
 import 'package:spytify_ferrum/src/rust/spyjam.dart';
@@ -345,6 +346,23 @@ class SavedAccountEntry {
       savedPassword: json['savedPassword'] as String?,
     );
   }
+}
+
+/// Kết quả nhập một playlist của dịch vụ khác.
+class AlbumImport {
+  const AlbumImport({
+    required this.added,
+    required this.total,
+    required this.missing,
+  });
+
+  final int added;
+
+  /// Số bài trong danh sách gốc.
+  final int total;
+
+  /// Những bài không có bản nghe được.
+  final List<String> missing;
 }
 
 class FerrumController extends ChangeNotifier {
@@ -3139,62 +3157,88 @@ class FerrumController extends ChangeNotifier {
     } catch (_) {}
   }
 
-  Future<void> importPlaylistUrl(String url) async {
-    final clean = url.trim();
-    if (clean.isEmpty) {
-      statusNotice = tr(
-        'Dán link playlist YouTube, Spotify, SoundCloud hoặc Audius.',
-        'Paste a YouTube, Spotify, SoundCloud or Audius playlist link.',
-      );
-      notifyListeners();
-      return;
-    }
-    if (!rustReady) {
-      await createAlbum('Imported Playlist');
-      if (selectedAlbumId != null) {
-        await addTrackToAlbum(
-          selectedAlbumId!,
-          TrackItem(
-            id: 'yt_imp1',
-            title: 'Resonance (Imported)',
-            artist: 'HOME',
-            album: 'Imported',
-            durationSecs: BigInt.from(212),
-            pathOrUrl: '8GW6sLrK40k',
-            source: TrackSource.youTube,
-          ),
-        );
+  /// Tạo album từ link playlist của dịch vụ khác. Ném ra câu báo lỗi khi không
+  /// đọc được link, trả về null khi [cancelled] báo người dùng đã dừng.
+  Future<AlbumImport?> importPlaylistUrl(
+    String url, {
+    String name = '',
+    void Function(int done, int total)? onProgress,
+    bool Function()? cancelled,
+  }) async {
+    bool stopped() => cancelled?.call() ?? false;
+    final list = await readExternalPlaylist(url.trim());
+    if (stopped()) return null;
+
+    final tracks = <TrackItem>[];
+    final missing = <String>[];
+    if (list.needsMatch) {
+      final found = List<TrackItem?>.filled(list.tracks.length, null);
+      var next = 0;
+      var done = 0;
+      onProgress?.call(0, found.length);
+      Future<void> worker() async {
+        while (next < found.length && !stopped()) {
+          final index = next++;
+          found[index] = await matchExternalTrack(list.tracks[index]);
+          if (!stopped()) onProgress?.call(++done, found.length);
+        }
       }
-      statusNotice = tr(
-        'Đã nhập playlist vào Album mới.',
-        'Playlist imported into a new album.',
+
+      await Future.wait([for (var i = 0; i < 5; i++) worker()]);
+      if (stopped()) return null;
+      final seen = <String>{};
+      for (final (index, track) in found.indexed) {
+        if (track == null) {
+          final source = list.tracks[index];
+          missing.add('${source.title} - ${source.artist}');
+        } else if (seen.add(track.id)) {
+          tracks.add(track);
+        }
+      }
+    } else {
+      tracks.addAll(list.tracks);
+    }
+    if (tracks.isEmpty) {
+      throw tr(
+        'Không tìm được bản nghe được nào. Kiểm tra mạng rồi thử lại.',
+        "Couldn't find a playable version of any song. Check your connection "
+            'and try again.',
       );
-      notifyListeners();
-      return;
+    }
+
+    final before = selectedAlbumId;
+    await createAlbum(name.isEmpty ? list.title : name);
+    final albumId = selectedAlbumId;
+    if (albumId == null || albumId == before) {
+      throw tr('Không tạo được album mới.', "Couldn't create the album.");
+    }
+    final cover = list.coverArt;
+    if (cover != null) await setAlbumCover(albumId, cover);
+    if (!await addTracksToAlbum(albumId, tracks)) {
+      throw statusNotice ??
+          tr('Không lưu được bài vào album.', "Couldn't save the songs.");
     }
     statusNotice = tr(
-      'Đang nhập playlist từ "$clean"...',
-      'Importing playlist from "$clean"...',
+      'Đã nhập ${tracks.length} bài vào album mới.',
+      'Imported ${tracks.length} songs into a new album.',
     );
     notifyListeners();
+    return AlbumImport(
+      added: tracks.length,
+      total: list.total,
+      missing: missing,
+    );
+  }
+
+  Future<ExternalPlaylistResult> readExternalPlaylist(String url) =>
+      rust.importExternalPlaylist(url: url);
+
+  /// Bản nghe được của một bài Spotify hoặc Deezer, null khi không tìm thấy.
+  Future<TrackItem?> matchExternalTrack(TrackItem track) async {
     try {
-      final res = await rust.importExternalPlaylist(url: clean);
-      final alb = await rust.libraryAlbumCreate(name: res.title);
-      for (final t in res.tracks) {
-        await rust.libraryAlbumAddTrack(albumId: alb.id, track: t);
-      }
-      selectedAlbumId = alb.id;
-      await loadAlbums();
-      statusNotice = tr(
-        'Đã nhập ${res.tracks.length} bài từ ${res.provider}.',
-        'Imported ${res.tracks.length} songs from ${res.provider}.',
-      );
-    } catch (e) {
-      statusNotice = tr(
-        'Lỗi nhập playlist: $e',
-        "Couldn't import the playlist: $e",
-      );
-      notifyListeners();
+      return await rust.matchExternalTrack(track: track);
+    } catch (_) {
+      return null;
     }
   }
 

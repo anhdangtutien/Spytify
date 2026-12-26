@@ -295,6 +295,9 @@ Future<List<TrackItem>> libraryAlbumGetTracks({required String albumId}) =>
 Future<ExternalPlaylistResult> importExternalPlaylist({required String url}) =>
     RustLib.instance.api.crateApiImportExternalPlaylist(url: url);
 
+Future<TrackItem?> matchExternalTrack({required TrackItem track}) =>
+    RustLib.instance.api.crateApiMatchExternalTrack(track: track);
+
 Future<TrackItem> downloadTrackOffline({
   required TrackItem track,
   String? targetDir,

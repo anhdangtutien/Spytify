@@ -325,6 +325,10 @@ pub async fn import_external_playlist(url: String) -> Result<ExternalPlaylistRes
     playlist_import::import_external_playlist(&url).await
 }
 
+pub async fn match_external_track(track: TrackItem) -> Option<TrackItem> {
+    playlist_import::match_external_track(&track).await
+}
+
 pub async fn download_track_offline(
     track: TrackItem,
     target_dir: Option<String>,

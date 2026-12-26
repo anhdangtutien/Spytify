@@ -8,6 +8,15 @@ use crate::models::SearchResultItem;
 use std::time::Duration;
 use tokio::time::timeout;
 
+/// Playlist hoặc album đọc từ link của một nguồn nhạc.
+pub struct SourceList {
+    pub title: String,
+    pub cover_art: Option<String>,
+    pub items: Vec<SearchResultItem>,
+    /// Số bài trong danh sách gốc, kể cả bài không lấy được.
+    pub total: usize,
+}
+
 pub async fn search_all_sources(
     query: &str,
     source_filter: &str,

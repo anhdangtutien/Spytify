@@ -1,5 +1,6 @@
 use crate::i18n::tr;
 use crate::models::{SearchResultItem, TrackSource};
+use crate::sources::SourceList;
 use serde::Deserialize;
 use serde_json::Value;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -109,6 +110,136 @@ pub async fn resolve_soundcloud_url(raw_url: &str) -> Result<Vec<SearchResultIte
     }
 
     Err("Could not resolve SoundCloud URL".to_string())
+}
+
+/// Playlist hoặc album SoundCloud, kể cả những bài mà trang chỉ trả về mã số.
+pub async fn resolve_soundcloud_list(raw_url: &str, limit: usize) -> Result<SourceList, String> {
+    let client = reqwest::Client::builder()
+        .user_agent("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36")
+        .redirect(reqwest::redirect::Policy::limited(5))
+        .timeout(std::time::Duration::from_secs(12))
+        .build()
+        .map_err(|e| e.to_string())?;
+
+    let mut url = raw_url.trim().to_string();
+    if !url.contains("://") {
+        url = format!("https://{url}");
+    }
+    if url.contains("on.soundcloud.com/") || url.contains("m.soundcloud.com/") {
+        if let Ok(res) = client.get(&url).send().await {
+            if res.url().as_str().contains("soundcloud.com/") {
+                url = res.url().to_string();
+            }
+        }
+    }
+    let url = url.split('?').next().unwrap_or(&url).to_string();
+    let encoded = urlencoding_simple(&url);
+
+    for cid in get_candidate_client_ids(&client).await {
+        let resolve =
+            format!("https://api-v2.soundcloud.com/resolve?url={encoded}&client_id={cid}");
+        let Some(val) = get_json(&client, &resolve).await else {
+            continue;
+        };
+        if val.get("kind").and_then(Value::as_str) != Some("playlist") {
+            // Link một bài lẻ vẫn nhập được, thành album có đúng bài đó.
+            let Some(track) = parse_sc_track(&val) else {
+                break;
+            };
+            return Ok(SourceList {
+                title: track.title.clone(),
+                cover_art: track.thumbnail.clone(),
+                items: vec![track],
+                total: 1,
+            });
+        }
+        // SoundCloud chỉ gửi đủ thông tin vài bài đầu, các bài sau chỉ có mã số.
+        let missing = missing_sc_ids(&val, limit);
+        let mut details = Vec::new();
+        for ids in missing.chunks(50) {
+            let tracks = format!(
+                "https://api-v2.soundcloud.com/tracks?ids={}&client_id={cid}",
+                ids.join(",")
+            );
+            if let Some(Value::Array(rows)) = get_json(&client, &tracks).await {
+                details.extend(rows);
+            }
+        }
+        let list = build_sc_list(&val, &details, limit);
+        if !list.items.is_empty() {
+            return Ok(list);
+        }
+    }
+    Err(tr(
+        "Không đọc được link SoundCloud này. Kiểm tra lại link và chắc rằng danh sách đang công khai.",
+        "Couldn't read this SoundCloud link. Check the link and make sure the list is public.",
+    )
+    .to_string())
+}
+
+async fn get_json(client: &reqwest::Client, url: &str) -> Option<Value> {
+    let res = client
+        .get(url)
+        .header("Accept", "application/json")
+        .header("Origin", "https://soundcloud.com")
+        .header("Referer", "https://soundcloud.com/")
+        .send()
+        .await
+        .ok()?;
+    if !res.status().is_success() {
+        return None;
+    }
+    res.json().await.ok()
+}
+
+fn sc_playlist_rows(playlist: &Value, limit: usize) -> impl Iterator<Item = &Value> {
+    playlist
+        .get("tracks")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .take(limit)
+}
+
+fn missing_sc_ids(playlist: &Value, limit: usize) -> Vec<String> {
+    sc_playlist_rows(playlist, limit)
+        .filter(|row| row.get("title").is_none())
+        .filter_map(|row| row.get("id").and_then(Value::as_u64))
+        .map(|id| id.to_string())
+        .collect()
+}
+
+/// Ghép thông tin tải thêm vào đúng vị trí trong danh sách gốc.
+fn build_sc_list(playlist: &Value, details: &[Value], limit: usize) -> SourceList {
+    let id_of = |row: &Value| row.get("id").and_then(Value::as_u64);
+    let items = sc_playlist_rows(playlist, limit)
+        .filter_map(|row| {
+            parse_sc_track(row).or_else(|| {
+                let id = id_of(row)?;
+                parse_sc_track(details.iter().find(|full| id_of(full) == Some(id))?)
+            })
+        })
+        .collect();
+    let rows = playlist
+        .get("tracks")
+        .and_then(Value::as_array)
+        .map_or(0, Vec::len);
+    SourceList {
+        title: playlist
+            .get("title")
+            .and_then(Value::as_str)
+            .unwrap_or("SoundCloud")
+            .to_string(),
+        cover_art: playlist
+            .get("artwork_url")
+            .and_then(Value::as_str)
+            .map(|url| url.replace("-large", "-t500x500")),
+        items,
+        total: playlist
+            .get("track_count")
+            .and_then(Value::as_u64)
+            .map_or(rows, |count| count as usize),
+    }
 }
 
 pub async fn resolve_soundcloud_stream_url(track_url: &str) -> Result<String, String> {
@@ -554,4 +685,27 @@ fn urldecode_simple(s: &str) -> String {
         }
     }
     res
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn playlist_keeps_order_and_fills_in_partial_tracks() {
+        let full = |id: u64| {
+            json!({"id": id, "title": format!("Bài {id}"), "permalink_url": format!("https://soundcloud.com/a/{id}"), "duration": 200_000})
+        };
+        let playlist = json!({
+            "kind": "playlist", "title": "Đêm", "track_count": 4,
+            "artwork_url": "https://i1.sndcdn.com/x-large.jpg",
+            "tracks": [full(1), {"id": 2}, {"id": 3}, {"id": 4}]
+        });
+        assert_eq!(missing_sc_ids(&playlist, 3), ["2", "3"]);
+        let list = build_sc_list(&playlist, &[full(4), full(2)], 500);
+        let titles: Vec<&str> = list.items.iter().map(|item| item.title.as_str()).collect();
+        assert_eq!(titles, ["Bài 1", "Bài 2", "Bài 4"]);
+        assert_eq!((list.title.as_str(), list.total), ("Đêm", 4));
+    }
 }

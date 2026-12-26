@@ -11,16 +11,32 @@ import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 class ExternalPlaylistResult {
   final String provider;
   final String title;
+  final String? coverArt;
   final List<TrackItem> tracks;
+
+  /// Số bài trong danh sách gốc, kể cả bài không lấy được.
+  final int total;
+
+  /// Dịch vụ không cho phát ở đây: mỗi bài phải qua `match_external_track`.
+  final bool needsMatch;
 
   const ExternalPlaylistResult({
     required this.provider,
     required this.title,
+    this.coverArt,
     required this.tracks,
+    required this.total,
+    required this.needsMatch,
   });
 
   @override
-  int get hashCode => provider.hashCode ^ title.hashCode ^ tracks.hashCode;
+  int get hashCode =>
+      provider.hashCode ^
+      title.hashCode ^
+      coverArt.hashCode ^
+      tracks.hashCode ^
+      total.hashCode ^
+      needsMatch.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -29,5 +45,8 @@ class ExternalPlaylistResult {
           runtimeType == other.runtimeType &&
           provider == other.provider &&
           title == other.title &&
-          tracks == other.tracks;
+          coverArt == other.coverArt &&
+          tracks == other.tracks &&
+          total == other.total &&
+          needsMatch == other.needsMatch;
 }

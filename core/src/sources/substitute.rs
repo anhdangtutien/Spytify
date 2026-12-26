@@ -83,7 +83,7 @@ fn is_same_upload(track: &TrackItem, item: &SearchResultItem) -> bool {
         && item.duration_secs.abs_diff(track.duration_secs) <= 1
 }
 
-fn rank(track: &TrackItem, found: Vec<SearchResultItem>) -> Vec<Substitute> {
+pub(crate) fn rank(track: &TrackItem, found: Vec<SearchResultItem>) -> Vec<Substitute> {
     let queries = lyric_queries(&track.title, &track.artist);
     let mut scored: Vec<(u64, SearchResultItem)> = found
         .into_iter()

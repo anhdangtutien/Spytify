@@ -6,6 +6,7 @@ import 'package:spytify_ferrum/state/ferrum_controller.dart';
 import 'package:spytify_ferrum/theme/ref_art.dart';
 import 'package:spytify_ferrum/theme/spytify_theme.dart';
 import 'package:spytify_ferrum/widgets/album_dialogs.dart';
+import 'package:spytify_ferrum/widgets/import_album_dialog.dart';
 import 'package:spytify_ferrum/widgets/download_options_modal.dart';
 import 'package:spytify_ferrum/widgets/shell_metrics.dart';
 import 'package:spytify_ferrum/widgets/spy_controls.dart';
@@ -1208,13 +1209,10 @@ class _AlbumGrid extends StatelessWidget {
               primary: true,
               onTap: () => _createAlbum(context, c),
             ),
-            if (compact)
-              SpyPillButton(
-                palette: p,
-                label: tr('Nhập từ link', 'Import from link'),
-                icon: Icons.link_rounded,
-                onTap: () => _importAlbum(context, c),
-              ),
+            ImportAlbumButton(
+              palette: p,
+              onTap: () => _importAlbum(context, c),
+            ),
           ],
         ),
         const SizedBox(height: 24),

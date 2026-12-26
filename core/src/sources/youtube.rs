@@ -1060,7 +1060,7 @@ fn parse_video_renderer(video: &Value) -> Option<SearchResultItem> {
     })
 }
 
-fn parse_duration_string(s: &str) -> u64 {
+pub(crate) fn parse_duration_string(s: &str) -> u64 {
     let parts: Vec<&str> = s.split(':').collect();
     match parts.len() {
         2 => parts[0].parse::<u64>().unwrap_or(0) * 60 + parts[1].parse::<u64>().unwrap_or(0),
