@@ -5,10 +5,11 @@ import 'package:spytify_ferrum/src/rust/models.dart';
 import 'package:spytify_ferrum/state/ferrum_controller.dart';
 import 'package:spytify_ferrum/theme/spytify_theme.dart';
 import 'package:spytify_ferrum/widgets/avatar_crop_dialog.dart';
+import 'package:spytify_ferrum/widgets/song_picker.dart';
 import 'package:spytify_ferrum/widgets/spy_controls.dart';
 import 'package:spytify_ferrum/widgets/spy_dialog.dart';
 import 'package:spytify_ferrum/widgets/spy_material.dart';
-import 'package:spytify_ferrum/widgets/track_table.dart';
+import 'package:spytify_ferrum/widgets/spyjam/option_card.dart';
 
 Future<void> showAddToAlbumDialog(
   BuildContext context,
@@ -142,7 +143,7 @@ class _AddToAlbumDialogState extends State<_AddToAlbumDialog> {
                       ),
                       const SizedBox(width: 14),
                       Expanded(
-                        child: _TitleAndNote(
+                        child: SongTitleAndNote(
                           palette: p,
                           title: album.name,
                           note: tr(
@@ -185,6 +186,83 @@ class _AddToAlbumDialogState extends State<_AddToAlbumDialog> {
   }
 }
 
+/// Chọn rồi cắt một ảnh bìa vuông; null khi người dùng thôi.
+Future<String?> _pickAlbumCover(
+  BuildContext context,
+  FerrumController controller,
+) async {
+  final path = await Win32Bridge.pickImageFile();
+  if (path == null || !context.mounted) return null;
+  return showAvatarCropDialog(
+    context,
+    path,
+    palette: controller.palette,
+    title: tr('Cắt ảnh bìa album', 'Crop album cover'),
+  );
+}
+
+class _CoverPicker extends StatelessWidget {
+  const _CoverPicker({
+    required this.palette,
+    required this.coverPath,
+    required this.onPick,
+    required this.onRemove,
+    this.albumName,
+    this.enabled = true,
+  });
+
+  final SpyPalette palette;
+  final String? coverPath;
+
+  /// Chữ hiện trên ô ảnh khi chưa có bìa.
+  final String? albumName;
+  final VoidCallback onPick;
+  final VoidCallback onRemove;
+  final bool enabled;
+
+  @override
+  Widget build(BuildContext context) {
+    final hasCover = coverPath?.trim().isNotEmpty ?? false;
+    return Row(
+      children: [
+        SizedBox.square(
+          dimension: 112,
+          child: SpyArt(
+            palette: palette,
+            url: coverPath,
+            label: hasCover ? null : albumName,
+            radius: 24,
+          ),
+        ),
+        const SizedBox(width: 16),
+        Expanded(
+          child: Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              SpyPillButton(
+                palette: palette,
+                label: hasCover
+                    ? tr('Đổi ảnh bìa', 'Change cover')
+                    : tr('Thêm ảnh bìa', 'Add cover'),
+                height: 44,
+                onTap: enabled ? onPick : null,
+              ),
+              if (hasCover)
+                SpyPillButton(
+                  palette: palette,
+                  label: tr('Xóa ảnh', 'Remove picture'),
+                  height: 44,
+                  onTap: enabled ? onRemove : null,
+                ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+}
+
 class _CreateAlbumDialog extends StatefulWidget {
   const _CreateAlbumDialog({required this.controller});
 
@@ -197,6 +275,10 @@ class _CreateAlbumDialog extends StatefulWidget {
 class _CreateAlbumDialogState extends State<_CreateAlbumDialog> {
   final TextEditingController _nameCtrl = TextEditingController();
   final TextEditingController _descCtrl = TextEditingController();
+  final PickedSongs _picked = {};
+  String? _coverPath;
+  bool _creating = false;
+  String? _error;
 
   @override
   void dispose() {
@@ -205,18 +287,48 @@ class _CreateAlbumDialogState extends State<_CreateAlbumDialog> {
     super.dispose();
   }
 
+  Future<void> _pickCover() async {
+    final cover = await _pickAlbumCover(context, widget.controller);
+    if (cover != null && mounted) setState(() => _coverPath = cover);
+  }
+
   Future<void> _create() async {
     final name = _nameCtrl.text.trim();
-    if (name.isEmpty) return;
-    final description = _descCtrl.text.trim();
+    if (name.isEmpty || _creating) return;
+    setState(() {
+      _creating = true;
+      _error = null;
+    });
     final c = widget.controller;
-    Navigator.of(context).pop();
+    final description = _descCtrl.text.trim();
     final before = c.selectedAlbumId;
     await c.createAlbum(name);
     final albumId = c.selectedAlbumId;
-    if (description.isNotEmpty && albumId != null && albumId != before) {
-      await c.updateAlbumDetails(albumId, name: name, description: description);
+    if (albumId == null || albumId == before) {
+      if (!mounted) return;
+      setState(() {
+        _creating = false;
+        _error = tr(
+          'Chưa tạo được album. Hãy thử lại.',
+          "Couldn't create the album. Try again.",
+        );
+      });
+      return;
     }
+    // Đặt bìa trước, vì album chưa có bìa sẽ lấy ảnh của bài đầu tiên.
+    if (description.isNotEmpty || _coverPath != null) {
+      await c.updateAlbumDetails(
+        albumId,
+        name: name,
+        description: description,
+        coverPath: _coverPath,
+        updateCover: _coverPath != null,
+      );
+    }
+    if (_picked.isNotEmpty) {
+      await c.addTracksToAlbum(albumId, _picked.values.toList());
+    }
+    if (mounted) Navigator.of(context).pop();
   }
 
   @override
@@ -229,8 +341,19 @@ class _CreateAlbumDialogState extends State<_CreateAlbumDialog> {
         'Gom những bài bạn thích vào một danh sách riêng.',
         'Collect songs you like in one list.',
       ),
+      width: 560,
+      dismissible: !_creating,
       body: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
+          _CoverPicker(
+            palette: p,
+            coverPath: _coverPath,
+            enabled: !_creating,
+            onPick: _pickCover,
+            onRemove: () => setState(() => _coverPath = null),
+          ),
+          const SizedBox(height: 18),
           SpyField(
             palette: p,
             controller: _nameCtrl,
@@ -240,6 +363,7 @@ class _CreateAlbumDialogState extends State<_CreateAlbumDialog> {
               'For example: Focus music',
             ),
             autofocus: true,
+            enabled: !_creating,
             onChanged: (_) => setState(() {}),
             onSubmitted: (_) => _create(),
           ),
@@ -249,8 +373,26 @@ class _CreateAlbumDialogState extends State<_CreateAlbumDialog> {
             controller: _descCtrl,
             label: tr('Mô tả (không bắt buộc)', 'Description (optional)'),
             hint: tr('Album này dành cho lúc nào?', 'When is this album for?'),
-            maxLines: 3,
+            enabled: !_creating,
+            maxLines: 2,
           ),
+          const SizedBox(height: 18),
+          SpyFieldLabel(
+            palette: p,
+            label: _picked.isEmpty
+                ? tr('Thêm bài (không bắt buộc)', 'Add songs (optional)')
+                : tr(
+                    'Đã chọn ${_picked.length} bài',
+                    '${_picked.length} songs selected',
+                  ),
+          ),
+          SongPicker(
+            controller: widget.controller,
+            picked: _picked,
+            enabled: !_creating,
+            onChanged: () => setState(() {}),
+          ),
+          if (_error != null) SpyDialogError(palette: p, message: _error!),
         ],
       ),
       actions: [
@@ -258,12 +400,13 @@ class _CreateAlbumDialogState extends State<_CreateAlbumDialog> {
           palette: p,
           label: tr('Hủy', 'Cancel'),
           height: 44,
-          onTap: () => Navigator.of(context).pop(),
+          onTap: _creating ? null : () => Navigator.of(context).pop(),
         ),
         SpyPillButton(
           palette: p,
           label: tr('Tạo album', 'Create album'),
           primary: true,
+          busy: _creating,
           height: 44,
           onTap: _nameCtrl.text.trim().isEmpty ? null : _create,
         ),
@@ -431,14 +574,7 @@ class _EditAlbumDialogState extends State<_EditAlbumDialog> {
   }
 
   Future<void> _pickCover() async {
-    final path = await Win32Bridge.pickImageFile();
-    if (path == null || !mounted) return;
-    final cropped = await showAvatarCropDialog(
-      context,
-      path,
-      palette: widget.controller.palette,
-      title: tr('Cắt ảnh bìa album', 'Crop album cover'),
-    );
+    final cropped = await _pickAlbumCover(context, widget.controller);
     if (cropped == null || !mounted) return;
     setState(() {
       _coverPath = cropped;
@@ -467,7 +603,6 @@ class _EditAlbumDialogState extends State<_EditAlbumDialog> {
   @override
   Widget build(BuildContext context) {
     final p = widget.controller.palette;
-    final hasCover = _coverPath?.trim().isNotEmpty ?? false;
     return SpyDialog(
       palette: p,
       title: tr('Sửa album', 'Edit album'),
@@ -475,45 +610,16 @@ class _EditAlbumDialogState extends State<_EditAlbumDialog> {
       body: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Row(
-            children: [
-              SizedBox.square(
-                dimension: 112,
-                child: SpyArt(
-                  palette: p,
-                  url: _coverPath,
-                  label: hasCover || _coverChanged ? null : widget.album.name,
-                  radius: 24,
-                ),
-              ),
-              const SizedBox(width: 16),
-              Expanded(
-                child: Wrap(
-                  spacing: 8,
-                  runSpacing: 8,
-                  children: [
-                    SpyPillButton(
-                      palette: p,
-                      label: tr('Đổi ảnh bìa', 'Change cover'),
-                      height: 44,
-                      onTap: _saving ? null : _pickCover,
-                    ),
-                    if (hasCover)
-                      SpyPillButton(
-                        palette: p,
-                        label: tr('Xóa ảnh', 'Remove picture'),
-                        height: 44,
-                        onTap: _saving
-                            ? null
-                            : () => setState(() {
-                                _coverPath = null;
-                                _coverChanged = true;
-                              }),
-                      ),
-                  ],
-                ),
-              ),
-            ],
+          _CoverPicker(
+            palette: p,
+            coverPath: _coverPath,
+            albumName: _coverChanged ? null : widget.album.name,
+            enabled: !_saving,
+            onPick: _pickCover,
+            onRemove: () => setState(() {
+              _coverPath = null;
+              _coverChanged = true;
+            }),
           ),
           const SizedBox(height: 20),
           SpyField(
@@ -568,138 +674,59 @@ class _AddTracksToAlbumDialog extends StatefulWidget {
 }
 
 class _AddTracksToAlbumDialogState extends State<_AddTracksToAlbumDialog> {
-  final Set<String> _selectedIds = {};
-  late final List<TrackItem> _candidates;
-  String _query = '';
+  final PickedSongs _picked = {};
   bool _saving = false;
 
-  @override
-  void initState() {
-    super.initState();
-    final c = widget.controller;
-    final seen = c.selectedAlbumTracks.map((t) => t.id).toSet();
-    _candidates = [
-      for (final track in [...c.localTracks, ...c.favorites, ...c.history])
-        if (seen.add(track.id)) track,
-    ];
-  }
-
-  Future<void> _addSelected() async {
-    if (_saving || _selectedIds.isEmpty) return;
+  Future<void> _addPicked() async {
+    if (_saving || _picked.isEmpty) return;
     setState(() => _saving = true);
     final messenger = ScaffoldMessenger.of(context);
-    final targets = _candidates
-        .where((t) => _selectedIds.contains(t.id))
-        .toList();
-    try {
-      for (final track in targets) {
-        await widget.controller.addTrackToAlbum(widget.album.id, track);
-      }
-      if (!mounted) return;
-      Navigator.of(context).pop();
-      messenger.showSnackBar(
-        SnackBar(
-          content: Text(
-            tr(
-              'Đã thêm ${targets.length} bài vào "${widget.album.name}".',
-              'Added ${targets.length} songs to "${widget.album.name}".',
-            ),
-          ),
-          duration: const Duration(seconds: 2),
-        ),
-      );
-    } finally {
-      if (mounted) setState(() => _saving = false);
+    final count = _picked.length;
+    final ok = await widget.controller.addTracksToAlbum(
+      widget.album.id,
+      _picked.values.toList(),
+    );
+    if (!mounted) return;
+    if (!ok) {
+      setState(() => _saving = false);
+      return;
     }
+    Navigator.of(context).pop();
+    messenger.showSnackBar(
+      SnackBar(
+        content: Text(
+          tr(
+            'Đã thêm $count bài vào "${widget.album.name}".',
+            'Added $count songs to "${widget.album.name}".',
+          ),
+        ),
+        duration: const Duration(seconds: 2),
+      ),
+    );
   }
 
   @override
   Widget build(BuildContext context) {
     final p = widget.controller.palette;
-    final query = _query.trim().toLowerCase();
-    final visible = [
-      for (final track in _candidates)
-        if (track.title.toLowerCase().contains(query) ||
-            track.artist.toLowerCase().contains(query))
-          track,
-    ];
-    final allSelected =
-        visible.isNotEmpty && visible.every((t) => _selectedIds.contains(t.id));
-
     return SpyDialog(
       palette: p,
       title: tr('Thêm bài hát', 'Add songs'),
       subtitle: tr(
-        'Chọn từ những bài đã thả tim, vừa nghe hoặc có trên máy.',
-        'Choose from songs you liked, just played or have on this device.',
+        'Chọn từ kho nhạc hoặc tìm trên YouTube, SoundCloud và Audius.',
+        'Choose from your library or search YouTube, SoundCloud and Audius.',
       ),
-      width: 520,
+      width: 560,
       scrollable: false,
       dismissible: !_saving,
-      body: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          TextField(
-            onChanged: (value) => setState(() => _query = value),
-            style: TextStyle(fontSize: 15, color: p.textPrimary),
-            decoration: spyFieldDecoration(
-              p,
-              hint: tr('Tìm bài hát', 'Search songs'),
-              prefix: Icon(Icons.search_rounded, color: p.textSecondary),
-            ),
-          ),
-          const SizedBox(height: 8),
-          Row(
-            children: [
-              Expanded(
-                child: Text(
-                  tr(
-                    'Đã chọn ${_selectedIds.length} trên ${_candidates.length} bài',
-                    '${_selectedIds.length} of ${_candidates.length} songs selected',
-                  ),
-                  style: TextStyle(fontSize: 14, color: p.textSecondary),
-                ),
-              ),
-              TextButton(
-                onPressed: visible.isEmpty
-                    ? null
-                    : () => setState(() {
-                        final ids = visible.map((t) => t.id);
-                        allSelected
-                            ? _selectedIds.removeAll(ids)
-                            : _selectedIds.addAll(ids);
-                      }),
-                child: Text(
-                  allSelected
-                      ? tr('Bỏ chọn', 'Clear selection')
-                      : tr('Chọn tất cả', 'Select all'),
-                ),
-              ),
-            ],
-          ),
-          Flexible(
-            child: visible.isEmpty
-                ? Padding(
-                    padding: const EdgeInsets.symmetric(vertical: 36),
-                    child: Text(
-                      _candidates.isEmpty
-                          ? tr(
-                              'Chưa có bài nào để thêm. Hãy nghe hoặc thả tim vài bài trước.',
-                              'No songs to add yet. Play or like a few songs first.',
-                            )
-                          : tr('Không có bài nào khớp.', 'No matching songs.'),
-                      textAlign: TextAlign.center,
-                      style: TextStyle(fontSize: 15, color: p.textSecondary),
-                    ),
-                  )
-                : ListView.builder(
-                    shrinkWrap: true,
-                    itemCount: visible.length,
-                    itemBuilder: (_, index) => _pickRow(p, visible[index]),
-                  ),
-          ),
-        ],
+      body: SongPicker(
+        controller: widget.controller,
+        picked: _picked,
+        excludedIds: {
+          for (final track in widget.controller.selectedAlbumTracks) track.id,
+        },
+        enabled: !_saving,
+        scrolls: true,
+        onChanged: () => setState(() {}),
       ),
       actions: [
         SpyPillButton(
@@ -710,97 +737,15 @@ class _AddTracksToAlbumDialogState extends State<_AddTracksToAlbumDialog> {
         ),
         SpyPillButton(
           palette: p,
-          label: _selectedIds.isEmpty
+          label: _picked.isEmpty
               ? tr('Thêm vào album', 'Add to album')
-              : tr(
-                  'Thêm ${_selectedIds.length} bài',
-                  'Add ${_selectedIds.length} songs',
-                ),
+              : tr('Thêm ${_picked.length} bài', 'Add ${_picked.length} songs'),
           primary: true,
           busy: _saving,
           height: 44,
-          onTap: _selectedIds.isEmpty ? null : _addSelected,
+          onTap: _picked.isEmpty ? null : _addPicked,
         ),
       ],
     );
   }
-
-  Widget _pickRow(SpyPalette p, TrackItem track) {
-    final checked = _selectedIds.contains(track.id);
-    void toggle() => setState(
-      () =>
-          checked ? _selectedIds.remove(track.id) : _selectedIds.add(track.id),
-    );
-    return Material(
-      type: MaterialType.transparency,
-      child: InkWell(
-        onTap: toggle,
-        borderRadius: BorderRadius.circular(16),
-        child: SizedBox(
-          height: 60,
-          child: Row(
-            children: [
-              buildTrackArtwork(
-                url: track.coverArt,
-                palette: p,
-                size: 44,
-                radius: 13,
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: _TitleAndNote(
-                  palette: p,
-                  title: track.title,
-                  note: track.artist,
-                ),
-              ),
-              Checkbox(
-                value: checked,
-                onChanged: (_) => toggle(),
-                activeColor: p.accent,
-                checkColor: p.onAccent,
-                side: BorderSide(color: p.textSecondary, width: 1.5),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _TitleAndNote extends StatelessWidget {
-  const _TitleAndNote({
-    required this.palette,
-    required this.title,
-    required this.note,
-  });
-
-  final SpyPalette palette;
-  final String title;
-  final String note;
-
-  @override
-  Widget build(BuildContext context) => Column(
-    mainAxisAlignment: MainAxisAlignment.center,
-    crossAxisAlignment: CrossAxisAlignment.start,
-    children: [
-      Text(
-        title,
-        maxLines: 1,
-        overflow: TextOverflow.ellipsis,
-        style: TextStyle(
-          fontSize: 16,
-          fontWeight: FontWeight.w600,
-          color: palette.textPrimary,
-        ),
-      ),
-      Text(
-        note,
-        maxLines: 1,
-        overflow: TextOverflow.ellipsis,
-        style: TextStyle(fontSize: 14, color: palette.textSecondary),
-      ),
-    ],
-  );
 }

@@ -1546,6 +1546,35 @@ class FerrumController extends ChangeNotifier {
     }
   }
 
+  /// Tìm bài mà không đụng tới trang Tìm kiếm. [source] là `all`, `youtube`,
+  /// `soundcloud` hoặc `audius`.
+  Future<List<TrackItem>> searchSongs(
+    String query, {
+    required String source,
+  }) async {
+    if (!rustReady) {
+      return [
+        for (final (id, from) in [
+          ('youtube', TrackSource.youTube),
+          ('soundcloud', TrackSource.soundCloud),
+          ('audius', TrackSource.audius),
+        ])
+          if (source == 'all' || source == id)
+            TrackItem(
+              id: '${id}_$query',
+              title: query,
+              artist: 'Spytify Artist',
+              album: '',
+              durationSecs: BigInt.from(214),
+              pathOrUrl: 'mock_$id',
+              source: from,
+            ),
+      ];
+    }
+    final raw = await rust.searchTracks(query: query, sourceFilter: source);
+    return raw.map(searchResultToTrackItem).toList();
+  }
+
   static TrackItem searchResultToTrackItem(SearchResultItem item) {
     final prefix = switch (item.source) {
       TrackSource.youTube => 'yt',
@@ -3052,6 +3081,30 @@ class FerrumController extends ChangeNotifier {
       );
       notifyListeners();
     }
+  }
+
+  Future<bool> addTracksToAlbum(String albumId, List<TrackItem> tracks) async {
+    if (!rustReady) {
+      for (final track in tracks) {
+        await addTrackToAlbum(albumId, track);
+      }
+      return true;
+    }
+    var ok = true;
+    try {
+      for (final track in tracks) {
+        await rust.libraryAlbumAddTrack(albumId: albumId, track: track);
+      }
+    } catch (e) {
+      ok = false;
+      statusNotice = tr(
+        'Lỗi thêm vào Album: $e',
+        "Couldn't add to the album: $e",
+      );
+      notifyListeners();
+    }
+    await loadAlbums();
+    return ok;
   }
 
   Future<void> removeTrackFromAlbum(String albumId, String trackId) async {

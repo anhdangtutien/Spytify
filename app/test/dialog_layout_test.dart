@@ -1,6 +1,7 @@
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:spytify_ferrum/src/rust/library_db.dart';
 import 'package:spytify_ferrum/main.dart';
 import 'package:spytify_ferrum/src/rust/spyjam.dart';
 import 'package:spytify_ferrum/state/ferrum_controller.dart';
@@ -35,6 +36,11 @@ void main() {
 
   final dialogs = <String, _Open>{
     'create album': showCreateAlbumDialog,
+    'add songs': (x, c) => showAddTracksToAlbumDialog(
+      x,
+      c,
+      const AlbumSummary(id: 'a', name: 'Đêm', trackCount: 0, createdAt: 0),
+    ),
     'import album': showImportAlbumDialog,
     'sign in': showAuthModal,
     'recap': showRecapModal,
