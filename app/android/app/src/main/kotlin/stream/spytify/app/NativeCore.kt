@@ -20,9 +20,12 @@ object NativeCore {
         Os.setenv("TMPDIR", app.cacheDir.path, true)
         Os.setenv("SPYTIFY_USER_FILES", File(userFiles, "Spytify").apply { mkdirs() }.path, true)
         System.loadLibrary("ferrum_core")
+        MasterKey.load(app)?.let(::provideMasterKey)
         init(app)
         ready = true
     }
 
     private external fun init(context: Context)
+
+    private external fun provideMasterKey(key: ByteArray)
 }

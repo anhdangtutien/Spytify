@@ -21,10 +21,14 @@ rusqlite = { version = "0.44", features = ["bundled"] }
 sha2 = "0.10"
 hmac = "0.12"
 base64 = "0.22"
+ring = "0.17"
 uuid = { version = "1.10", features = ["v4"] }
 
 [target.'cfg(target_os = "ios")'.dependencies]
 security-framework = { version = "3.7", default-features = false }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+secret-service = { version = "5", features = ["rt-tokio-crypto-rust"] }
 
 [target.'cfg(target_os = "android")'.dependencies]
 jni = "0.21"

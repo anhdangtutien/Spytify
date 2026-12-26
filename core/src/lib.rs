@@ -17,12 +17,15 @@ pub mod library_db;
 pub mod livekit_auth;
 pub mod local_store;
 pub mod lyrics;
+#[cfg(any(target_os = "linux", target_os = "android", test))]
+pub mod master_key;
 pub mod models;
 pub mod offline_dl;
 pub mod performance;
 pub mod playback_extras;
 pub mod playback_tracker;
 pub mod playlist_import;
+pub mod presence_identity;
 pub mod r2_storage;
 pub mod remote_server;
 pub mod screen_capture;

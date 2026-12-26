@@ -4,6 +4,8 @@ import 'dart:io';
 import 'dart:math';
 
 import 'package:spytify_ferrum/l10n/tr.dart';
+import 'package:spytify_ferrum/src/rust/api.dart' as rust;
+import 'package:spytify_ferrum/src/rust/presence_identity.dart';
 import 'package:flutter/foundation.dart'
     show ValueChanged, VoidCallback, kIsWeb, visibleForTesting;
 
@@ -97,6 +99,9 @@ class RealtimeTopics {
     required this.inbox,
     required this.presence,
     required this.refreshIn,
+    required this.certificate,
+    required this.serverKey,
+    this.clockOffset = Duration.zero,
   });
 
   /// Trả về null khi máy chủ không cấp đủ tên kênh.
@@ -105,17 +110,58 @@ class RealtimeTopics {
     final presence = json?['presence'];
     final seconds = json?['refreshInSec'];
     if (inbox is! String || presence is! String || seconds is! num) return null;
+    final certificate = json?['certificate'];
+    final serverKey = json?['serverKey'];
+    final serverNow = json?['serverNowMs'];
+    if (certificate is! String || serverKey is! String || serverNow is! num) {
+      return null;
+    }
     if (inbox.isEmpty || presence.isEmpty) return null;
     return RealtimeTopics(
       inbox: inbox,
       presence: presence,
       refreshIn: Duration(seconds: seconds.toInt()),
+      certificate: certificate,
+      serverKey: serverKey,
+      clockOffset: DateTime.fromMillisecondsSinceEpoch(serverNow.toInt())
+          .difference(DateTime.now()),
     );
   }
 
   final String inbox;
   final String presence;
   final Duration refreshIn;
+
+  /// Giấy máy chủ ký, chứng nhận khóa của máy này thuộc về người đang đăng nhập.
+  final String certificate;
+
+  /// Khóa công khai để kiểm tra giấy của người khác.
+  final String serverKey;
+
+  /// Đồng hồ máy chủ trừ đồng hồ máy này.
+  final Duration clockOffset;
+
+  int get nowMs => DateTime.now().add(clockOffset).millisecondsSinceEpoch;
+}
+
+/// Ký và kiểm tra trạng thái trực tuyến bằng lõi Rust.
+class PresenceSigner {
+  const PresenceSigner();
+
+  String sign(String body) => rust.presenceSign(body: body);
+
+  PresenceOwner? open(
+    RealtimeTopics topics, {
+    required String certificate,
+    required String body,
+    required String signature,
+  }) => rust.presenceOpen(
+    serverKey: topics.serverKey,
+    certificate: certificate,
+    body: body,
+    signature: signature,
+    nowMs: topics.nowMs,
+  );
 }
 
 /// Báo ai đang trực tuyến, ai vừa nhắn và ai đang gọi.
@@ -124,13 +170,20 @@ class RealtimeTopics {
 /// đi qua kênh riêng, do máy chủ gửi sau khi kiểm tra người gửi; những sự kiện
 /// đó đến từ kênh chung đều bị bỏ qua.
 class RealtimePresenceService {
+  RealtimePresenceService({this.signer = const PresenceSigner()});
+
+  final PresenceSigner signer;
+
+  /// Trạng thái cũ hơn mức này bị bỏ, để không ai phát lại trạng thái đã ghi.
+  static const Duration _maxStateAge = Duration(minutes: 2);
+  final Map<String, int> _lastStateMs = {};
   static const String _wsUrl =
       'wss://ggfbbmdyughnhrmyrwea.supabase.co/realtime/v1/websocket'
       '?apikey=sb_publishable_v6t5_lUSc8snoAtuntaWKQ_TBTh4nUT&vsn=1.0.0';
   static const Duration _ttl = Duration(seconds: 95);
   static const Duration _phoenixHeartbeatInterval = Duration(seconds: 25);
   static const Duration _presenceHeartbeatInterval = Duration(seconds: 40);
-  static const Duration _replyBroadcastCooldown = Duration(seconds: 10);
+  static const Duration _replyBroadcastCooldown = Duration(seconds: 3);
   static const Duration _syncRequestCooldown = Duration(seconds: 15);
   static const Duration _reconnectDelay = Duration(seconds: 5);
 
@@ -286,11 +339,18 @@ class RealtimePresenceService {
     Map<String, dynamic>? listeningTrack,
     bool force = false,
   }) {
+    final previousName = (_displayName, _username);
     if (displayName != null && displayName.trim().isNotEmpty) {
       _displayName = displayName.trim();
     }
     if (username != null && username.trim().isNotEmpty) {
       _username = username.trim();
+    }
+    if (_joined && previousName != (_displayName, _username)) {
+      // Giấy chứng nhận mang tên cũ nên phải xin lại.
+      _topics = null;
+      unawaited(_connect());
+      return;
     }
     if (bio != null) _bio = bio.trim();
     if (thought != null) _thought = thought.trim();
@@ -394,7 +454,6 @@ class RealtimePresenceService {
           'payload': {
             'config': {
               'broadcast': {'ack': false, 'self': false},
-              if (topic == _topic) 'presence': {'key': _userId},
             },
           },
           'ref': '${_refSeq++}',
@@ -419,7 +478,7 @@ class RealtimePresenceService {
 
       _presenceTimer = Timer.periodic(_presenceHeartbeatInterval, (_) {
         if (_status != 'invisible' && _status != 'offline') {
-          _sendUserPresenceHeartbeat();
+          _sendUserPresence(force: true);
         }
       });
 
@@ -490,7 +549,8 @@ class RealtimePresenceService {
   }
 
   void _sendUserPresence({String? overrideStatus, bool force = false}) {
-    if (_userId.isEmpty) return;
+    final topics = _topics;
+    if (_userId.isEmpty || topics == null) return;
     final rawStatus = overrideStatus ?? _status;
     final wireStatus = rawStatus == 'invisible' ? 'offline' : rawStatus;
     final isOffline = wireStatus == 'offline';
@@ -499,6 +559,15 @@ class RealtimePresenceService {
     if (!force && sig == _lastBroadcastSignature) return;
     _lastBroadcastSignature = sig;
 
+    final body = jsonEncode({
+      'ts': topics.nowMs,
+      'avatar': _avatarUrl,
+      'status': wireStatus,
+      if (_bio != null) 'bio': _bio,
+      if (_thought != null) 'thought': _thought,
+      'listening': isOffline ? null : _listening,
+      'listeningTrack': isOffline ? null : _listeningTrack,
+    });
     _sendJson({
       'topic': _topic,
       'event': 'broadcast',
@@ -506,31 +575,10 @@ class RealtimePresenceService {
         'type': 'broadcast',
         'event': 'user_presence',
         'payload': {
-          'id': _userId,
-          'username': _username,
-          'display_name': _displayName,
-          'avatar': _avatarUrl,
-          'status': wireStatus,
-          if (_bio != null) 'bio': _bio,
-          if (_thought != null) 'thought': _thought,
-          if (_thought != null) 'custom_status': _thought,
-          'listening': isOffline ? null : _listening,
-          'listeningTrack': isOffline ? null : _listeningTrack,
+          'certificate': topics.certificate,
+          'body': body,
+          'signature': signer.sign(body),
         },
-      },
-      'ref': '${_refSeq++}',
-    });
-  }
-
-  void _sendUserPresenceHeartbeat() {
-    if (_userId.isEmpty) return;
-    _sendJson({
-      'topic': _topic,
-      'event': 'broadcast',
-      'payload': {
-        'type': 'broadcast',
-        'event': 'user_presence_heartbeat',
-        'payload': {'id': _userId},
       },
       'ref': '${_refSeq++}',
     });
@@ -543,6 +591,7 @@ class RealtimePresenceService {
   void useTopicsForTest(RealtimeTopics topics, String userId) {
     _topic = 'realtime:${topics.presence}';
     _inboxTopic = 'realtime:${topics.inbox}';
+    _topics = topics;
     _userId = userId;
   }
 
@@ -583,81 +632,60 @@ class RealtimePresenceService {
         return;
       }
       if (bEvent == 'user_presence_sync_request') {
-        if (_status != 'invisible' && _status != 'offline') {
-          _sendUserPresence(force: true);
-        }
-        return;
+        _answerWithPresence();
+      } else if (bEvent == 'user_presence' && inner is Map) {
+        final state = _openState(inner);
+        if (state == null) return;
+        final isNewPeer = !isOnline(state['id'].toString());
+        if (_ingestPresencePayload(state)) onPresenceChanged?.call();
+        if (isNewPeer) _answerWithPresence();
       }
-      if (inner is! Map) return;
-      if (bEvent == 'user_presence') {
-        final changed = _ingestPresencePayload(inner);
-        if (changed) onPresenceChanged?.call();
-
-        final peerId = inner['id']?.toString().trim() ?? '';
-        if (peerId.isNotEmpty &&
-            peerId != _userId &&
-            _status != 'invisible' &&
-            _status != 'offline') {
-          final now = DateTime.now();
-          if (_lastReplySentAt == null ||
-              now.difference(_lastReplySentAt!) >= _replyBroadcastCooldown) {
-            _lastReplySentAt = now;
-            _sendUserPresence(force: true);
-          }
-        }
-      } else if (bEvent == 'user_presence_heartbeat') {
-        final peerId = inner['id']?.toString().trim() ?? '';
-        if (peerId.isNotEmpty && peerId != _userId) {
-          final known = _presenceById[peerId];
-          final changed = _markSeen(peerId, null);
-          if (known == null || known.username.isEmpty) {
-            _sendPresenceSyncRequest();
-          }
-          if (changed) onPresenceChanged?.call();
-        }
-      }
-      return;
     }
+  }
 
-    if (event == 'presence_state' && payload is Map) {
-      var changed = false;
-      payload.forEach((key, _) {
-        final id = key?.toString().trim() ?? '';
-        if (id.isNotEmpty && id != _userId) {
-          if (_markSeen(id, null)) changed = true;
-        }
-      });
-      if (changed) onPresenceChanged?.call();
-      return;
+  void _answerWithPresence() {
+    if (_status == 'invisible' || _status == 'offline') return;
+    final now = DateTime.now();
+    final last = _lastReplySentAt;
+    if (last != null && now.difference(last) < _replyBroadcastCooldown) return;
+    _lastReplySentAt = now;
+    _sendUserPresence(force: true);
+  }
+
+  /// Trạng thái đã kiểm tra chữ ký, mang mã và tên do máy chủ xác nhận.
+  Map<String, dynamic>? _openState(Map<dynamic, dynamic> envelope) {
+    final topics = _topics;
+    final certificate = envelope['certificate'];
+    final body = envelope['body'];
+    final signature = envelope['signature'];
+    if (topics == null ||
+        certificate is! String ||
+        body is! String ||
+        signature is! String) {
+      return null;
     }
-
-    if (event == 'presence_diff' && payload is Map) {
-      var changed = false;
-      final joins = payload['joins'];
-      if (joins is Map) {
-        joins.forEach((key, _) {
-          final id = key?.toString().trim() ?? '';
-          if (id.isNotEmpty && id != _userId) {
-            if (_markSeen(id, null)) changed = true;
-          }
-        });
-      }
-      final leaves = payload['leaves'];
-      if (leaves is Map) {
-        leaves.forEach((key, _) {
-          final id = key?.toString().trim() ?? '';
-          if (id.isNotEmpty && id != _userId) {
-            final removed = _presenceById.remove(id);
-            if (removed != null) {
-              if (removed.username.isNotEmpty) {
-                _presenceByUsername.remove(removed.username.toLowerCase());
-              }
-              changed = true;
-            }
-          }
-        });
-      }
-      if (changed) onPresenceChanged?.call();
+    final owner = signer.open(
+      topics,
+      certificate: certificate,
+      body: body,
+      signature: signature,
+    );
+    if (owner == null || owner.userId == _userId) return null;
+    try {
+      final state = Map<String, dynamic>.from(jsonDecode(body) as Map);
+      final sentMs = (state['ts'] as num).toInt();
+      final age = Duration(milliseconds: topics.nowMs - sentMs);
+      if (age.abs() > _maxStateAge) return null;
+      if (sentMs <= (_lastStateMs[owner.userId] ?? 0)) return null;
+      _lastStateMs[owner.userId] = sentMs;
+      return {
+        ...state,
+        'id': owner.userId,
+        'username': owner.username,
+        'display_name': owner.displayName,
+      };
+    } catch (_) {
+      return null;
     }
   }
 
@@ -737,9 +765,7 @@ class RealtimePresenceService {
               : null);
     final rawThought = data.containsKey('thought')
         ? data['thought']?.toString().trim()
-        : (data.containsKey('custom_status')
-              ? data['custom_status']?.toString().trim()
-              : prev?.thought);
+        : prev?.thought;
     final rawBio = data.containsKey('bio')
         ? data['bio']?.toString().trim()
         : prev?.bio;
@@ -776,36 +802,6 @@ class RealtimePresenceService {
         prev.listening != next.listening ||
         prev.thought != next.thought ||
         prev.displayName != next.displayName;
-  }
-
-  bool _markSeen(String id, String? username) {
-    final now = DateTime.now();
-    final cleanUser = (username ?? '').trim().toLowerCase().replaceFirst(
-      '@',
-      '',
-    );
-    final prev =
-        (id.isNotEmpty ? _presenceById[id] : null) ??
-        (cleanUser.isNotEmpty ? _presenceByUsername[cleanUser] : null);
-    final wasOffline =
-        prev == null || !prev.isOnline || now.difference(prev.lastSeen) > _ttl;
-    final updated =
-        (prev ??
-                PeerPresenceState(
-                  id: id,
-                  username: cleanUser,
-                  displayName: cleanUser.isNotEmpty
-                      ? cleanUser
-                      : 'Spytify User',
-                  status: 'online',
-                  lastSeen: now,
-                ))
-            .copyWith(lastSeen: now);
-    if (id.isNotEmpty) _presenceById[id] = updated;
-    if (updated.username.isNotEmpty) {
-      _presenceByUsername[updated.username.toLowerCase()] = updated;
-    }
-    return wasOffline;
   }
 
   bool _pruneExpired() {

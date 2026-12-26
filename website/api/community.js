@@ -1141,7 +1141,11 @@ export default async function handler(req, res) {
     }
 
     if (action === 'realtime_topics') {
-      return sendJson(res, 200, { ok: true, ...realtimeTopicsFor(verifiedUserId) });
+      const profile = (await fetchProfileBasic(verifiedUserId)) || {};
+      return sendJson(res, 200, {
+        ok: true,
+        ...realtimeTopicsFor({ ...profile, id: verifiedUserId }, body?.presenceKey),
+      });
     }
 
     if (action === 'ring_dm' || action === 'cancel_ring') {

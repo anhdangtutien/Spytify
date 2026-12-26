@@ -17,6 +17,7 @@ import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 import 'playback_extras.dart';
 import 'playback_tracker.dart';
 import 'playlist_import.dart';
+import 'presence_identity.dart';
 import 'r2_storage.dart';
 import 'remote_server.dart';
 import 'screen_capture.dart';
@@ -569,6 +570,26 @@ Future<AuthSessionDto> authSignInGoogle() =>
 
 Future<AuthSessionDto> authCompleteGoogle2Fa({required String code}) =>
     RustLib.instance.api.crateApiAuthCompleteGoogle2Fa(code: code);
+
+String presencePublicKey() => RustLib.instance.api.crateApiPresencePublicKey();
+
+String presenceSign({required String body}) =>
+    RustLib.instance.api.crateApiPresenceSign(body: body);
+
+/// Chủ của một trạng thái trực tuyến, hoặc null khi chữ ký không đúng.
+PresenceOwner? presenceOpen({
+  required String serverKey,
+  required String certificate,
+  required String body,
+  required String signature,
+  required PlatformInt64 nowMs,
+}) => RustLib.instance.api.crateApiPresenceOpen(
+  serverKey: serverKey,
+  certificate: certificate,
+  body: body,
+  signature: signature,
+  nowMs: nowMs,
+);
 
 Future<void> authSendOtp({required String email, required bool createUser}) =>
     RustLib.instance.api.crateApiAuthSendOtp(

@@ -8,6 +8,18 @@ use std::sync::OnceLock;
 static CONTEXT: OnceLock<GlobalRef> = OnceLock::new();
 
 /// Called once by `NativeCore.prepare`, before Flutter opens the core.
+/// Khóa mã hóa phiên đăng nhập, do Kotlin mở bằng Android Keystore.
+#[no_mangle]
+pub extern "system" fn Java_stream_spytify_app_NativeCore_provideMasterKey(
+    env: JNIEnv,
+    _this: JObject,
+    key: jni::objects::JByteArray,
+) {
+    if let Some(key) = env.convert_byte_array(&key).ok().and_then(|k| k.try_into().ok()) {
+        crate::master_key::provide(key);
+    }
+}
+
 #[no_mangle]
 pub extern "system" fn Java_stream_spytify_app_NativeCore_init(
     env: JNIEnv,

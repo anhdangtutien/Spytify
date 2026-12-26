@@ -24,6 +24,7 @@ use crate::song_match;
 use crate::frb_generated::StreamSink;
 use crate::sources::{self, youtube_video::YoutubeVideoStreamsDto};
 use crate::spyjam::{self, SpyJamChannelDto, SpyJamMessageDto, SpyJamServerDto};
+use crate::presence_identity::PresenceOwner;
 use crate::totp;
 use crate::updater::{self, ReleaseInfoDto};
 
@@ -607,6 +608,28 @@ pub async fn auth_sign_in_google() -> Result<AuthSessionDto, String> {
 
 pub async fn auth_complete_google_2fa(code: String) -> Result<AuthSessionDto, String> {
     cloud_auth::complete_google_two_factor(&code).await
+}
+
+#[flutter_rust_bridge::frb(sync)]
+pub fn presence_public_key() -> String {
+    crate::presence_identity::public_key()
+}
+
+#[flutter_rust_bridge::frb(sync)]
+pub fn presence_sign(body: String) -> String {
+    crate::presence_identity::sign_state(&body)
+}
+
+/// Chủ của một trạng thái trực tuyến, hoặc null khi chữ ký không đúng.
+#[flutter_rust_bridge::frb(sync)]
+pub fn presence_open(
+    server_key: String,
+    certificate: String,
+    body: String,
+    signature: String,
+    now_ms: i64,
+) -> Option<PresenceOwner> {
+    crate::presence_identity::open_state(&server_key, &certificate, &body, &signature, now_ms)
 }
 
 pub async fn auth_send_otp(email: String, create_user: bool) -> Result<(), String> {

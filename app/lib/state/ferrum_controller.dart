@@ -370,8 +370,11 @@ class FerrumController extends ChangeNotifier {
   FerrumController({this.rustReady = false, String? initError}) {
     spyLanguage = _locale;
     if (rustReady) _loadCustomBot();
-    _presenceService.loadTopics = () async =>
-        RealtimeTopics.fromJson(await _communityAction('realtime_topics'));
+    _presenceService.loadTopics = () async => RealtimeTopics.fromJson(
+      await _communityAction('realtime_topics', {
+        'presenceKey': rust.presencePublicKey(),
+      }),
+    );
     _presenceService.onPresenceChanged = _refreshMemberOnlineStates;
     _presenceService.onVoiceInviteReceived = _handleIncomingVoiceInvite;
     _presenceService.onVoiceInviteCancelled = _handleIncomingVoiceCancel;

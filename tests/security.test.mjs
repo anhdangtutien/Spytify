@@ -220,6 +220,20 @@ test('tên kênh riêng chỉ cấp cho chính người gọi và không đoán 
   assert.equal((await call(community, { action: 'realtime_topics' })).statusCode, 401);
 });
 
+test('giấy chứng nhận trạng thái mang mã người gọi, không nhận mã tự khai', async () => {
+  answer = (url) =>
+    url.includes('spytify_profiles') ? [{ id: AN, username: 'an', display_name: 'An' }] : [];
+  const presenceKey = Buffer.alloc(32, 7).toString('base64');
+  const body = { action: 'realtime_topics', presenceKey, userId: BINH, sub: BINH };
+  const res = await call(community, body, { userId: AN });
+  const payload = JSON.parse(Buffer.from(res.body.certificate.split('.')[0], 'base64url'));
+  assert.equal(payload.sub, AN);
+  assert.equal(payload.display_name, 'An');
+  assert.equal(payload.key, presenceKey);
+  const bad = await call(community, { action: 'realtime_topics', presenceKey: 'x' }, { userId: AN });
+  assert.equal(bad.body.certificate, undefined);
+});
+
 test('cuộc gọi mang tên thật của người gọi, dù app gửi tên khác', async () => {
   answer = (url) =>
     url.includes('spytify_profiles') ? [{ id: AN, username: 'an', display_name: 'An' }] : [];

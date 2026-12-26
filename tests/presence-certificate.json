@@ -1,0 +1,7 @@
+{
+  "certificate": "eyJzdWIiOiJ1c3JfYW4iLCJ1c2VybmFtZSI6ImFuIiwiZGlzcGxheV9uYW1lIjoi4bqobiIsImtleSI6Im8vRjNCNDdGWERwV2dnOEsyU1lvMDgySHZNRjlhTVFzSmsrd3BIdUZEQkk9IiwiZXhwX21zIjoxNzAwMDAwMDAwMDAxfQ.iVs10dXt0jCDQCizZaMZh74XPehIDOK-ez4cF7lyh3NNxiYIZ2rPkRPQlps4wDf2Mg6iF_z0fZyIwSuLhFaECg",
+  "serverKey": "BCZnRcsAqS+/Ol1syjfxjzGKUUouafJ/4jFmWTi5OjU=",
+  "body": "{\"status\":\"online\"}",
+  "signature": "Sm8ULBWyiXb86zYGhS9hcnCQhgIMXnQpmNVIXLKWmX6uh6x+LBO0bhWp07ajZUY5Wdt9KkvhzifErNiZGS+GCA==",
+  "nowMs": 1700000000000
+}

@@ -177,7 +177,29 @@ mod keychain {
     }
 }
 
-#[cfg(not(target_os = "windows"))]
+/// Mã hóa bằng khóa trong kho của hệ điều hành; không có kho thì giữ nguyên.
+#[cfg(any(target_os = "linux", target_os = "android"))]
+mod secret_protect {
+    use crate::master_key;
+
+    pub fn is_available() -> bool {
+        false
+    }
+    pub fn protect_strict(secret: &str) -> Result<String, String> {
+        match master_key::load() {
+            Some(key) => master_key::seal(&key, secret),
+            None => Ok(secret.to_string()),
+        }
+    }
+    pub fn reveal(stored: &str) -> Option<String> {
+        if master_key::is_sealed(stored) {
+            return master_key::open(&master_key::load()?, stored);
+        }
+        Some(stored.to_string())
+    }
+}
+
+#[cfg(not(any(target_os = "windows", target_os = "linux", target_os = "android")))]
 mod secret_protect {
     pub fn is_available() -> bool {
         false
@@ -299,7 +321,15 @@ pub fn secure_store_get_in_dir(dir: &Path, key: &str) -> Result<Option<String>, 
     let Some(stored) = map.get(key).and_then(|v| v.as_str()) else {
         return Ok(None);
     };
-    Ok(secret_protect::reveal(stored))
+    let value = secret_protect::reveal(stored);
+    // Giá trị do bản cũ ghi chưa mã hóa thì mã hóa lại ngay lần đọc đầu.
+    #[cfg(any(target_os = "linux", target_os = "android"))]
+    if let Some(plain) = value.as_deref() {
+        if !crate::master_key::is_sealed(stored) && crate::master_key::load().is_some() {
+            let _ = secure_store_set_in_dir(dir, key, plain);
+        }
+    }
+    Ok(value)
 }
 
 pub fn secure_store_remove_in_dir(dir: &Path, key: &str) -> Result<(), String> {

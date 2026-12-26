@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:spytify_ferrum/services/realtime_presence_service.dart';
+import 'package:spytify_ferrum/src/rust/presence_identity.dart';
 import 'package:spytify_ferrum/state/ferrum_controller.dart';
 import 'package:spytify_ferrum/widgets/google_two_factor_dialog.dart';
 
@@ -10,7 +11,41 @@ const _topics = RealtimeTopics(
   inbox: 'hop_thu',
   presence: 'chung',
   refreshIn: Duration(hours: 1),
+  certificate: 'giay',
+  serverKey: 'khoa',
 );
+
+/// Giấy là mã người, chữ ký đúng là chữ ký trùng với giấy.
+class _FakeSigner extends PresenceSigner {
+  @override
+  String sign(String body) => 'usr_toi';
+
+  @override
+  PresenceOwner? open(
+    RealtimeTopics topics, {
+    required String certificate,
+    required String body,
+    required String signature,
+  }) => signature != certificate
+      ? null
+      : PresenceOwner(
+          userId: certificate,
+          username: 'an',
+          displayName: 'An thật',
+        );
+}
+
+String _state({String signature = 'usr_an', int offsetMs = 0}) =>
+    _frame('chung', 'user_presence', {
+      'certificate': 'usr_an',
+      'signature': signature,
+      'body': jsonEncode({
+        'id': 'usr_khac',
+        'display_name': 'Tên giả',
+        'status': 'online',
+        'ts': DateTime.now().millisecondsSinceEpoch + offsetMs,
+      }),
+    });
 
 String _frame(String topic, String event, Map<String, Object?> payload) =>
     jsonEncode({
@@ -27,7 +62,7 @@ void main() {
   setUp(() {
     calls = [];
     notices = [];
-    service = RealtimePresenceService()
+    service = RealtimePresenceService(signer: _FakeSigner())
       ..useTopicsForTest(_topics, 'usr_toi')
       ..onVoiceInviteReceived = ((invite) => calls.add(invite.fromName))
       ..onDirectMessage = notices.add;
@@ -63,15 +98,24 @@ void main() {
     expect(notices, isEmpty);
   });
 
-  test('trạng thái trực tuyến vẫn đi qua kênh chung', () {
-    service.handleRawMessage(
-      _frame('chung', 'user_presence', {
-        'id': 'usr_an',
-        'username': 'an',
-        'status': 'online',
-      }),
-    );
-    expect(service.isOnline('usr_an'), isTrue);
+  test('trạng thái mang mã và tên do máy chủ xác nhận', () {
+    service.handleRawMessage(_state());
+    expect(service.peerPresence('usr_an')?.displayName, 'An thật');
+    expect(service.isOnline('usr_khac'), isFalse);
+  });
+
+  test('bỏ trạng thái sai chữ ký, quá cũ hoặc phát lại', () {
+    service
+      ..handleRawMessage(_state(signature: 'usr_gia'))
+      ..handleRawMessage(_state(offsetMs: -200000));
+    expect(service.isOnline('usr_an'), isFalse);
+    var changes = 0;
+    service.onPresenceChanged = () => changes++;
+    final state = _state();
+    service
+      ..handleRawMessage(state)
+      ..handleRawMessage(state);
+    expect(changes, 1);
   });
 
   test('thiếu tên kênh thì không kết nối', () {
