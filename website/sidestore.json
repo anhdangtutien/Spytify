@@ -5,6 +5,34 @@
   "website": "https://www.spytify.stream",
   "tintColor": "#FF4163",
   "sourceURL": "https://www.spytify.stream/sidestore.json",
-  "apps": [],
+  "apps": [
+    {
+      "name": "Spytify",
+      "bundleIdentifier": "stream.spytify.app",
+      "developerName": "anhdangtutien",
+      "subtitle": "Play music, talk, watch together.",
+      "localizedDescription": "A free music player for your files, YouTube, SoundCloud and Audius, with no ads. Open Spy Jam to talk and listen with friends.",
+      "iconURL": "https://www.spytify.stream/assets/spytify-ios.png",
+      "tintColor": "#FF4163",
+      "category": "entertainment",
+      "versions": [
+        {
+          "version": "2.0.0",
+          "marketingVersion": "0.0.1 beta",
+          "date": "2026-12-26T06:10:07Z",
+          "localizedDescription": "Spytify 0.0.1 beta. Release notes: https://github.com/anhdangtutien/Spytify/releases",
+          "downloadURL": "https://github.com/anhdangtutien/Spytify/releases/download/v2.0.0/Spytify-iOS-2.0.0%2B3-unsigned.ipa",
+          "size": 13943598,
+          "minOSVersion": "15.0"
+        }
+      ],
+      "appPermissions": {
+        "entitlements": [],
+        "privacy": {
+          "NSLocalNetworkUsageDescription": "Spytify uses your local network for remote playback control."
+        }
+      }
+    }
+  ],
   "news": []
 }
