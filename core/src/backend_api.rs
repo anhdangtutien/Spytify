@@ -1,8 +1,9 @@
 use crate::i18n::tr;
 use crate::tr_format;
-use crate::cloud_auth::load_access_token;
+use crate::album_sync::call_library;
+use crate::cloud_auth::{library_owner, load_access_token};
 use crate::env_config::{api_origin, supabase_anon_key, supabase_url};
-use crate::library_db::LibraryDb;
+use crate::library_db::{removed_favorite_kind, LibraryDb};
 use crate::livekit_auth::create_livekit_token;
 use crate::models::{TrackItem, TrackSource};
 use crate::security::sign_client_attestation_with_secret;
@@ -225,33 +226,59 @@ pub(crate) fn track_from_library_json(raw: &Value) -> Option<TrackItem> {
     })
 }
 
-async fn post_library(client: &reqwest::Client, endpoint: &str, body: &Value) -> bool {
-    let request = attach_auth_and_attestation(
-        client.post(endpoint).json(body),
-        "POST",
-        "/api/library",
-    );
-    matches!(request.send().await, Ok(res) if res.status().is_success())
+/// Số bài yêu thích mỗi lần gửi. Máy chủ bỏ phần vượt quá 500 bài hoặc 1 MiB.
+const FAVORITES_PER_PUSH: usize = 200;
+
+/// Đưa bài yêu thích của đám mây về máy. Trả về số bài mới và những bài đã bỏ
+/// thích trên máy mà đám mây còn giữ.
+fn merge_cloud_favorites(
+    db: &LibraryDb,
+    owner: &str,
+    rows: &[Value],
+) -> Result<(u32, Vec<String>), String> {
+    let had: HashSet<String> = db.get_favorites(owner)?.into_iter().map(|t| t.id).collect();
+    let removed = db.removed_items(&removed_favorite_kind(owner))?;
+    let mut unsent = Vec::new();
+    let mut pulled = 0;
+    for row in rows {
+        let Some(track) = track_from_library_json(row.get("track_json").unwrap_or(row)) else {
+            continue;
+        };
+        if had.contains(&track.id) {
+            continue;
+        }
+        match removed.get(&track.id) {
+            // Người dùng đã bỏ thích bài này trên máy, không kéo về lại.
+            Some(sent) => unsent.extend((!sent).then_some(track.id)),
+            None => {
+                db.add_favorite(owner, &track)?;
+                pulled += 1;
+            }
+        }
+    }
+    Ok((pulled, unsent))
 }
 
 pub async fn sync_library_with_cloud() -> Result<CloudLibrarySyncDto, String> {
-    let (_, _, _) =
-        load_access_token().ok_or_else(|| tr("Cần đăng nhập tài khoản để đồng bộ Cloud.", "Sign in to sync with the Cloud.").to_string())?;
+    let owner = library_owner();
     // Album không phụ thuộc phần yêu thích, nên lỗi bên này không chặn bên kia.
     let albums = crate::album_sync::sync_albums().await;
-    let endpoint = format!("{}/api/library", api_origin());
-    let client = reqwest::Client::builder()
-        .timeout(Duration::from_secs(15))
-        .build()
-        .map_err(|e| e.to_string())?;
 
     let (favorites, history) = {
         let db = LibraryDb::open_default()?;
-        (db.get_favorites()?, db.get_history(30)?)
+        (db.get_favorites(&owner)?, db.get_history(30)?)
     };
+    let favorites: Vec<Value> = favorites.iter().map(track_to_library_json).collect();
+    for chunk in favorites.chunks(FAVORITES_PER_PUSH) {
+        let body = json!({ "action": "sync_favorites", "favorites": chunk });
+        let (status, _) = call_library(&owner, &body).await?;
+        if status != 200 {
+            return Err(tr_format!("Library sync_favorites trả về HTTP {status}", "Couldn't sync liked songs (HTTP {status})"));
+        }
+    }
+    LibraryDb::open_default()?.claim_favorites(&owner)?;
 
-    let fav_payload: Vec<Value> = favorites.iter().map(track_to_library_json).collect();
-    let hist_payload: Vec<Value> = history
+    let history: Vec<Value> = history
         .iter()
         .map(|h| {
             json!({
@@ -266,93 +293,36 @@ pub async fn sync_library_with_cloud() -> Result<CloudLibrarySyncDto, String> {
             })
         })
         .collect();
-
-    if !fav_payload.is_empty() {
-        let res = attach_auth_and_attestation(
-            client.post(&endpoint).json(&json!({ "action": "sync_favorites", "favorites": fav_payload })),
-            "POST",
-            "/api/library",
-        )
-        .send()
-        .await
-        .map_err(|e| tr_format!("Lỗi sync favorites: {e}", "Couldn't sync liked songs: {e}"))?;
-        if !res.status().is_success() {
-            return Err(tr_format!("Library sync_favorites trả về HTTP {}", "Couldn't sync liked songs (HTTP {})", res.status().as_u16()));
-        }
+    if !history.is_empty() {
+        let _ = call_library(&owner, &json!({ "action": "sync_history", "history": history })).await;
     }
 
-    if !hist_payload.is_empty() {
-        let _ = attach_auth_and_attestation(
-            client.post(&endpoint).json(&json!({ "action": "sync_history", "history": hist_payload })),
-            "POST",
-            "/api/library",
-        )
-        .send()
-        .await;
+    let (status, pulled) = call_library(&owner, &json!({ "action": "pull_library" })).await?;
+    if status != 200 {
+        let msg = pulled["error"].as_str().unwrap_or(tr("pull_library lỗi", "Couldn't load your library"));
+        return Err(format!("Library HTTP {status}: {msg}"));
     }
-
-    let pull_res = attach_auth_and_attestation(
-        client.post(&endpoint).json(&json!({ "action": "pull_library" })),
-        "POST",
-        "/api/library",
-    )
-    .send()
-    .await
-    .map_err(|e| tr_format!("Lỗi tải dữ liệu từ Cloud: {e}", "Couldn't load your data from the Cloud: {e}"))?;
-    let pull_status = pull_res.status().as_u16();
-    let pull_val: Value = pull_res.json().await.unwrap_or(Value::Null);
-    if !(200..300).contains(&pull_status) {
-        let msg = pull_val.get("error").and_then(|v| v.as_str()).unwrap_or(tr("pull_library lỗi", "Couldn't load your library"));
-        return Err(format!("Library HTTP {pull_status}: {msg}"));
-    }
-
-    let existing_fav_ids: HashSet<String> = favorites.into_iter().map(|t| t.id).collect();
-    let mut unsent_favorites = Vec::<String>::new();
-    let mut pulled_favorites = 0u32;
-    if let Some(arr) = pull_val.get("favorites").and_then(|v| v.as_array()) {
-        let db = LibraryDb::open_default()?;
-        let removed = db.removed_items("favorite")?;
-        for row in arr {
-            let raw_track = row.get("track_json").unwrap_or(row);
-            let Some(id) = raw_track.get("id").and_then(|v| v.as_str()).filter(|s| !s.is_empty()) else {
-                continue;
-            };
-            if existing_fav_ids.contains(id) {
-                continue;
-            }
-            // Người dùng đã bỏ thích bài này trên máy, không kéo về lại.
-            if let Some(sent) = removed.get(id) {
-                if !sent {
-                    unsent_favorites.push(id.to_string());
-                }
-                continue;
-            }
-            let Some(item) = track_from_library_json(raw_track) else {
-                continue;
-            };
-            if db.toggle_favorite(&item).is_ok() {
-                pulled_favorites += 1;
-            }
-        }
-    }
+    let rows = pulled["favorites"].as_array().map(Vec::as_slice).unwrap_or_default();
+    let (pulled_favorites, unsent) =
+        merge_cloud_favorites(&LibraryDb::open_default()?, &owner, rows)?;
 
     // Lỗi ở bước này không làm hỏng lần đồng bộ: mục đã xóa vẫn được nhớ và
     // lần sau gửi lại.
-    if !unsent_favorites.is_empty() {
-        let body = json!({ "action": "delete_favorites", "trackIds": unsent_favorites });
-        if post_library(&client, &endpoint, &body).await {
+    if !unsent.is_empty() {
+        let body = json!({ "action": "delete_favorites", "trackIds": unsent });
+        if matches!(call_library(&owner, &body).await, Ok((200, _))) {
             let db = LibraryDb::open_default()?;
-            for id in &unsent_favorites {
-                db.mark_removed_sent("favorite", id)?;
+            for id in &unsent {
+                db.mark_removed_sent(&removed_favorite_kind(&owner), id)?;
             }
         }
     }
     let albums = albums?;
 
     Ok(CloudLibrarySyncDto {
-        pushed_favorites: fav_payload.len() as u32,
+        pushed_favorites: favorites.len() as u32,
         pushed_albums: albums.pushed,
-        pushed_history: hist_payload.len() as u32,
+        pushed_history: history.len() as u32,
         pulled_favorites,
         pulled_albums: albums.pulled,
     })
@@ -535,6 +505,25 @@ pub async fn supabase_get_profiles(query: String) -> Result<String, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn cloud_favorites_stay_with_their_account() {
+        let db = LibraryDb::open_in_memory().unwrap();
+        let track = |id: &str| track_from_library_json(&json!({ "id": id })).unwrap();
+        db.toggle_favorite("b", &track("1")).unwrap();
+        db.toggle_favorite("a", &track("2")).unwrap();
+        db.toggle_favorite("a", &track("2")).unwrap();
+        let rows = [
+            json!({ "track_json": { "id": "1" } }),
+            json!({ "track_json": { "id": "2" } }),
+            json!({ "track_json": {} }),
+        ];
+        let merged = merge_cloud_favorites(&db, "a", &rows).unwrap();
+        assert_eq!(merged, (1, vec!["2".to_string()]));
+        assert_eq!(db.get_favorites("a").unwrap()[0].id, "1");
+        assert_eq!(merge_cloud_favorites(&db, "a", &rows).unwrap().0, 0);
+        assert_eq!(db.get_favorites("b").unwrap().len(), 1);
+    }
 
     #[test]
     fn sanitizes_livekit_room_names_matching_backend_rules() {

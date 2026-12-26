@@ -169,7 +169,7 @@ pub fn compute_recap_from_db(utc_offset_minutes: i32) -> Result<RecapSummaryDto,
     let db = LibraryDb::open_default()?;
     Ok(compute_recap(
         &db.get_plays()?,
-        db.get_favorites()?.len(),
+        db.get_favorites(&crate::cloud_auth::library_owner())?.len(),
         utc_offset_minutes,
     ))
 }

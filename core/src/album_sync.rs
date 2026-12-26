@@ -7,7 +7,7 @@ use crate::backend_api::{
     attach_token_and_attestation, track_from_library_json, track_to_library_json,
 };
 use crate::cloud_auth::{
-    album_owner, load_cloud_session_identity, refresh_access_token_if_possible,
+    library_owner, load_cloud_session_identity, refresh_access_token_if_possible,
 };
 use crate::env_config::api_origin;
 use crate::i18n::tr;
@@ -409,8 +409,8 @@ fn split_pushes(pushes: Vec<Push>) -> Vec<Vec<Push>> {
 }
 
 /// Gọi máy chủ bằng đúng tài khoản `owner`. Người dùng đổi tài khoản giữa chừng
-/// thì dừng, để album không sang nhầm tài khoản.
-async fn call(owner: &str, body: &Value) -> Result<(u16, Value), String> {
+/// thì dừng, để nhạc không sang nhầm tài khoản.
+pub(crate) async fn call_library(owner: &str, body: &Value) -> Result<(u16, Value), String> {
     static CLIENT: OnceLock<reqwest::Client> = OnceLock::new();
     let client = CLIENT.get_or_init(|| {
         reqwest::Client::builder()
@@ -421,7 +421,7 @@ async fn call(owner: &str, body: &Value) -> Result<(u16, Value), String> {
     let mut refreshed = false;
     loop {
         let (token, user_id, email, _) = load_cloud_session_identity().ok_or_else(|| {
-            tr("Cần đăng nhập tài khoản để đồng bộ album.", "Sign in to sync your albums.")
+            tr("Cần đăng nhập tài khoản để đồng bộ Cloud.", "Sign in to sync with the Cloud.")
                 .to_string()
         })?;
         if owner != user_id && !(user_id.is_empty() && owner == email) {
@@ -431,7 +431,7 @@ async fn call(owner: &str, body: &Value) -> Result<(u16, Value), String> {
         let response = attach_token_and_attestation(request, Some(&token), "POST", PATH)
             .send()
             .await
-            .map_err(|e| tr_format!("Lỗi sync albums: {e}", "Couldn't sync albums: {e}"))?;
+            .map_err(|e| tr_format!("Lỗi kết nối Cloud: {e}", "Couldn't reach the Cloud: {e}"))?;
         let status = response.status().as_u16();
         if status == 401 && !refreshed && refresh_access_token_if_possible().await.is_some() {
             refreshed = true;
@@ -463,8 +463,8 @@ pub async fn sync_albums() -> Result<AlbumSyncResult, String> {
     static RUNNING: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
     let _running = RUNNING.lock().await;
 
-    let owner = album_owner();
-    let (status, pulled) = call(&owner, &json!({ "action": "pull_library" })).await?;
+    let owner = library_owner();
+    let (status, pulled) = call_library(&owner, &json!({ "action": "pull_library" })).await?;
     // `albumsLoaded` sai nghĩa là máy chủ không đọc được album, không phải hết album.
     let rows = pulled["albums"]
         .as_array()
@@ -474,13 +474,13 @@ pub async fn sync_albums() -> Result<AlbumSyncResult, String> {
 
     // Album đã xóa được nhớ trên máy, nên gửi hỏng thì lần sau gửi lại.
     for ids in plan.delete.chunks(MAX_DELETES) {
-        call(&owner, &json!({ "action": "delete_albums", "albumIds": ids })).await?;
+        call_library(&owner, &json!({ "action": "delete_albums", "albumIds": ids })).await?;
     }
     let mut result = AlbumSyncResult { pushed: 0, pulled: plan.pulled };
     for chunk in split_pushes(plan.push) {
         let albums: Vec<&Value> = chunk.iter().map(|p| &p.body).collect();
         let (status, response) =
-            call(&owner, &json!({ "action": "sync_albums", "albums": albums })).await?;
+            call_library(&owner, &json!({ "action": "sync_albums", "albums": albums })).await?;
         let accepted = accepted_ids(status, &response)?;
         result.pushed += finish_push(&LibraryDb::open_default()?, &owner, &chunk, &accepted)?;
     }

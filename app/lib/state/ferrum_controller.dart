@@ -818,6 +818,7 @@ class FerrumController extends ChangeNotifier {
   bool albumSyncFailed = false;
   bool _albumsFetched = false;
   int _albumLoads = 0;
+  int _favoriteLoads = 0;
   final Set<String> downloadedTrackIds = {};
   final Set<String> downloadedVideoTrackIds = {};
   final Map<String, String> downloadedSourceUrls = {};
@@ -1127,8 +1128,12 @@ class FerrumController extends ChangeNotifier {
 
   Future<void> loadLibrary() async {
     if (!rustReady) return;
+    // Lượt đọc cũ về sau khi đã đổi tài khoản thì bỏ đi.
+    final load = ++_favoriteLoads;
     try {
-      favorites = await rust.libraryGetFavorites();
+      final loaded = await rust.libraryGetFavorites();
+      if (load != _favoriteLoads) return;
+      favorites = loaded;
       favoriteIds = favorites.map((t) => t.id).toSet();
       await _loadAccountHistory();
       notifyListeners();
@@ -2903,17 +2908,21 @@ class FerrumController extends ChangeNotifier {
     } catch (_) {}
   }
 
-  /// Hiện album của tài khoản vừa đăng nhập, hoặc của khách khi vừa đăng xuất.
-  void _switchAlbumAccount() {
+  /// Hiện album và bài yêu thích của tài khoản vừa đăng nhập, hoặc của khách khi
+  /// vừa đăng xuất.
+  void _switchLibraryAccount() {
     _albumSyncTimer?.cancel();
     _albumSyncFailures = 0;
     albumSyncFailed = false;
     albumsSyncing = false;
     _albumsFetched = false;
     if (!rustReady) return;
+    favorites = [];
+    favoriteIds = {};
     albums = [];
     selectedAlbumId = null;
     selectedAlbumTracks = [];
+    unawaited(loadLibrary());
     unawaited(loadAlbums());
     unawaited(syncAlbums());
   }
@@ -3912,7 +3921,7 @@ class FerrumController extends ChangeNotifier {
       );
       authLoading = false;
       _clearArtistMixes();
-      _switchAlbumAccount();
+      _switchLibraryAccount();
       history = [];
       _startRealtimePresence();
       notifyListeners();
@@ -3954,7 +3963,7 @@ class FerrumController extends ChangeNotifier {
       notifyListeners();
       if (authSession.authenticated) {
         _clearArtistMixes();
-        _switchAlbumAccount();
+        _switchLibraryAccount();
         history = [];
         _startRealtimePresence();
         unawaited(_loadAccountHistory());
@@ -4015,7 +4024,7 @@ class FerrumController extends ChangeNotifier {
     favorites = [];
     favoriteIds = {};
     _clearArtistMixes();
-    _switchAlbumAccount();
+    _switchLibraryAccount();
     _presenceService.stop();
     _spyJamPollTimer?.cancel();
     _spyJamPollTimer = null;
@@ -4104,7 +4113,7 @@ class FerrumController extends ChangeNotifier {
       'Signed in with Google (${authSession.displayName}).',
     );
     _clearArtistMixes();
-    _switchAlbumAccount();
+    _switchLibraryAccount();
     history = [];
     _startRealtimePresence();
     notifyListeners();
