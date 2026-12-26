@@ -1,10 +1,21 @@
 Spytify has been rebuilt from the ground up: a new look, a faster core and, for the first time, versions for Android and iPhone.
 
-### New in this update
+### New in 0.0.3
+
+- **Everyone should update.** 0.0.3 and older versions can't call each other or see each other online.
+- **Security.** Google sign-in now asks for your 6-digit code if two-factor authentication is on. Calls, messages and online status are better protected, and sign-in data is encrypted on Linux and Android.
+- **Queue.** It opens from a faint button floating at the middle of the left side, and has a new Spytify filter.
+- **Sound.** The speed slider, Preamp and 3D audio now change the music itself.
+- **Weak network.** If the connection drops in the middle of a song, Spytify reconnects and continues from the same spot.
+- **Instrumentals.** The download window can also save the instrumental version of the song.
+- **Your data.** Listening history, albums and settings are stored more safely, so closing the app in the middle of a save no longer damages them. Your data is brought over the first time you open the app.
+- **Spy Jam.** Rename a listening room from its three-dot menu. The Communities tab loads its list again.
+
+### New in 0.0.2
 
 - **My Wave.** The home page has a new name and eight background waves that unlock as you listen. Click the wave to switch.
 - **Video.** Full-window theatre with a hidden song list, a new small video window, and a pinned player with pixels in the cover's colors.
-- **Player bar.** Add to album and download sit next to the heart. The queue opens from a faint button floating at the middle of the left side.
+- **Player bar.** Add to album and download sit next to the heart.
 - **Albums.** Pick a cover and search for songs while creating an album. Import playlists and albums by link from YouTube Music, SoundCloud, Spotify, Deezer and Audius.
 - **Playback.** Smoother crossfade between songs, and YouTube songs start without waiting for the full download.
 - **Trending.** Each category now shows only songs of that genre.
@@ -46,11 +57,22 @@ The phone versions have not been tested on real phones yet, and voice rooms are 
 
 Spytify được làm lại từ đầu: giao diện mới, lõi nhanh hơn, và lần đầu có bản cho Android và iPhone.
 
-**Mới trong bản này**
+**Mới trong bản 0.0.3**
+
+- **Mọi người nên cập nhật.** Bản 0.0.3 và các bản cũ hơn không gọi được cho nhau và không thấy nhau trực tuyến.
+- **Bảo mật.** Đăng nhập bằng Google sẽ hỏi mã 6 số nếu bạn đã bật xác thực hai bước. Cuộc gọi, tin nhắn và trạng thái trực tuyến được bảo vệ tốt hơn, dữ liệu đăng nhập trên Linux và Android được mã hóa.
+- **Hàng chờ.** Mở từ nút mờ nổi ở giữa bên trái, có thêm bộ lọc Spytify.
+- **Âm thanh.** Thanh tốc độ, Preamp và âm thanh 3D giờ tác động thật lên nhạc.
+- **Mạng yếu.** Đứt mạng giữa bài thì Spytify nối lại và phát tiếp đúng chỗ đó.
+- **Bản không lời.** Hộp tải xuống có ô chọn tải thêm bản không lời.
+- **Dữ liệu của bạn.** Lịch sử nghe, album và cài đặt được lưu an toàn hơn, tắt app đúng lúc đang lưu cũng không hỏng. Dữ liệu cũ được chuyển sang khi mở app lần đầu.
+- **Spy Jam.** Đổi tên phòng nghe từ nút ba chấm. Tab Cộng đồng đã hiện lại danh sách.
+
+**Mới trong bản 0.0.2**
 
 - **Sóng.** Trang chủ có tên mới và tám kiểu sóng nền mở dần theo giờ nghe. Bấm vào sóng để đổi kiểu.
 - **Video.** Rạp hát chiếm trọn cửa sổ với danh sách bài ẩn sẵn, cửa sổ video nhỏ kiểu mới, và trình phát ghim có hạt pixel theo màu ảnh bìa.
-- **Thanh phát.** Thêm vào album và tải xuống nằm cạnh nút tim. Hàng chờ mở từ nút mờ nổi ở giữa bên trái.
+- **Thanh phát.** Thêm vào album và tải xuống nằm cạnh nút tim.
 - **Album.** Chọn ảnh bìa và tìm bài ngay khi tạo album. Nhập playlist và album bằng link từ YouTube Music, SoundCloud, Spotify, Deezer và Audius.
 - **Phát nhạc.** Chuyển bài mượt hơn, bài YouTube phát ngay mà không chờ tải hết.
 - **Đang thịnh hành.** Mỗi mục chỉ hiện bài đúng thể loại.
