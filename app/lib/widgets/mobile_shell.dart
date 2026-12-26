@@ -10,6 +10,7 @@ import 'package:spytify_ferrum/screens/spyjam_screen.dart';
 import 'package:spytify_ferrum/state/ferrum_controller.dart';
 import 'package:spytify_ferrum/theme/spytify_theme.dart';
 import 'package:spytify_ferrum/widgets/appearance_picker.dart';
+import 'package:spytify_ferrum/widgets/download_options_modal.dart';
 import 'package:spytify_ferrum/widgets/queue_modal.dart';
 import 'package:spytify_ferrum/widgets/remote_modal.dart';
 import 'package:spytify_ferrum/widgets/spy_glass.dart';
@@ -43,10 +44,16 @@ class SpyMobileShell extends StatelessWidget {
   }
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: controller.downloads,
+    builder: (context, _) => _layout(context),
+  );
+
+  Widget _layout(BuildContext context) {
     final c = controller;
     final p = c.palette;
     final snap = c.snapshot;
+    final download = c.downloads.shown;
     final sess = c.authSession;
     final initial = sess.authenticated && sess.displayName.trim().isNotEmpty
         ? sess.displayName.trim()[0].toUpperCase()
@@ -62,7 +69,10 @@ class SpyMobileShell extends StatelessWidget {
         ? 0.0
         : inRoom
         ? edge
-        : edge + _navHeight + (snap.hasTrack ? _playerHeight + 8 : 0);
+        : edge +
+              _navHeight +
+              (snap.hasTrack ? _playerHeight + 8 : 0) +
+              (download != null ? _downloadHeight + 8 : 0);
 
     return SafeArea(
       bottom: false,
@@ -166,6 +176,14 @@ class SpyMobileShell extends StatelessWidget {
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
                   children: [
+                    if (download != null) ...[
+                      DownloadPill(
+                        controller: c,
+                        batch: download,
+                        height: _downloadHeight,
+                      ),
+                      const SizedBox(height: 8),
+                    ],
                     if (snap.hasTrack) ...[
                       _MobilePlayer(controller: c, height: _playerHeight),
                       const SizedBox(height: 8),
@@ -182,6 +200,7 @@ class SpyMobileShell extends StatelessWidget {
 
   static const double _navHeight = 68;
   static const double _playerHeight = 64;
+  static const double _downloadHeight = 44;
 
   Widget _buildNav(SpyPalette p) {
     final c = controller;

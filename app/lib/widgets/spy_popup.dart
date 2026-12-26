@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:spytify_ferrum/l10n/tr.dart';
 import 'package:material_ui/material_ui.dart' as material;
 import 'package:material_ui/material_ui.dart'
@@ -58,6 +60,11 @@ class Dialog extends StatelessWidget {
     this.child,
   });
 
+  static const _defaultInset = EdgeInsets.symmetric(
+    horizontal: 40,
+    vertical: 24,
+  );
+
   final Color? backgroundColor;
   final EdgeInsets? insetPadding;
   final ShapeBorder? shape;
@@ -85,11 +92,22 @@ class Dialog extends StatelessWidget {
       child: child,
     );
     final route = ModalRoute.of(context);
+    // Hộp thoại phủ kín màn hình tự chừa chỗ cho tai thỏ và thanh trạng thái.
+    final inset = insetPadding ?? _defaultInset;
+    final safe = MediaQuery.paddingOf(context);
+    final clear = inset == EdgeInsets.zero
+        ? inset
+        : EdgeInsets.fromLTRB(
+            math.max(inset.left, safe.left),
+            math.max(inset.top, safe.top + 8),
+            math.max(inset.right, safe.right),
+            math.max(inset.bottom, safe.bottom),
+          );
     final colors = theme.colorScheme;
     return material.Dialog(
       backgroundColor: Colors.transparent,
       elevation: 0,
-      insetPadding: insetPadding,
+      insetPadding: clear,
       alignment: alignment,
       child: route is SpyPopupRoute
           ? SpyGrainReveal(

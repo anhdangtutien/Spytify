@@ -1,10 +1,11 @@
 import 'package:spytify_ferrum/l10n/tr.dart';
-import 'package:spytify_ferrum/services/offline_instrumentals.dart';
+import 'package:spytify_ferrum/services/download_queue.dart';
 import 'package:spytify_ferrum/src/rust/models.dart';
 import 'package:spytify_ferrum/state/ferrum_controller.dart';
 import 'package:spytify_ferrum/theme/spytify_theme.dart';
 import 'package:spytify_ferrum/widgets/spy_controls.dart';
 import 'package:spytify_ferrum/widgets/spy_dialog.dart';
+import 'package:spytify_ferrum/widgets/spy_glass.dart';
 import 'package:spytify_ferrum/widgets/spy_material.dart';
 import 'package:spytify_ferrum/widgets/track_row.dart';
 import 'package:spytify_ferrum/widgets/track_table.dart';
@@ -45,6 +46,8 @@ Future<void> showDownloadOptionsModal(
       controller: controller,
       title: tr('Tải xuống', 'Download'),
       subtitle: '${song.title} · ${song.artist}',
+      batchKey: 'track:${song.id}',
+      name: song.title,
       tracks: [song],
       isAlbum: false,
     ),
@@ -54,6 +57,7 @@ Future<void> showDownloadOptionsModal(
 Future<void> showAlbumDownloadOptionsModal(
   BuildContext context,
   FerrumController controller, {
+  required String albumId,
   required String albumTitle,
   required List<TrackItem> tracks,
 }) => showDialog<void>(
@@ -62,16 +66,139 @@ Future<void> showAlbumDownloadOptionsModal(
     controller: controller,
     title: tr('Tải album xuống', 'Download album'),
     subtitle: albumTitle,
+    batchKey: albumBatchKey(albumId),
+    name: albumTitle,
     tracks: tracks,
     isAlbum: true,
   ),
 );
+
+String albumBatchKey(String albumId) => 'album:$albumId';
+
+/// Mở lại cửa sổ của một lượt tải đang chạy hoặc vừa xong mà còn bài lỗi.
+Future<void> showDownloadBatchModal(
+  BuildContext context,
+  FerrumController controller,
+  DownloadBatch batch,
+) => showDialog<void>(
+  context: context,
+  builder: (_) => _DownloadOptionsDialog(
+    controller: controller,
+    title: batch.isAlbum
+        ? tr('Tải album xuống', 'Download album')
+        : tr('Tải xuống', 'Download'),
+    subtitle: batch.title,
+    batchKey: batch.key,
+    name: batch.title,
+    tracks: batch.tracks,
+    isAlbum: batch.isAlbum,
+  ),
+);
+
+/// Vòng tiến độ của một lượt tải, xoay đều khi chưa xong bài nào.
+class DownloadRing extends StatelessWidget {
+  const DownloadRing({super.key, required this.palette, required this.batch});
+
+  final SpyPalette palette;
+  final DownloadBatch batch;
+
+  @override
+  Widget build(BuildContext context) => SizedBox.square(
+    dimension: 20,
+    child: CircularProgressIndicator(
+      value: batch.done == 0 ? null : batch.done / batch.targets.length,
+      strokeWidth: 2.5,
+      color: palette.accent,
+      backgroundColor: palette.textPrimary.withValues(alpha: 0.2),
+    ),
+  );
+}
+
+/// Thanh nhỏ báo đang tải trên điện thoại, chạm vào để mở lại cửa sổ tải.
+class DownloadPill extends StatelessWidget {
+  const DownloadPill({
+    super.key,
+    required this.controller,
+    required this.batch,
+    required this.height,
+  });
+
+  final FerrumController controller;
+  final DownloadBatch batch;
+  final double height;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = controller.palette;
+    return SizedBox(
+      height: height,
+      child: SpyGlass(
+        palette: p,
+        blurEnabled: !controller.profile.lowPowerEffects,
+        radius: height / 2,
+        rim: 6,
+        child: Material(
+          type: MaterialType.transparency,
+          child: InkWell(
+            onTap: () => showDownloadBatchModal(context, controller, batch),
+            borderRadius: BorderRadius.circular(height / 2),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 14),
+              child: Row(
+                children: [
+                  if (batch.finished)
+                    Icon(
+                      Icons.error_outline_rounded,
+                      size: 20,
+                      color: p.textPrimary,
+                    )
+                  else
+                    DownloadRing(palette: p, batch: batch),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Text(
+                      batch.finished
+                          ? tr(
+                              'Tải chưa đủ: ${batch.title}',
+                              'Download incomplete: ${batch.title}',
+                            )
+                          : tr(
+                              'Đang tải ${batch.title}',
+                              'Downloading ${batch.title}',
+                            ),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 14,
+                        fontWeight: FontWeight.w600,
+                        color: p.textPrimary,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Text(
+                    batch.finished
+                        ? tr('Xem', 'View')
+                        : '${batch.done}/${batch.targets.length}',
+                    style: TextStyle(fontSize: 14, color: p.textSecondary),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
 
 class _DownloadOptionsDialog extends StatefulWidget {
   const _DownloadOptionsDialog({
     required this.controller,
     required this.title,
     required this.subtitle,
+    required this.batchKey,
+    required this.name,
     required this.tracks,
     required this.isAlbum,
   });
@@ -79,6 +206,8 @@ class _DownloadOptionsDialog extends StatefulWidget {
   final FerrumController controller;
   final String title;
   final String subtitle;
+  final String batchKey;
+  final String name;
   final List<TrackItem> tracks;
   final bool isAlbum;
 
@@ -94,7 +223,9 @@ class _DownloadOptionsDialogState extends State<_DownloadOptionsDialog> {
   String? _problem;
   String _resolution = '1080p';
   String _query = '';
-  bool _busy = false;
+
+  /// Lượt tải đang chạy. Đóng cửa sổ thì lượt này vẫn tải tiếp.
+  DownloadBatch? _batch;
   late final Set<String> _selectedIds;
 
   @override
@@ -112,6 +243,35 @@ class _DownloadOptionsDialogState extends State<_DownloadOptionsDialog> {
     } else {
       _selectedIds = widget.tracks.map((t) => t.id).toSet();
     }
+    final batch = c.downloads.find(widget.batchKey);
+    if (batch != null && batch.finished) {
+      _problem = _problemOf(batch);
+      // Bỏ sau khung hình này vì các phần khác đang nghe danh sách tải.
+      WidgetsBinding.instance.addPostFrameCallback(
+        (_) => c.downloads.remove(batch),
+      );
+    } else {
+      _batch = batch;
+    }
+    c.downloads.addListener(_onDownloads);
+  }
+
+  @override
+  void dispose() {
+    widget.controller.downloads.removeListener(_onDownloads);
+    super.dispose();
+  }
+
+  void _onDownloads() {
+    final batch = _batch;
+    if (batch == null) return;
+    if (!batch.finished) return setState(() {});
+    // Đang đóng dở thì để lượt lỗi lại cho lần mở sau.
+    if (ModalRoute.of(context)?.isCurrent != true) return;
+    _batch = null;
+    if (!batch.hasProblem) return Navigator.of(context).pop();
+    setState(() => _problem = _problemOf(batch));
+    widget.controller.downloads.remove(batch);
   }
 
   bool _isOriginalDownloaded(TrackItem track) => _includeVideo
@@ -128,88 +288,50 @@ class _DownloadOptionsDialogState extends State<_DownloadOptionsDialog> {
     _problem = null;
   });
 
-  Future<void> _downloadOriginal(TrackItem track) => _includeVideo
-      ? widget.controller.downloadTrackMp4(
-          track,
-          maxHeight: _resolutionToHeight(_resolution),
-        )
-      : widget.controller.downloadTrackOffline(track);
-
-  /// Tải bài gốc (bỏ qua nếu đã có) kèm bản không lời. Có bài không tìm thấy
-  /// thì giữ hộp thoại mở để báo rõ.
-  Future<void> _downloadWithInstrumentals(List<TrackItem> targets) async {
-    final c = widget.controller;
-    final missing = <TrackItem>[];
-    var failed = 0;
-    var originalFailed = 0;
-    for (final track in targets) {
-      if (!_isOriginalDownloaded(track)) {
-        await _downloadOriginal(track);
-        if (!_isOriginalDownloaded(track)) originalFailed++;
-      }
-      switch (await c.downloadInstrumental(track)) {
-        case InstrumentalDownload.notFound:
-          missing.add(track);
-        case InstrumentalDownload.failed:
-          failed++;
-        case InstrumentalDownload.saved || InstrumentalDownload.alreadySaved:
-      }
-    }
-    if (!mounted) return;
-    if (missing.isEmpty && failed == 0 && originalFailed == 0) {
-      final messenger = ScaffoldMessenger.maybeOf(context);
-      Navigator.of(context).pop();
-      messenger?.showSnackBar(
-        SnackBar(
-          content: Text(
-            tr(
-              'Đã tải xong kèm bản không lời, karaoke sẽ tự dùng.',
-              'Downloaded with the instrumental. Karaoke will use it.',
-            ),
-          ),
-          duration: const Duration(seconds: 3),
-        ),
-      );
-      return;
-    }
-    final single = targets.length == 1;
-    setState(() {
-      _problem = [
-        if (missing.isNotEmpty)
-          single
-              ? tr(
-                  'Không tìm thấy bản không lời khớp với bài này. Karaoke vẫn '
-                      'tách giọng được trên bản gốc.',
-                  'No matching instrumental found for this song. Karaoke can '
-                      'still remove vocals from the original.',
-                )
-              : tr(
-                  '${missing.length} bài không có bản không lời: '
-                      '${missing.map((t) => t.title).join(', ')}.',
-                  'No instrumental found for ${missing.length} songs: '
-                      '${missing.map((t) => t.title).join(', ')}.',
-                ),
-        if (failed > 0)
-          single
-              ? tr(
-                  'Chưa tải được bản không lời. Kiểm tra mạng rồi thử lại.',
-                  "Couldn't download the instrumental. Check your connection "
-                      'and try again.',
-                )
-              : tr(
-                  '$failed bản không lời chưa tải được. Kiểm tra mạng rồi thử lại.',
-                  "Couldn't download $failed instrumentals. Check your "
-                      'connection and try again.',
-                ),
-        if (originalFailed > 0)
-          single
-              ? tr('Chưa tải được bản gốc.', "Couldn't download the original.")
-              : tr(
-                  '$originalFailed bản gốc chưa tải được.',
-                  "Couldn't download $originalFailed originals.",
-                ),
-      ].join('\n');
-    });
+  static String _problemOf(DownloadBatch batch) {
+    final missing = batch.withoutInstrumental;
+    final single = batch.targets.length == 1;
+    return [
+      if (missing.isNotEmpty)
+        single
+            ? tr(
+                'Không tìm thấy bản không lời khớp với bài này. Karaoke vẫn '
+                    'tách giọng được trên bản gốc.',
+                'No matching instrumental found for this song. Karaoke can '
+                    'still remove vocals from the original.',
+              )
+            : tr(
+                '${missing.length} bài không có bản không lời: '
+                    '${missing.map((t) => t.title).join(', ')}.',
+                'No instrumental found for ${missing.length} songs: '
+                    '${missing.map((t) => t.title).join(', ')}.',
+              ),
+      if (batch.failedInstrumentals > 0)
+        single
+            ? tr(
+                'Chưa tải được bản không lời. Kiểm tra mạng rồi thử lại.',
+                "Couldn't download the instrumental. Check your connection "
+                    'and try again.',
+              )
+            : tr(
+                '${batch.failedInstrumentals} bản không lời chưa tải được. Kiểm tra mạng rồi thử lại.',
+                "Couldn't download ${batch.failedInstrumentals} instrumentals. Check your "
+                    'connection and try again.',
+              ),
+      if (batch.failedOriginals > 0)
+        single
+            ? tr(
+                'Chưa tải được bài này. Kiểm tra mạng rồi thử lại.',
+                "Couldn't download this song. Check your connection and try "
+                    'again.',
+              )
+            : tr(
+                '${batch.failedOriginals} bài chưa tải được. Kiểm tra mạng rồi '
+                    'thử lại.',
+                "Couldn't download ${batch.failedOriginals} songs. Check your "
+                    'connection and try again.',
+              ),
+    ].join('\n');
   }
 
   void _selectNotDownloaded() {
@@ -235,43 +357,55 @@ class _DownloadOptionsDialogState extends State<_DownloadOptionsDialog> {
   }
 
   Future<void> _startDownload() async {
-    if (_busy || _selectedIds.isEmpty) return;
+    if (_batch != null || _selectedIds.isEmpty) return;
+    final c = widget.controller;
+    // Lấy sẵn vì cửa sổ có thể đã đóng khi tải xong.
+    final messenger = ScaffoldMessenger.maybeOf(context);
+    final batch = DownloadBatch(
+      key: widget.batchKey,
+      title: widget.name,
+      isAlbum: widget.isAlbum,
+      tracks: widget.tracks,
+      targets: [
+        for (final track in widget.tracks)
+          if (_selectedIds.contains(track.id)) track,
+      ],
+      videoHeight: _includeVideo ? _resolutionToHeight(_resolution) : null,
+      withInstrumental: _withInstrumental,
+    );
+    final format = _includeVideo ? 'MP4 $_resolution' : 'Audio';
     setState(() {
-      _busy = true;
+      _batch = batch;
       _problem = null;
     });
-    final c = widget.controller;
-    final targets = widget.tracks
-        .where((t) => _selectedIds.contains(t.id))
-        .toList();
-
-    try {
-      if (_withInstrumental) {
-        await _downloadWithInstrumentals(targets);
-        return;
-      }
-      for (final track in targets) {
-        await _downloadOriginal(track);
-      }
-      if (!mounted) return;
-      final messenger = ScaffoldMessenger.maybeOf(context);
-      final notice = targets.length == 1
-          ? (c.statusNotice ??
-                tr(
-                  'Đã tải "${targets.first.title}" (${_includeVideo ? 'MP4 $_resolution' : 'Audio'})',
-                  'Downloaded "${targets.first.title}" (${_includeVideo ? 'MP4 $_resolution' : 'Audio'})',
-                ))
-          : tr(
-              'Đã hoàn tất tải ${targets.length} bài hát (${_includeVideo ? 'MP4 $_resolution' : 'Audio'}).',
-              'Downloaded ${targets.length} songs (${_includeVideo ? 'MP4 $_resolution' : 'Audio'}).',
-            );
-      Navigator.of(context).pop();
-      messenger?.showSnackBar(
-        SnackBar(content: Text(notice), duration: const Duration(seconds: 2)),
-      );
-    } finally {
-      if (mounted) setState(() => _busy = false);
-    }
+    await c.downloads.add(batch);
+    // Còn bài lỗi thì cửa sổ này hoặc thanh báo tải sẽ nói rõ.
+    if (batch.hasProblem && mounted) return;
+    final single = batch.targets.length == 1;
+    final notice = batch.hasProblem
+        ? tr(
+            'Tải chưa đủ: ${batch.title}. Mở lại mục tải để xem.',
+            'Download incomplete: ${batch.title}. Open it again for details.',
+          )
+        : batch.withInstrumental
+        ? tr(
+            'Đã tải xong kèm bản không lời, karaoke sẽ tự dùng.',
+            'Downloaded with the instrumental. Karaoke will use it.',
+          )
+        : single
+        ? c.statusNotice ??
+              tr(
+                'Đã tải "${batch.targets.first.title}" ($format)',
+                'Downloaded "${batch.targets.first.title}" ($format)',
+              )
+        : tr(
+            'Đã hoàn tất tải ${batch.targets.length} bài hát ($format).',
+            'Downloaded ${batch.targets.length} songs ($format).',
+          );
+    if (messenger == null || !messenger.mounted) return;
+    messenger.showSnackBar(
+      SnackBar(content: Text(notice), duration: const Duration(seconds: 3)),
+    );
   }
 
   @override
@@ -286,12 +420,12 @@ class _DownloadOptionsDialogState extends State<_DownloadOptionsDialog> {
     ];
     final picking = widget.isAlbum && widget.tracks.isNotEmpty;
 
+    if (_batch case final batch?) return _progress(p, batch);
     return SpyDialog(
       palette: p,
       title: widget.title,
       subtitle: widget.subtitle,
       width: 540,
-      dismissible: !_busy,
       body: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -339,12 +473,10 @@ class _DownloadOptionsDialogState extends State<_DownloadOptionsDialog> {
           const SizedBox(height: 10),
           CheckboxListTile(
             value: _withInstrumental,
-            onChanged: _busy
-                ? null
-                : (value) => setState(() {
-                    _withInstrumental = value ?? false;
-                    _problem = null;
-                  }),
+            onChanged: (value) => setState(() {
+              _withInstrumental = value ?? false;
+              _problem = null;
+            }),
             controlAffinity: ListTileControlAffinity.leading,
             activeColor: p.accent,
             checkColor: p.onAccent,
@@ -435,22 +567,84 @@ class _DownloadOptionsDialogState extends State<_DownloadOptionsDialog> {
           palette: p,
           label: tr('Hủy', 'Cancel'),
           height: 44,
-          onTap: _busy ? null : () => Navigator.of(context).pop(),
+          onTap: () => Navigator.of(context).pop(),
         ),
         SpyPillButton(
           palette: p,
-          label: _busy
-              ? tr('Đang tải', 'Downloading')
-              : picking
+          label: picking
               ? tr(
                   'Tải ${_selectedIds.length} bài',
                   'Download ${_selectedIds.length} songs',
                 )
               : tr('Tải xuống ngay', 'Download now'),
           primary: true,
-          busy: _busy,
           height: 44,
           onTap: _selectedIds.isEmpty ? null : _startDownload,
+        ),
+      ],
+    );
+  }
+
+  Widget _progress(SpyPalette p, DownloadBatch batch) {
+    final total = batch.targets.length;
+    final current = batch.current;
+    return SpyDialog(
+      palette: p,
+      title: widget.title,
+      subtitle: widget.subtitle,
+      width: 540,
+      body: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(
+            current == null
+                ? tr('Đang chờ lượt tải trước', 'Waiting for another download')
+                : total == 1
+                ? tr('Đang tải', 'Downloading')
+                : tr(
+                    'Đang tải bài ${batch.done + 1} trên $total',
+                    'Downloading song ${batch.done + 1} of $total',
+                  ),
+            style: TextStyle(
+              fontSize: 16,
+              fontWeight: FontWeight.w600,
+              color: p.textPrimary,
+            ),
+          ),
+          if (current != null) ...[
+            const SizedBox(height: 4),
+            Text(
+              '${current.title} · ${current.artist}',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(fontSize: 15, color: p.textSecondary),
+            ),
+          ],
+          const SizedBox(height: 14),
+          LinearProgressIndicator(
+            value: batch.done == 0 ? null : batch.done / total,
+            minHeight: 8,
+            borderRadius: BorderRadius.circular(4),
+            color: p.accent,
+            backgroundColor: p.surfaceElevated,
+          ),
+          const SizedBox(height: 14),
+          Text(
+            tr(
+              'Đóng cửa sổ này thì nhạc vẫn tải tiếp.',
+              'You can close this window. The download keeps going.',
+            ),
+            style: TextStyle(fontSize: 14, color: p.textSecondary),
+          ),
+        ],
+      ),
+      actions: [
+        SpyPillButton(
+          palette: p,
+          label: tr('Ẩn và tải tiếp', 'Hide and keep downloading'),
+          primary: true,
+          height: 44,
+          onTap: () => Navigator.of(context).pop(),
         ),
       ],
     );

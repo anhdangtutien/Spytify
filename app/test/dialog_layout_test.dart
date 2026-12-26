@@ -2,14 +2,18 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:spytify_ferrum/src/rust/library_db.dart';
+import 'package:spytify_ferrum/src/rust/models.dart';
 import 'package:spytify_ferrum/main.dart';
 import 'package:spytify_ferrum/src/rust/spyjam.dart';
 import 'package:spytify_ferrum/state/ferrum_controller.dart';
 import 'package:spytify_ferrum/theme/spytify_theme.dart';
 import 'package:spytify_ferrum/widgets/album_dialogs.dart';
+import 'package:spytify_ferrum/widgets/appearance_picker.dart';
 import 'package:spytify_ferrum/widgets/auth_modal.dart';
+import 'package:spytify_ferrum/widgets/download_options_modal.dart';
 import 'package:spytify_ferrum/widgets/equalizer_modal.dart';
 import 'package:spytify_ferrum/widgets/import_album_dialog.dart';
+import 'package:spytify_ferrum/widgets/queue_modal.dart';
 import 'package:spytify_ferrum/widgets/remote_modal.dart';
 import 'package:spytify_ferrum/widgets/settings_dialogs.dart';
 import 'package:spytify_ferrum/widgets/spyjam/screen_share_dialog.dart';
@@ -60,6 +64,81 @@ void main() {
     'edit profile': (x, c) => showSpyJamProfileEditorDialog(x, c),
     'equalizer': (x, c) => showEqualizerModal(x, c),
   };
+
+  // Tai thỏ, Dynamic Island và thanh ngang dưới đáy của iPhone.
+  for (final (size, top, bottom) in const [
+    (Size(375, 667), 20.0, 0.0),
+    (Size(375, 812), 50.0, 34.0),
+    (Size(393, 852), 59.0, 34.0),
+    (Size(440, 956), 62.0, 34.0),
+  ]) {
+    testWidgets('close buttons are reachable on a $size iPhone', (
+      tester,
+    ) async {
+      tester.view
+        ..physicalSize = size
+        ..devicePixelRatio = 1
+        ..padding = FakeViewPadding(top: top, bottom: bottom)
+        ..viewPadding = FakeViewPadding(top: top, bottom: bottom);
+      addTearDown(tester.view.reset);
+      final controller = FerrumController(rustReady: false)..locale = 'vi';
+      await tester.pumpWidget(SpytifyFerrumApp(controller: controller));
+      await tester.pumpAndSettle();
+      controller.spyServers = const [
+        SpyJamServerDto(id: 'a', name: 'Cộng đồng Spytify', iconText: 'CD'),
+      ];
+      final songs = [
+        for (var i = 0; i < 12; i++)
+          TrackItem(
+            id: 'yt_$i',
+            title: 'Bài $i',
+            artist: 'Ca sĩ',
+            album: '',
+            durationSecs: BigInt.from(200),
+            pathOrUrl: 'yt_$i',
+            source: TrackSource.youTube,
+          ),
+      ];
+      final all = <String, _Open>{
+        ...dialogs,
+        'queue': showQueueModal,
+        'appearance': showAppearanceDialog,
+        'download album': (x, c) => showAlbumDownloadOptionsModal(
+          x,
+          c,
+          albumId: 'a',
+          albumTitle: 'Đêm',
+          tracks: songs,
+        ),
+      };
+      for (final MapEntry(key: name, value: open) in all.entries) {
+        final context = tester.element(find.byType(Scaffold).first);
+        open(context, controller);
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull, reason: name);
+        final close = find
+            .descendant(
+              of: find.byType(Dialog),
+              matching: find.byIcon(Icons.close_rounded),
+            )
+            .first;
+        final button = find.ancestor(
+          of: close,
+          matching: find.byType(IconButton),
+        );
+        final box = tester.getRect(button.evaluate().isEmpty ? close : button);
+        expect(box.top, greaterThanOrEqualTo(top), reason: name);
+        expect(
+          tester.getRect(find.byType(Dialog)).bottom,
+          lessThanOrEqualTo(size.height),
+          reason: name,
+        );
+        await tester.tapAt(box.center);
+        await tester.pumpAndSettle();
+        expect(find.byType(Dialog), findsNothing, reason: name);
+      }
+    });
+  }
 
   for (final size in const [Size(360, 740), Size(390, 844), Size(1040, 640)]) {
     testWidgets('dialogs fit a ${size.width.toInt()} wide window', (

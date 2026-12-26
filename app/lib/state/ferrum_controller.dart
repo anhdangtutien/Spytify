@@ -11,6 +11,7 @@ import 'package:spytify_ferrum/app_version.dart';
 import 'package:spytify_ferrum/platform/app_paths.dart';
 import 'package:spytify_ferrum/platform/unix_login_item.dart';
 import 'package:spytify_ferrum/platform/win32_bridge.dart';
+import 'package:spytify_ferrum/services/download_queue.dart';
 import 'package:spytify_ferrum/services/local_store.dart';
 import 'package:spytify_ferrum/services/offline_instrumentals.dart';
 import 'package:spytify_ferrum/services/realtime_presence_service.dart';
@@ -863,6 +864,7 @@ class FerrumController extends ChangeNotifier {
   final Set<String> downloadedVideoTrackIds = {};
   final Map<String, String> downloadedSourceUrls = {};
   final OfflineInstrumentals _offlineInstrumentals = OfflineInstrumentals();
+  late final DownloadQueue downloads = DownloadQueue(this);
   bool _offlineDownloadsLoaded = false;
   LyricsDataDto? currentLyrics;
   bool lyricsLoading = false;
@@ -9987,6 +9989,7 @@ class FerrumController extends ChangeNotifier {
     _liveHistoryTimer?.cancel();
     _outgoingRingTimer?.cancel();
     _botShareIdleTimer?.cancel();
+    downloads.dispose();
     _presenceService.dispose();
     remoteHost
       ..removeListener(notifyListeners)
