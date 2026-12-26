@@ -1,4 +1,5 @@
 import crypto from 'node:crypto';
+import { sendOtp } from './_otp.js';
 import {
   applyCors,
   authenticateApiCaller,
@@ -310,7 +311,10 @@ export default async function handler(req, res) {
     return sendJson(res, 405, { ok: false, error: 'Method Not Allowed' });
   }
 
-  const attest = verifyClientAttestation(req, '/api/account');
+  // vercel.json chuyển /api/otp vào đây. App gọi đường dẫn này không kèm chữ ký máy.
+  const isOtpRoute = req?.query?.route === 'otp';
+
+  const attest = isOtpRoute ? { ok: true } : verifyClientAttestation(req, '/api/account');
   if (!attest.ok) {
     return sendJson(res, attest.status || 403, { ok: false, error: attest.error });
   }
@@ -340,6 +344,8 @@ export default async function handler(req, res) {
   const action = typeof body?.action === 'string' ? body.action.trim() : '';
 
   try {
+    if (isOtpRoute) return await sendOtp(req, res, body, findProfileByIdentifier);
+
     if (action === 'login') {
       if (!(await checkDistributedRateLimit(req, res, { bucket: 'acct_login', limit: 10, windowMs: 60_000, failClosed: true }))) {
         return;

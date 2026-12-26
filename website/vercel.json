@@ -8,6 +8,7 @@
     }
   ],
   "rewrites": [
+    { "source": "/api/otp", "destination": "/api/account?route=otp" },
     { "source": "/join", "destination": "/join.html" },
     { "source": "/terms", "destination": "/terms.html" },
     { "source": "/privacy", "destination": "/terms.html" },

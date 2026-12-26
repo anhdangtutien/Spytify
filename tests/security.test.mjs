@@ -55,7 +55,7 @@ function totp(secret) {
   return String((mac.readUInt32BE(offset) & 0x7fffffff) % 1_000_000).padStart(6, '0');
 }
 
-async function call(handler, body, { userId, headers = {} } = {}) {
+async function call(handler, body, { userId, headers = {}, query = {} } = {}) {
   const res = {
     setHeader() {},
     end(text) {
@@ -68,6 +68,7 @@ async function call(handler, body, { userId, headers = {} } = {}) {
     {
       method: 'POST',
       url: '/',
+      query,
       body,
       headers: { ...(token && { authorization: `Bearer ${token}` }), ...headers },
       socket: { remoteAddress: '192.0.2.1' },
@@ -323,4 +324,24 @@ test('tài khoản Google không bật 2FA vẫn đăng nhập như cũ', async 
   const headers = { authorization: 'Bearer google-thuong' };
   assert.equal((await call(account, { action: 'google_login' }, { headers })).statusCode, 200);
   assert.equal((await call(community, { action: 'realtime_topics' }, { headers })).statusCode, 200);
+});
+
+test('mã khôi phục được gửi cho tài khoản chưa có trong Supabase Auth', async () => {
+  answer = (url) => (url.includes('spytify_profiles') ? [{ id: AN, email: 'an@example.com' }] : {});
+  const options = { query: { route: 'otp' } };
+  const body = { email: 'An@Example.com', createUser: false };
+  assert.equal((await call(account, body, options)).statusCode, 200);
+  const sent = calls.filter((c) => c.url.endsWith('/auth/v1/otp'));
+  assert.deepEqual(sent.map((c) => c.body), [{ email: 'an@example.com', create_user: true }]);
+
+  const again = await call(account, body, options);
+  assert.equal(again.statusCode, 429);
+  assert.match(again.body.error, /Đợi/);
+  assert.equal(calls.filter((c) => c.url.endsWith('/auth/v1/otp')).length, 1);
+});
+
+test('không gửi mã khôi phục tới email không có tài khoản', async () => {
+  const res = await call(account, { email: 'la@example.com', createUser: false }, { query: { route: 'otp' } });
+  assert.equal(res.statusCode, 404);
+  assert.ok(!calls.some((c) => c.url.includes('/auth/v1/otp')));
 });
