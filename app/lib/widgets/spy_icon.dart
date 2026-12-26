@@ -1,5 +1,6 @@
 import 'dart:math' as math;
 
+import 'package:spytify_ferrum/widgets/spy_mark.dart';
 import 'package:spytify_ferrum/widgets/spy_material.dart';
 
 /// Icon gọi theo tên: icon chức năng đổi theo bộ icon đang chọn, logo các nền
@@ -89,6 +90,9 @@ class SpyIcon extends StatelessWidget {
           ),
         ),
       );
+    }
+    if (name == 'spytify_mark') {
+      return SpyMark(size: size, color: color, semanticLabel: semanticLabel);
     }
     return Image.asset(
       asset(name),
