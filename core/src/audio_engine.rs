@@ -37,6 +37,8 @@ pub struct PlaybackSnapshot {
     pub volume: f32,
     pub eq_enabled: bool,
     pub vocal_cut: bool,
+    pub preamp_db: f32,
+    pub spatial_3d: bool,
     pub eq_bands: Vec<f32>,
     pub bass_db: f32,
     pub mid_db: f32,
@@ -68,6 +70,8 @@ impl Default for PlaybackSnapshot {
             volume: 0.8,
             eq_enabled: true,
             vocal_cut: false,
+            preamp_db: 0.0,
+            spatial_3d: false,
             eq_bands: vec![0.0; 10],
             bass_db: 0.0,
             mid_db: 0.0,
@@ -235,6 +239,8 @@ fn compose_snapshot(
     if let Ok(eq) = eq_params.lock() {
         snap.eq_enabled = eq.enabled;
         snap.vocal_cut = eq.vocal_cut;
+        snap.preamp_db = eq.preamp_db;
+        snap.spatial_3d = eq.spatial_3d;
         snap.eq_bands = eq.gains.to_vec();
         snap.bass_db = (eq.gains[0] + eq.gains[1] + eq.gains[2]) / 3.0;
         snap.mid_db = (eq.gains[3] + eq.gains[4] + eq.gains[5] + eq.gains[6]) / 4.0;
@@ -2224,6 +2230,15 @@ impl AudioEngine {
         self.snapshot()
     }
 
+    pub fn set_preamp_and_3d(&self, preamp_db: f32, spatial_3d: bool) -> PlaybackSnapshot {
+        if let Ok(mut guard) = self.eq_params.lock() {
+            guard.preamp_db = preamp_db.clamp(-12.0, 12.0);
+            guard.spatial_3d = spatial_3d;
+            guard.version = guard.version.wrapping_add(1);
+        }
+        self.snapshot()
+    }
+
     pub fn set_eq_band(&self, index: usize, gain_db: f32) -> PlaybackSnapshot {
         if index < 10 {
             if let Ok(mut guard) = self.eq_params.lock() {
@@ -2264,6 +2279,8 @@ impl AudioEngine {
         if let Ok(mut guard) = self.eq_params.lock() {
             guard.gains = [0.0; 10];
             guard.vocal_cut = false;
+            guard.preamp_db = 0.0;
+            guard.spatial_3d = false;
             guard.version = guard.version.wrapping_add(1);
         }
         self.snapshot()

@@ -24,6 +24,8 @@ class AppSettingsDto {
   final String profileAvatarPath;
   final String profileBannerPath;
   final int profileAvatarPreset;
+  final double preampDb;
+  final bool spatial3D;
 
   const AppSettingsDto({
     required this.themeMode,
@@ -42,6 +44,8 @@ class AppSettingsDto {
     required this.profileAvatarPath,
     required this.profileBannerPath,
     required this.profileAvatarPreset,
+    required this.preampDb,
+    required this.spatial3D,
   });
 
   @override
@@ -61,7 +65,9 @@ class AppSettingsDto {
       launchAtStartup.hashCode ^
       profileAvatarPath.hashCode ^
       profileBannerPath.hashCode ^
-      profileAvatarPreset.hashCode;
+      profileAvatarPreset.hashCode ^
+      preampDb.hashCode ^
+      spatial3D.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -83,5 +89,7 @@ class AppSettingsDto {
           launchAtStartup == other.launchAtStartup &&
           profileAvatarPath == other.profileAvatarPath &&
           profileBannerPath == other.profileBannerPath &&
-          profileAvatarPreset == other.profileAvatarPreset;
+          profileAvatarPreset == other.profileAvatarPreset &&
+          preampDb == other.preampDb &&
+          spatial3D == other.spatial3D;
 }

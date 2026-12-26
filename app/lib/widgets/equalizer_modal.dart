@@ -46,9 +46,7 @@ class _EqualizerDialogState extends State<_EqualizerDialog> {
   final TextEditingController _minsCtrl = TextEditingController(text: '20');
   String _activePresetLabel = tr('Cân bằng (Flat)', 'Balanced (Flat)');
   double _dspSpeed = 1.0;
-  double _preampDb = 0.0;
   double _bassBoostPct = 0.0;
-  bool _spatial3d = false;
 
   @override
   void dispose() {
@@ -418,7 +416,7 @@ class _EqualizerDialogState extends State<_EqualizerDialog> {
                   ),
                   const SizedBox(width: 6),
                   Text(
-                    '${_preampDb.round()} dB',
+                    '${s.preampDb.round()} dB',
                     style: TextStyle(fontSize: 13, color: p.textMuted),
                   ),
                 ],
@@ -426,8 +424,10 @@ class _EqualizerDialogState extends State<_EqualizerDialog> {
               Slider(
                 min: -12,
                 max: 12,
-                value: _preampDb.clamp(-12, 12),
-                onChanged: (v) => setState(() => _preampDb = v),
+                divisions: 24,
+                value: s.preampDb.clamp(-12, 12),
+                onChanged: (v) => c.setPreampAnd3d(preampDb: v, save: false),
+                onChangeEnd: (v) => c.setPreampAnd3d(preampDb: v),
               ),
             ],
           ),
@@ -509,9 +509,9 @@ class _EqualizerDialogState extends State<_EqualizerDialog> {
                 ),
               ),
               Switch(
-                value: _spatial3d,
+                value: s.spatial3D,
                 activeThumbColor: p.accent,
-                onChanged: (v) => setState(() => _spatial3d = v),
+                onChanged: (v) => c.setPreampAnd3d(spatial3d: v),
               ),
             ],
           ),

@@ -446,6 +446,8 @@ class FerrumController extends ChangeNotifier {
     volume: 0.8,
     eqEnabled: true,
     vocalCut: false,
+    preampDb: 0,
+    spatial3D: false,
     eqBands: Float32List(10),
     bassDb: 0,
     midDb: 0,
@@ -904,6 +906,11 @@ class FerrumController extends ChangeNotifier {
       _listenToPlayback();
       await rust.audioSetCrossfade(secs: crossfadeSecs);
       await setVolume(saved.volume);
+      await setPreampAnd3d(
+        preampDb: saved.preampDb,
+        spatial3d: saved.spatial3D,
+        save: false,
+      );
       authSession = await rust.authRestoreSession();
       await _loadSavedAccounts();
       if (authSession.authenticated) {
@@ -2416,12 +2423,30 @@ class FerrumController extends ChangeNotifier {
     } else {
       snapshot = _copySnapshot(
         vocalCut: false,
+        preampDb: 0,
+        spatial3D: false,
         eqBands: Float32List(10),
         bassDb: 0,
         midDb: 0,
         trebleDb: 0,
       );
     }
+    _persistSettings();
+    notifyListeners();
+  }
+
+  /// [save] là false khi đang kéo thanh, để không ghi file liên tục.
+  Future<void> setPreampAnd3d({
+    double? preampDb,
+    bool? spatial3d,
+    bool save = true,
+  }) async {
+    final preamp = (preampDb ?? snapshot.preampDb).clamp(-12.0, 12.0);
+    final spatial = spatial3d ?? snapshot.spatial3D;
+    snapshot = rustReady
+        ? await rust.audioSetPreampAnd3D(preampDb: preamp, spatial3D: spatial)
+        : _copySnapshot(preampDb: preamp, spatial3D: spatial);
+    if (save) _persistSettings();
     notifyListeners();
   }
 
@@ -9261,6 +9286,8 @@ class FerrumController extends ChangeNotifier {
               profileAvatarPath: profileAvatarPath ?? '',
               profileBannerPath: profileBannerPath ?? '',
               profileAvatarPreset: profileAvatarPreset,
+              preampDb: snapshot.preampDb,
+              spatial3D: snapshot.spatial3D,
             ),
           )
           .catchError((_) {}),
@@ -9569,6 +9596,8 @@ class FerrumController extends ChangeNotifier {
     double? volume,
     bool? eqEnabled,
     bool? vocalCut,
+    double? preampDb,
+    bool? spatial3D,
     Float32List? eqBands,
     double? bassDb,
     double? midDb,
@@ -9595,6 +9624,8 @@ class FerrumController extends ChangeNotifier {
       volume: volume ?? snapshot.volume,
       eqEnabled: eqEnabled ?? snapshot.eqEnabled,
       vocalCut: vocalCut ?? snapshot.vocalCut,
+      preampDb: preampDb ?? snapshot.preampDb,
+      spatial3D: spatial3D ?? snapshot.spatial3D,
       eqBands: eqBands ?? snapshot.eqBands,
       bassDb: bassDb ?? snapshot.bassDb,
       midDb: midDb ?? snapshot.midDb,

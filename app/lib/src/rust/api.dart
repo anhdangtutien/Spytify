@@ -142,6 +142,14 @@ Future<PlaybackSnapshot> audioSetEq10Bands({
   vocalCut: vocalCut,
 );
 
+Future<PlaybackSnapshot> audioSetPreampAnd3D({
+  required double preampDb,
+  required bool spatial3D,
+}) => RustLib.instance.api.crateApiAudioSetPreampAnd3D(
+  preampDb: preampDb,
+  spatial3D: spatial3D,
+);
+
 Future<List<TrackItem>> audioGetQueue() =>
     RustLib.instance.api.crateApiAudioGetQueue();
 

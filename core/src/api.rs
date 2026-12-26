@@ -166,6 +166,10 @@ pub fn audio_set_eq_10_bands(
     audio_engine::global_audio().set_eq_10_bands(enabled, &gains, vocal_cut)
 }
 
+pub fn audio_set_preamp_and_3d(preamp_db: f32, spatial_3d: bool) -> PlaybackSnapshot {
+    audio_engine::global_audio().set_preamp_and_3d(preamp_db, spatial_3d)
+}
+
 pub fn audio_get_queue() -> Vec<TrackItem> {
     audio_engine::global_audio().get_queue()
 }

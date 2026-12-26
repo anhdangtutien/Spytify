@@ -15,6 +15,9 @@ pub struct EqDspParams {
     pub enabled: bool,
     pub gains: [f32; 10],
     pub vocal_cut: bool,
+    /// Âm lượng vào trước EQ, chỉ có tác dụng khi EQ bật.
+    pub preamp_db: f32,
+    pub spatial_3d: bool,
     pub version: u64,
 }
 
@@ -24,6 +27,8 @@ impl Default for EqDspParams {
             enabled: true,
             gains: [0.0; 10],
             vocal_cut: false,
+            preamp_db: 0.0,
+            spatial_3d: false,
             version: 0,
         }
     }
@@ -107,6 +112,102 @@ impl PeakingBiquad {
     }
 }
 
+/// Hệ số làm mượt để giá trị gần tới đích sau `ms` mili giây.
+fn smoothing(sample_rate: f32, ms: f32) -> f32 {
+    1.0 - (-1000.0 / (ms * sample_rate)).exp()
+}
+
+/// Mở rộng không gian của nhạc stereo.
+///
+/// Chỉ thay đổi phần khác nhau giữa hai tai: làm rộng phần đó và thêm hai tiếng
+/// dội ngắn. Tổng hai kênh giữ nguyên nên giọng hát vẫn rõ và nghe loa mono
+/// không mất tiếng. Âm trầm được để yên ở giữa.
+struct Spatializer {
+    delay: Vec<f32>,
+    pos: usize,
+    taps: [usize; 2],
+    low: f32,
+    low_coeff: f32,
+    wet: f32,
+    wet_coeff: f32,
+}
+
+impl Spatializer {
+    const WIDTH: f32 = 0.7;
+    const ECHO: [f32; 2] = [0.30, 0.20];
+
+    fn new(sample_rate: f32, on: bool) -> Self {
+        let taps = [0.013, 0.029].map(|secs: f32| (secs * sample_rate) as usize);
+        Self {
+            delay: vec![0.0; taps[1] + 1],
+            pos: 0,
+            taps,
+            low: 0.0,
+            low_coeff: 1.0 - (-2.0 * PI * 220.0 / sample_rate).exp(),
+            wet: if on { 1.0 } else { 0.0 },
+            wet_coeff: smoothing(sample_rate, 30.0),
+        }
+    }
+
+    fn reset(&mut self) {
+        self.delay.fill(0.0);
+        self.low = 0.0;
+    }
+
+    #[inline]
+    fn process(&mut self, on: bool, left: f32, right: f32) -> (f32, f32) {
+        let mid = 0.5 * (left + right);
+        let side = 0.5 * (left - right);
+        let len = self.delay.len();
+        self.delay[self.pos] = mid;
+        let echo = |tap: usize| self.delay[(self.pos + len - tap) % len];
+        let spread = side * Self::WIDTH
+            + echo(self.taps[0]) * Self::ECHO[0]
+            + echo(self.taps[1]) * Self::ECHO[1];
+        self.pos = (self.pos + 1) % len;
+        self.low += (spread - self.low) * self.low_coeff;
+
+        let target = if on { 1.0 } else { 0.0 };
+        self.wet += (target - self.wet) * self.wet_coeff;
+        if (self.wet - target).abs() < 1e-4 {
+            self.wet = target;
+        }
+        if self.wet == 0.0 {
+            return (left, right);
+        }
+        let extra = (spread - self.low) * self.wet;
+        (left + extra, right - extra)
+    }
+}
+
+/// Hạ âm lượng ngay khi tiếng sắp vượt mức tối đa rồi thả dần, thay vì cắt cụt
+/// đỉnh sóng gây rè. Tiếng chưa chạm mức tối đa thì đi qua nguyên vẹn.
+struct Limiter {
+    gain: f32,
+    release: f32,
+}
+
+impl Limiter {
+    fn new(sample_rate: f32) -> Self {
+        Self {
+            gain: 1.0,
+            release: smoothing(sample_rate, 120.0),
+        }
+    }
+
+    #[inline]
+    fn gain_for(&mut self, peak: f32) -> f32 {
+        self.gain += (1.0 - self.gain) * self.release;
+        if self.gain > 0.9999 {
+            self.gain = 1.0;
+        }
+        if peak * self.gain > 1.0 {
+            self.gain = 1.0 / peak;
+        }
+        self.gain
+    }
+}
+
 /// Computes 24 log-spaced magnitude bins (45 Hz..14,000 Hz) over a 256-sample mono window using Hann-windowed Goertzel filters.
 pub fn compute_spectrum_24_goertzel(samples: &[f32], sample_rate: f32) -> [f32; 24] {
     let mut out = [0.0f32; 24];
@@ -167,8 +268,11 @@ pub struct EqSpectrumSource<S> {
     ring_pos: usize,
     frames_since_fft: usize,
     smooth_bins: [f32; 24],
-    stereo_left_buf: Option<f32>,
     stereo_right_pending: Option<f32>,
+    preamp: f32,
+    preamp_coeff: f32,
+    spatializer: Spatializer,
+    limiter: Limiter,
 }
 
 impl<S> EqSpectrumSource<S>
@@ -185,6 +289,8 @@ where
         let params = eq_shared.lock().map(|g| g.clone()).unwrap_or_default();
         let filters = Self::build_filters(sample_rate, &params);
         let cached_version = params.version;
+        let spatial_3d = params.spatial_3d;
+        let preamp = Self::target_preamp(&params);
 
         Self {
             inner,
@@ -202,8 +308,19 @@ where
             ring_pos: 0,
             frames_since_fft: 0,
             smooth_bins: [0.0; 24],
-            stereo_left_buf: None,
             stereo_right_pending: None,
+            preamp,
+            preamp_coeff: smoothing(sample_rate, 15.0),
+            spatializer: Spatializer::new(sample_rate, spatial_3d),
+            limiter: Limiter::new(sample_rate),
+        }
+    }
+
+    fn target_preamp(params: &EqDspParams) -> f32 {
+        if params.enabled {
+            10.0_f32.powf(params.preamp_db / 20.0)
+        } else {
+            1.0
         }
     }
 
@@ -244,17 +361,49 @@ where
         }
     }
 
+    /// Nhích dần tới mức mới để kéo thanh Preamp không nghe tiếng lách tách.
     #[inline]
-    fn process_eq_sample(&mut self, ch: usize, raw: f32) -> f32 {
-        let mut s = raw;
+    fn step_preamp(&mut self) {
+        let target = Self::target_preamp(&self.params);
+        self.preamp += (target - self.preamp) * self.preamp_coeff;
+        if (self.preamp - target).abs() < 1e-4 {
+            self.preamp = target;
+        }
+    }
+
+    #[inline]
+    fn equalize(&mut self, ch: usize, raw: f32) -> f32 {
+        let mut s = raw * self.preamp;
         if self.params.enabled || self.params.vocal_cut {
             for f in &mut self.filters {
                 s = f.process_sample(ch, s);
             }
         }
-        let clamped = s.clamp(-1.0, 1.0);
-        self.push_spectrum_sample(ch, clamped);
-        clamped
+        s
+    }
+
+    #[inline]
+    fn finish(&mut self, ch: usize, sample: f32, gain: f32) -> f32 {
+        let out = (sample * gain).clamp(-1.0, 1.0);
+        self.push_spectrum_sample(ch, out);
+        out
+    }
+
+    fn process_stereo(&mut self, mut left: f32, mut right: f32) -> (f32, f32) {
+        if self.params.vocal_cut {
+            let mid = 0.5 * (left + right);
+            let side = 0.5 * (left - right);
+            left = side + 0.22 * mid;
+            right = -side + 0.22 * mid;
+        }
+        self.step_preamp();
+        let left = self.equalize(0, left);
+        let right = self.equalize(1, right);
+        let (left, right) = self
+            .spatializer
+            .process(self.params.spatial_3d, left, right);
+        let gain = self.limiter.gain_for(left.abs().max(right.abs()));
+        (self.finish(0, left, gain), self.finish(1, right, gain))
     }
 
     fn push_spectrum_sample(&mut self, ch: usize, sample: f32) {
@@ -294,37 +443,28 @@ where
     type Item = f32;
 
     fn next(&mut self) -> Option<f32> {
-        if let Some(right_sample) = self.stereo_right_pending.take() {
-            let out = self.process_eq_sample(1, right_sample);
-            self.ch_cursor = 0;
-            return Some(out);
+        if let Some(right) = self.stereo_right_pending.take() {
+            return Some(right);
         }
 
         self.maybe_refresh_eq();
 
-        if self.params.vocal_cut && self.channels == 2 && self.ch_cursor == 0 {
-            let left = self.inner.next()?;
-            let Some(right) = self.inner.next() else {
-                let out = self.process_eq_sample(0, left);
-                return Some(out);
-            };
-            let mid = 0.5 * (left + right);
-            let side = 0.5 * (left - right);
-            let cancelled_l = side + 0.22 * mid;
-            let cancelled_r = -side + 0.22 * mid;
-            let out_l = self.process_eq_sample(0, cancelled_l);
-            self.stereo_right_pending = Some(cancelled_r);
-            self.ch_cursor = 1;
-            return Some(out_l);
+        let sample = self.inner.next()?;
+        if self.channels == 2 {
+            let right = self.inner.next().unwrap_or(0.0);
+            let (left, right) = self.process_stereo(sample, right);
+            self.stereo_right_pending = Some(right);
+            return Some(left);
         }
 
-        let sample = match self.stereo_left_buf.take() {
-            Some(s) => s,
-            None => self.inner.next()?,
-        };
         let ch = self.ch_cursor;
         self.ch_cursor = (self.ch_cursor + 1) % self.channels;
-        Some(self.process_eq_sample(ch, sample))
+        if ch == 0 {
+            self.step_preamp();
+        }
+        let sample = self.equalize(ch, sample);
+        let gain = self.limiter.gain_for(sample.abs());
+        Some(self.finish(ch, sample, gain))
     }
 }
 
@@ -349,13 +489,13 @@ where
     }
 
     fn try_seek(&mut self, pos: Duration) -> Result<(), SeekError> {
-        self.stereo_left_buf = None;
         self.stereo_right_pending = None;
         self.ch_cursor = 0;
         self.pending_mono = 0.0;
         for f in &mut self.filters {
             f.reset_state();
         }
+        self.spatializer.reset();
         self.inner.try_seek(pos)
     }
 }
@@ -363,6 +503,88 @@ where
 #[cfg(test)]
 mod tests {
     use super::*;
+    use rodio::buffer::SamplesBuffer;
+
+    /// Cho một giây nhạc stereo chạy qua bộ xử lý, trả về từng kênh.
+    fn run(params: EqDspParams, wave: impl Fn(f32) -> (f32, f32)) -> (Vec<f32>, Vec<f32>) {
+        let input: Vec<f32> = (0..44100)
+            .flat_map(|n| {
+                let (l, r) = wave(n as f32 / 44100.0);
+                [l, r]
+            })
+            .collect();
+        let out: Vec<f32> = EqSpectrumSource::new(
+            SamplesBuffer::new(2, 44100, input),
+            Arc::new(Mutex::new(params)),
+            Arc::new(Mutex::new([0.0; 24])),
+        )
+        .collect();
+        out.chunks(2).map(|frame| (frame[0], frame[1])).unzip()
+    }
+
+    fn tone(freq: f32, level: f32) -> impl Fn(f32) -> f32 {
+        move |t| level * (2.0 * PI * freq * t).sin()
+    }
+
+    fn rms(samples: impl IntoIterator<Item = f32>) -> f32 {
+        let (sum, count) = samples
+            .into_iter()
+            .fold((0.0, 0), |(sum, count), s| (sum + s * s, count + 1));
+        (sum / count as f32).sqrt()
+    }
+
+    #[test]
+    fn untouched_settings_leave_the_music_unchanged() {
+        let wave = |t: f32| (tone(440.0, 0.9)(t), tone(660.0, 1.0)(t));
+        let (left, right) = run(EqDspParams::default(), wave);
+        for n in 0..44100 {
+            assert_eq!((left[n], right[n]), wave(n as f32 / 44100.0));
+        }
+    }
+
+    #[test]
+    fn preamp_changes_loudness_only_while_the_eq_is_on() {
+        let level = |preamp_db: f32, enabled: bool| {
+            let params = EqDspParams { preamp_db, enabled, ..Default::default() };
+            let (left, _) = run(params, |t| (tone(440.0, 0.2)(t), 0.0));
+            20.0 * (rms(left) / (0.2 / 2.0_f32.sqrt())).log10()
+        };
+        assert!((level(6.0, true) - 6.0).abs() < 0.1);
+        assert!((level(-12.0, true) + 12.0).abs() < 0.1);
+        assert!(level(12.0, false).abs() < 0.01);
+    }
+
+    #[test]
+    fn a_loud_preamp_is_turned_down_instead_of_clipped() {
+        let params = EqDspParams { preamp_db: 12.0, ..Default::default() };
+        let (left, _) = run(params, |t| (tone(440.0, 0.9)(t), tone(440.0, 0.9)(t)));
+        let settled = &left[22050..];
+        assert!(settled.iter().all(|s| s.abs() <= 1.0));
+        // Cắt cụt ở mức này thì khoảng 80% số mẫu dính ở đỉnh, sóng sin là 9%.
+        let at_peak = settled.iter().filter(|s| s.abs() > 0.99).count();
+        assert!((at_peak as f32) < settled.len() as f32 * 0.2, "{at_peak}");
+    }
+
+    #[test]
+    fn spatial_3d_widens_the_sound_but_keeps_the_centre() {
+        let params = || EqDspParams { spatial_3d: true, ..Default::default() };
+        let side = |(left, right): &(Vec<f32>, Vec<f32>)| {
+            rms(left.iter().zip(right).map(|(l, r)| (l - r) / 2.0))
+        };
+        // Cả hai kênh giống hệt nhau, như bài thu mono.
+        let mono = run(params(), |t| (tone(900.0, 0.3)(t), tone(900.0, 0.3)(t)));
+        assert!(side(&mono) > 0.02, "{}", side(&mono));
+        for n in 0..44100 {
+            let sum = (mono.0[n] + mono.1[n]) / 2.0;
+            assert!((sum - tone(900.0, 0.3)(n as f32 / 44100.0)).abs() < 1e-4);
+        }
+        // Âm trầm ở lại giữa.
+        let bass = run(params(), |t| (tone(50.0, 0.3)(t), tone(50.0, 0.3)(t)));
+        assert!(side(&bass) < side(&mono));
+        // Phần vốn đã khác nhau giữa hai tai thì rộng thêm.
+        let wide = run(params(), |t| (tone(2000.0, 0.2)(t), -tone(2000.0, 0.2)(t)));
+        assert!(side(&wide) > 0.2 / 2.0_f32.sqrt() * 1.5);
+    }
 
     #[test]
     fn peaking_biquad_flat_gain_is_transparent() {

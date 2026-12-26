@@ -314,6 +314,24 @@ void main() {
       await tester.tap(find.text('Vocal Cut (Karaoke)'));
       await tester.pumpAndSettle();
       expect(controller.snapshot.vocalCut, isTrue);
+      final preamp = find.descendant(
+        of: find.ancestor(
+          of: find.text('Preamp'),
+          matching: find.byType(Column),
+        ),
+        matching: find.byType(Slider),
+      );
+      await tester.ensureVisible(preamp.first);
+      await tester.drag(preamp.first, const Offset(40, 0));
+      await tester.pumpAndSettle();
+      expect(controller.snapshot.preampDb, isNot(0));
+      await tester.tap(find.byType(Switch).last);
+      await tester.pumpAndSettle();
+      expect(controller.snapshot.spatial3D, isTrue);
+      await tester.tap(find.text('Đặt Flat'));
+      await tester.pumpAndSettle();
+      expect(controller.snapshot.preampDb, 0);
+      expect(controller.snapshot.spatial3D, isFalse);
       await tester.tap(find.byIcon(Icons.close_rounded).last);
       await tester.pumpAndSettle();
 

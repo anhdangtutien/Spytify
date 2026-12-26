@@ -24,6 +24,8 @@ pub struct AppSettingsDto {
     pub profile_avatar_path: String,
     pub profile_banner_path: String,
     pub profile_avatar_preset: i32,
+    pub preamp_db: f32,
+    pub spatial_3d: bool,
 }
 
 impl Default for AppSettingsDto {
@@ -45,6 +47,8 @@ impl Default for AppSettingsDto {
             profile_avatar_path: String::new(),
             profile_banner_path: String::new(),
             profile_avatar_preset: 0,
+            preamp_db: 0.0,
+            spatial_3d: false,
         }
     }
 }

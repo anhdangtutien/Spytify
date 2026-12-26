@@ -22,6 +22,8 @@ class PlaybackSnapshot {
   final double volume;
   final bool eqEnabled;
   final bool vocalCut;
+  final double preampDb;
+  final bool spatial3D;
   final Float32List eqBands;
   final double bassDb;
   final double midDb;
@@ -51,6 +53,8 @@ class PlaybackSnapshot {
     required this.volume,
     required this.eqEnabled,
     required this.vocalCut,
+    required this.preampDb,
+    required this.spatial3D,
     required this.eqBands,
     required this.bassDb,
     required this.midDb,
@@ -80,6 +84,8 @@ class PlaybackSnapshot {
       volume.hashCode ^
       eqEnabled.hashCode ^
       vocalCut.hashCode ^
+      preampDb.hashCode ^
+      spatial3D.hashCode ^
       eqBands.hashCode ^
       bassDb.hashCode ^
       midDb.hashCode ^
@@ -111,6 +117,8 @@ class PlaybackSnapshot {
           volume == other.volume &&
           eqEnabled == other.eqEnabled &&
           vocalCut == other.vocalCut &&
+          preampDb == other.preampDb &&
+          spatial3D == other.spatial3D &&
           eqBands == other.eqBands &&
           bassDb == other.bassDb &&
           midDb == other.midDb &&
