@@ -7,8 +7,10 @@ import 'dart:ui' as ui;
 import 'package:spytify_ferrum/l10n/tr.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:spytify_ferrum/state/ferrum_controller.dart';
+import 'package:spytify_ferrum/state/listening_waves.dart';
 import 'package:spytify_ferrum/widgets/cover_image.dart';
 import 'package:spytify_ferrum/widgets/spy_logo_grid.dart';
+import 'package:spytify_ferrum/widgets/spy_wave_fields.dart';
 
 /// Ngưỡng Bayer 4x4, làm hạt tan dần thay vì cắt thành mép cứng.
 const List<int> _bayer = [
@@ -165,25 +167,115 @@ class SpyGrainWave extends StatelessWidget {
     super.key,
     required this.controller,
     this.prominent = false,
+    this.wave,
+    this.preview = false,
   });
 
   final FerrumController controller;
   final bool prominent;
 
+  /// Kiểu sóng cần vẽ, null là kiểu người dùng đang chọn.
+  final SpyWave? wave;
+
+  /// Bản thu nhỏ trong thẻ chọn sóng: hạt nhỏ, đậm đều cả khung.
+  final bool preview;
+
   @override
   Widget build(BuildContext context) {
     final p = controller.palette;
+    final wave = this.wave ?? controller.waves.selected;
     return _GrainPaint(
       controller: controller,
       size: Size.infinite,
-      painter: (clock) => _WavePainter(
-        clock: clock,
-        color: p.textPrimary,
-        isLight: p.isLight,
-        prominent: prominent,
-      ),
+      painter: (clock) => wave == SpyWave.ribbon && !preview
+          ? _WavePainter(
+              clock: clock,
+              color: p.textPrimary,
+              isLight: p.isLight,
+              prominent: prominent,
+            )
+          : _FieldPainter(
+              clock: clock,
+              wave: wave,
+              color: p.textPrimary,
+              isLight: p.isLight,
+              prominent: prominent,
+              preview: preview,
+            ),
     );
   }
+}
+
+/// Vẽ các kiểu sóng mở khóa từ lưới độ đậm của [SpyWaveField].
+class _FieldPainter extends CustomPainter {
+  _FieldPainter({
+    required this.clock,
+    required this.wave,
+    required this.color,
+    required this.isLight,
+    required this.prominent,
+    required this.preview,
+  }) : super(repaint: clock);
+
+  /// Cỡ của bốn bậc hạt so với khoảng cách lưới.
+  static const _grains = [0.34, 0.5, 0.67, 0.84];
+
+  final SpyGrainClock clock;
+  final SpyWave wave;
+  final Color color;
+  final bool isLight;
+  final bool prominent;
+  final bool preview;
+  final List<_GrainBatch> _batches = List.generate(4, (_) => _GrainBatch());
+
+  double get _alpha => switch ((preview, prominent)) {
+    (true, _) => isLight ? 0.62 : 0.78,
+    (_, true) => isLight ? 0.27 : 0.4,
+    _ => isLight ? 0.1 : 0.13,
+  };
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    if (size.isEmpty) return;
+    final pitch = preview ? 4.0 : 6.0;
+    final field = SpyWaveField.of(wave, size.width, size.height, pitch)
+      ..update(clock.time, clock.bass);
+    final values = field.values;
+    final phone = size.width < 600;
+    for (var gx = 0; gx < field.columns; gx++) {
+      // Trang chủ và karaoke chừa mép trái cho tiêu đề, điện thoại chừa phía trên.
+      final column = !prominent || phone
+          ? 1.0
+          : 0.16 + 0.84 * ((field.u(gx) - 0.34) / 0.18).clamp(0.0, 1.0);
+      for (var gy = 0; gy < field.rows; gy++) {
+        var s = values[gy * field.columns + gx] * column;
+        if (prominent && phone && field.v(gy) < 0.36) s *= 0.55;
+        if (s < 0.07 + _bayer[(gy & 3) * 4 + (gx & 3)] / 30) continue;
+        final level = s > 0.86
+            ? 3
+            : s > 0.62
+            ? 2
+            : s > 0.36
+            ? 1
+            : 0;
+        _batches[level].add((gx + 0.5) * pitch, (gy + 0.5) * pitch);
+      }
+    }
+    final ink = color.withValues(alpha: _alpha);
+    for (var i = 0; i < _batches.length; i++) {
+      // Làm tròn xuống để giữa hai hạt luôn còn khe, không dính thành mảng.
+      _batches[i].flush(canvas, ink, (pitch * _grains[i]).floorToDouble());
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant _FieldPainter oldDelegate) =>
+      oldDelegate.clock != clock ||
+      oldDelegate.wave != wave ||
+      oldDelegate.color != color ||
+      oldDelegate.isLight != isLight ||
+      oldDelegate.prominent != prominent ||
+      oldDelegate.preview != preview;
 }
 
 class _Ribbon {

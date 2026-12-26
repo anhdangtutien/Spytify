@@ -31,6 +31,7 @@ import 'package:spytify_ferrum/src/rust/settings_store.dart';
 import 'package:spytify_ferrum/src/rust/sources/youtube_video.dart';
 import 'package:spytify_ferrum/src/rust/spyjam.dart';
 import 'package:spytify_ferrum/src/rust/updater.dart';
+import 'package:spytify_ferrum/state/listening_waves.dart';
 import 'package:spytify_ferrum/state/voice_room.dart';
 import 'package:spytify_ferrum/state/voice_settings.dart';
 import 'package:spytify_ferrum/theme/spytify_theme.dart';
@@ -723,6 +724,15 @@ class FerrumController extends ChangeNotifier {
   int crossfadeSecs = 12;
   String visualizerStyle = 'bars';
   SpyIconSet iconSet = SpyIconSet.solid;
+
+  /// Sóng nền và số phút đã nghe để mở khóa chúng.
+  late final ListeningWaves waves = ListeningWaves(
+    AppPaths.dataFile('listening_waves.json'),
+  )..load();
+  final Stopwatch _listenClock = Stopwatch()..start();
+
+  /// Kiểu sóng vừa mở khóa mà người dùng chưa xem thông báo.
+  SpyWave? unlockedWave;
   bool floatingMiniPlayer = false;
   bool playerBarOpen = false;
   bool playerBarHidden = false;
@@ -953,6 +963,7 @@ class FerrumController extends ChangeNotifier {
             }
             if (_accountHistoryKey() == key) {
               history = parsed.take(80).toList();
+              _countOldHistory();
               notifyListeners();
             }
             return;
@@ -974,11 +985,16 @@ class FerrumController extends ChangeNotifier {
         final raw = await rust.libraryGetHistory(limit: 80);
         if (_accountHistoryKey() == key) {
           history = raw.where((t) => !isNonArtistTrack(t)).toList();
+          _countOldHistory();
           notifyListeners();
         }
       } catch (_) {}
     }
   }
+
+  void _countOldHistory() => waves.countHistory([
+    for (final track in history) Duration(seconds: track.durationSecs.toInt()),
+  ]);
 
   Future<void> _persistAccountHistory() async {
     final file = _accountHistoryFile();
@@ -8735,6 +8751,22 @@ class FerrumController extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Đổi sóng nền. Kiểu chưa mở khóa thì bỏ qua.
+  void setWave(SpyWave next) {
+    if (unlockedWave == next) unlockedWave = null;
+    if (waves.isUnlocked(next)) {
+      waves
+        ..selected = next
+        ..save();
+    }
+    notifyListeners();
+  }
+
+  void dismissUnlockedWave() {
+    unlockedWave = null;
+    notifyListeners();
+  }
+
   void setMinimizeToTray(bool enabled) {
     if (minimizeToTray == enabled) return;
     minimizeToTray = enabled;
@@ -8872,6 +8904,11 @@ class FerrumController extends ChangeNotifier {
 
   void _onPlaybackEvent(PlaybackEventDto event) {
     if (event.playedTrack case final track?) _recordHistoryEntry(track);
+    final unlocked = waves.tick(
+      playing: event.snapshot.isPlaying && !event.snapshot.isLoading,
+      now: _listenClock.elapsed,
+    );
+    if (unlocked != null) unlockedWave = unlocked;
     if (event.sleepFired) {
       cancelSleepTimer();
       unawaited(stopPlayback());

@@ -5,6 +5,7 @@ import 'package:spytify_ferrum/theme/spytify_theme.dart';
 import 'package:spytify_ferrum/widgets/spy_glass.dart';
 import 'package:spytify_ferrum/widgets/spy_grain.dart';
 import 'package:spytify_ferrum/widgets/spy_material.dart';
+import 'package:spytify_ferrum/widgets/wave_picker.dart';
 
 /// Chọn nền và màu nhấn, dùng chung cho máy tính và điện thoại.
 class SpyAppearancePicker extends StatelessWidget {
@@ -97,6 +98,17 @@ class SpyAppearancePicker extends StatelessWidget {
               : (en ? c.accentPreset.labelEn : c.accentPreset.label),
           style: TextStyle(fontSize: 14, color: p.textSecondary),
         ),
+        const SizedBox(height: 20),
+        Text(
+          tr('Sóng nền', 'Background wave'),
+          style: TextStyle(
+            fontSize: 14,
+            fontWeight: FontWeight.w600,
+            color: p.textPrimary,
+          ),
+        ),
+        const SizedBox(height: 8),
+        SpyWaveTile(controller: c),
         const SizedBox(height: 20),
         Text(
           en ? 'Icon set' : tr('Bộ icon', 'Icon set'),
