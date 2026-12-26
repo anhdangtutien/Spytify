@@ -12,6 +12,7 @@ import 'package:spytify_ferrum/widgets/auth_modal.dart';
 import 'package:spytify_ferrum/widgets/avatar_crop_dialog.dart';
 import 'package:spytify_ferrum/widgets/onboarding_modal.dart';
 import 'package:spytify_ferrum/widgets/profile_media.dart';
+import 'package:spytify_ferrum/widgets/qr_code_view.dart';
 import 'package:spytify_ferrum/widgets/recap_modal.dart';
 import 'package:spytify_ferrum/widgets/settings_dialogs.dart';
 import 'package:spytify_ferrum/widgets/shell_metrics.dart';
@@ -1601,6 +1602,7 @@ class _TwoFactorGroupState extends State<_TwoFactorGroup> {
     final p = c.palette;
     final enabled = c.twoFactorEnabled;
     final secret = c.totpSecret;
+    final qr = c.totpQr;
     return _Group(
       palette: p,
       title: tr('Xác thực hai lớp', 'Two-step verification'),
@@ -1629,12 +1631,38 @@ class _TwoFactorGroupState extends State<_TwoFactorGroup> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
+                if (qr != null) ...[
+                  SpyFieldLabel(
+                    palette: p,
+                    label: tr(
+                      'Quét mã này bằng app xác thực',
+                      'Scan this code with your authenticator app',
+                    ),
+                  ),
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: QrCodeView(
+                      modulesPerSide: qr.$1,
+                      modules: qr.$2,
+                      semanticLabel: tr(
+                        'Mã QR để thêm Spytify vào app xác thực',
+                        'QR code that adds Spytify to your authenticator app',
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 16),
+                ],
                 SpyFieldLabel(
                   palette: p,
-                  label: tr(
-                    'Nhập khóa này vào app xác thực',
-                    'Enter this key in your authenticator app',
-                  ),
+                  label: qr != null
+                      ? tr(
+                          'Hoặc nhập khóa này bằng tay',
+                          'Or enter this key by hand',
+                        )
+                      : tr(
+                          'Nhập khóa này vào app xác thực',
+                          'Enter this key in your authenticator app',
+                        ),
                 ),
                 SelectableText(
                   secret,

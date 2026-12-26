@@ -458,6 +458,11 @@ pub fn totp_generate_secret(account_label: String) -> (String, String) {
     (secret, uri)
 }
 
+/// Số ô mỗi cạnh của mã QR và các ô theo từng hàng, 1 là ô đen.
+pub fn totp_qr_modules(uri: String) -> Result<(u32, Vec<u8>), String> {
+    totp::qr_modules(&uri)
+}
+
 pub fn totp_verify_code(secret: String, code: String) -> bool {
     let now = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)

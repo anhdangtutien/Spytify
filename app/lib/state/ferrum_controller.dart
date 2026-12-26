@@ -829,6 +829,9 @@ class FerrumController extends ChangeNotifier {
   String? totpUri;
   bool? totpVerified;
 
+  /// Mã QR của [totpUri]: số ô mỗi cạnh và các ô, null khi không tạo được.
+  (int, Uint8List)? totpQr;
+
   // Chặng 10-12: Settings Persistence, Catalog, Remote, Crossfade & MiniPlayer
   int crossfadeSecs = 12;
   String visualizerStyle = 'bars';
@@ -3939,6 +3942,7 @@ class FerrumController extends ChangeNotifier {
     _channelMetaByKey.clear();
     _rawServerDataById.clear();
     twoFactorEnabled = false;
+    _clearTotpSetup();
     history = [];
     favorites = [];
     favoriteIds = {};
@@ -5605,6 +5609,7 @@ class FerrumController extends ChangeNotifier {
             );
     }
     twoFactorEnabled = enabled;
+    _clearTotpSetup();
     statusNotice = enabled
         ? tr(
             'Đã bật xác thực 2FA trên Cloud.',
@@ -9048,15 +9053,31 @@ class FerrumController extends ChangeNotifier {
       totpSecret = 'GEZDGNBVGY3TQOJQ';
       totpUri =
           'otpauth://totp/Spytify:$label?secret=$totpSecret&issuer=Spytify';
+      totpQr = null;
       totpVerified = null;
       notifyListeners();
       return;
     }
     final (sec, uri) = await rust.totpGenerateSecret(accountLabel: label);
+    (int, Uint8List)? qr;
+    try {
+      qr = await rust.totpQrModules(uri: uri);
+    } catch (_) {
+      // Vẫn còn khóa chữ để nhập tay.
+    }
     totpSecret = sec;
     totpUri = uri;
+    totpQr = qr;
     totpVerified = null;
     notifyListeners();
+  }
+
+  /// Bỏ khóa đang thiết lập để nó không còn nằm trên màn hình.
+  void _clearTotpSetup() {
+    totpSecret = null;
+    totpUri = null;
+    totpQr = null;
+    totpVerified = null;
   }
 
   Future<void> verifyTotp(String code) async {

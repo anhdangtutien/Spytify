@@ -1,5 +1,6 @@
 use crate::i18n::tr;
 use crate::tr_format;
+use qrcodegen::{QrCode, QrCodeEcc};
 use uuid::Uuid;
 
 const BASE32_ALPHABET: &[u8; 32] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
@@ -190,6 +191,20 @@ pub fn build_otpauth_uri(account_label: &str, secret: &str) -> String {
     )
 }
 
+/// Mã QR của `text`, tạo ngay trên máy để khóa không đi qua dịch vụ ngoài.
+/// Trả về số ô mỗi cạnh và các ô theo từng hàng, 1 là ô đen.
+pub fn qr_modules(text: &str) -> Result<(u32, Vec<u8>), String> {
+    let qr = QrCode::encode_text(text, QrCodeEcc::Medium).map_err(|_| {
+        tr("Không tạo được mã QR.", "Couldn't create the QR code.").to_string()
+    })?;
+    let size = qr.size();
+    let modules = (0..size)
+        .flat_map(|y| (0..size).map(move |x| (x, y)))
+        .map(|(x, y)| u8::from(qr.get_module(x, y)))
+        .collect();
+    Ok((size as u32, modules))
+}
+
 fn pct_encode(input: &str) -> String {
     let mut out = String::with_capacity(input.len() * 2);
     for b in input.as_bytes() {
@@ -222,5 +237,26 @@ mod tests {
         assert!(base32_decode(&sec).is_ok());
         let uri = build_otpauth_uri("@ferrum", &sec);
         assert!(uri.starts_with("otpauth://totp/Spytify:%40ferrum?secret="));
+    }
+
+    #[test]
+    fn qr_modules_form_a_square_with_finder_patterns() {
+        let uri = build_otpauth_uri("listener@example.com", "GEZDGNBVGY3TQOJQ");
+        let (size, modules) = qr_modules(&uri).unwrap();
+        let size = size as usize;
+        assert_eq!(modules.len(), size * size);
+        for (x0, y0) in [(0, 0), (size - 7, 0), (0, size - 7)] {
+            for y in 0..7usize {
+                for x in 0..7usize {
+                    let ring = x.abs_diff(3).max(y.abs_diff(3));
+                    assert_eq!(modules[(y0 + y) * size + x0 + x], u8::from(ring != 2));
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn qr_modules_reject_text_that_does_not_fit() {
+        assert!(qr_modules(&"a".repeat(5000)).is_err());
     }
 }

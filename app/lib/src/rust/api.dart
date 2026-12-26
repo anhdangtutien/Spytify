@@ -423,6 +423,10 @@ Future<int> authSyncFavorites() =>
 Future<(String, String)> totpGenerateSecret({required String accountLabel}) =>
     RustLib.instance.api.crateApiTotpGenerateSecret(accountLabel: accountLabel);
 
+/// Số ô mỗi cạnh của mã QR và các ô theo từng hàng, 1 là ô đen.
+Future<(int, Uint8List)> totpQrModules({required String uri}) =>
+    RustLib.instance.api.crateApiTotpQrModules(uri: uri);
+
 Future<bool> totpVerifyCode({required String secret, required String code}) =>
     RustLib.instance.api.crateApiTotpVerifyCode(secret: secret, code: code);
 

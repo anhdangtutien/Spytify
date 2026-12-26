@@ -39,7 +39,7 @@ flutter_rust_bridge::frb_generated_boilerplate!(
     default_rust_auto_opaque = RustAutoOpaqueMoi,
 );
 pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_VERSION: &str = "2.13.0";
-pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = 1302474565;
+pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = -831865462;
 
 // Section: executor
 
@@ -3987,6 +3987,39 @@ fn wire__crate__api__totp_generate_secret_impl(
         },
     )
 }
+fn wire__crate__api__totp_qr_modules_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_normal::<flutter_rust_bridge::for_generated::SseCodec, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "totp_qr_modules",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_uri = <String>::sse_decode(&mut deserializer);
+            deserializer.end();
+            move |context| {
+                transform_result_sse::<_, String>((move || {
+                    let output_ok = crate::api::totp_qr_modules(api_uri)?;
+                    std::result::Result::Ok(output_ok)
+                })())
+            }
+        },
+    )
+}
 fn wire__crate__api__totp_verify_code_impl(
     port_: flutter_rust_bridge::for_generated::MessagePort,
     ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
@@ -5086,6 +5119,15 @@ impl SseDecode for (String, String) {
     }
 }
 
+impl SseDecode for (u32, Vec<u8>) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_field0 = <u32>::sse_decode(deserializer);
+        let mut var_field1 = <Vec<u8>>::sse_decode(deserializer);
+        return (var_field0, var_field1);
+    }
+}
+
 impl SseDecode for crate::updater::ReleaseInfoDto {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
@@ -5448,14 +5490,15 @@ fn pde_ffi_dispatcher_primary_impl(
         108 => wire__crate__api__supabase_get_profiles_impl(port, ptr, rust_vec_len, data_len),
         109 => wire__crate__api__support_submit_ticket_impl(port, ptr, rust_vec_len, data_len),
         111 => wire__crate__api__totp_generate_secret_impl(port, ptr, rust_vec_len, data_len),
-        112 => wire__crate__api__totp_verify_code_impl(port, ptr, rust_vec_len, data_len),
-        113 => wire__crate__api__updater_check_for_update_impl(port, ptr, rust_vec_len, data_len),
-        114 => wire__crate__api__updater_download_installer_impl(port, ptr, rust_vec_len, data_len),
-        115 => wire__crate__api__updater_repair_app_impl(port, ptr, rust_vec_len, data_len),
-        116 => wire__crate__api__validate_spytify_token_impl(port, ptr, rust_vec_len, data_len),
-        117 => wire__crate__api__youtube_download_mp4_impl(port, ptr, rust_vec_len, data_len),
-        118 => wire__crate__api__youtube_mp4_url_impl(port, ptr, rust_vec_len, data_len),
-        119 => wire__crate__api__youtube_video_streams_impl(port, ptr, rust_vec_len, data_len),
+        112 => wire__crate__api__totp_qr_modules_impl(port, ptr, rust_vec_len, data_len),
+        113 => wire__crate__api__totp_verify_code_impl(port, ptr, rust_vec_len, data_len),
+        114 => wire__crate__api__updater_check_for_update_impl(port, ptr, rust_vec_len, data_len),
+        115 => wire__crate__api__updater_download_installer_impl(port, ptr, rust_vec_len, data_len),
+        116 => wire__crate__api__updater_repair_app_impl(port, ptr, rust_vec_len, data_len),
+        117 => wire__crate__api__validate_spytify_token_impl(port, ptr, rust_vec_len, data_len),
+        118 => wire__crate__api__youtube_download_mp4_impl(port, ptr, rust_vec_len, data_len),
+        119 => wire__crate__api__youtube_mp4_url_impl(port, ptr, rust_vec_len, data_len),
+        120 => wire__crate__api__youtube_video_streams_impl(port, ptr, rust_vec_len, data_len),
         _ => unreachable!(),
     }
 }
@@ -6850,6 +6893,14 @@ impl SseEncode for (String, String) {
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
         <String>::sse_encode(self.0, serializer);
         <String>::sse_encode(self.1, serializer);
+    }
+}
+
+impl SseEncode for (u32, Vec<u8>) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <u32>::sse_encode(self.0, serializer);
+        <Vec<u8>>::sse_encode(self.1, serializer);
     }
 }
 
