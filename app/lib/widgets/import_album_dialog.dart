@@ -184,8 +184,10 @@ class _ImportAlbumDialogState extends State<_ImportAlbumDialog> {
       palette: p,
       title: tr('Nhập album', 'Import an album'),
       subtitle: tr(
-        'Dán link playlist hoặc album công khai từ một trong các app này.',
-        'Paste a public playlist or album link from one of these apps.',
+        'Dán link playlist hoặc album công khai. Spytify tự lấy tên, ảnh bìa '
+            'và các bài hát.',
+        'Paste a public playlist or album link. Spytify gets the name, cover '
+            'and songs for you.',
       ),
       body: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
