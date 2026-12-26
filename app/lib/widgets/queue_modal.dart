@@ -47,6 +47,7 @@ class _QueueDialogState extends State<_QueueDialog> {
   bool _showYouTube = true;
   bool _showSoundCloud = true;
   bool _showAudius = true;
+  bool _showSpytify = true;
   bool _showLocal = true;
 
   bool _isSourceEnabled(TrackSource source) {
@@ -54,7 +55,8 @@ class _QueueDialogState extends State<_QueueDialog> {
       TrackSource.youTube => _showYouTube,
       TrackSource.soundCloud => _showSoundCloud,
       TrackSource.audius => _showAudius,
-      TrackSource.local || TrackSource.catalog => _showLocal,
+      TrackSource.catalog => _showSpytify,
+      TrackSource.local => _showLocal,
     };
   }
 
@@ -78,6 +80,7 @@ class _QueueDialogState extends State<_QueueDialog> {
         var ytCount = 0;
         var scCount = 0;
         var auCount = 0;
+        var spytifyCount = 0;
         var localCount = 0;
         final filteredEntries = <({int origIndex, TrackItem track})>[];
         for (var i = 0; i < items.length; i++) {
@@ -89,8 +92,9 @@ class _QueueDialogState extends State<_QueueDialog> {
               scCount++;
             case TrackSource.audius:
               auCount++;
-            case TrackSource.local:
             case TrackSource.catalog:
+              spytifyCount++;
+            case TrackSource.local:
               localCount++;
           }
           if (_isSourceEnabled(t.source)) {
@@ -98,7 +102,11 @@ class _QueueDialogState extends State<_QueueDialog> {
           }
         }
         final allSourcesEnabled =
-            _showYouTube && _showSoundCloud && _showAudius && _showLocal;
+            _showYouTube &&
+            _showSoundCloud &&
+            _showAudius &&
+            _showSpytify &&
+            _showLocal;
         final canClearQueue =
             items.isNotEmpty && !(snap.hasTrack && items.length <= 1);
         final suggestions = c.similarTracks.isNotEmpty
@@ -344,6 +352,16 @@ class _QueueDialogState extends State<_QueueDialog> {
                                 selected: _showAudius,
                                 onTap: () =>
                                     setState(() => _showAudius = !_showAudius),
+                              ),
+                              _QueueSourceFilterChip(
+                                palette: p,
+                                iconName: 'spytify_mark',
+                                label: 'Spytify',
+                                count: spytifyCount,
+                                selected: _showSpytify,
+                                onTap: () => setState(
+                                  () => _showSpytify = !_showSpytify,
+                                ),
                               ),
                               if (localCount > 0)
                                 _QueueSourceFilterChip(
