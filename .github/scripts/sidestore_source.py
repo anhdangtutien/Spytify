@@ -30,12 +30,13 @@ def get(url):
     return urllib.request.urlopen(urllib.request.Request(url, headers=headers), timeout=120)
 
 
-def app_entry(ipa, url, date):
+def app_entry(ipa, url, date, label=None):
     with zipfile.ZipFile(ipa) as z:
         name = next(n for n in z.namelist() if re.fullmatch(r'Payload/[^/]+\.app/Info\.plist', n))
         info = plistlib.loads(z.read(name))
-    with open(os.path.join(ROOT, 'app', 'lib', 'app_version.dart'), encoding='utf-8') as f:
-        label = re.search(r"kSpytifyVersionLabel = '([^']+)'", f.read())[1]
+    if not label:
+        with open(os.path.join(ROOT, 'app', 'lib', 'app_version.dart'), encoding='utf-8') as f:
+            label = re.search(r"kSpytifyVersionLabel = '([^']+)'", f.read())[1]
     return {
         'name': 'Spytify',
         'bundleIdentifier': info['CFBundleIdentifier'],
@@ -68,16 +69,18 @@ def main():
     if len(sys.argv) == 4:
         apps = [app_entry(*sys.argv[1:])]
     else:
-        with get('https://api.github.com/repos/%s/releases?per_page=10' % REPO) as r:
-            release = next((x for x in json.load(r) if not x['draft']), None)
-        asset = next((a for a in (release or {}).get('assets', []) if a['name'].endswith('.ipa')), None)
+        with get('https://api.github.com/repos/%s/releases/latest' % REPO) as r:
+            release = json.load(r)
+        asset = next((a for a in release.get('assets', []) if a['name'].endswith('.ipa')), None)
         if asset:
             with tempfile.NamedTemporaryFile(suffix='.ipa') as tmp:
                 with get(asset['browser_download_url']) as r:
                     while chunk := r.read(1 << 20):
                         tmp.write(chunk)
                 tmp.flush()
-                apps = [app_entry(tmp.name, asset['browser_download_url'], release['published_at'])]
+                # Nhãn lấy từ tên bản phát hành, vì main có thể đã ghi số của bản kế tiếp.
+                label = re.sub(r'^Spytify\s+', '', release.get('name') or '')
+                apps = [app_entry(tmp.name, asset['browser_download_url'], release['published_at'], label)]
         else:
             print('Bản phát hành mới nhất chưa có file .ipa')
     source = {

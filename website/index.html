@@ -265,7 +265,7 @@ footer span{margin-right:auto}
     <a class="btn" data-os="linux" href="https://github.com/anhdangtutien/Spytify/releases"><span class="pre" data-vi="Tải cho">Download for</span> Linux</a>
     <a class="btn" data-os="phone" href="#cai-dien-thoai"><span class="pre" data-vi="Cài trên">Install on</span> iPhone, Android</a>
    </div>
-   <div class="facts"><strong id="verb" hidden><span data-vi="Bản">Version</span> <span id="ver"></span>.</strong> <span data-vi="Miễn phí, cho Windows 10, macOS">Free, for Windows 10, macOS</span> <span class="v1">10.15</span><span class="v2">12</span><span data-for="linux">, Ubuntu 22.04, Mint 21</span> <span data-vi="trở lên.">and later.</span> <span id="soon" hidden data-vi="Bản 0.0.1 beta với giao diện mới bên dưới sắp phát hành.">Version 0.0.1 beta, with the new look below, is coming soon.</span>
+   <div class="facts"><strong id="verb" hidden><span data-vi="Bản">Version</span> <span id="ver"></span>.</strong> <span data-vi="Miễn phí, cho Windows 10, macOS">Free, for Windows 10, macOS</span> <span class="v1">10.15</span><span class="v2">12</span><span data-for="linux">, Ubuntu 22.04, Mint 21</span> <span data-vi="trở lên.">and later.</span> <span id="soon" hidden data-vi="Bản mới với giao diện bên dưới sắp phát hành.">A new version with the look below is coming soon.</span>
     <details class="lin v1" data-for="linux"><summary data-vi="Cách cài trên Linux">How to install on Linux</summary><span data-vi="Bản portable: giải nén file .tar.gz rồi chạy <code>Spytify.sh</code>, không cần cài. Bản AppImage cần <code>sudo apt install libfuse2</code>, hoặc chạy kèm <code>--appimage-extract-and-run</code>. Bản .deb cần <code>sudo apt install libwebkit2gtk-4.1-0</code>.">Portable: extract the .tar.gz and run <code>Spytify.sh</code>, nothing to install. AppImage needs <code>sudo apt install libfuse2</code>, or run it with <code>--appimage-extract-and-run</code>. The .deb needs <code>sudo apt install libwebkit2gtk-4.1-0</code>.</span></details>
     <details class="lin v2" data-for="mac"><summary data-vi="Cách mở lần đầu trên macOS">First launch on macOS</summary><span data-vi="Mở file .dmg và kéo Spytify vào Applications. App chưa được Apple ký nên lần đầu macOS sẽ chặn. Vào <b>Cài đặt hệ thống, Quyền riêng tư & Bảo mật</b>, bấm <b>Vẫn mở</b>.">Open the .dmg and drag Spytify to Applications. The app isn’t signed with Apple, so macOS blocks it the first time. Go to <b>System Settings, Privacy & Security</b> and click <b>Open Anyway</b>.</span></details>
     <details class="lin v2" data-for="linux"><summary data-vi="Cách cài trên Linux">How to install on Linux</summary><span data-vi="Giải nén file .tar.gz rồi chạy <code>Spytify.sh</code>, không cần cài. Muốn cài hẳn vào máy thì lấy file .deb ở <a href=&quot;https://github.com/anhdangtutien/Spytify/releases/latest&quot;>trang phát hành</a>.">Extract the .tar.gz and run <code>Spytify.sh</code>, nothing to install. To install it properly, get the .deb from the <a href="https://github.com/anhdangtutien/Spytify/releases/latest">release page</a>.</span></details>
@@ -340,7 +340,7 @@ footer span{margin-right:auto}
   <div data-pane="home"><img class="d" width="1440" height="900" src="assets/landing-home-d.webp" alt="Spytify home screen, black theme"><img class="l" width="1440" height="900" src="assets/landing-home-l.webp" alt="Spytify home screen, light theme"></div>
   <div data-pane="jam" hidden><img class="d" width="1440" height="900" src="assets/landing-jam-d.webp" alt="Spytify community server in Spy Jam, black theme"><img class="l" width="1440" height="900" src="assets/landing-jam-l.webp" alt="Spytify community server in Spy Jam, light theme"></div>
   <div data-pane="kar" hidden><img class="d" width="1440" height="900" src="assets/landing-kar-d.webp" alt="Spytify karaoke screen, black theme"><img class="l" width="1440" height="900" src="assets/landing-kar-l.webp" alt="Spytify karaoke screen, light theme"></div>
-  <p data-vi="Giao diện bản 0.0.1 beta, ảnh dùng dữ liệu mẫu.">The 0.0.1 beta interface, shown with sample data.</p>
+  <p data-vi="Ảnh giao diện app, dùng dữ liệu mẫu.">The app interface, shown with sample data.</p>
  </div>
 </div></section>
 
@@ -615,9 +615,10 @@ $$('[data-lang]').forEach(b=>b.addEventListener('click',()=>setLang(b.dataset.la
 navigator.serviceWorker?.getRegistrations().then(a=>a.forEach(x=>{if(x.scope===location.origin+'/')x.unregister()})).catch(()=>{});
 
 /* Chỉ lấy file từ bản phát hành mới nhất, để không lẫn sang bản cũ. Hệ máy nào bản đó không có file thì ẩn nút.
-   Bản 1.x là app cũ nên ghi đúng số của file tải về. Từ 2.0.0 (số nội bộ) thì khách thấy 0.0.1 beta. */
-(async()=>{try{const r=await fetch('https://api.github.com/repos/anhdangtutien/Spytify/releases?per_page=10');if(!r.ok)return;const R=(await r.json()).find(x=>!x.draft),A=R?.assets||[];if(!A.length)return;
- const old=/^v?(1\.[\d.]+)/.exec(R.tag_name||'');$('#ver').textContent=old?old[1]:'0.0.1 beta';$('#verb').hidden=false;$('#soon').hidden=!old;root.dataset.rel=old?'old':'new';
+   Bản 1.x là app cũ nên ghi đúng số của file tải về. Bản mới lấy số từ tên bản phát hành, ví dụ "Spytify 0.0.2 beta",
+   vì tag và tên file có thể mang số khác. */
+(async()=>{try{const r=await fetch('https://api.github.com/repos/anhdangtutien/Spytify/releases/latest');if(!r.ok)return;const R=await r.json(),A=R.assets||[];if(!A.length)return;
+ const old=/^v?(1\.[\d.]+)/.exec(R.tag_name||'');$('#ver').textContent=old?old[1]:(R.name||R.tag_name||'').replace(/^Spytify\s+|^v(?=\d)/i,'');$('#verb').hidden=false;$('#soon').hidden=!old;root.dataset.rel=old?'old':'new';
  const find=x=>A.find(a=>x.test(a.name)),put=(k,a)=>{const b=$(`[data-os=${k}]`);if(a&&/^https:\/\/github\.com\//.test(a.browser_download_url)){b.href=a.browser_download_url;return}b.hidden=true;$$(`[data-for=${k}]`).forEach(e=>e.hidden=true);if(b.classList.contains('fill')){b.classList.remove('fill');$('[data-os=phone]').classList.add('fill')}};
  const k=A.find(a=>a.name.endsWith('.apk'));if(k&&/^https:\/\/github\.com\//.test(k.browser_download_url)){FILE[1]=k.browser_download_url;guide()}
  const w=find(/\.exe$/);put('win',w);if(w)$('#size').textContent=(w.size/1048576).toFixed(1)+' MB';put('mac',find(/\.dmg$/));put('linux',find(/linux-x64-portable\.tar\.gz$/)||find(/\.AppImage$/)||find(/\.deb$/))}catch{}})();
