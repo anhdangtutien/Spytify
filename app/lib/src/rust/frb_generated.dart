@@ -29,6 +29,7 @@ import 'r2_storage.dart';
 import 'remote_server.dart';
 import 'screen_capture.dart';
 import 'settings_store.dart';
+import 'sources/youtube_captions.dart';
 import 'sources/youtube_video.dart';
 import 'spyjam.dart';
 import 'tray_menu.dart';
@@ -87,7 +88,7 @@ class RustLib extends BaseEntrypoint<RustLibApi, RustLibApiImpl, RustLibWire> {
   String get codegenVersion => '2.13.0';
 
   @override
-  int get rustContentHash => 1257549679;
+  int get rustContentHash => -976764893;
 
   static const kDefaultExternalLibraryLoaderConfig =
       ExternalLibraryLoaderConfig(
@@ -538,6 +539,10 @@ abstract class RustLibApi extends BaseApi {
   Future<bool> crateApiValidateSpytifyToken({
     required String token,
     String? expectedUserId,
+  });
+
+  Future<List<CaptionCueDto>> crateApiYoutubeCaptions({
+    required String videoId,
   });
 
   Future<String> crateApiYoutubeDownloadMp4({
@@ -4399,6 +4404,36 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       );
 
   @override
+  Future<List<CaptionCueDto>> crateApiYoutubeCaptions({
+    required String videoId,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_String(videoId, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 122,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_list_caption_cue_dto,
+          decodeErrorData: sse_decode_String,
+        ),
+        constMeta: kCrateApiYoutubeCaptionsConstMeta,
+        argValues: [videoId],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiYoutubeCaptionsConstMeta =>
+      const TaskConstMeta(debugName: "youtube_captions", argNames: ["videoId"]);
+
+  @override
   Future<String> crateApiYoutubeDownloadMp4({
     required String videoId,
     required String title,
@@ -4416,7 +4451,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 122,
+            funcId: 123,
             port: port_,
           );
         },
@@ -4450,7 +4485,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 123,
+            funcId: 124,
             port: port_,
           );
         },
@@ -4482,7 +4517,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 124,
+            funcId: 125,
             port: port_,
           );
         },
@@ -4668,6 +4703,19 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  CaptionCueDto dco_decode_caption_cue_dto(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 3)
+      throw Exception('unexpected arr length: expect 3 but see ${arr.length}');
+    return CaptionCueDto(
+      startSec: dco_decode_f_64(arr[0]),
+      endSec: dco_decode_f_64(arr[1]),
+      text: dco_decode_String(arr[2]),
+    );
+  }
+
+  @protected
   CatalogAlbumDto dco_decode_catalog_album_dto(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
@@ -4801,6 +4849,12 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   List<AlbumSummary> dco_decode_list_album_summary(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return (raw as List<dynamic>).map(dco_decode_album_summary).toList();
+  }
+
+  @protected
+  List<CaptionCueDto> dco_decode_list_caption_cue_dto(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return (raw as List<dynamic>).map(dco_decode_caption_cue_dto).toList();
   }
 
   @protected
@@ -5605,6 +5659,19 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  CaptionCueDto sse_decode_caption_cue_dto(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_startSec = sse_decode_f_64(deserializer);
+    var var_endSec = sse_decode_f_64(deserializer);
+    var var_text = sse_decode_String(deserializer);
+    return CaptionCueDto(
+      startSec: var_startSec,
+      endSec: var_endSec,
+      text: var_text,
+    );
+  }
+
+  @protected
   CatalogAlbumDto sse_decode_catalog_album_dto(SseDeserializer deserializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     var var_id = sse_decode_String(deserializer);
@@ -5763,6 +5830,20 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     var ans_ = <AlbumSummary>[];
     for (var idx_ = 0; idx_ < len_; ++idx_) {
       ans_.add(sse_decode_album_summary(deserializer));
+    }
+    return ans_;
+  }
+
+  @protected
+  List<CaptionCueDto> sse_decode_list_caption_cue_dto(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    var len_ = sse_decode_i_32(deserializer);
+    var ans_ = <CaptionCueDto>[];
+    for (var idx_ = 0; idx_ < len_; ++idx_) {
+      ans_.add(sse_decode_caption_cue_dto(deserializer));
     }
     return ans_;
   }
@@ -6775,6 +6856,17 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  void sse_encode_caption_cue_dto(
+    CaptionCueDto self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_f_64(self.startSec, serializer);
+    sse_encode_f_64(self.endSec, serializer);
+    sse_encode_String(self.text, serializer);
+  }
+
+  @protected
   void sse_encode_catalog_album_dto(
     CatalogAlbumDto self,
     SseSerializer serializer,
@@ -6896,6 +6988,18 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_i_32(self.length, serializer);
     for (final item in self) {
       sse_encode_album_summary(item, serializer);
+    }
+  }
+
+  @protected
+  void sse_encode_list_caption_cue_dto(
+    List<CaptionCueDto> self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_32(self.length, serializer);
+    for (final item in self) {
+      sse_encode_caption_cue_dto(item, serializer);
     }
   }
 

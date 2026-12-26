@@ -97,7 +97,7 @@ fn is_video_id(id: &str) -> bool {
             .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
 }
 
-async fn fetch_player(video_id: &str) -> Result<Value, String> {
+pub(super) async fn fetch_player(video_id: &str) -> Result<Value, String> {
     if !is_video_id(video_id) {
         return Err(tr("Mã video YouTube không hợp lệ", "Invalid YouTube video ID").to_string());
     }

@@ -22,6 +22,7 @@ import 'r2_storage.dart';
 import 'remote_server.dart';
 import 'screen_capture.dart';
 import 'settings_store.dart';
+import 'sources/youtube_captions.dart';
 import 'sources/youtube_video.dart';
 import 'spyjam.dart';
 import 'tray_menu.dart';
@@ -238,6 +239,10 @@ Future<String> youtubeMp4Url({
   videoId: videoId,
   maxHeight: maxHeight,
 );
+
+/// Phụ đề của video, rỗng khi video không có phụ đề.
+Future<List<CaptionCueDto>> youtubeCaptions({required String videoId}) =>
+    RustLib.instance.api.crateApiYoutubeCaptions(videoId: videoId);
 
 Future<String> youtubeDownloadMp4({
   required String videoId,

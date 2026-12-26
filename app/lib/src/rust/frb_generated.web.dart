@@ -30,6 +30,7 @@ import 'r2_storage.dart';
 import 'remote_server.dart';
 import 'screen_capture.dart';
 import 'settings_store.dart';
+import 'sources/youtube_captions.dart';
 import 'sources/youtube_video.dart';
 import 'spyjam.dart';
 import 'tray_menu.dart';
@@ -102,6 +103,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   BigInt dco_decode_box_autoadd_u_64(dynamic raw);
 
   @protected
+  CaptionCueDto dco_decode_caption_cue_dto(dynamic raw);
+
+  @protected
   CatalogAlbumDto dco_decode_catalog_album_dto(dynamic raw);
 
   @protected
@@ -139,6 +143,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   List<AlbumSummary> dco_decode_list_album_summary(dynamic raw);
+
+  @protected
+  List<CaptionCueDto> dco_decode_list_caption_cue_dto(dynamic raw);
 
   @protected
   List<CatalogAlbumDto> dco_decode_list_catalog_album_dto(dynamic raw);
@@ -384,6 +391,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   BigInt sse_decode_box_autoadd_u_64(SseDeserializer deserializer);
 
   @protected
+  CaptionCueDto sse_decode_caption_cue_dto(SseDeserializer deserializer);
+
+  @protected
   CatalogAlbumDto sse_decode_catalog_album_dto(SseDeserializer deserializer);
 
   @protected
@@ -427,6 +437,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   List<AlbumSummary> sse_decode_list_album_summary(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  List<CaptionCueDto> sse_decode_list_caption_cue_dto(
     SseDeserializer deserializer,
   );
 
@@ -739,6 +754,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_box_autoadd_u_64(BigInt self, SseSerializer serializer);
 
   @protected
+  void sse_encode_caption_cue_dto(CaptionCueDto self, SseSerializer serializer);
+
+  @protected
   void sse_encode_catalog_album_dto(
     CatalogAlbumDto self,
     SseSerializer serializer,
@@ -792,6 +810,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_list_album_summary(
     List<AlbumSummary> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_caption_cue_dto(
+    List<CaptionCueDto> self,
     SseSerializer serializer,
   );
 

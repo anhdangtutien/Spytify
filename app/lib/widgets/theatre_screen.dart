@@ -6,6 +6,7 @@ import 'package:spytify_ferrum/src/rust/models.dart';
 import 'package:spytify_ferrum/state/ferrum_controller.dart';
 import 'package:spytify_ferrum/theme/spytify_theme.dart';
 import 'package:spytify_ferrum/widgets/album_dialogs.dart';
+import 'package:spytify_ferrum/widgets/caption_button.dart';
 import 'package:spytify_ferrum/widgets/player_bar.dart';
 import 'package:spytify_ferrum/widgets/shell_metrics.dart';
 import 'package:spytify_ferrum/widgets/song_picker.dart';
@@ -75,7 +76,7 @@ class TheatreScreen extends StatelessWidget {
     required this.layout,
     required this.listOpen,
     required this.onToggleList,
-    required this.captionsEnabled,
+    required this.captions,
     required this.onToggleCaptions,
     required this.onHelp,
   });
@@ -85,8 +86,8 @@ class TheatreScreen extends StatelessWidget {
   final bool listOpen;
   final VoidCallback onToggleList;
 
-  /// Null khi bài này không có phụ đề để bật.
-  final bool? captionsEnabled;
+  /// Null khi bài này không có video YouTube để hiện phụ đề.
+  final CaptionState? captions;
   final VoidCallback onToggleCaptions;
   final VoidCallback onHelp;
 
@@ -153,19 +154,13 @@ class TheatreScreen extends StatelessWidget {
               Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  if (captionsEnabled case final on?)
+                  if (captions case final state?)
                     IconButton(
-                      tooltip: on
-                          ? tr('Tắt phụ đề (CC)', 'Turn captions off (CC)')
-                          : tr('Bật phụ đề (CC)', 'Turn captions on (CC)'),
+                      tooltip: state.tooltip,
                       onPressed: onToggleCaptions,
-                      color: on ? p.accent : p.textPrimary,
+                      color: state.color(p),
                       iconSize: 22,
-                      icon: Icon(
-                        on
-                            ? Icons.closed_caption_rounded
-                            : Icons.closed_caption_off_rounded,
-                      ),
+                      icon: Icon(state.icon),
                     ),
                   IconButton(
                     tooltip: tr('Hướng dẫn sử dụng', 'How to use'),

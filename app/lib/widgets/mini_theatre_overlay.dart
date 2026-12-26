@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:spytify_ferrum/l10n/tr.dart';
@@ -6,12 +7,14 @@ import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:spytify_ferrum/platform/external_video.dart';
 import 'package:spytify_ferrum/services/youtube_embed_server.dart';
 import 'package:spytify_ferrum/services/youtube_video_resolver.dart';
+import 'package:spytify_ferrum/src/rust/api.dart' as rust;
 import 'package:spytify_ferrum/src/rust/audio_engine.dart'
     show PlaybackSnapshot;
 import 'package:spytify_ferrum/state/ferrum_controller.dart';
 import 'package:spytify_ferrum/theme/ref_art.dart';
 import 'package:spytify_ferrum/theme/spytify_theme.dart';
 import 'package:spytify_ferrum/widgets/animated_popover.dart';
+import 'package:spytify_ferrum/widgets/caption_button.dart';
 import 'package:spytify_ferrum/widgets/cover_image.dart';
 import 'package:spytify_ferrum/widgets/spy_glass.dart';
 import 'package:spytify_ferrum/widgets/spy_icon.dart';
@@ -56,7 +59,16 @@ class _MiniTheatreOverlayState extends State<MiniTheatreOverlay> {
   String? _activeMediaKey;
   bool _loadedAsLive = false;
   bool _loadingIframe = false;
-  bool _captionsEnabled = false;
+
+  /// Người dùng đang bật CC, giữ nguyên khi sang bài khác.
+  bool _captionsWanted = false;
+  CaptionState _captions = CaptionState.off;
+
+  /// Các câu phụ đề của bài đang chiếu, dạng JSON. Null khi chưa tải.
+  String? _captionCues;
+  bool _pageReady = false;
+  bool _captionNotice = false;
+  Timer? _captionNoticeTimer;
   DateTime _lastSeekSync = DateTime.fromMillisecondsSinceEpoch(0);
   String _videoStatus = tr('Chưa khởi tạo iframe', 'Iframe not started');
 
@@ -95,6 +107,8 @@ class _MiniTheatreOverlayState extends State<MiniTheatreOverlay> {
           onCloseOverlay: widget.controller.closeMiniTheatre,
           onReady: () {
             if (!mounted) return;
+            _pageReady = true;
+            unawaited(_pushCaptions());
             final key = _activeMediaKey ?? '';
             setState(() {
               _loadingIframe = false;
@@ -150,6 +164,7 @@ class _MiniTheatreOverlayState extends State<MiniTheatreOverlay> {
   void dispose() {
     widget.controller.removeListener(_onControllerChanged);
     _syncTimer?.cancel();
+    _captionNoticeTimer?.cancel();
     _webMsgSub?.cancel();
     final wv = _webview;
     _webview = null;
@@ -201,6 +216,13 @@ class _MiniTheatreOverlayState extends State<MiniTheatreOverlay> {
 
     _activeMediaKey = nextKey;
     _loadedAsLive = isLive;
+    _pageReady = false;
+    _captionCues = null;
+    _captionNotice = false;
+    _captions = CaptionState.off;
+    if (_captionsWanted && vid != null && !isLive) {
+      unawaited(_loadCaptions(vid));
+    }
     final wv = _webview;
     if (wv == null || !_webviewReady) return;
 
@@ -287,7 +309,6 @@ class _MiniTheatreOverlayState extends State<MiniTheatreOverlay> {
         startSec: startSec,
         muted: !isLive,
         showControls: false,
-        captions: _captionsEnabled,
       );
       if (!mounted || _activeMediaKey != nextKey) return;
       await wv.loadUrl(url);
@@ -339,16 +360,71 @@ class _MiniTheatreOverlayState extends State<MiniTheatreOverlay> {
   }
 
   Future<void> _toggleCaptions() async {
-    final next = !_captionsEnabled;
-    setState(() => _captionsEnabled = next);
-    final wv = _webview;
-    if (wv != null && _webviewReady) {
-      try {
-        await wv.executeScript(
-          'window.__ferrumSetCaptions && window.__ferrumSetCaptions(${next ? 'true' : 'false'});',
-        );
-      } catch (_) {}
+    final vid = _currentYouTubeVideoId();
+    if (vid == null) return;
+    if (_captions == CaptionState.on || _captions == CaptionState.loading) {
+      setState(() {
+        _captionsWanted = false;
+        _captions = CaptionState.off;
+      });
+      await _pushCaptions();
+      return;
     }
+    _captionsWanted = true;
+    if (_captionCues != null) {
+      setState(() => _captions = CaptionState.on);
+      await _pushCaptions();
+      return;
+    }
+    await _loadCaptions(vid);
+    if (!mounted || vid != _currentYouTubeVideoId()) return;
+    if (_captions == CaptionState.none || _captions == CaptionState.failed) {
+      _captionNoticeTimer?.cancel();
+      setState(() => _captionNotice = true);
+      _captionNoticeTimer = Timer(const Duration(seconds: 4), () {
+        if (mounted) setState(() => _captionNotice = false);
+      });
+    }
+  }
+
+  Future<void> _loadCaptions(String vid) async {
+    final key = _activeMediaKey;
+    setState(() {
+      _captions = CaptionState.loading;
+      _captionNotice = false;
+    });
+    String? cues;
+    var next = CaptionState.none;
+    try {
+      final lines = await rust.youtubeCaptions(videoId: vid);
+      if (lines.isNotEmpty) {
+        next = CaptionState.on;
+        cues = jsonEncode([
+          for (final l in lines)
+            {'start': l.startSec, 'end': l.endSec, 'text': l.text},
+        ]);
+      }
+    } catch (_) {
+      next = CaptionState.failed;
+    }
+    // Đã sang bài khác thì bỏ kết quả này.
+    if (!mounted || key != _activeMediaKey) return;
+    _captionCues = cues;
+    if (_captions != CaptionState.loading) return;
+    setState(() => _captions = next);
+    await _pushCaptions();
+  }
+
+  /// Đưa phụ đề vào trang video. Trang chưa sẵn sàng thì `onReady` sẽ gọi lại.
+  Future<void> _pushCaptions() async {
+    final wv = _webview;
+    if (wv == null || !_pageReady) return;
+    final cues = _captions == CaptionState.on ? _captionCues : null;
+    try {
+      await wv.executeScript(
+        'window.__ferrumSetCaptions && window.__ferrumSetCaptions($cues);',
+      );
+    } catch (_) {}
   }
 
   void _cycleCorner() {
@@ -448,13 +524,16 @@ class _MiniTheatreOverlayState extends State<MiniTheatreOverlay> {
         kTheatreBarHeight +
         kTheatreRim * 2;
     final youTubeId = _currentYouTubeVideoId();
+    // Chỉ có phụ đề khi video chiếu ngay trong app, và phát trực tiếp thì không.
+    final captions = _supportsWebview && youTubeId != null && !c.isLiveStream
+        ? _captions
+        : null;
     final layout = TheatreLayout(screenSize, listOpen: _listOpen);
 
     final card = _TheatreCardContent(
       controller: c,
       palette: p,
       size: size,
-      sourceRaw: s.source,
       onCycleCorner: _cycleCorner,
       onDrag: (delta) => _onDragUpdate(delta, screenSize, width, height),
       onDragEnd: () => _onDragEndSnapCorner(screenSize, width, height),
@@ -469,7 +548,8 @@ class _MiniTheatreOverlayState extends State<MiniTheatreOverlay> {
       showWebview: _webviewReady && _webview != null && _activeMediaKey != null,
       loadingIframe: _loadingIframe,
       videoStatus: _videoStatus,
-      captionsEnabled: _captionsEnabled,
+      captions: captions,
+      captionNotice: _captionNotice,
       onToggleCaptions: _toggleCaptions,
     );
 
@@ -507,9 +587,7 @@ class _MiniTheatreOverlayState extends State<MiniTheatreOverlay> {
                       listOpen: _listOpen,
                       onToggleList: () =>
                           setState(() => _listOpen = !_listOpen),
-                      captionsEnabled: youTubeId == null
-                          ? null
-                          : _captionsEnabled,
+                      captions: captions,
                       onToggleCaptions: _toggleCaptions,
                       onHelp: () => showTheatreHelp(context, p, _videoStatus),
                     )
@@ -533,14 +611,14 @@ class _TheatreCardContent extends StatefulWidget {
     required this.controller,
     required this.palette,
     required this.size,
-    required this.sourceRaw,
     required this.onCycleCorner,
     required this.onDrag,
     required this.onDragEnd,
     required this.showWebview,
     required this.loadingIframe,
     required this.videoStatus,
-    required this.captionsEnabled,
+    required this.captions,
+    required this.captionNotice,
     required this.onToggleCaptions,
     this.webviewController,
     this.onWatchInBrowser,
@@ -549,7 +627,6 @@ class _TheatreCardContent extends StatefulWidget {
   final FerrumController controller;
   final SpyPalette palette;
   final MiniTheatreSize size;
-  final String sourceRaw;
   final VoidCallback onCycleCorner;
   final ValueChanged<Offset> onDrag;
   final VoidCallback onDragEnd;
@@ -560,7 +637,10 @@ class _TheatreCardContent extends StatefulWidget {
   final bool showWebview;
   final bool loadingIframe;
   final String videoStatus;
-  final bool captionsEnabled;
+  final CaptionState? captions;
+
+  /// Vừa bấm CC mà không có phụ đề để hiện.
+  final bool captionNotice;
   final VoidCallback onToggleCaptions;
 
   @override
@@ -661,6 +741,31 @@ class _TheatreCardContentState extends State<_TheatreCardContent> {
                       fontSize: 13,
                       fontWeight: FontWeight.w800,
                       color: Colors.white,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          if (widget.captionNotice)
+            Positioned(
+              left: 12,
+              right: 12,
+              bottom: 16,
+              child: IgnorePointer(
+                child: Center(
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 14,
+                      vertical: 8,
+                    ),
+                    decoration: BoxDecoration(
+                      color: Colors.black.withValues(alpha: 0.78),
+                      borderRadius: BorderRadius.circular(999),
+                    ),
+                    child: Text(
+                      widget.captions?.tooltip ?? '',
+                      textAlign: TextAlign.center,
+                      style: const TextStyle(fontSize: 15, color: Colors.white),
                     ),
                   ),
                 ),
@@ -767,7 +872,6 @@ class _TheatreCardContentState extends State<_TheatreCardContent> {
   Widget _buildBar(SpyPalette p) {
     final c = widget.controller;
     final s = c.snapshot;
-    final captions = widget.sourceRaw.toLowerCase() == 'youtube';
     return MouseRegion(
       cursor: SystemMouseCursors.grab,
       child: GestureDetector(
@@ -799,15 +903,11 @@ class _TheatreCardContentState extends State<_TheatreCardContent> {
                   ),
                 ),
               ),
-              if (captions)
+              if (widget.captions case final state?)
                 _barButton(
-                  tooltip: widget.captionsEnabled
-                      ? tr('Tắt phụ đề (CC)', 'Turn captions off (CC)')
-                      : tr('Bật phụ đề (CC)', 'Turn captions on (CC)'),
-                  icon: widget.captionsEnabled
-                      ? Icons.closed_caption_rounded
-                      : Icons.closed_caption_off_rounded,
-                  color: widget.captionsEnabled ? p.accent : p.textPrimary,
+                  tooltip: state.tooltip,
+                  icon: state.icon,
+                  color: state.color(p),
                   onTap: widget.onToggleCaptions,
                 ),
               Builder(

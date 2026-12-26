@@ -39,7 +39,7 @@ flutter_rust_bridge::frb_generated_boilerplate!(
     default_rust_auto_opaque = RustAutoOpaqueMoi,
 );
 pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_VERSION: &str = "2.13.0";
-pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = 1257549679;
+pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = -976764893;
 
 // Section: executor
 
@@ -4340,6 +4340,42 @@ fn wire__crate__api__validate_spytify_token_impl(
         },
     )
 }
+fn wire__crate__api__youtube_captions_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_async::<flutter_rust_bridge::for_generated::SseCodec, _, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "youtube_captions",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_video_id = <String>::sse_decode(&mut deserializer);
+            deserializer.end();
+            move |context| async move {
+                transform_result_sse::<_, String>(
+                    (move || async move {
+                        let output_ok = crate::api::youtube_captions(api_video_id).await?;
+                        std::result::Result::Ok(output_ok)
+                    })()
+                    .await,
+                )
+            }
+        },
+    )
+}
 fn wire__crate__api__youtube_download_mp4_impl(
     port_: flutter_rust_bridge::for_generated::MessagePort,
     ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
@@ -4612,6 +4648,20 @@ impl SseDecode for bool {
     }
 }
 
+impl SseDecode for crate::sources::youtube_captions::CaptionCueDto {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_startSec = <f64>::sse_decode(deserializer);
+        let mut var_endSec = <f64>::sse_decode(deserializer);
+        let mut var_text = <String>::sse_decode(deserializer);
+        return crate::sources::youtube_captions::CaptionCueDto {
+            start_sec: var_startSec,
+            end_sec: var_endSec,
+            text: var_text,
+        };
+    }
+}
+
 impl SseDecode for crate::catalog::CatalogAlbumDto {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
@@ -4775,6 +4825,18 @@ impl SseDecode for Vec<crate::library_db::AlbumSummary> {
         let mut ans_ = Vec::with_capacity(len_ as usize);
         for idx_ in 0..len_ {
             ans_.push(<crate::library_db::AlbumSummary>::sse_decode(deserializer));
+        }
+        return ans_;
+    }
+}
+
+impl SseDecode for Vec<crate::sources::youtube_captions::CaptionCueDto> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut len_ = <i32>::sse_decode(deserializer);
+        let mut ans_ = Vec::with_capacity(len_ as usize);
+        for idx_ in 0..len_ {
+            ans_.push(<crate::sources::youtube_captions::CaptionCueDto>::sse_decode(deserializer));
         }
         return ans_;
     }
@@ -5759,9 +5821,10 @@ fn pde_ffi_dispatcher_primary_impl(
         119 => wire__crate__api__updater_download_installer_impl(port, ptr, rust_vec_len, data_len),
         120 => wire__crate__api__updater_repair_app_impl(port, ptr, rust_vec_len, data_len),
         121 => wire__crate__api__validate_spytify_token_impl(port, ptr, rust_vec_len, data_len),
-        122 => wire__crate__api__youtube_download_mp4_impl(port, ptr, rust_vec_len, data_len),
-        123 => wire__crate__api__youtube_mp4_url_impl(port, ptr, rust_vec_len, data_len),
-        124 => wire__crate__api__youtube_video_streams_impl(port, ptr, rust_vec_len, data_len),
+        122 => wire__crate__api__youtube_captions_impl(port, ptr, rust_vec_len, data_len),
+        123 => wire__crate__api__youtube_download_mp4_impl(port, ptr, rust_vec_len, data_len),
+        124 => wire__crate__api__youtube_mp4_url_impl(port, ptr, rust_vec_len, data_len),
+        125 => wire__crate__api__youtube_video_streams_impl(port, ptr, rust_vec_len, data_len),
         _ => unreachable!(),
     }
 }
@@ -5899,6 +5962,28 @@ impl flutter_rust_bridge::IntoIntoDart<crate::cloud_auth::AuthSessionDto>
     for crate::cloud_auth::AuthSessionDto
 {
     fn into_into_dart(self) -> crate::cloud_auth::AuthSessionDto {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::sources::youtube_captions::CaptionCueDto {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        [
+            self.start_sec.into_into_dart().into_dart(),
+            self.end_sec.into_into_dart().into_dart(),
+            self.text.into_into_dart().into_dart(),
+        ]
+        .into_dart()
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for crate::sources::youtube_captions::CaptionCueDto
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<crate::sources::youtube_captions::CaptionCueDto>
+    for crate::sources::youtube_captions::CaptionCueDto
+{
+    fn into_into_dart(self) -> crate::sources::youtube_captions::CaptionCueDto {
         self
     }
 }
@@ -6824,6 +6909,15 @@ impl SseEncode for bool {
     }
 }
 
+impl SseEncode for crate::sources::youtube_captions::CaptionCueDto {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <f64>::sse_encode(self.start_sec, serializer);
+        <f64>::sse_encode(self.end_sec, serializer);
+        <String>::sse_encode(self.text, serializer);
+    }
+}
+
 impl SseEncode for crate::catalog::CatalogAlbumDto {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
@@ -6940,6 +7034,16 @@ impl SseEncode for Vec<crate::library_db::AlbumSummary> {
         <i32>::sse_encode(self.len() as _, serializer);
         for item in self {
             <crate::library_db::AlbumSummary>::sse_encode(item, serializer);
+        }
+    }
+}
+
+impl SseEncode for Vec<crate::sources::youtube_captions::CaptionCueDto> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <i32>::sse_encode(self.len() as _, serializer);
+        for item in self {
+            <crate::sources::youtube_captions::CaptionCueDto>::sse_encode(item, serializer);
         }
     }
 }

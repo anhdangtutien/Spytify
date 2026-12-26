@@ -3,6 +3,7 @@ pub mod hls;
 pub mod soundcloud;
 pub mod substitute;
 pub mod youtube;
+pub mod youtube_captions;
 pub mod youtube_video;
 
 use crate::models::SearchResultItem;

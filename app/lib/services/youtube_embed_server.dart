@@ -124,7 +124,6 @@ class YoutubeEmbedServer {
     int startSec = 0,
     bool muted = true,
     bool showControls = false,
-    bool captions = false,
   }) async {
     final port = await _ensureStarted();
     final safeStart = startSec.clamp(0, 86400);
@@ -138,7 +137,6 @@ class YoutubeEmbedServer {
         'start': '$safeStart',
         'muted': muted ? '1' : '0',
         'controls': showControls ? '1' : '0',
-        'cc': captions ? '1' : '0',
       },
     ).toString();
   }
@@ -220,7 +218,6 @@ class YoutubeEmbedServer {
             );
         final muted = req.uri.queryParameters['muted'] != '0';
         final showControls = req.uri.queryParameters['controls'] == '1';
-        final captions = req.uri.queryParameters['cc'] == '1';
         if (videoId.isEmpty) {
           req.response
             ..statusCode = HttpStatus.badRequest
@@ -239,7 +236,6 @@ class YoutubeEmbedServer {
               startSec: start,
               muted: muted,
               showControls: showControls,
-              captions: captions,
               hasDirectMp4: mp4Url != null,
             ),
           );
@@ -462,8 +458,6 @@ $hideVideoControlsCss
       }
     }
 
-    window.__ferrumSetCaptions = function() {};
-
     window.__ferrumSync = function(shouldPlay, targetPos, allowSeek, rate = 1) {
       const v = document.getElementById('direct-video');
       if (!v) return;
@@ -601,13 +595,11 @@ $hideVideoControlsCss
     required int startSec,
     bool muted = true,
     bool showControls = false,
-    bool captions = false,
     bool hasDirectMp4 = false,
   }) {
     final vidJson = jsonEncode(videoId);
     final muteFlag = muted ? 1 : 0;
     final controlsFlag = showControls ? 1 : 0;
-    final ccFlag = captions ? 1 : 0;
     final disableKbFlag = showControls ? 0 : 1;
     final gestureDisplay = showControls ? 'none' : 'block';
     final preferDirect = hasDirectMp4 ? 'true' : 'false';
@@ -670,6 +662,25 @@ $hideVideoControlsCss
       cursor: pointer;
       display: $gestureDisplay;
     }
+    #captions {
+      position: fixed;
+      left: 50%;
+      bottom: 6%;
+      transform: translateX(-50%);
+      z-index: 15;
+      max-width: 88%;
+      padding: 0.2em 0.6em;
+      border-radius: 0.4em;
+      background: rgba(0, 0, 0, 0.72);
+      color: #fff;
+      font-size: clamp(14px, 3.2vw, 34px);
+      font-weight: 600;
+      line-height: 1.35;
+      text-align: center;
+      white-space: pre-line;
+      pointer-events: none;
+    }
+    #captions:empty { display: none; }
     .seek-flash {
       position: fixed;
       top: 50%;
@@ -698,6 +709,7 @@ $hideVideoControlsCss
 <body>
   <video id="direct-video" autoplay playsinline disablepictureinpicture controlslist="nodownload noplaybackrate noremoteplayback" $videoMutedAttr $videoControlsAttr preload="auto"></video>
   <div id="player"></div>
+  <div id="captions"></div>
   <div id="gesture-layer" tabindex="0"></div>
   <div id="flash-left" class="seek-flash left">-5s</div>
   <div id="flash-right" class="seek-flash right">+5s</div>
@@ -706,8 +718,6 @@ $hideVideoControlsCss
     const START_SEC = $startSec;
     const PREFER_DIRECT = $preferDirect;
     const SHOULD_MUTE = $muteFlag === 1;
-    const SHOW_CAPTIONS = $ccFlag === 1;
-    let captionsEnabled = SHOW_CAPTIONS;
     let usingDirect = false;
     let player = null;
     let playerReady = false;
@@ -742,31 +752,34 @@ $hideVideoControlsCss
       }
     }
 
-    function applyCaptions(on) {
-      if (!player || !playerReady) return;
-      try {
-        if (on) {
-          if (typeof player.loadModule === 'function') {
-            player.loadModule('captions');
-            player.loadModule('cc');
-          }
-        } else {
-          if (typeof player.setOption === 'function') {
-            player.setOption('captions', 'track', {});
-            player.setOption('cc', 'track', {});
-          }
-          if (typeof player.unloadModule === 'function') {
-            player.unloadModule('captions');
-            player.unloadModule('cc');
-          }
-        }
-      } catch (_) {}
+    // App tự hiện phụ đề, nên tắt phụ đề sẵn có của trình phát YouTube.
+    function hidePlayerCaptions() {
+      try { player.unloadModule('captions'); } catch (_) {}
     }
 
-    window.__ferrumSetCaptions = function(on) {
-      captionsEnabled = !!on;
-      applyCaptions(captionsEnabled);
+    let captionCues = [];
+
+    function drawCaptions() {
+      const v = document.getElementById('direct-video');
+      let at = -1;
+      if (usingDirect) {
+        at = v ? v.currentTime : -1;
+      } else if (player && playerReady) {
+        try { at = Number(player.getCurrentTime() || 0); } catch (_) {}
+      }
+      const text = captionCues
+        .filter((c) => at >= c.start && at < c.end)
+        .map((c) => c.text)
+        .join('\\n');
+      const el = document.getElementById('captions');
+      if (el.textContent !== text) el.textContent = text;
+    }
+
+    window.__ferrumSetCaptions = function(cues) {
+      captionCues = cues || [];
+      drawCaptions();
     };
+    setInterval(drawCaptions, 150);
 
     window.__ferrumSync = function(shouldPlay, targetPos, allowSeek, rate = 1) {
       if (usingDirect) {
@@ -872,7 +885,6 @@ $hideVideoControlsCss
             autoplay: 1,
             mute: $muteFlag,
             controls: $controlsFlag,
-            cc_load_policy: $ccFlag,
             rel: 0,
             playsinline: 1,
             modestbranding: 1,
@@ -891,7 +903,7 @@ $hideVideoControlsCss
                 }
                 e.target.playVideo();
               } catch (_) {}
-              applyCaptions(captionsEnabled);
+              hidePlayerCaptions();
               postToHost({ type: 'ready' });
               if (pendingSync) {
                 const s = pendingSync;
@@ -901,13 +913,13 @@ $hideVideoControlsCss
             },
             onStateChange: function(e) {
               if (e && (e.data === 1 || e.data === 3)) {
-                applyCaptions(captionsEnabled);
+                hidePlayerCaptions();
               } else if (e && e.data === 0) {
                 postToHost({ type: 'ended' });
               }
             },
             onApiChange: function() {
-              applyCaptions(captionsEnabled);
+              hidePlayerCaptions();
             },
             onError: function(e) {
               postToHost({ type: 'error', code: e && e.data != null ? e.data : -1 });

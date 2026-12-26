@@ -22,7 +22,7 @@ use crate::security;
 use crate::settings_store::{self, AppSettingsDto};
 use crate::song_match;
 use crate::frb_generated::StreamSink;
-use crate::sources::{self, youtube_video::YoutubeVideoStreamsDto};
+use crate::sources::{self, youtube_captions::CaptionCueDto, youtube_video::YoutubeVideoStreamsDto};
 use crate::spyjam::{self, SpyJamChannelDto, SpyJamMessageDto, SpyJamServerDto};
 use crate::presence_identity::PresenceOwner;
 use crate::totp;
@@ -269,6 +269,11 @@ pub async fn youtube_video_streams(video_id: String) -> Result<YoutubeVideoStrea
 
 pub async fn youtube_mp4_url(video_id: String, max_height: u32) -> Result<String, String> {
     sources::youtube_video::resolve_mp4_url(&video_id, max_height).await
+}
+
+/// Phụ đề của video, rỗng khi video không có phụ đề.
+pub async fn youtube_captions(video_id: String) -> Result<Vec<CaptionCueDto>, String> {
+    sources::youtube_captions::load_captions(&video_id).await
 }
 
 pub async fn youtube_download_mp4(
