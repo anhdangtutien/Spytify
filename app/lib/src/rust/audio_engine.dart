@@ -24,6 +24,9 @@ class PlaybackSnapshot {
   final bool vocalCut;
   final double preampDb;
   final bool spatial3D;
+
+  /// 1.0 là tốc độ gốc. Đổi tốc độ thì cao độ đổi theo.
+  final double speed;
   final Float32List eqBands;
   final double bassDb;
   final double midDb;
@@ -55,6 +58,7 @@ class PlaybackSnapshot {
     required this.vocalCut,
     required this.preampDb,
     required this.spatial3D,
+    required this.speed,
     required this.eqBands,
     required this.bassDb,
     required this.midDb,
@@ -86,6 +90,7 @@ class PlaybackSnapshot {
       vocalCut.hashCode ^
       preampDb.hashCode ^
       spatial3D.hashCode ^
+      speed.hashCode ^
       eqBands.hashCode ^
       bassDb.hashCode ^
       midDb.hashCode ^
@@ -119,6 +124,7 @@ class PlaybackSnapshot {
           vocalCut == other.vocalCut &&
           preampDb == other.preampDb &&
           spatial3D == other.spatial3D &&
+          speed == other.speed &&
           eqBands == other.eqBands &&
           bassDb == other.bassDb &&
           midDb == other.midDb &&

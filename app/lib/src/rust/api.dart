@@ -112,6 +112,9 @@ Future<PlaybackSnapshot> audioStop() =>
 Future<PlaybackSnapshot> audioSetVolume({required double volume}) =>
     RustLib.instance.api.crateApiAudioSetVolume(volume: volume);
 
+Future<PlaybackSnapshot> audioSetSpeed({required double speed}) =>
+    RustLib.instance.api.crateApiAudioSetSpeed(speed: speed);
+
 Future<void> audioSetCrossfade({required int secs}) =>
     RustLib.instance.api.crateApiAudioSetCrossfade(secs: secs);
 

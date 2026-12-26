@@ -59,9 +59,9 @@ class PhoneBridge {
     final now = DateTime.now();
     final key =
         '${s.hasTrack}|${s.trackId}|${s.title}|${s.isPlaying}|'
-        '${s.durationSec}|${s.coverArt}';
+        '${s.durationSec}|${s.coverArt}|${s.speed}';
     final elapsed = s.isPlaying
-        ? now.difference(_pushedAt).inMilliseconds / 1000
+        ? now.difference(_pushedAt).inMilliseconds / 1000 * s.speed
         : 0.0;
     final drift = (s.positionSec - (_pushedPosition + elapsed)).abs();
     // The system advances the position itself; only push real changes and seeks.
@@ -78,6 +78,7 @@ class PhoneBridge {
             'duration': s.durationSec.toDouble(),
             'position': s.positionSec,
             'isPlaying': s.isPlaying,
+            'speed': s.speed,
             'artwork': s.coverArt ?? '',
           })
           .catchError((Object _) {}),

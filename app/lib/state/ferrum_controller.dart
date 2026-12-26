@@ -448,6 +448,7 @@ class FerrumController extends ChangeNotifier {
     vocalCut: false,
     preampDb: 0,
     spatial3D: false,
+    speed: 1,
     eqBands: Float32List(10),
     bassDb: 0,
     midDb: 0,
@@ -2447,6 +2448,15 @@ class FerrumController extends ChangeNotifier {
         ? await rust.audioSetPreampAnd3D(preampDb: preamp, spatial3D: spatial)
         : _copySnapshot(preampDb: preamp, spatial3D: spatial);
     if (save) _persistSettings();
+    notifyListeners();
+  }
+
+  /// [settled] là false khi còn đang kéo thanh, để không báo Discord liên tục.
+  Future<void> setPlaybackSpeed(double speed, {bool settled = true}) async {
+    snapshot = rustReady
+        ? await rust.audioSetSpeed(speed: speed)
+        : _copySnapshot(speed: speed);
+    if (settled) unawaited(_syncDiscordRpc());
     notifyListeners();
   }
 
@@ -9522,7 +9532,7 @@ class FerrumController extends ChangeNotifier {
     if (!rustReady || !discordRpcEnabled || !snapshot.hasTrack) return;
     final dur = snapshot.durationSec.toInt();
     final rem = dur > snapshot.positionSec.floor()
-        ? BigInt.from(dur - snapshot.positionSec.floor())
+        ? BigInt.from((dur - snapshot.positionSec.floor()) / snapshot.speed)
         : null;
     try {
       await rust.discordUpdatePresence(
@@ -9598,6 +9608,7 @@ class FerrumController extends ChangeNotifier {
     bool? vocalCut,
     double? preampDb,
     bool? spatial3D,
+    double? speed,
     Float32List? eqBands,
     double? bassDb,
     double? midDb,
@@ -9626,6 +9637,7 @@ class FerrumController extends ChangeNotifier {
       vocalCut: vocalCut ?? snapshot.vocalCut,
       preampDb: preampDb ?? snapshot.preampDb,
       spatial3D: spatial3D ?? snapshot.spatial3D,
+      speed: speed ?? snapshot.speed,
       eqBands: eqBands ?? snapshot.eqBands,
       bassDb: bassDb ?? snapshot.bassDb,
       midDb: midDb ?? snapshot.midDb,

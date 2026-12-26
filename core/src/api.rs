@@ -141,6 +141,10 @@ pub fn audio_set_volume(volume: f32) -> PlaybackSnapshot {
     audio_engine::global_audio().set_volume(volume)
 }
 
+pub fn audio_set_speed(speed: f32) -> PlaybackSnapshot {
+    audio_engine::global_audio().set_speed(speed)
+}
+
 pub fn audio_set_crossfade(secs: u32) {
     audio_engine::global_audio().set_crossfade_secs(secs)
 }

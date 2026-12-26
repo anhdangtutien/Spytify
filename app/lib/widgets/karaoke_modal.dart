@@ -269,7 +269,7 @@ class _KaraokeOverlayState extends State<KaraokeOverlay> {
     final allowSeek = now.difference(_lastSeekSync).inMilliseconds >= 2200;
 
     final js =
-        'window.__ferrumSync && window.__ferrumSync(${shouldPlay ? 'true' : 'false'}, ${targetPos.toStringAsFixed(2)}, ${allowSeek ? 'true' : 'false'});';
+        'window.__ferrumSync && window.__ferrumSync(${shouldPlay ? 'true' : 'false'}, ${targetPos.toStringAsFixed(2)}, ${allowSeek ? 'true' : 'false'}, ${snap.speed.toStringAsFixed(2)});';
     if (allowSeek) _lastSeekSync = now;
     try {
       await wv.executeScript(js);

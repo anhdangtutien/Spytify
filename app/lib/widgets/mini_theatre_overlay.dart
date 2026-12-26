@@ -330,7 +330,7 @@ class _MiniTheatreOverlayState extends State<MiniTheatreOverlay> {
     final volPct = (snap.volume * 100).round().clamp(0, 100);
     final isMuted = snap.volume <= 0.001;
     final js =
-        'window.__ferrumSync && window.__ferrumSync(${shouldPlay ? 'true' : 'false'}, ${targetPos.toStringAsFixed(2)}, ${allowSeek ? 'true' : 'false'});'
+        'window.__ferrumSync && window.__ferrumSync(${shouldPlay ? 'true' : 'false'}, ${targetPos.toStringAsFixed(2)}, ${allowSeek ? 'true' : 'false'}, ${isLive ? 1 : snap.speed.toStringAsFixed(2)});'
         '${isLive ? ' window.__ferrumSetAudio && window.__ferrumSetAudio($volPct, ${isMuted ? 'true' : 'false'});' : ''}';
     if (allowSeek) _lastSeekSync = now;
     try {

@@ -45,7 +45,6 @@ class _EqualizerDialogState extends State<_EqualizerDialog> {
   final TextEditingController _hoursCtrl = TextEditingController(text: '0');
   final TextEditingController _minsCtrl = TextEditingController(text: '20');
   String _activePresetLabel = tr('Cân bằng (Flat)', 'Balanced (Flat)');
-  double _dspSpeed = 1.0;
   double _bassBoostPct = 0.0;
 
   @override
@@ -312,7 +311,7 @@ class _EqualizerDialogState extends State<_EqualizerDialog> {
                         ),
                       ),
                       Text(
-                        '${_dspSpeed.toStringAsFixed(2)}x · ${_dspSpeed > 1.05 ? 'Nightcore' : (_dspSpeed < 0.95 ? 'Slowed' : tr('Chuẩn', 'Normal'))}',
+                        '${s.speed.toStringAsFixed(2)}x · ${s.speed > 1.05 ? 'Nightcore' : (s.speed < 0.95 ? 'Slowed' : tr('Chuẩn', 'Normal'))}',
                         style: TextStyle(fontSize: 13, color: p.textMuted),
                       ),
                     ],
@@ -329,7 +328,7 @@ class _EqualizerDialogState extends State<_EqualizerDialog> {
                           child: Padding(
                             padding: const EdgeInsets.symmetric(horizontal: 2),
                             child: InkWell(
-                              onTap: () => setState(() => _dspSpeed = opt.$2),
+                              onTap: () => c.setPlaybackSpeed(opt.$2),
                               borderRadius: BorderRadius.circular(14),
                               child: Container(
                                 padding: const EdgeInsets.symmetric(
@@ -337,7 +336,7 @@ class _EqualizerDialogState extends State<_EqualizerDialog> {
                                   horizontal: 4,
                                 ),
                                 decoration: BoxDecoration(
-                                  color: (_dspSpeed - opt.$2).abs() < 0.02
+                                  color: (s.speed - opt.$2).abs() < 0.02
                                       ? (p.isLight
                                             ? p.textPrimary
                                             : Colors.white)
@@ -355,10 +354,10 @@ class _EqualizerDialogState extends State<_EqualizerDialog> {
                                     style: TextStyle(
                                       fontSize: 13,
                                       fontWeight:
-                                          (_dspSpeed - opt.$2).abs() < 0.02
+                                          (s.speed - opt.$2).abs() < 0.02
                                           ? FontWeight.w700
                                           : FontWeight.w500,
-                                      color: (_dspSpeed - opt.$2).abs() < 0.02
+                                      color: (s.speed - opt.$2).abs() < 0.02
                                           ? (p.canvas)
                                           : p.textSecondary,
                                     ),
@@ -380,8 +379,9 @@ class _EqualizerDialogState extends State<_EqualizerDialog> {
                     child: Slider(
                       min: 0.75,
                       max: 1.50,
-                      value: _dspSpeed.clamp(0.75, 1.50),
-                      onChanged: (v) => setState(() => _dspSpeed = v),
+                      value: s.speed.clamp(0.75, 1.50),
+                      onChanged: (v) => c.setPlaybackSpeed(v, settled: false),
+                      onChangeEnd: c.setPlaybackSpeed,
                     ),
                   ),
                 ],

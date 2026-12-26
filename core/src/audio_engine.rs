@@ -39,6 +39,8 @@ pub struct PlaybackSnapshot {
     pub vocal_cut: bool,
     pub preamp_db: f32,
     pub spatial_3d: bool,
+    /// 1.0 là tốc độ gốc. Đổi tốc độ thì cao độ đổi theo.
+    pub speed: f32,
     pub eq_bands: Vec<f32>,
     pub bass_db: f32,
     pub mid_db: f32,
@@ -72,6 +74,7 @@ impl Default for PlaybackSnapshot {
             vocal_cut: false,
             preamp_db: 0.0,
             spatial_3d: false,
+            speed: 1.0,
             eq_bands: vec![0.0; 10],
             bass_db: 0.0,
             mid_db: 0.0,
@@ -174,6 +177,7 @@ enum AudioCommand {
         reply: Sender<()>,
     },
     SetVolume(f32),
+    SetSpeed(f32),
     Seek(u64),
     TrackEnded {
         track_id: String,
@@ -1252,6 +1256,13 @@ impl AudioEngine {
             let mut stream_handle: Option<OutputStreamHandle> = None;
             let mut sink: Option<Sink> = None;
             let mut volume: f32 = 0.8;
+            let speed = std::cell::Cell::new(1.0f32);
+            // Số giây của bài đã trôi qua kể từ `since`.
+            let played = |since: Instant| since.elapsed().as_secs_f64() * f64::from(speed.get());
+            // rodio tính vị trí tua theo thời gian nghe, không theo thời gian của bài.
+            let seek_sink = |sink: &Sink, song_secs: f64| {
+                sink.try_seek(Duration::from_secs_f64(song_secs / f64::from(speed.get())))
+            };
             let mut active_track: Option<TrackItem> = None;
             let mut duration_sec: u64 = 0;
             let mut is_paused = false;
@@ -1283,6 +1294,7 @@ impl AudioEngine {
                     *handle_opt = Some(handle);
                     if let Some(snk) = sink_opt.as_ref() {
                         snk.set_volume(vol);
+                        snk.set_speed(speed.get());
                     }
                 }
             };
@@ -1297,6 +1309,7 @@ impl AudioEngine {
                 if let Some(handle) = handle_opt.as_ref() {
                     if let Ok(fresh) = Sink::try_new(handle) {
                         fresh.set_volume(vol);
+                        fresh.set_speed(speed.get());
                         *sink_opt = Some(fresh);
                     }
                 }
@@ -1329,7 +1342,7 @@ impl AudioEngine {
                 let mut pos = elapsed_before_pause;
                 if active {
                     if let Some(st) = *start_time {
-                        pos += st.elapsed().as_secs_f64();
+                        pos += played(st);
                     }
                 }
                 if duration_sec > 0 {
@@ -1494,10 +1507,7 @@ impl AudioEngine {
                                         s.append(prepared.source);
                                         // Khác 0 khi iOS mở lại đầu ra giữa bài.
                                         if elapsed_before_pause > 0.0
-                                            && s.try_seek(Duration::from_secs_f64(
-                                                elapsed_before_pause,
-                                            ))
-                                            .is_err()
+                                            && seek_sink(s, elapsed_before_pause).is_err()
                                         {
                                             elapsed_before_pause = 0.0;
                                         }
@@ -1590,7 +1600,7 @@ impl AudioEngine {
                                         }
                                         is_paused = true;
                                         if let Some(st) = start_time.take() {
-                                            elapsed_before_pause += st.elapsed().as_secs_f64();
+                                            elapsed_before_pause += played(st);
                                         }
                                     }
                                 }
@@ -1650,6 +1660,17 @@ impl AudioEngine {
                                 s.set_volume(volume);
                             }
                         }
+                        Ok(AudioCommand::SetSpeed(value)) => {
+                            // Chốt phần đã nghe theo tốc độ cũ trước khi đổi.
+                            if let Some(st) = start_time.as_mut() {
+                                elapsed_before_pause += played(*st);
+                                *st = Instant::now();
+                            }
+                            speed.set(value);
+                            for s in sink.iter().chain(fade.as_ref().map(|f| &f.old_sink)) {
+                                s.set_speed(value);
+                            }
+                        }
                         Ok(AudioCommand::Seek(secs)) => {
                             if let Some(s) = &sink {
                                 let target = if duration_sec > 0 {
@@ -1657,13 +1678,12 @@ impl AudioEngine {
                                 } else {
                                     secs
                                 };
-                                let dur = Duration::from_secs(target);
                                 // Seeking a stopped audio unit blocks forever. While iOS holds
                                 // the output, only remember the target; restoring seeks to it.
                                 if !output_stale && !crate::ios_support::audio_signal_pending() {
                                     let _ = std::panic::catch_unwind(
                                         std::panic::AssertUnwindSafe(|| {
-                                            let _ = s.try_seek(dur);
+                                            let _ = seek_sink(s, target as f64);
                                         }),
                                     );
                                 }
@@ -1752,7 +1772,7 @@ impl AudioEngine {
                                 fade_paused_at = None;
                                 is_paused = true;
                                 if let Some(st) = start_time.take() {
-                                    elapsed_before_pause += st.elapsed().as_secs_f64();
+                                    elapsed_before_pause += played(st);
                                 }
                             }
                         }
@@ -1770,7 +1790,7 @@ impl AudioEngine {
                         output_stale = false;
                         resume_after_interruption = false;
                         if let Some(st) = start_time.take() {
-                            elapsed_before_pause += st.elapsed().as_secs_f64();
+                            elapsed_before_pause += played(st);
                         }
                         fade = None;
                         fade_paused_at = None;
@@ -1855,10 +1875,12 @@ impl AudioEngine {
                         let cf = crossfade_secs as f64;
                         let pos = elapsed_before_pause
                             + start_time
-                                .map(|st| st.elapsed().as_secs_f64())
+                                .map(|st| played(st))
                                 .unwrap_or(0.0);
+                        // Tính theo thời gian nghe thật: phát nhanh thì bài hết sớm hơn.
+                        let rate = f64::from(speed.get());
                         let remaining = if duration_sec > 0 {
-                            (duration_sec as f64 - pos).max(0.0)
+                            (duration_sec as f64 - pos).max(0.0) / rate
                         } else {
                             f64::INFINITY
                         };
@@ -1928,7 +1950,7 @@ impl AudioEngine {
                         }
 
                         let due = crossfade_secs > 0
-                            && duration_sec as f64 > cf * 1.5
+                            && duration_sec as f64 / rate > cf * 1.5
                             && remaining <= cf
                             && remaining >= MIN_CROSSFADE_SECS;
                         let ready = prefetch
@@ -1944,6 +1966,7 @@ impl AudioEngine {
                                     q.upcoming = None;
                                 }
                                 new_sink.set_volume(0.0);
+                                new_sink.set_speed(speed.get());
                                 new_sink.append(prepared.source);
                                 new_sink.play();
                                 if let Some(old_sink) = sink.take() {
@@ -2205,6 +2228,15 @@ impl AudioEngine {
         self.send(AudioCommand::SetVolume(volume.clamp(0.0, 1.0)));
         if let Ok(mut guard) = self.status.lock() {
             guard.volume = volume.clamp(0.0, 1.0);
+        }
+        self.snapshot()
+    }
+
+    pub fn set_speed(&self, speed: f32) -> PlaybackSnapshot {
+        let speed = speed.clamp(0.5, 2.0);
+        self.send(AudioCommand::SetSpeed(speed));
+        if let Ok(mut guard) = self.status.lock() {
+            guard.speed = speed;
         }
         self.snapshot()
     }
@@ -2626,6 +2658,46 @@ mod tests {
             "crossfade should switch before the 3s track finishes, took {:?}",
             started.elapsed()
         );
+
+        engine.stop();
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn speed_changes_how_fast_the_song_plays_and_seeks_stay_exact() {
+        let dir = std::env::temp_dir().join(format!("ferrum_speed_test_{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let tracks = vec![wav_track(&dir, "loc_speed_1", 12), wav_track(&dir, "loc_speed_2", 4)];
+
+        let engine = AudioEngine::new();
+        assert_eq!(engine.set_speed(1.5).speed, 1.5);
+        engine.set_queue_and_play(tracks, 0).expect("play");
+        let position = || engine.snapshot().position_sec;
+
+        let from = position();
+        thread::sleep(Duration::from_secs(1));
+        let fast = position() - from;
+        assert!((1.3..1.7).contains(&fast), "{fast}");
+
+        // Đổi tốc độ giữa bài không làm nhảy vị trí.
+        let before = position();
+        engine.set_speed(0.75);
+        thread::sleep(Duration::from_secs(1));
+        let slow = position() - before;
+        assert!((0.6..0.95).contains(&slow), "{slow}");
+
+        // Tua tới giây 9 ở tốc độ 1.5: ba giây cuối nghe trong hai giây, nên bài
+        // kế phải bắt đầu đúng lúc đó nếu nhạc và đồng hồ khớp nhau.
+        engine.set_speed(1.5);
+        thread::sleep(Duration::from_millis(100));
+        engine.seek(9);
+        let started = Instant::now();
+        wait_for_snapshot(&engine, Duration::from_secs(5), |s| {
+            s.track_id == "loc_speed_2" && s.is_playing
+        })
+        .expect("next song");
+        let took = started.elapsed().as_secs_f64();
+        assert!((1.7..2.6).contains(&took), "{took}");
 
         engine.stop();
         let _ = std::fs::remove_dir_all(&dir);

@@ -464,13 +464,14 @@ $hideVideoControlsCss
 
     window.__ferrumSetCaptions = function() {};
 
-    window.__ferrumSync = function(shouldPlay, targetPos, allowSeek) {
+    window.__ferrumSync = function(shouldPlay, targetPos, allowSeek, rate = 1) {
       const v = document.getElementById('direct-video');
       if (!v) return;
       if (SHOULD_MUTE) {
         v.muted = true;
         v.volume = 0;
       }
+      if (v.playbackRate !== rate) v.playbackRate = rate;
       if (shouldPlay) {
         if (v.paused) v.play().catch(() => {});
       } else {
@@ -712,6 +713,7 @@ $hideVideoControlsCss
     let playerReady = false;
     let pendingSync = null;
     let lastSyncPlayState = null;
+    let lastSyncRate = 1;
     let leftTimer = null;
     let rightTimer = null;
     let iframeStarted = false;
@@ -766,7 +768,7 @@ $hideVideoControlsCss
       applyCaptions(captionsEnabled);
     };
 
-    window.__ferrumSync = function(shouldPlay, targetPos, allowSeek) {
+    window.__ferrumSync = function(shouldPlay, targetPos, allowSeek, rate = 1) {
       if (usingDirect) {
         const v = document.getElementById('direct-video');
         if (!v) return;
@@ -774,6 +776,7 @@ $hideVideoControlsCss
           v.muted = true;
           v.volume = 0;
         }
+        if (v.playbackRate !== rate) v.playbackRate = rate;
         if (shouldPlay) {
           if (v.paused) v.play().catch(() => {});
         } else {
@@ -788,13 +791,18 @@ $hideVideoControlsCss
       }
 
       if (!player || !playerReady) {
-        pendingSync = { shouldPlay, targetPos, allowSeek };
+        pendingSync = { shouldPlay, targetPos, allowSeek, rate };
         return;
       }
       try {
         if (SHOULD_MUTE) {
           if (typeof player.mute === 'function') player.mute();
           if (typeof player.setVolume === 'function') player.setVolume(0);
+        }
+        // YouTube chỉ có vài mức tốc độ, phần lệch còn lại được bù khi tua.
+        if (lastSyncRate !== rate && typeof player.setPlaybackRate === 'function') {
+          player.setPlaybackRate(rate);
+          lastSyncRate = rate;
         }
         const state = typeof player.getPlayerState === 'function' ? player.getPlayerState() : -1;
         if (shouldPlay) {
@@ -886,7 +894,7 @@ $hideVideoControlsCss
               if (pendingSync) {
                 const s = pendingSync;
                 pendingSync = null;
-                window.__ferrumSync(s.shouldPlay, s.targetPos, s.allowSeek);
+                window.__ferrumSync(s.shouldPlay, s.targetPos, s.allowSeek, s.rate);
               }
             },
             onStateChange: function(e) {

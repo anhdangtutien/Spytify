@@ -314,6 +314,11 @@ void main() {
       await tester.tap(find.text('Vocal Cut (Karaoke)'));
       await tester.pumpAndSettle();
       expect(controller.snapshot.vocalCut, isTrue);
+      await tester.ensureVisible(find.text('Nightcore'));
+      await tester.tap(find.text('Nightcore'));
+      await tester.pumpAndSettle();
+      expect(controller.snapshot.speed, 1.2);
+      expect(find.text('1.20x · Nightcore'), findsOneWidget);
       final preamp = find.descendant(
         of: find.ancestor(
           of: find.text('Preamp'),
@@ -328,6 +333,7 @@ void main() {
       await tester.tap(find.byType(Switch).last);
       await tester.pumpAndSettle();
       expect(controller.snapshot.spatial3D, isTrue);
+      await tester.ensureVisible(find.text('Đặt Flat'));
       await tester.tap(find.text('Đặt Flat'));
       await tester.pumpAndSettle();
       expect(controller.snapshot.preampDb, 0);

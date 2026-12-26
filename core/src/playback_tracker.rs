@@ -194,7 +194,7 @@ fn is_due(
         return true;
     }
     let expected = if last.is_playing {
-        last.position_sec + since.as_secs_f64()
+        last.position_sec + since.as_secs_f64() * f64::from(last.speed)
     } else {
         last.position_sec
     };

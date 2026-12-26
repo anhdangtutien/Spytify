@@ -158,7 +158,7 @@ class PlaybackService : Service() {
                 .setState(
                     if (now.playing) PlaybackState.STATE_PLAYING else PlaybackState.STATE_PAUSED,
                     now.positionMs,
-                    if (now.playing) 1f else 0f,
+                    if (now.playing) now.speed else 0f,
                 )
                 .build(),
         )
@@ -247,6 +247,7 @@ class PlaybackService : Service() {
         val artwork: String = "",
         val durationMs: Long = 0,
         val positionMs: Long = 0,
+        val speed: Float = 1f,
         val playing: Boolean = false,
     )
 
@@ -276,6 +277,7 @@ class PlaybackService : Service() {
                 artwork = args["artwork"] as? String ?: "",
                 durationMs = ms("duration"),
                 positionMs = ms("position"),
+                speed = (args["speed"] as? Number)?.toFloat() ?: 1f,
                 playing = args["isPlaying"] == true,
             )
             if (service != null) {

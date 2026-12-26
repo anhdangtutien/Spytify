@@ -138,7 +138,7 @@ import UIKit
       MPMediaItemPropertyTitle: args["title"] as? String ?? "",
       MPMediaItemPropertyArtist: args["artist"] as? String ?? "",
       MPNowPlayingInfoPropertyElapsedPlaybackTime: args["position"] as? Double ?? 0,
-      MPNowPlayingInfoPropertyPlaybackRate: isPlaying ? 1.0 : 0.0,
+      MPNowPlayingInfoPropertyPlaybackRate: isPlaying ? (args["speed"] as? Double ?? 1.0) : 0.0,
     ]
     if let duration = args["duration"] as? Double, duration > 0 {
       info[MPMediaItemPropertyPlaybackDuration] = duration
