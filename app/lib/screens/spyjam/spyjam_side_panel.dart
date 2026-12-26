@@ -498,6 +498,9 @@ class _ChannelList extends StatelessWidget {
             name: ch.name,
             selected: ch.id == c.activeChannelId,
             onTap: () => onSelectTextChannel(ch.id),
+            onMenu: c.canManageServer(server.id)
+                ? (anchor) => _showChannelMenu(anchor, c, p, ch)
+                : null,
           ),
         _AddRow(
           palette: p,
@@ -529,6 +532,91 @@ class _ChannelList extends StatelessWidget {
       ],
     );
   }
+}
+
+/// Menu của một kênh hoặc phòng, chỉ người quản lý máy chủ mới thấy.
+Future<void> _showChannelMenu(
+  BuildContext anchor,
+  FerrumController c,
+  SpyPalette p,
+  SpyJamChannelDto channel,
+) async {
+  final text = channel.kind != 'voice';
+  final last = c.isLastChannelOfKind(channel);
+  final picked = await showSpyAnchoredPopover<String>(
+    anchorContext: anchor,
+    palette: p,
+    alignRight: true,
+    items: [
+      if (last)
+        SpyPopoverItem.header(
+          text
+              ? tr(
+                  'Máy chủ cần giữ ít nhất một kênh chat',
+                  'A server needs at least one chat channel',
+                )
+              : tr(
+                  'Máy chủ cần giữ ít nhất một phòng nghe',
+                  'A server needs at least one listening room',
+                ),
+        )
+      else
+        SpyPopoverItem(
+          value: 'delete',
+          label: text
+              ? tr('Xóa kênh', 'Delete channel')
+              : tr('Xóa phòng', 'Delete room'),
+          icon: Icons.delete_outline_rounded,
+          danger: true,
+        ),
+    ],
+  );
+  if (picked != 'delete' || !anchor.mounted) return;
+  // Xóa xong thì dòng này biến mất, nên giữ sẵn chỗ hiện thông báo.
+  final messenger = ScaffoldMessenger.maybeOf(anchor);
+  final sure = await showSpyConfirm(
+    anchor,
+    palette: p,
+    title: text
+        ? tr('Xóa kênh #${channel.name}?', 'Delete #${channel.name}?')
+        : tr('Xóa phòng ${channel.name}?', 'Delete ${channel.name}?'),
+    message: tr(
+      'Tin nhắn trong đó cũng bị xóa với mọi người, không lấy lại được.',
+      "Its messages are deleted for everyone. This can't be undone.",
+    ),
+    confirmLabel: text
+        ? tr('Xóa kênh', 'Delete channel')
+        : tr('Xóa phòng', 'Delete room'),
+  );
+  if (!sure) return;
+  await c.deleteSpyJamChannel(channel);
+  final notice = c.statusNotice;
+  if (notice == null) return;
+  messenger?.showSnackBar(
+    SnackBar(content: Text(notice, style: const TextStyle(fontSize: 14))),
+  );
+}
+
+class _ChannelMenuButton extends StatelessWidget {
+  const _ChannelMenuButton({
+    required this.palette,
+    required this.name,
+    required this.onMenu,
+  });
+
+  final SpyPalette palette;
+  final String name;
+  final ValueChanged<BuildContext> onMenu;
+
+  @override
+  Widget build(BuildContext context) => IconButton(
+    tooltip: tr('Tùy chọn cho $name', 'Options for $name'),
+    onPressed: () => onMenu(context),
+    constraints: const BoxConstraints.tightFor(width: 44, height: 44),
+    padding: EdgeInsets.zero,
+    color: palette.textSecondary,
+    icon: const Icon(Icons.more_horiz_rounded, size: 20),
+  );
 }
 
 class _AddRow extends StatelessWidget {
@@ -580,12 +668,14 @@ class _ChannelRow extends StatelessWidget {
     required this.name,
     required this.selected,
     required this.onTap,
+    this.onMenu,
   });
 
   final SpyPalette palette;
   final String name;
   final bool selected;
   final VoidCallback onTap;
+  final ValueChanged<BuildContext>? onMenu;
 
   @override
   Widget build(BuildContext context) {
@@ -598,6 +688,7 @@ class _ChannelRow extends StatelessWidget {
         clipBehavior: Clip.antiAlias,
         child: InkWell(
           onTap: onTap,
+          onSecondaryTap: onMenu == null ? null : () => onMenu!(context),
           child: SizedBox(
             height: 44,
             child: Row(
@@ -617,7 +708,10 @@ class _ChannelRow extends StatelessWidget {
                     ),
                   ),
                 ),
-                const SizedBox(width: 12),
+                if (onMenu case final onMenu?)
+                  _ChannelMenuButton(palette: p, name: name, onMenu: onMenu)
+                else
+                  const SizedBox(width: 12),
               ],
             ),
           ),
@@ -755,6 +849,13 @@ class _VoiceRoomCard extends StatelessWidget {
                               color: p.accent,
                             ),
                           ),
+                        ),
+                      if (c.canManageServer(serverId))
+                        _ChannelMenuButton(
+                          palette: p,
+                          name: channel.name,
+                          onMenu: (anchor) =>
+                              _showChannelMenu(anchor, c, p, channel),
                         ),
                     ],
                   ),
@@ -1534,6 +1635,12 @@ class _CompactServerHeader extends StatelessWidget {
   Widget build(BuildContext context) {
     final c = controller;
     final p = palette;
+    final manager = c.canManageServer(server.id);
+    Widget menuFor(SpyJamChannelDto channel) => _ChannelMenuButton(
+      palette: p,
+      name: channel.name,
+      onMenu: (anchor) => _showChannelMenu(anchor, c, p, channel),
+    );
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -1591,14 +1698,20 @@ class _CompactServerHeader extends StatelessWidget {
           padding: const EdgeInsets.fromLTRB(12, 0, 12, 4),
           child: Row(
             children: [
-              for (final ch in c.spyChannels.where((ch) => ch.kind != 'voice'))
+              for (final ch in c.spyChannels.where(
+                (ch) => ch.kind != 'voice',
+              )) ...[
                 SpyChoicePill(
                   palette: p,
                   label: '#${ch.name}',
                   selected: ch.id == c.activeChannelId,
                   onTap: () => onSelectTextChannel(ch.id),
                 ),
-              for (final ch in c.spyChannels.where((ch) => ch.kind == 'voice'))
+                if (manager) menuFor(ch),
+              ],
+              for (final ch in c.spyChannels.where(
+                (ch) => ch.kind == 'voice',
+              )) ...[
                 SpyChoicePill(
                   palette: p,
                   label: ch.name,
@@ -1611,6 +1724,8 @@ class _CompactServerHeader extends StatelessWidget {
                     onSelectVoiceChannel(ch.name);
                   },
                 ),
+                if (manager) menuFor(ch),
+              ],
               _RoundButton(
                 palette: p,
                 icon: Icons.add_rounded,

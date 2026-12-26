@@ -50,7 +50,7 @@ class AppStrings {
   static AppStrings of(String locale) {
     if (locale == 'en') {
       return const AppStrings._(
-        home: 'Home',
+        home: 'My Wave',
         catalog: 'Spytify Artist',
         search: 'Search',
         library: 'Library',
@@ -62,12 +62,12 @@ class AppStrings {
         playAlbumMix: 'Play Album Mix',
         openLocalFile: 'Open local file',
         remoteTitle: 'Spytify Remote Control',
-        homeShort: 'Home',
+        homeShort: 'My Wave',
         libraryShort: 'Library',
         appearance: 'Theme',
         myAlbums: 'My Albums',
         favorites: 'Favorites',
-        homeNav: 'Home & Smart DJ',
+        homeNav: 'My Wave & Smart DJ',
         localMusic: 'On this device',
         youTube: 'YouTube',
         soundCloud: 'SoundCloud',
@@ -75,7 +75,7 @@ class AppStrings {
       );
     }
     return const AppStrings._(
-      home: 'Trang chủ',
+      home: 'Sóng',
       catalog: 'Spytify Artist',
       search: 'Tìm kiếm',
       library: 'Thư viện',
@@ -87,12 +87,12 @@ class AppStrings {
       playAlbumMix: 'Phát Album Mix',
       openLocalFile: 'Mở file local',
       remoteTitle: 'Điều khiển từ xa (Spytify Remote)',
-      homeShort: 'Trang chủ',
+      homeShort: 'Sóng',
       libraryShort: 'Kho nhạc',
       appearance: 'Giao diện',
       myAlbums: 'Album của bạn',
       favorites: 'Yêu thích',
-      homeNav: 'Trang chủ & Smart DJ',
+      homeNav: 'Sóng & Smart DJ',
       localMusic: 'Nhạc trên máy',
       youTube: 'YouTube',
       soundCloud: 'SoundCloud',

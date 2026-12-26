@@ -1728,7 +1728,7 @@ class _AuthDialogState extends State<_AuthDialog> {
                       ),
                       icon: const Icon(Icons.home_outlined, size: 15),
                       label: Text(
-                        tr('Quay lại trang chủ', 'Back to home'),
+                        tr('Quay lại Sóng', 'Back to My Wave'),
                         style: TextStyle(fontSize: 14),
                       ),
                     ),

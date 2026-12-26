@@ -1,6 +1,9 @@
+import 'dart:async';
+
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:spytify_ferrum/widgets/spyjam/server_settings_dialog.dart';
 import 'package:spytify_ferrum/main.dart';
 import 'package:spytify_ferrum/services/realtime_presence_service.dart';
 import 'package:spytify_ferrum/src/rust/models.dart';
@@ -207,6 +210,138 @@ void main() {
     await tester.pumpAndSettle();
     expect(controller.activeChannelId, textChannel);
   });
+
+  for (final size in const [Size(1440, 900), Size(390, 844)]) {
+    testWidgets('managers can delete channels and rooms at $size', (
+      tester,
+    ) async {
+      final controller = await openSpyJam(tester, size);
+      Future<void> openMenu(String name) async {
+        final menu = find.byTooltip('Tùy chọn cho $name');
+        await tester.ensureVisible(menu);
+        await tester.pumpAndSettle();
+        await tester.tap(menu);
+        await tester.pumpAndSettle();
+      }
+
+      // Kênh và phòng cuối cùng phải giữ lại.
+      await openMenu('sảnh');
+      expect(find.text('Xóa kênh'), findsNothing);
+      expect(
+        find.text('Máy chủ cần giữ ít nhất một kênh chat'),
+        findsOneWidget,
+      );
+      await tester.tapAt(const Offset(4, 4));
+      await tester.pumpAndSettle();
+
+      controller.spyChannels = [
+        ...controller.spyChannels,
+        const SpyJamChannelDto(
+          id: 'c3',
+          serverId: 's1',
+          name: 'nháp',
+          kind: 'text',
+        ),
+        const SpyJamChannelDto(
+          id: 'c4',
+          serverId: 's1',
+          name: 'Phòng thử',
+          kind: 'voice',
+        ),
+      ];
+      await controller.selectChannel('c3');
+      controller.toggleVoiceCall(roomName: 'Phòng thử', channelId: 'c4');
+      await tester.pumpAndSettle();
+
+      await openMenu('nháp');
+      await tester.tap(find.text('Xóa kênh'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Hủy'));
+      await tester.pumpAndSettle();
+      expect(controller.spyChannels, hasLength(4));
+
+      await openMenu('nháp');
+      await tester.tap(find.text('Xóa kênh'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Xóa kênh'));
+      await tester.pumpAndSettle();
+      expect(controller.activeChannelId, 'c1');
+
+      await openMenu('Phòng thử');
+      await tester.tap(find.text('Xóa phòng'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Xóa phòng'));
+      await tester.pumpAndSettle();
+      expect(controller.inVoiceCall, isFalse);
+      expect(controller.spyChannels.map((ch) => ch.id), ['c1', 'c2']);
+    });
+  }
+
+  for (final size in const [Size(1440, 900), Size(390, 844)]) {
+    testWidgets('a server can have several music bots at $size', (
+      tester,
+    ) async {
+      final controller = await openSpyJam(tester, size);
+      final serverId = controller.activeServerId!;
+      unawaited(
+        showSpyJamServerSettingsDialog(
+          tester.element(find.byType(Scaffold).first),
+          controller,
+          serverId: serverId,
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      Future<void> tap(String label) async {
+        await tester.ensureVisible(find.text(label).last);
+        await tester.pumpAndSettle();
+        await tester.tap(find.text(label).last);
+        await tester.pumpAndSettle();
+      }
+
+      Future<void> addBot(String name) async {
+        await tap('Thêm bot nhạc');
+        await tester.enterText(find.byType(TextField).last, name);
+        await tap('Thêm bot');
+      }
+
+      await addBot('Bot Lofi');
+      // Id lấy theo mili giây, nên chờ một nhịp thật giữa hai bot.
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 5)),
+      );
+      await addBot('Bot Rap');
+      expect(
+        [
+          for (final bot in controller.musicBotsOf(serverId))
+            (bot.name, bot.prefix),
+        ],
+        [('Rhythm', '/'), ('Bot Lofi', '!'), ('Bot Rap', '.')],
+      );
+      expect(controller.musicBotCalledBy('!p Houdini')?.name, 'Bot Lofi');
+      expect(controller.musicBotCalledBy('/p Houdini')?.name, 'Rhythm');
+      expect(controller.musicBotCalledBy('Houdini'), isNull);
+
+      // Bot nào được gọi thì bot đó phát.
+      controller.toggleVoiceCall();
+      await controller.sendSpyJamMessage('.p Houdini');
+      await tester.pumpAndSettle();
+      expect(controller.activeRadioBotName, 'Bot Rap');
+
+      await tester.ensureVisible(find.text('Chỉnh').last);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Chỉnh').last);
+      await tester.pumpAndSettle();
+      await tap('Xóa bot');
+      await tap('Xóa bot');
+      expect(controller.musicBotsOf(serverId).map((bot) => bot.name), [
+        'Rhythm',
+        'Bot Lofi',
+      ]);
+      expect(controller.activeRadioStreamUrl, isNull);
+      expect(tester.takeException(), isNull);
+    });
+  }
 
   testWidgets('bot commands can be picked with the keyboard', (tester) async {
     await openSpyJam(tester, const Size(1440, 900));

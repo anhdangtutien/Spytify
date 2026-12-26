@@ -66,7 +66,15 @@ jobs:
           version=$(sed -nE 's/^version: *([^+ ]+).*/\1/p' ../source/app/pubspec.yaml)
           label=$(sed -nE "s/.*kSpytifyVersionLabel = '([^']+)'.*/\1/p" ../source/app/lib/app_version.dart)
           test -n "$version" && test -n "$label"
-          gh release create "v$version" ./* --target "$SHA" --title "Spytify $label" --latest \
+          # Tag theo tên bản mà người dùng thấy, ví dụ "0.0.1 beta" thành v0.0.1-beta.
+          # Số tăng dần cho Android, iPhone và bộ cài vẫn nằm trong tên file.
+          tag="v${label// /-}"
+          echo "$tag" | grep -qxE 'v[0-9]+\.[0-9]+\.[0-9]+(-[a-z0-9.]+)?'
+          if gh release view "$tag" >/dev/null 2>&1; then
+            echo "::error::$tag already exists. Change kSpytifyVersionLabel before publishing."
+            exit 1
+          fi
+          gh release create "$tag" ./* --target "$SHA" --title "Spytify $label" --latest \
             --notes-file ../source/.github/release-notes.md
 
       - name: Update the iPhone install source

@@ -120,11 +120,9 @@ class _ChatPaneState extends State<_ChatPane> {
     if (text == _dismissedText) return null;
     final c = widget.controller;
     final raw = text.trimLeft();
-    final prefix = [
-      c.customBotPrefix,
-      '/',
-    ].where((item) => item.isNotEmpty && raw.startsWith(item)).firstOrNull;
-    if (prefix == null) return null;
+    final bot = c.musicBotCalledBy(raw);
+    if (bot == null) return null;
+    final prefix = raw.startsWith('/') ? '/' : bot.prefix;
     final typed = raw.substring(prefix.length);
 
     final album = RegExp(
@@ -176,7 +174,9 @@ class _ChatPaneState extends State<_ChatPane> {
     ];
     if (items.isEmpty) return null;
     return (
-      title: tr('Lệnh Bot phòng thoại', 'Voice room bot commands'),
+      title: bot.isBase
+          ? tr('Lệnh Bot phòng thoại', 'Voice room bot commands')
+          : tr('Lệnh của bot ${bot.name}', '${bot.name} commands'),
       empty: '',
       items: items,
     );
@@ -190,11 +190,13 @@ class _ChatPaneState extends State<_ChatPane> {
   void _applySuggestion(_Suggestion item) {
     final input = widget.msgCtrl;
     if (item.album case final album?) {
+      final bot = widget.controller.musicBotCalledBy(input.text.trimLeft());
       input.clear();
       unawaited(
         widget.controller.playAlbumInVoiceBot(
           album,
           channelId: widget.controller.activeChannelId,
+          bot: bot,
         ),
       );
       return;

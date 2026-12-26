@@ -37,7 +37,7 @@ void main() {
 
       // The rail is collapsed by default; expanding it lists the library.
       expect(controller.sidebarExpanded, isFalse);
-      expect(find.text('Trang chủ'), findsOneWidget);
+      expect(find.text('Sóng'), findsOneWidget);
       expect(find.text('Tìm kiếm'), findsOneWidget);
       expect(find.text('Kho nhạc'), findsOneWidget);
       expect(find.text('Spy Jam'), findsOneWidget);
@@ -618,7 +618,12 @@ void main() {
       await tester.pumpAndSettle();
 
       // 3. Bot Customizer dialog
-      showBotCustomizerDialog(rootCtx, controller);
+      showBotCustomizerDialog(
+        rootCtx,
+        controller,
+        serverId: controller.activeServerId ?? '',
+        bot: controller.musicBotsOf(controller.activeServerId).first,
+      );
       await tester.pumpAndSettle();
       expect(find.text('Bot nhạc'), findsOneWidget);
       await tester.tap(find.text('Lưu bot'));
@@ -707,7 +712,7 @@ void main() {
       await tester.pumpWidget(SpytifyFerrumApp(controller: controller));
       await tester.pumpAndSettle();
 
-      expect(find.text('Trang chủ'), findsOneWidget);
+      expect(find.text('Sóng'), findsOneWidget);
       expect(find.text('Tìm kiếm'), findsOneWidget);
       expect(find.text('Kho nhạc'), findsOneWidget);
       expect(find.text('Spy Jam'), findsOneWidget);

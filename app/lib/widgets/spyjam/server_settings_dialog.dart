@@ -388,15 +388,80 @@ class _ServerSettingsDialogState extends State<_ServerSettingsDialog> {
             ],
           ),
         ),
-      if (manager) ...[
-        const SizedBox(height: 12),
-        Align(
-          alignment: Alignment.centerLeft,
-          child: SpyPillButton(
-            palette: p,
-            label: tr('Chỉnh bot nhạc', 'Edit music bot'),
-            onTap: () => showBotCustomizerDialog(context, _c),
+      if (manager)
+        ListenableBuilder(
+          listenable: _c,
+          builder: (context, _) => Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: _buildBots(p),
           ),
+        ),
+    ];
+  }
+
+  List<Widget> _buildBots(SpyPalette p) {
+    return [
+      _heading(p, tr('Bot nhạc', 'Music bots')),
+      for (final bot in _c.musicBotsOf(_id))
+        Padding(
+          padding: const EdgeInsets.symmetric(vertical: 6),
+          child: Row(
+            children: [
+              ClipOval(
+                child: SpyServerIcon(
+                  palette: p,
+                  name: bot.name,
+                  icon: bot.avatarUrl ?? '',
+                  size: 40,
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      bot.name,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 16,
+                        fontWeight: FontWeight.w600,
+                        color: p.textPrimary,
+                      ),
+                    ),
+                    Text(
+                      tr(
+                        'Gõ ${bot.prefix}p và tên bài để gọi',
+                        'Type ${bot.prefix}p and a song name',
+                      ),
+                      style: TextStyle(fontSize: 14, color: p.textSecondary),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 12),
+              SpyPillButton(
+                palette: p,
+                label: tr('Chỉnh', 'Edit'),
+                height: 44,
+                onTap: () => showBotCustomizerDialog(
+                  context,
+                  _c,
+                  serverId: _id,
+                  bot: bot,
+                ),
+              ),
+            ],
+          ),
+        ),
+      if (_c.freeBotPrefixes(_id).isNotEmpty) ...[
+        const SizedBox(height: 8),
+        SpyPillButton(
+          palette: p,
+          label: tr('Thêm bot nhạc', 'Add music bot'),
+          icon: Icons.add_rounded,
+          onTap: () => showBotCustomizerDialog(context, _c, serverId: _id),
         ),
       ],
     ];

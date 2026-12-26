@@ -84,7 +84,7 @@ final _onboardingSteps = <_OnboardingStep>[
   _OnboardingStep(
     icon: Icons.headphones_rounded,
     tag: 'SMART DJ',
-    title: tr('Trang chủ & Smart DJ', 'Home and Smart DJ'),
+    title: tr('Sóng & Smart DJ', 'My Wave and Smart DJ'),
     description: tr(
       'Khám phá các bản Mix theo nghệ sĩ bạn hay nghe và danh sách gợi ý Smart DJ cùng thể loại.',
       'Find mixes from artists you play often and Smart DJ picks in the same genre.',

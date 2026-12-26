@@ -68,20 +68,24 @@ class _MemberSidebar extends StatelessWidget {
     final others = names
         .where((n) => n.toLowerCase() != selfName.toLowerCase())
         .toList();
-    final rhythm = _memberRow(
-      context,
-      p,
-      id: 'bot_rhythm',
-      icon: Icons.graphic_eq_rounded,
-      name: 'Rhythm',
-      subtitle: tr(
-        'Bot nhạc, gõ ${c.customBotPrefix} để gọi',
-        'Music bot, type ${c.customBotPrefix} to call it',
-      ),
-      tags: kRhythmBotTags,
-      online: true,
-      isBot: true,
-    );
+    final bots = [
+      for (final bot in c.musicBotsOf(c.activeServerId))
+        _memberRow(
+          context,
+          p,
+          id: bot.id,
+          icon: bot.avatarUrl == null ? Icons.graphic_eq_rounded : null,
+          avatarUrl: bot.avatarUrl,
+          name: bot.name,
+          subtitle: tr(
+            'Bot nhạc, gõ ${bot.prefix} để gọi',
+            'Music bot, type ${bot.prefix} to call it',
+          ),
+          tags: kRhythmBotTags,
+          online: true,
+          isBot: true,
+        ),
+    ];
 
     return SizedBox(
       width: 256,
@@ -140,7 +144,7 @@ class _MemberSidebar extends StatelessWidget {
                               m.id == controller.authSession.userId) ||
                           m.displayName.toLowerCase() == selfName.toLowerCase(),
                     ),
-                  rhythm,
+                  ...bots,
                   if (offlineMembers.isNotEmpty) ...[
                     const SizedBox(height: 14),
                     _memberSectionTitle(
@@ -186,7 +190,7 @@ class _MemberSidebar extends StatelessWidget {
                     online: true,
                     isSelf: true,
                   ),
-                  rhythm,
+                  ...bots,
                   if (others.isNotEmpty) ...[
                     const SizedBox(height: 14),
                     _memberSectionTitle(

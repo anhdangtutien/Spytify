@@ -173,6 +173,29 @@ const List<SpyJamTag> kRhythmBotTags = [
   SpyJamTag(id: 'bot_tag_queue', name: '📑 Music Queue', color: '#00E5FF'),
 ];
 
+/// Một bot nhạc của máy chủ. Bot gốc luôn có và chỉnh riêng trên từng máy;
+/// bot thêm nằm trong `custom_bots` của máy chủ nên mọi thành viên đều thấy.
+class SpyMusicBot {
+  const SpyMusicBot({
+    required this.id,
+    required this.name,
+    required this.prefix,
+    this.avatarUrl,
+  });
+
+  static const baseId = 'bot_rhythm';
+
+  /// Ký tự gọi bot thêm. Dấu / luôn dành cho bot gốc.
+  static const extraPrefixes = ['!', '.', '?', '-', '+', r'$', '%', '>'];
+
+  final String id;
+  final String name;
+  final String prefix;
+  final String? avatarUrl;
+
+  bool get isBase => id == baseId;
+}
+
 /// Link mời mà app nhận: `spytify://` hoặc trang spytify.stream.
 bool isSpytifyLink(String raw) {
   final uri = Uri.tryParse(raw.trim());
@@ -634,6 +657,9 @@ class FerrumController extends ChangeNotifier {
   String? activeRadioServerId;
   String? activeRadioBotName;
   String? activeRadioBotAvatar;
+
+  /// Bot theo yêu cầu đang phát; trống khi là trạm radio.
+  String? activeRadioBotId;
   String? activeRadioStreamTitle;
   String? activeRadioStreamUrl;
   bool activeRadioIsStation = false;
@@ -736,7 +762,6 @@ class FerrumController extends ChangeNotifier {
   bool floatingMiniPlayer = false;
   bool playerBarOpen = false;
   bool playerBarHidden = false;
-  bool playerBarHovered = false;
   int snowMeltTrigger = 0;
   bool spyJamKeepPlayerBarOpen = false;
   bool _playerBarHiddenOutsideSpyJam = false;
@@ -771,12 +796,6 @@ class FerrumController extends ChangeNotifier {
   StreamSubscription<PlaybackEventDto>? _playbackEvents;
   int _relatedQueueSeq = 0;
   Timer? _liveHistoryTimer;
-
-  void setPlayerBarHovered(bool hovered) {
-    if (playerBarHovered == hovered) return;
-    playerBarHovered = hovered;
-    notifyListeners();
-  }
 
   void triggerSnowMelt() {
     snowMeltTrigger++;
@@ -3993,10 +4012,21 @@ class FerrumController extends ChangeNotifier {
     return true;
   }
 
+  /// Quản trị viên của Cộng đồng Spytify, khớp với `website/api/community.js`.
+  /// Chỉ để hiện nút, máy chủ vẫn tự kiểm tra quyền.
+  static const _officialAdminIds = {
+    'usr_9481e0971887170122',
+    'usr_ea9b7b2f6f64c38be1',
+  };
+
   /// Mình là chủ hoặc Mod của máy chủ này.
   bool canManageServer(String serverId) {
     final selfId = authSession.userId.trim();
     if (!rustReady) return true;
+    if (serverId == 'srv_spytify_official' &&
+        _officialAdminIds.contains(selfId)) {
+      return true;
+    }
     final roles = _serverRolesById[serverId];
     if (selfId.isEmpty || roles == null) return false;
     return roles.ownerId == selfId || roles.modIds.contains(selfId);
@@ -4554,7 +4584,7 @@ class FerrumController extends ChangeNotifier {
       try {
         final channels =
             _spyServerChannelsCache[server.id] ??
-            await rust.spyjamFetchChannels(serverId: server.id);
+            await _fetchSpyChannels(server.id);
         if (authSession.userId != userId) return;
         if (channels.isEmpty) continue;
         _spyServerChannelsCache[server.id] = channels;
@@ -5423,6 +5453,7 @@ class FerrumController extends ChangeNotifier {
     activeRadioChannelId = ch.id;
     activeRadioServerId = ch.serverId;
     activeRadioBotName = meta.resolvedBotName;
+    activeRadioBotId = null;
     activeRadioBotAvatar = meta.botAvatar;
     activeRadioStreamTitle = cleanTitle;
     activeRadioStreamUrl = url;
@@ -5436,6 +5467,7 @@ class FerrumController extends ChangeNotifier {
     activeRadioChannelId = null;
     activeRadioServerId = null;
     activeRadioBotName = null;
+    activeRadioBotId = null;
     activeRadioBotAvatar = null;
     activeRadioStreamTitle = null;
     activeRadioStreamUrl = null;
@@ -5565,7 +5597,7 @@ class FerrumController extends ChangeNotifier {
     if (avatarUrl != null && avatarUrl.trim().isNotEmpty) {
       customBotAvatarUrl = avatarUrl.trim();
     }
-    if (!activeRadioIsStation && activeRadioStreamUrl != null) {
+    if (activeRadioBotId == SpyMusicBot.baseId) {
       activeRadioBotName = customBotName;
       if (customBotAvatarUrl != null) {
         activeRadioBotAvatar = customBotAvatarUrl;
@@ -5584,6 +5616,156 @@ class FerrumController extends ChangeNotifier {
         }),
       );
     } catch (_) {}
+  }
+
+  SpyMusicBot get _baseMusicBot => SpyMusicBot(
+    id: SpyMusicBot.baseId,
+    name: customBotName,
+    prefix: customBotPrefix,
+    avatarUrl: customBotAvatarUrl,
+  );
+
+  static List<Map> _savedMusicBots(Map<String, dynamic>? data) {
+    final raw = data?['custom_bots'];
+    if (raw is! List) return const [];
+    // Bản 1.5.9 đặt id bot theo yêu cầu là usr_music_bot_<số>; mã không có số
+    // chính là bot gốc, còn bot trạm radio thì đi theo kênh của nó.
+    return [
+      for (final bot in raw.whereType<Map>())
+        if (bot['id']?.toString().startsWith('usr_music_bot_') ?? false) bot,
+    ];
+  }
+
+  /// Bot gốc đứng đầu, sau đó là các bot máy chủ thêm.
+  List<SpyMusicBot> musicBotsOf(String? serverId) {
+    final saved = _savedMusicBots(_rawServerDataById[serverId]);
+    final taken = {
+      for (final bot in saved)
+        if (SpyMusicBot.extraPrefixes.contains(bot['prefix'])) bot['prefix'],
+    };
+    final used = <Object?>{};
+    final bots = [_baseMusicBot];
+    for (final bot in saved) {
+      var prefix = bot['prefix']?.toString();
+      // Bot từ bản cũ chưa có ký tự gọi, nên nhận ký tự còn trống đầu tiên.
+      if (!SpyMusicBot.extraPrefixes.contains(prefix) ||
+          used.contains(prefix)) {
+        prefix = SpyMusicBot.extraPrefixes
+            .where((item) => !taken.contains(item) && !used.contains(item))
+            .firstOrNull;
+        if (prefix == null) continue;
+      }
+      used.add(prefix);
+      final name = bot['display_name']?.toString().trim() ?? '';
+      final avatar = bot['avatar']?.toString().trim() ?? '';
+      bots.add(
+        SpyMusicBot(
+          id: bot['id'].toString(),
+          name: name.isEmpty ? 'Music Bot' : name,
+          prefix: prefix!,
+          avatarUrl: avatar.isEmpty ? null : avatar,
+        ),
+      );
+    }
+    return bots;
+  }
+
+  /// Bot mà tin nhắn đang gọi. Bot thêm thắng khi trùng ký tự với bot gốc,
+  /// vì bot gốc còn gọi được bằng dấu /.
+  SpyMusicBot? musicBotCalledBy(String text) {
+    final bots = musicBotsOf(activeServerId);
+    for (final bot in bots.skip(1)) {
+      if (text.startsWith(bot.prefix)) return bot;
+    }
+    final base = bots.first;
+    return text.startsWith(base.prefix) || text.startsWith('/') ? base : null;
+  }
+
+  /// Các ký tự còn trống cho bot đang chỉnh, hoặc cho bot mới.
+  List<String> freeBotPrefixes(String serverId, {String? botId}) {
+    final used = {
+      for (final bot in musicBotsOf(serverId).skip(1))
+        if (bot.id != botId) bot.prefix,
+    };
+    return [
+      for (final prefix in SpyMusicBot.extraPrefixes)
+        if (!used.contains(prefix)) prefix,
+    ];
+  }
+
+  Future<bool> _changeServerBots(
+    String serverId,
+    void Function(Map<String, dynamic> data) change,
+  ) async {
+    if (rustReady) {
+      // Lấy bản mới nhất trước, để không ghi đè bot người khác vừa thêm.
+      await _loadServerRoleMetadata();
+      if (!await _saveServerToCloud(serverId, change)) return false;
+    } else {
+      change(_rawServerDataById.putIfAbsent(serverId, () => {'id': serverId}));
+    }
+    notifyListeners();
+    return true;
+  }
+
+  /// Thêm bot mới khi [botId] trống, ngược lại sửa bot đó.
+  Future<bool> saveServerMusicBot(
+    String serverId, {
+    String? botId,
+    required String name,
+    required String prefix,
+    String? avatarUrl,
+  }) async {
+    final id =
+        botId ?? 'usr_music_bot_${DateTime.now().millisecondsSinceEpoch}';
+    final cleanName = name.trim().isEmpty ? 'Music Bot' : name.trim();
+    final ok = await _changeServerBots(serverId, (data) {
+      final raw = data['custom_bots'];
+      final bots = raw is List ? [...raw] : <dynamic>[];
+      final at = bots.indexWhere((bot) => bot is Map && bot['id'] == id);
+      final bot = <String, dynamic>{
+        if (at >= 0)
+          ...Map<String, dynamic>.from(bots[at] as Map)
+        else ...{
+          'id': id,
+          'username': cleanName.toLowerCase().replaceAll(RegExp(r'\s+'), '_'),
+          'role': 'ON-DEMAND',
+          'status': 'online',
+          'isHost': true,
+          'joinedAt': DateTime.now().toUtc().toIso8601String(),
+        },
+        'display_name': cleanName,
+        'avatar': avatarUrl,
+        'prefix': prefix,
+      };
+      at >= 0 ? bots[at] = bot : bots.add(bot);
+      data['custom_bots'] = bots;
+    });
+    if (ok && activeRadioBotId == id) {
+      activeRadioBotName = cleanName;
+      activeRadioBotAvatar = avatarUrl;
+      notifyListeners();
+    }
+    return ok;
+  }
+
+  Future<bool> deleteServerMusicBot(String serverId, String botId) async {
+    final ok = await _changeServerBots(serverId, (data) {
+      for (final (key, isBot) in [
+        ('custom_bots', (dynamic item) => item is Map && item['id'] == botId),
+        ('member_ids', (dynamic item) => item == botId),
+      ]) {
+        final list = data[key];
+        if (list is List) {
+          data[key] = [
+            for (final item in list)
+              if (!isBot(item)) item,
+          ];
+        }
+      }
+    });
+    if (ok && activeRadioBotId == botId) stopRadioBot();
+    return ok;
   }
 
   void _loadCustomBot() {
@@ -6056,6 +6238,31 @@ class FerrumController extends ChangeNotifier {
     } catch (_) {}
   }
 
+  /// Lõi Rust giữ bản máy chủ của lần tải gần nhất nên chưa biết kênh vừa thêm
+  /// hoặc vừa xóa, vì vậy ưu tiên dữ liệu đã lưu lên cloud.
+  Future<List<SpyJamChannelDto>> _fetchSpyChannels(String serverId) async {
+    final saved = _savedChannels(serverId);
+    return saved.isNotEmpty
+        ? saved
+        : rust.spyjamFetchChannels(serverId: serverId);
+  }
+
+  List<SpyJamChannelDto> _savedChannels(String serverId) {
+    final raw = _rawServerDataById[serverId]?['channels'];
+    return [
+      if (raw is List)
+        for (final ch in raw.whereType<Map>())
+          if ((ch['id']?.toString().trim() ?? '').isNotEmpty &&
+              (ch['name']?.toString().trim() ?? '').isNotEmpty)
+            SpyJamChannelDto(
+              id: ch['id'].toString().trim(),
+              serverId: serverId,
+              name: ch['name'].toString().trim(),
+              kind: (ch['type'] ?? ch['kind'] ?? 'text').toString().trim(),
+            ),
+    ];
+  }
+
   Future<void> selectServer(String serverId) async {
     activeServerId = serverId;
     if (!rustReady) {
@@ -6075,7 +6282,7 @@ class FerrumController extends ChangeNotifier {
           cachedChannels.first;
       await selectChannel(defaultCh.id);
       unawaited(() async {
-        var fetched = await rust.spyjamFetchChannels(serverId: serverId);
+        var fetched = await _fetchSpyChannels(serverId);
         if (fetched.isEmpty) fetched = _fallbackChannels(serverId);
         _spyServerChannelsCache[serverId] = fetched;
         if (activeServerId == serverId) {
@@ -6087,7 +6294,7 @@ class FerrumController extends ChangeNotifier {
     }
     notifyListeners();
     unawaited(loadSpyJamMembers(serverId: serverId));
-    var fetchedChannels = await rust.spyjamFetchChannels(serverId: serverId);
+    var fetchedChannels = await _fetchSpyChannels(serverId);
     if (fetchedChannels.isEmpty) {
       fetchedChannels = _fallbackChannels(serverId);
     }
@@ -6201,6 +6408,74 @@ class FerrumController extends ChangeNotifier {
     statusNotice = kind == 'voice'
         ? tr('Đã tạo phòng "$clean".', 'Room "$clean" created.')
         : tr('Đã tạo kênh #$clean.', 'Channel #$clean created.');
+    notifyListeners();
+    return true;
+  }
+
+  /// Kênh chat hoặc phòng nghe cuối cùng của máy chủ thì phải giữ lại.
+  bool isLastChannelOfKind(SpyJamChannelDto channel) => !spyChannels.any(
+    (ch) =>
+        ch.id != channel.id && (ch.kind == 'text') == (channel.kind == 'text'),
+  );
+
+  /// Xóa hẳn kênh chat hoặc phòng nghe cùng tin nhắn trong đó.
+  Future<bool> deleteSpyJamChannel(SpyJamChannelDto channel) async {
+    if (isLastChannelOfKind(channel)) return false;
+    final serverId = channel.serverId;
+    if (rustReady) {
+      // Lấy bản mới nhất trước, để không ghi đè kênh người khác vừa thêm.
+      await _loadServerRoleMetadata();
+      final ok = await _saveServerToCloud(serverId, (data) {
+        final raw = data['channels'];
+        final saved = raw is List ? raw.whereType<Map>().toList() : const [];
+        data['channels'] = [
+          if (saved.isNotEmpty)
+            ...saved.where((ch) => ch['id']?.toString().trim() != channel.id)
+          else
+            for (final ch in _spyServerChannelsCache[serverId] ?? spyChannels)
+              if (ch.id != channel.id)
+                {'id': ch.id, 'name': ch.name, 'type': ch.kind},
+        ];
+      });
+      if (!ok) {
+        statusNotice = tr(
+          'Chưa xóa được "${channel.name}". Kiểm tra mạng và quyền quản lý máy chủ rồi thử lại.',
+          'Couldn\'t delete "${channel.name}". Check your connection and that you can manage this server.',
+        );
+        notifyListeners();
+        return false;
+      }
+      unawaited(
+        _communityAction('delete_channel_messages', {
+          'serverId': serverId,
+          'channelId': channel.id,
+        }),
+      );
+    }
+
+    if (inVoiceCall && voiceChannelId == channel.id) toggleVoiceCall();
+    List<SpyJamChannelDto> without(List<SpyJamChannelDto> list) => [
+      for (final ch in list)
+        if (ch.id != channel.id) ch,
+    ];
+    final cached = _spyServerChannelsCache[serverId];
+    if (cached != null) _spyServerChannelsCache[serverId] = without(cached);
+    _spyChannelMessagesCache.remove('$serverId::${channel.id}');
+    _channelMetaByKey
+      ..remove('$serverId::${channel.id}')
+      ..remove('$serverId::name::${channel.name.toLowerCase()}');
+    if (activeServerId == serverId) {
+      spyChannels = without(spyChannels);
+      if (activeChannelId == channel.id) {
+        final next =
+            spyChannels.where((ch) => ch.kind == 'text').firstOrNull ??
+            spyChannels.first;
+        unawaited(selectChannel(next.id).catchError((_) {}));
+      }
+    }
+    statusNotice = channel.kind == 'text'
+        ? tr('Đã xóa kênh #${channel.name}.', '#${channel.name} deleted.')
+        : tr('Đã xóa phòng "${channel.name}".', '"${channel.name}" deleted.');
     notifyListeners();
     return true;
   }
@@ -7132,7 +7407,7 @@ class FerrumController extends ChangeNotifier {
         ),
       ];
       notifyListeners();
-      if (clean.startsWith(customBotPrefix) || clean.startsWith('/')) {
+      if (musicBotCalledBy(clean) != null) {
         unawaited(_handleSpyJamBotCommand(clean, chId));
       }
       return;
@@ -7162,7 +7437,7 @@ class FerrumController extends ChangeNotifier {
     spyMessages = [...spyMessages, optimisticMsg];
     _spyChannelMessagesCache[key] = spyMessages;
     notifyListeners();
-    if (clean.startsWith(customBotPrefix) || clean.startsWith('/')) {
+    if (musicBotCalledBy(clean) != null) {
       unawaited(_handleSpyJamBotCommand(clean, chId));
     }
     try {
@@ -7210,12 +7485,11 @@ class FerrumController extends ChangeNotifier {
   Future<void> playAlbumInVoiceBot(
     AlbumSummary album, {
     String? channelId,
+    SpyMusicBot? bot,
   }) async {
     final chId = channelId ?? activeChannelId ?? 'srv_spytify_general';
-    final botName =
-        (activeRadioBotName != null && activeRadioBotName!.isNotEmpty)
-        ? activeRadioBotName!
-        : customBotName;
+    final caller = bot ?? _baseMusicBot;
+    final botName = caller.name;
     if (!inVoiceCall) {
       statusNotice = tr(
         'Hãy tham gia một phòng thoại trước khi dùng lệnh /pa.',
@@ -7309,6 +7583,8 @@ class FerrumController extends ChangeNotifier {
         activeRadioChannelId ?? activeChannelId ?? 'voice_bot';
     activeRadioServerId = activeRadioServerId ?? activeServerId;
     activeRadioBotName = botName;
+    activeRadioBotId = caller.id;
+    activeRadioBotAvatar = caller.avatarUrl;
     activeRadioStreamTitle = '${album.name} · ${first.title}';
     activeRadioStreamUrl = url;
     activeRadioIsStation = false;
@@ -7413,17 +7689,24 @@ class FerrumController extends ChangeNotifier {
   Future<bool> _handleSpyJamBotCommand(String clean, String chId) async {
     final parts = clean.split(RegExp(r'\s+'));
     var rawCmd = parts.first.toLowerCase();
-    if (rawCmd.startsWith(customBotPrefix) && customBotPrefix != '/') {
-      rawCmd = '/${rawCmd.substring(customBotPrefix.length)}';
+    final caller = musicBotCalledBy(clean) ?? _baseMusicBot;
+    if (!rawCmd.startsWith('/')) {
+      rawCmd = '/${rawCmd.substring(caller.prefix.length)}';
     }
     final cmd = rawCmd;
     final arg = parts.length > 1
         ? clean.substring(parts.first.length).trim()
         : '';
-    final botName =
-        (activeRadioBotName != null && activeRadioBotName!.isNotEmpty)
-        ? activeRadioBotName!
-        : customBotName;
+    // Lệnh phát do bot được gọi trả lời, các lệnh khác do bot đang phát.
+    final startsMusic = const [
+      '/p',
+      '/play',
+      '/pa',
+      '/playalbum',
+    ].contains(cmd);
+    final botName = startsMusic || (activeRadioBotName ?? '').isEmpty
+        ? caller.name
+        : activeRadioBotName!;
 
     if (cmd == '/pa' || cmd == '/playalbum') {
       if (!inVoiceCall) {
@@ -7483,7 +7766,7 @@ class FerrumController extends ChangeNotifier {
         );
         return true;
       }
-      await playAlbumInVoiceBot(match, channelId: chId);
+      await playAlbumInVoiceBot(match, channelId: chId, bot: caller);
       return true;
     }
 
@@ -7501,8 +7784,8 @@ class FerrumController extends ChangeNotifier {
           chId,
           botName,
           tr(
-            'Cú pháp: /p <tên bài hát hoặc link YouTube>',
-            'Usage: /p <song name or YouTube link>',
+            'Cú pháp: ${caller.prefix}p <tên bài hát hoặc link YouTube>',
+            'Usage: ${caller.prefix}p <song name or YouTube link>',
           ),
         );
         return true;
@@ -7553,6 +7836,8 @@ class FerrumController extends ChangeNotifier {
           activeRadioChannelId ?? activeChannelId ?? 'voice_bot';
       activeRadioServerId = activeRadioServerId ?? activeServerId;
       activeRadioBotName = botName;
+      activeRadioBotId = caller.id;
+      activeRadioBotAvatar = caller.avatarUrl;
       activeRadioStreamTitle = title;
       activeRadioStreamUrl = url;
       activeRadioIsStation = false;

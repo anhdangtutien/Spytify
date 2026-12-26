@@ -53,6 +53,19 @@ pub fn compare_semver(a: &str, b: &str) -> Ordering {
     }
 }
 
+/// Số bản build lấy từ tên file phát hành, như `Spytify_2.0.1_x64-setup.exe`.
+///
+/// Tag chỉ mang tên người dùng nhìn thấy (`v0.0.1-beta`), nhỏ hơn các bản 1.x,
+/// nên không dùng để biết bản nào mới hơn được.
+fn build_version(release: &Value) -> Option<String> {
+    release["assets"].as_array()?.iter().find_map(|asset| {
+        let version = asset["name"].as_str()?.strip_prefix("Spytify_")?.split('_').next()?;
+        let numeric = version.split('.').count() == 3
+            && version.split('.').all(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()));
+        numeric.then(|| version.to_string())
+    })
+}
+
 pub fn append_cache_buster(url: &str, nonce: u64) -> String {
     let trimmed = url.trim();
     if trimmed.contains('?') {
@@ -211,7 +224,8 @@ pub async fn check_for_update(
         .filter(|s| !s.is_empty())
         .unwrap_or_else(|| format!("v{current_version}"));
 
-    let latest_version = tag_name.trim_start_matches(['v', 'V']).to_string();
+    let latest_version = build_version(&data)
+        .unwrap_or_else(|| tag_name.trim_start_matches(['v', 'V']).to_string());
     let release_url = data
         .get("html_url")
         .and_then(|v| v.as_str())
@@ -286,6 +300,18 @@ mod tests {
         let forced = serde_json::json!({"forceUpdate": true});
         assert!(is_mandatory(&forced, "2.0.0", true));
         assert!(!is_mandatory(&forced, "2.0.0", false));
+    }
+
+    #[test]
+    fn build_version_comes_from_file_names_not_the_tag() {
+        let release = serde_json::json!({"tag_name": "v0.0.1-beta", "assets": [
+            {"name": "SHA256SUMS-windows.txt"},
+            {"name": "Spytify-iOS-2.0.1+4-unsigned.ipa"},
+            {"name": "Spytify_universal.app.tar.gz"},
+            {"name": "Spytify_2.0.1_x64-setup.exe"},
+        ]});
+        assert_eq!(build_version(&release).as_deref(), Some("2.0.1"));
+        assert_eq!(build_version(&serde_json::json!({"assets": []})), None);
     }
 
     #[test]
