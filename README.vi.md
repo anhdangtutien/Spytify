@@ -117,8 +117,6 @@ cd ../core; cargo test --locked
 
 GitHub tự build bản Windows khi `app/` hoặc `core/` trên `main` thay đổi. Bản iPhone chỉ build khi bấm chạy [workflow iOS](.github/workflows/build-ios.yml) trong tab Actions.
 
-Lịch sử bản cũ: [1.5.9](docs/CHANGELOG-v1.5.9.md), [1.5.8](docs/CHANGELOG-v1.5.8.md).
-
 ## Bản quyền
 
 © 2026 anhdangtutien. Giữ mọi quyền, xem [LICENSE](LICENSE).

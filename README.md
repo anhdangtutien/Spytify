@@ -117,8 +117,6 @@ cd ../core; cargo test --locked
 
 GitHub builds the Windows version when `app/` or `core/` changes on `main`. The iPhone version is built only when you start the [iOS workflow](.github/workflows/build-ios.yml) from the Actions tab.
 
-Older versions: [1.5.9](docs/CHANGELOG-v1.5.9.md), [1.5.8](docs/CHANGELOG-v1.5.8.md).
-
 ## License
 
 © 2026 anhdangtutien. All rights reserved. See [LICENSE](LICENSE).
