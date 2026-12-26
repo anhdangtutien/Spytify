@@ -1,3 +1,4 @@
+import 'dart:io' show Platform;
 import 'dart:math' as math;
 
 import 'package:spytify_ferrum/l10n/tr.dart';
@@ -70,10 +71,15 @@ final _onboardingSteps = <_OnboardingStep>[
       'Kiến trúc lai giữa giao diện Flutter mượt mà và lõi âm thanh Rust hiệu năng cao, tối ưu RAM/CPU/GPU.',
       'A smooth interface on a fast Rust audio core, light on memory, CPU and GPU.',
     ),
-    tip: tr(
-      'Dùng phím mũi tên ← / → hoặc nhấn vào thanh tiến trình bên trên để nhảy nhanh tới bất kỳ bước nào.',
-      'Use the ← / → arrow keys or click the progress bar above to jump to any step.',
-    ),
+    tip: Platform.isAndroid || Platform.isIOS
+        ? tr(
+            'Chạm vào thanh tiến trình bên trên để nhảy nhanh tới bất kỳ bước nào.',
+            'Tap the progress bar above to jump to any step.',
+          )
+        : tr(
+            'Dùng phím mũi tên ← / → hoặc nhấn vào thanh tiến trình bên trên để nhảy nhanh tới bất kỳ bước nào.',
+            'Use the ← / → arrow keys or click the progress bar above to jump to any step.',
+          ),
   ),
   _OnboardingStep(
     icon: Icons.headphones_rounded,
