@@ -3,6 +3,7 @@ use crate::backend_api::{self, CloudLibrarySyncDto, LiveKitJoinInfoDto};
 use crate::catalog::{self, CatalogOverviewDto};
 use crate::charts;
 use crate::cloud_auth::{self, AccountLookupDto, AuthSessionDto};
+use crate::device_info::{self, DeviceInfoDto};
 use crate::discord_rpc;
 use crate::discovery;
 use crate::library_db::{self, AlbumSummary, LibraryDb};
@@ -58,6 +59,11 @@ pub fn core_info() -> CoreInfo {
         dpapi_available: security::dpapi_available(),
         reference_version: "1.5.8".to_string(),
     }
+}
+
+/// Details of this device for bug reports.
+pub fn device_info() -> DeviceInfoDto {
+    device_info::read()
 }
 
 pub fn get_performance_profile(mode: String) -> PerformanceProfileDto {

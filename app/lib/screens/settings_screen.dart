@@ -2064,20 +2064,20 @@ class _HelpPage extends StatelessWidget {
             _Setting(
               palette: p,
               title: tr('Thông tin máy', 'System info'),
-              note: tr(
-                'Spytify $kSpytifyVersionLabel trên '
-                    '${Platform.operatingSystem}. Gửi kèm khi báo lỗi.',
-                'Spytify $kSpytifyVersionLabel on ${Platform.operatingSystem}. Include this when you report a bug.',
-              ),
+              note: [
+                ...c.systemInfoLines,
+                tr(
+                  'Gửi kèm khi báo lỗi.',
+                  'Include this when you report a bug.',
+                ),
+              ].join('\n'),
               actions: [
                 _button(
                   p,
                   tr('Sao chép', 'Copy'),
                   () => _copy(
                     context,
-                    'Spytify $kSpytifyVersionLabel · '
-                    '${Platform.operatingSystem} · '
-                    'Rust ${c.rustReady ? 'ready' : 'preview'}',
+                    c.systemInfoLines.join('\n'),
                     tr('Đã sao chép thông tin máy.', 'System info copied.'),
                   ),
                 ),

@@ -23,6 +23,7 @@ import 'package:spytify_ferrum/src/rust/api.dart' as rust;
 import 'package:spytify_ferrum/src/rust/audio_engine.dart';
 import 'package:spytify_ferrum/src/rust/catalog.dart';
 import 'package:spytify_ferrum/src/rust/cloud_auth.dart';
+import 'package:spytify_ferrum/src/rust/device_info.dart';
 import 'package:spytify_ferrum/src/rust/library_db.dart';
 import 'package:spytify_ferrum/src/rust/lyrics.dart';
 import 'package:spytify_ferrum/src/rust/models.dart';
@@ -438,6 +439,45 @@ class FerrumController extends ChangeNotifier {
   SpyAccentPreset accentPreset = kSpyAccentPresets[0];
 
   rust.CoreInfo? coreInfo;
+  DeviceInfoDto? deviceInfo;
+
+  /// Thông tin máy để gửi kèm khi báo lỗi, mỗi ý một dòng. Không có tên máy,
+  /// tên người dùng hay số sê-ri.
+  List<String> get systemInfoLines {
+    const app = 'Spytify $kSpytifyVersionLabel';
+    final info = deviceInfo;
+    if (info == null) return ['$app · ${Platform.operatingSystem}'];
+    final physical = info.physicalCores;
+    final logical = info.logicalCores;
+    final cores = physical > 0 && physical != logical
+        ? tr(
+            '$physical nhân, $logical luồng',
+            '$physical cores, $logical threads',
+          )
+        : tr('$logical nhân', '$logical cores');
+    final memory = (info.memoryMb / 1024).toStringAsFixed(1);
+    return [
+      '$app · ${info.os}',
+      if (info.model.isNotEmpty) info.model,
+      [
+        if (info.cpu.isNotEmpty) info.cpu,
+        if (logical > 0) cores,
+        info.arch,
+      ].join(' · '),
+      if (info.memoryMb > 0)
+        tr('RAM ${memory.replaceAll('.', ',')} GB', '$memory GB RAM'),
+    ];
+  }
+
+  Future<void> _loadDeviceInfo() async {
+    try {
+      deviceInfo = await rust.deviceInfo();
+      notifyListeners();
+    } catch (e) {
+      debugPrint('Không đọc được thông tin máy: $e');
+    }
+  }
+
   rust.PerformanceProfileDto profile = const rust.PerformanceProfileDto(
     mode: 'medium',
     visualizerFps: 90,
@@ -935,6 +975,7 @@ class FerrumController extends ChangeNotifier {
       discordRpcEnabled = saved.discordRpcEnabled;
       minimizeToTray = saved.minimizeToTray;
       _settingsLoaded.complete();
+      unawaited(_loadDeviceInfo());
       unawaited(Win32Bridge.setMinimizeToTray(minimizeToTray));
       launchAtStartup = saved.launchAtStartup;
       _loadOnboardingPrefs();
