@@ -13,6 +13,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:ffi' as ffi;
 
+import 'device_info.dart';
 import 'frb_generated.dart';
 import 'library_db.dart';
 import 'lyrics.dart';
@@ -117,6 +118,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   CoreInfo dco_decode_core_info(dynamic raw);
+
+  @protected
+  DeviceInfoDto dco_decode_device_info_dto(dynamic raw);
 
   @protected
   EqPresetDto dco_decode_eq_preset_dto(dynamic raw);
@@ -409,6 +413,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   CoreInfo sse_decode_core_info(SseDeserializer deserializer);
+
+  @protected
+  DeviceInfoDto sse_decode_device_info_dto(SseDeserializer deserializer);
 
   @protected
   EqPresetDto sse_decode_eq_preset_dto(SseDeserializer deserializer);
@@ -780,6 +787,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_core_info(CoreInfo self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_device_info_dto(DeviceInfoDto self, SseSerializer serializer);
 
   @protected
   void sse_encode_eq_preset_dto(EqPresetDto self, SseSerializer serializer);

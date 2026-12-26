@@ -7,6 +7,7 @@ import 'audio_engine.dart';
 import 'backend_api.dart';
 import 'catalog.dart';
 import 'cloud_auth.dart';
+import 'device_info.dart';
 import 'frb_generated.dart';
 import 'library_db.dart';
 import 'lyrics.dart';
@@ -31,6 +32,9 @@ import 'updater.dart';
 // These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `clone`, `clone`, `fmt`, `fmt`, `fmt`
 
 Future<CoreInfo> coreInfo() => RustLib.instance.api.crateApiCoreInfo();
+
+/// Details of this device for bug reports.
+Future<DeviceInfoDto> deviceInfo() => RustLib.instance.api.crateApiDeviceInfo();
 
 Future<PerformanceProfileDto> getPerformanceProfile({required String mode}) =>
     RustLib.instance.api.crateApiGetPerformanceProfile(mode: mode);

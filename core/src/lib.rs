@@ -9,6 +9,7 @@ pub mod backend_api;
 pub mod catalog;
 pub mod charts;
 pub mod cloud_auth;
+pub mod device_info;
 pub mod discord_rpc;
 pub mod discovery;
 pub mod env_config;
