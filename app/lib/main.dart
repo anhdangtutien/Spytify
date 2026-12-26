@@ -27,12 +27,12 @@ import 'package:spytify_ferrum/widgets/livekit_room_host.dart';
 import 'package:spytify_ferrum/widgets/mini_player.dart';
 import 'package:spytify_ferrum/widgets/mini_theatre_overlay.dart';
 import 'package:spytify_ferrum/widgets/mobile_shell.dart';
-import 'package:spytify_ferrum/widgets/onboarding_modal.dart';
 import 'package:spytify_ferrum/widgets/update_prompt.dart';
 import 'package:spytify_ferrum/widgets/player_bar.dart';
 import 'package:spytify_ferrum/widgets/shell_metrics.dart';
 import 'package:spytify_ferrum/widgets/radio_bot_audio_host.dart';
 import 'package:spytify_ferrum/widgets/sidebar.dart';
+import 'package:spytify_ferrum/widgets/recap_modal.dart';
 import 'package:spytify_ferrum/widgets/splash_screen.dart';
 import 'package:spytify_ferrum/widgets/spy_material.dart';
 import 'package:spytify_ferrum/widgets/top_bar.dart';
@@ -235,6 +235,8 @@ class _FerrumShell extends StatelessWidget {
     if (_startupOnboardingChecked ||
         !controller.rustReady ||
         controller.isBootstrapping ||
+        !controller.splashDone ||
+        controller.updatePromptVisible ||
         kIsWeb) {
       return;
     }
@@ -242,8 +244,9 @@ class _FerrumShell extends StatelessWidget {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!context.mounted) return;
       if (!controller.shouldShowStartupOnboarding()) return;
+      final firstLaunch = controller.isFirstLaunch;
       controller.markOnboardingSeenForCurrentVersion();
-      showOnboardingModal(context, controller);
+      showUpdateRecap(context, controller, firstLaunch: firstLaunch);
     });
   }
 
@@ -468,7 +471,10 @@ class _FerrumShell extends StatelessWidget {
             ),
             if (controller.updatePromptVisible)
               UpdatePrompt(controller: controller),
-            SplashScreen(controller: controller),
+            SplashScreen(
+              controller: controller,
+              onDone: controller.markSplashDone,
+            ),
             if (Win32Bridge.drawsWindowFrame && !isMobile)
               const _WindowResizeBorders(),
           ],

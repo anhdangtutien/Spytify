@@ -13,9 +13,14 @@ import 'package:spytify_ferrum/widgets/spy_material.dart';
 /// Hiện ít nhất [_shortest] để không chỉ lóe lên. Tải lâu hơn thì chờ thêm,
 /// nhưng quá [_longest] vẫn vào app. Bấm hoặc nhấn phím bất kỳ để bỏ qua.
 class SplashScreen extends StatefulWidget {
-  const SplashScreen({super.key, required this.controller});
+  const SplashScreen({
+    super.key,
+    required this.controller,
+    required this.onDone,
+  });
 
   final FerrumController controller;
+  final VoidCallback onDone;
 
   @override
   State<SplashScreen> createState() => _SplashScreenState();
@@ -39,12 +44,17 @@ class _SplashScreenState extends State<SplashScreen>
   @override
   void initState() {
     super.initState();
-    if (!_visible) return;
+    if (!_visible) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => widget.onDone());
+      return;
+    }
     _clock
       ..addListener(_check)
       ..forward();
     _leave.addStatusListener((status) {
-      if (status.isCompleted && mounted) setState(() => _visible = false);
+      if (!status.isCompleted || !mounted) return;
+      setState(() => _visible = false);
+      widget.onDone();
     });
     HardwareKeyboard.instance.addHandler(_onKey);
   }

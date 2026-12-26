@@ -186,7 +186,9 @@ void main() {
       final c = FerrumController(rustReady: false)..isBootstrapping = true;
       await tester.pumpWidget(
         MaterialApp(
-          home: Stack(children: [SplashScreen(controller: c)]),
+          home: Stack(
+            children: [SplashScreen(controller: c, onDone: c.markSplashDone)],
+          ),
         ),
       );
       return c;
@@ -202,6 +204,7 @@ void main() {
       await tester.pump(const Duration(milliseconds: 200));
       await tester.pumpAndSettle();
       expect(find.byType(SpyMark), findsNothing);
+      expect(c.splashDone, isTrue);
     });
 
     testWidgets('waits for a slow start but never forever', (tester) async {

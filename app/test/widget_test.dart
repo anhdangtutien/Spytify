@@ -486,8 +486,8 @@ void main() {
       await openCategory('Lịch sử nghe');
       expect(inPage('Lượt nghe'), findsOneWidget);
       await tapInPage('Xem Spytify Recap');
-      expect(find.text('Spytify Recap'), findsOneWidget);
-      await tester.tap(find.byIcon(Icons.close_rounded).last);
+      expect(find.text('CHƯA CÓ GÌ ĐỂ TỔNG KẾT'), findsOneWidget);
+      await tester.tap(find.text('Đóng').last);
       await tester.pumpAndSettle();
 
       await openCategory('Tài khoản và bảo mật');

@@ -1817,6 +1817,8 @@ class _HistoryPageState extends State<_HistoryPage> {
   bool _showAll = false;
 
   String _topArtist() {
+    final top = widget.controller.recap?.topArtists.firstOrNull;
+    if (top != null) return top.name;
     final counts = <String, int>{};
     for (final track in widget.controller.history) {
       final artist = track.artist.trim();
@@ -1839,7 +1841,10 @@ class _HistoryPageState extends State<_HistoryPage> {
           runSpacing: 16,
           children: [
             for (final (label, value) in [
-              (tr('Lượt nghe', 'Plays'), '${c.history.length}'),
+              (
+                tr('Lượt nghe', 'Plays'),
+                '${c.recap?.totalPlays ?? c.history.length}',
+              ),
               (tr('Bài yêu thích', 'Liked songs'), '${c.favorites.length}'),
               (tr('Nghe nhiều nhất', 'Most played'), _topArtist()),
             ])
@@ -1869,7 +1874,7 @@ class _HistoryPageState extends State<_HistoryPage> {
             label: tr('Xem Spytify Recap', 'View Spytify Recap'),
             icon: Icons.auto_awesome_rounded,
             primary: true,
-            onTap: () => showRecapModal(context, c),
+            onTap: () => showListeningRecap(context, c),
           ),
         ),
         const SizedBox(height: 26),
@@ -1971,8 +1976,8 @@ class _HelpPage extends StatelessWidget {
             _ToggleSetting(
               palette: p,
               title: tr(
-                'Mở hướng dẫn sau khi cập nhật',
-                'Open the guide after updates',
+                'Mở Spytify Recap sau khi cập nhật',
+                'Open Spytify Recap after updates',
               ),
               note: tr(
                 'Tự hiện khi vừa cài hoặc vừa lên bản mới.',

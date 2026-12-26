@@ -34,16 +34,18 @@ class EqPresetDto {
 class RecapArtistDto {
   final String name;
   final int plays;
-  final int percent;
+
+  /// Bìa của bài được nghe nhiều nhất của nghệ sĩ này.
+  final String? coverArt;
 
   const RecapArtistDto({
     required this.name,
     required this.plays,
-    required this.percent,
+    this.coverArt,
   });
 
   @override
-  int get hashCode => name.hashCode ^ plays.hashCode ^ percent.hashCode;
+  int get hashCode => name.hashCode ^ plays.hashCode ^ coverArt.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -52,26 +54,26 @@ class RecapArtistDto {
           runtimeType == other.runtimeType &&
           name == other.name &&
           plays == other.plays &&
-          percent == other.percent;
+          coverArt == other.coverArt;
 }
 
 class RecapSummaryDto {
   final int totalPlays;
-  final BigInt estimatedMinutes;
+  final int estimatedMinutes;
   final int favoritesCount;
-  final int albumsCount;
-  final String vibeLabel;
   final List<RecapArtistDto> topArtists;
   final List<RecapTrackDto> topTracks;
+
+  /// Số lượt nghe theo giờ trên đồng hồ của người dùng, từ 0 đến 23 giờ.
+  final Uint32List playsByHour;
 
   const RecapSummaryDto({
     required this.totalPlays,
     required this.estimatedMinutes,
     required this.favoritesCount,
-    required this.albumsCount,
-    required this.vibeLabel,
     required this.topArtists,
     required this.topTracks,
+    required this.playsByHour,
   });
 
   @override
@@ -79,10 +81,9 @@ class RecapSummaryDto {
       totalPlays.hashCode ^
       estimatedMinutes.hashCode ^
       favoritesCount.hashCode ^
-      albumsCount.hashCode ^
-      vibeLabel.hashCode ^
       topArtists.hashCode ^
-      topTracks.hashCode;
+      topTracks.hashCode ^
+      playsByHour.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -92,28 +93,33 @@ class RecapSummaryDto {
           totalPlays == other.totalPlays &&
           estimatedMinutes == other.estimatedMinutes &&
           favoritesCount == other.favoritesCount &&
-          albumsCount == other.albumsCount &&
-          vibeLabel == other.vibeLabel &&
           topArtists == other.topArtists &&
-          topTracks == other.topTracks;
+          topTracks == other.topTracks &&
+          playsByHour == other.playsByHour;
 }
 
 class RecapTrackDto {
   final String id;
   final String title;
   final String artist;
+  final String? coverArt;
   final int plays;
 
   const RecapTrackDto({
     required this.id,
     required this.title,
     required this.artist,
+    this.coverArt,
     required this.plays,
   });
 
   @override
   int get hashCode =>
-      id.hashCode ^ title.hashCode ^ artist.hashCode ^ plays.hashCode;
+      id.hashCode ^
+      title.hashCode ^
+      artist.hashCode ^
+      coverArt.hashCode ^
+      plays.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -123,5 +129,6 @@ class RecapTrackDto {
           id == other.id &&
           title == other.title &&
           artist == other.artist &&
+          coverArt == other.coverArt &&
           plays == other.plays;
 }

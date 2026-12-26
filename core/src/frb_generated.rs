@@ -1659,11 +1659,11 @@ fn wire__crate__api__get_spytify_recap_impl(
             };
             let mut deserializer =
                 flutter_rust_bridge::for_generated::SseDeserializer::new(message);
-            let api_albums_count = <u32>::sse_decode(&mut deserializer);
+            let api_utc_offset_minutes = <i32>::sse_decode(&mut deserializer);
             deserializer.end();
             move |context| {
                 transform_result_sse::<_, String>((move || {
-                    let output_ok = crate::api::get_spytify_recap(api_albums_count)?;
+                    let output_ok = crate::api::get_spytify_recap(api_utc_offset_minutes)?;
                     std::result::Result::Ok(output_ok)
                 })())
             }
@@ -4023,6 +4023,18 @@ impl SseDecode for Vec<f32> {
     }
 }
 
+impl SseDecode for Vec<u32> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut len_ = <i32>::sse_decode(deserializer);
+        let mut ans_ = Vec::with_capacity(len_ as usize);
+        for idx_ in 0..len_ {
+            ans_.push(<u32>::sse_decode(deserializer));
+        }
+        return ans_;
+    }
+}
+
 impl SseDecode for Vec<u8> {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
@@ -4349,11 +4361,11 @@ impl SseDecode for crate::playback_extras::RecapArtistDto {
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
         let mut var_name = <String>::sse_decode(deserializer);
         let mut var_plays = <u32>::sse_decode(deserializer);
-        let mut var_percent = <u32>::sse_decode(deserializer);
+        let mut var_coverArt = <Option<String>>::sse_decode(deserializer);
         return crate::playback_extras::RecapArtistDto {
             name: var_name,
             plays: var_plays,
-            percent: var_percent,
+            cover_art: var_coverArt,
         };
     }
 }
@@ -4362,22 +4374,20 @@ impl SseDecode for crate::playback_extras::RecapSummaryDto {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
         let mut var_totalPlays = <u32>::sse_decode(deserializer);
-        let mut var_estimatedMinutes = <u64>::sse_decode(deserializer);
+        let mut var_estimatedMinutes = <u32>::sse_decode(deserializer);
         let mut var_favoritesCount = <u32>::sse_decode(deserializer);
-        let mut var_albumsCount = <u32>::sse_decode(deserializer);
-        let mut var_vibeLabel = <String>::sse_decode(deserializer);
         let mut var_topArtists =
             <Vec<crate::playback_extras::RecapArtistDto>>::sse_decode(deserializer);
         let mut var_topTracks =
             <Vec<crate::playback_extras::RecapTrackDto>>::sse_decode(deserializer);
+        let mut var_playsByHour = <Vec<u32>>::sse_decode(deserializer);
         return crate::playback_extras::RecapSummaryDto {
             total_plays: var_totalPlays,
             estimated_minutes: var_estimatedMinutes,
             favorites_count: var_favoritesCount,
-            albums_count: var_albumsCount,
-            vibe_label: var_vibeLabel,
             top_artists: var_topArtists,
             top_tracks: var_topTracks,
+            plays_by_hour: var_playsByHour,
         };
     }
 }
@@ -4388,11 +4398,13 @@ impl SseDecode for crate::playback_extras::RecapTrackDto {
         let mut var_id = <String>::sse_decode(deserializer);
         let mut var_title = <String>::sse_decode(deserializer);
         let mut var_artist = <String>::sse_decode(deserializer);
+        let mut var_coverArt = <Option<String>>::sse_decode(deserializer);
         let mut var_plays = <u32>::sse_decode(deserializer);
         return crate::playback_extras::RecapTrackDto {
             id: var_id,
             title: var_title,
             artist: var_artist,
+            cover_art: var_coverArt,
             plays: var_plays,
         };
     }
@@ -5231,7 +5243,7 @@ impl flutter_rust_bridge::IntoDart for crate::playback_extras::RecapArtistDto {
         [
             self.name.into_into_dart().into_dart(),
             self.plays.into_into_dart().into_dart(),
-            self.percent.into_into_dart().into_dart(),
+            self.cover_art.into_into_dart().into_dart(),
         ]
         .into_dart()
     }
@@ -5254,10 +5266,9 @@ impl flutter_rust_bridge::IntoDart for crate::playback_extras::RecapSummaryDto {
             self.total_plays.into_into_dart().into_dart(),
             self.estimated_minutes.into_into_dart().into_dart(),
             self.favorites_count.into_into_dart().into_dart(),
-            self.albums_count.into_into_dart().into_dart(),
-            self.vibe_label.into_into_dart().into_dart(),
             self.top_artists.into_into_dart().into_dart(),
             self.top_tracks.into_into_dart().into_dart(),
+            self.plays_by_hour.into_into_dart().into_dart(),
         ]
         .into_dart()
     }
@@ -5280,6 +5291,7 @@ impl flutter_rust_bridge::IntoDart for crate::playback_extras::RecapTrackDto {
             self.id.into_into_dart().into_dart(),
             self.title.into_into_dart().into_dart(),
             self.artist.into_into_dart().into_dart(),
+            self.cover_art.into_into_dart().into_dart(),
             self.plays.into_into_dart().into_dart(),
         ]
         .into_dart()
@@ -5811,6 +5823,16 @@ impl SseEncode for Vec<f32> {
     }
 }
 
+impl SseEncode for Vec<u32> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <i32>::sse_encode(self.len() as _, serializer);
+        for item in self {
+            <u32>::sse_encode(item, serializer);
+        }
+    }
+}
+
 impl SseEncode for Vec<u8> {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
@@ -6046,7 +6068,7 @@ impl SseEncode for crate::playback_extras::RecapArtistDto {
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
         <String>::sse_encode(self.name, serializer);
         <u32>::sse_encode(self.plays, serializer);
-        <u32>::sse_encode(self.percent, serializer);
+        <Option<String>>::sse_encode(self.cover_art, serializer);
     }
 }
 
@@ -6054,12 +6076,11 @@ impl SseEncode for crate::playback_extras::RecapSummaryDto {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
         <u32>::sse_encode(self.total_plays, serializer);
-        <u64>::sse_encode(self.estimated_minutes, serializer);
+        <u32>::sse_encode(self.estimated_minutes, serializer);
         <u32>::sse_encode(self.favorites_count, serializer);
-        <u32>::sse_encode(self.albums_count, serializer);
-        <String>::sse_encode(self.vibe_label, serializer);
         <Vec<crate::playback_extras::RecapArtistDto>>::sse_encode(self.top_artists, serializer);
         <Vec<crate::playback_extras::RecapTrackDto>>::sse_encode(self.top_tracks, serializer);
+        <Vec<u32>>::sse_encode(self.plays_by_hour, serializer);
     }
 }
 
@@ -6069,6 +6090,7 @@ impl SseEncode for crate::playback_extras::RecapTrackDto {
         <String>::sse_encode(self.id, serializer);
         <String>::sse_encode(self.title, serializer);
         <String>::sse_encode(self.artist, serializer);
+        <Option<String>>::sse_encode(self.cover_art, serializer);
         <u32>::sse_encode(self.plays, serializer);
     }
 }

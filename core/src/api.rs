@@ -194,8 +194,8 @@ pub fn get_eq_presets() -> Vec<EqPresetDto> {
     playback_extras::eq_presets()
 }
 
-pub fn get_spytify_recap(albums_count: u32) -> Result<RecapSummaryDto, String> {
-    playback_extras::compute_recap_from_db(albums_count as usize)
+pub fn get_spytify_recap(utc_offset_minutes: i32) -> Result<RecapSummaryDto, String> {
+    playback_extras::compute_recap_from_db(utc_offset_minutes)
 }
 
 pub fn parse_sleep_minutes(hours: u32, minutes: u32) -> Option<u64> {

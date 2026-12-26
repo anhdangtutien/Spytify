@@ -258,7 +258,9 @@ abstract class RustLibApi extends BaseApi {
     required String mode,
   });
 
-  Future<RecapSummaryDto> crateApiGetSpytifyRecap({required int albumsCount});
+  Future<RecapSummaryDto> crateApiGetSpytifyRecap({
+    required int utcOffsetMinutes,
+  });
 
   Future<ExternalPlaylistResult> crateApiImportExternalPlaylist({
     required String url,
@@ -1887,12 +1889,14 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       );
 
   @override
-  Future<RecapSummaryDto> crateApiGetSpytifyRecap({required int albumsCount}) {
+  Future<RecapSummaryDto> crateApiGetSpytifyRecap({
+    required int utcOffsetMinutes,
+  }) {
     return handler.executeNormal(
       NormalTask(
         callFfi: (port_) {
           final serializer = SseSerializer(generalizedFrbRustBinding);
-          sse_encode_u_32(albumsCount, serializer);
+          sse_encode_i_32(utcOffsetMinutes, serializer);
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
@@ -1905,7 +1909,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           decodeErrorData: sse_decode_String,
         ),
         constMeta: kCrateApiGetSpytifyRecapConstMeta,
-        argValues: [albumsCount],
+        argValues: [utcOffsetMinutes],
         apiImpl: this,
       ),
     );
@@ -1913,7 +1917,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
 
   TaskConstMeta get kCrateApiGetSpytifyRecapConstMeta => const TaskConstMeta(
     debugName: "get_spytify_recap",
-    argNames: ["albumsCount"],
+    argNames: ["utcOffsetMinutes"],
   );
 
   @override
@@ -4041,6 +4045,12 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  Uint32List dco_decode_list_prim_u_32_strict(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return raw as Uint32List;
+  }
+
+  @protected
   Uint8List dco_decode_list_prim_u_8_strict(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return raw as Uint8List;
@@ -4257,7 +4267,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     return RecapArtistDto(
       name: dco_decode_String(arr[0]),
       plays: dco_decode_u_32(arr[1]),
-      percent: dco_decode_u_32(arr[2]),
+      coverArt: dco_decode_opt_String(arr[2]),
     );
   }
 
@@ -4265,16 +4275,15 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   RecapSummaryDto dco_decode_recap_summary_dto(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 7)
-      throw Exception('unexpected arr length: expect 7 but see ${arr.length}');
+    if (arr.length != 6)
+      throw Exception('unexpected arr length: expect 6 but see ${arr.length}');
     return RecapSummaryDto(
       totalPlays: dco_decode_u_32(arr[0]),
-      estimatedMinutes: dco_decode_u_64(arr[1]),
+      estimatedMinutes: dco_decode_u_32(arr[1]),
       favoritesCount: dco_decode_u_32(arr[2]),
-      albumsCount: dco_decode_u_32(arr[3]),
-      vibeLabel: dco_decode_String(arr[4]),
-      topArtists: dco_decode_list_recap_artist_dto(arr[5]),
-      topTracks: dco_decode_list_recap_track_dto(arr[6]),
+      topArtists: dco_decode_list_recap_artist_dto(arr[3]),
+      topTracks: dco_decode_list_recap_track_dto(arr[4]),
+      playsByHour: dco_decode_list_prim_u_32_strict(arr[5]),
     );
   }
 
@@ -4282,13 +4291,14 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   RecapTrackDto dco_decode_recap_track_dto(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 4)
-      throw Exception('unexpected arr length: expect 4 but see ${arr.length}');
+    if (arr.length != 5)
+      throw Exception('unexpected arr length: expect 5 but see ${arr.length}');
     return RecapTrackDto(
       id: dco_decode_String(arr[0]),
       title: dco_decode_String(arr[1]),
       artist: dco_decode_String(arr[2]),
-      plays: dco_decode_u_32(arr[3]),
+      coverArt: dco_decode_opt_String(arr[3]),
+      plays: dco_decode_u_32(arr[4]),
     );
   }
 
@@ -4865,6 +4875,13 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  Uint32List sse_decode_list_prim_u_32_strict(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var len_ = sse_decode_i_32(deserializer);
+    return deserializer.buffer.getUint32List(len_);
+  }
+
+  @protected
   Uint8List sse_decode_list_prim_u_8_strict(SseDeserializer deserializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     var len_ = sse_decode_i_32(deserializer);
@@ -5193,11 +5210,11 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     // Codec=Sse (Serialization based), see doc to use other codecs
     var var_name = sse_decode_String(deserializer);
     var var_plays = sse_decode_u_32(deserializer);
-    var var_percent = sse_decode_u_32(deserializer);
+    var var_coverArt = sse_decode_opt_String(deserializer);
     return RecapArtistDto(
       name: var_name,
       plays: var_plays,
-      percent: var_percent,
+      coverArt: var_coverArt,
     );
   }
 
@@ -5205,20 +5222,18 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   RecapSummaryDto sse_decode_recap_summary_dto(SseDeserializer deserializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     var var_totalPlays = sse_decode_u_32(deserializer);
-    var var_estimatedMinutes = sse_decode_u_64(deserializer);
+    var var_estimatedMinutes = sse_decode_u_32(deserializer);
     var var_favoritesCount = sse_decode_u_32(deserializer);
-    var var_albumsCount = sse_decode_u_32(deserializer);
-    var var_vibeLabel = sse_decode_String(deserializer);
     var var_topArtists = sse_decode_list_recap_artist_dto(deserializer);
     var var_topTracks = sse_decode_list_recap_track_dto(deserializer);
+    var var_playsByHour = sse_decode_list_prim_u_32_strict(deserializer);
     return RecapSummaryDto(
       totalPlays: var_totalPlays,
       estimatedMinutes: var_estimatedMinutes,
       favoritesCount: var_favoritesCount,
-      albumsCount: var_albumsCount,
-      vibeLabel: var_vibeLabel,
       topArtists: var_topArtists,
       topTracks: var_topTracks,
+      playsByHour: var_playsByHour,
     );
   }
 
@@ -5228,11 +5243,13 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     var var_id = sse_decode_String(deserializer);
     var var_title = sse_decode_String(deserializer);
     var var_artist = sse_decode_String(deserializer);
+    var var_coverArt = sse_decode_opt_String(deserializer);
     var var_plays = sse_decode_u_32(deserializer);
     return RecapTrackDto(
       id: var_id,
       title: var_title,
       artist: var_artist,
+      coverArt: var_coverArt,
       plays: var_plays,
     );
   }
@@ -5792,6 +5809,16 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  void sse_encode_list_prim_u_32_strict(
+    Uint32List self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_32(self.length, serializer);
+    serializer.buffer.putUint32List(self);
+  }
+
+  @protected
   void sse_encode_list_prim_u_8_strict(
     Uint8List self,
     SseSerializer serializer,
@@ -6062,7 +6089,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     // Codec=Sse (Serialization based), see doc to use other codecs
     sse_encode_String(self.name, serializer);
     sse_encode_u_32(self.plays, serializer);
-    sse_encode_u_32(self.percent, serializer);
+    sse_encode_opt_String(self.coverArt, serializer);
   }
 
   @protected
@@ -6072,12 +6099,11 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   ) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     sse_encode_u_32(self.totalPlays, serializer);
-    sse_encode_u_64(self.estimatedMinutes, serializer);
+    sse_encode_u_32(self.estimatedMinutes, serializer);
     sse_encode_u_32(self.favoritesCount, serializer);
-    sse_encode_u_32(self.albumsCount, serializer);
-    sse_encode_String(self.vibeLabel, serializer);
     sse_encode_list_recap_artist_dto(self.topArtists, serializer);
     sse_encode_list_recap_track_dto(self.topTracks, serializer);
+    sse_encode_list_prim_u_32_strict(self.playsByHour, serializer);
   }
 
   @protected
@@ -6089,6 +6115,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_String(self.id, serializer);
     sse_encode_String(self.title, serializer);
     sse_encode_String(self.artist, serializer);
+    sse_encode_opt_String(self.coverArt, serializer);
     sse_encode_u_32(self.plays, serializer);
   }
 

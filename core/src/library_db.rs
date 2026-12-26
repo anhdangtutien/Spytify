@@ -80,6 +80,17 @@ fn read_legacy_rows(old: &Connection, sql: &str, user: &str) -> Result<Vec<Legac
     Ok(out)
 }
 
+/// Một lần bài hát được phát. Khác `history`, mỗi lần nghe lại là một dòng mới.
+#[derive(Debug, Clone)]
+pub struct Play {
+    pub track_id: String,
+    pub title: String,
+    pub artist: String,
+    pub duration_secs: u64,
+    pub cover_art: Option<String>,
+    pub listened_at_ms: i64,
+}
+
 pub struct LibraryDb {
     conn: Connection,
 }
@@ -172,6 +183,102 @@ impl LibraryDb {
         tx.commit().map_err(|e| e.to_string())
     }
 
+    /// Chép từng lượt nghe của Spytify 1.x cho Recap, đúng một lần. Chạy sau
+    /// [`Self::import_legacy_library`].
+    fn import_legacy_plays(&self, legacy: &Path) -> Result<(), String> {
+        const IMPORTED: i64 = 2;
+        let version: i64 = self
+            .conn
+            .query_row("PRAGMA user_version", [], |r| r.get(0))
+            .map_err(|e| e.to_string())?;
+        if version != IMPORTED - 1 || !legacy.exists() {
+            return Ok(());
+        }
+        let old = Connection::open_with_flags(legacy, OpenFlags::SQLITE_OPEN_READ_ONLY)
+            .map_err(|e| e.to_string())?;
+        let mut stmt = old
+            .prepare(
+                "SELECT track_id, track_title, artist, duration_secs, track_json,
+                        CAST(strftime('%s', listened_at) AS INTEGER) * 1000
+                 FROM playback_history
+                 WHERE listened_at IS NOT NULL AND user_id = (
+                    SELECT user_id FROM playback_history ORDER BY listened_at DESC LIMIT 1
+                 )",
+            )
+            .map_err(|e| e.to_string())?;
+        let mut rows = stmt.query([]).map_err(|e| e.to_string())?;
+
+        let tx = self.conn.unchecked_transaction().map_err(|e| e.to_string())?;
+        let mut latest = 0;
+        let mut plays = Vec::new();
+        while let Some(r) = rows.next().map_err(|e| e.to_string())? {
+            let Ok(Some(at)) = r.get::<_, Option<i64>>(5) else {
+                continue;
+            };
+            let text = |i: usize| r.get::<_, Option<String>>(i).ok().flatten().unwrap_or_default();
+            let cover = serde_json::from_str::<serde_json::Value>(&text(4))
+                .ok()
+                .and_then(|v| v["cover_art"].as_str().map(str::to_string));
+            let secs = r.get::<_, Option<i64>>(3).ok().flatten().unwrap_or(0);
+            latest = latest.max(at);
+            plays.push((text(0), text(1), text(2), secs, cover, at));
+        }
+        // Lượt tạm lấy từ `history` trong lúc chưa đọc được file cũ bị thay bằng lượt thật.
+        tx.execute("DELETE FROM plays WHERE listened_at <= ?1", params![latest])
+            .map_err(|e| e.to_string())?;
+        for (id, title, artist, secs, cover, at) in plays {
+            if id.is_empty() || title.is_empty() {
+                continue;
+            }
+            tx.execute(
+                "INSERT INTO plays (track_id, title, artist, duration_secs, cover_art, listened_at)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+                params![id, title, artist, secs, cover, at],
+            )
+            .map_err(|e| e.to_string())?;
+        }
+        tx.pragma_update(None, "user_version", IMPORTED)
+            .map_err(|e| e.to_string())?;
+        tx.commit().map_err(|e| e.to_string())
+    }
+
+    /// Bản beta đầu chỉ có `history`, mỗi bài một dòng: lấy đó làm lượt nghe ban đầu.
+    fn seed_plays(&self) -> Result<(), String> {
+        self.conn
+            .execute(
+                "INSERT INTO plays (track_id, title, artist, duration_secs, cover_art, listened_at)
+                 SELECT track_id, title, artist, duration_secs, cover_art, listened_at FROM history
+                 WHERE listened_at > (SELECT COALESCE(MAX(listened_at), 0) FROM plays)",
+                [],
+            )
+            .map(|_| ())
+            .map_err(|e| e.to_string())
+    }
+
+    /// Mọi lượt nghe, cũ trước.
+    pub fn get_plays(&self) -> Result<Vec<Play>, String> {
+        let mut stmt = self
+            .conn
+            .prepare(
+                "SELECT track_id, title, artist, duration_secs, cover_art, listened_at
+                 FROM plays ORDER BY listened_at",
+            )
+            .map_err(|e| e.to_string())?;
+        let rows = stmt
+            .query_map([], |r| {
+                Ok(Play {
+                    track_id: r.get(0)?,
+                    title: r.get(1)?,
+                    artist: r.get(2)?,
+                    duration_secs: r.get::<_, i64>(3)?.max(0) as u64,
+                    cover_art: r.get(4)?,
+                    listened_at_ms: r.get(5)?,
+                })
+            })
+            .map_err(|e| e.to_string())?;
+        rows.collect::<Result<_, _>>().map_err(|e| e.to_string())
+    }
+
     pub fn open_default() -> Result<Self, String> {
         let path = library_db_path();
         if let Some(parent) = path.parent() {
@@ -183,7 +290,9 @@ impl LibraryDb {
         // Lỗi đọc dữ liệu cũ không được chặn thư viện mới; lần mở sau sẽ thử lại.
         if let Some(legacy) = legacy_library_db_path() {
             let _ = db.import_legacy_library(&legacy);
+            let _ = db.import_legacy_plays(&legacy);
         }
+        db.seed_plays()?;
         Ok(db)
     }
 
@@ -223,6 +332,16 @@ impl LibraryDb {
                     file_size_bytes INTEGER,
                     listened_at INTEGER NOT NULL
                 );
+                CREATE TABLE IF NOT EXISTS plays (
+                    id INTEGER PRIMARY KEY,
+                    track_id TEXT NOT NULL,
+                    title TEXT NOT NULL,
+                    artist TEXT NOT NULL,
+                    duration_secs INTEGER NOT NULL,
+                    cover_art TEXT,
+                    listened_at INTEGER NOT NULL
+                );
+                CREATE INDEX IF NOT EXISTS plays_listened_at ON plays (listened_at);
                 CREATE TABLE IF NOT EXISTS albums (
                     id TEXT PRIMARY KEY,
                     name TEXT NOT NULL,
@@ -356,6 +475,21 @@ impl LibraryDb {
     }
 
     pub fn record_history(&self, track: &TrackItem) -> Result<(), String> {
+        let now = now_unix_ms();
+        self.conn
+            .execute(
+                "INSERT INTO plays (track_id, title, artist, duration_secs, cover_art, listened_at)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+                params![
+                    track.id,
+                    track.title,
+                    track.artist,
+                    track.duration_secs as i64,
+                    track.cover_art,
+                    now,
+                ],
+            )
+            .map_err(|e| e.to_string())?;
         self.conn
             .execute("DELETE FROM history WHERE track_id = ?1", params![track.id])
             .map_err(|e| e.to_string())?;
@@ -374,7 +508,7 @@ impl LibraryDb {
                     track.cover_art,
                     track.source.as_str(),
                     track.file_size_bytes.map(|v| v as i64),
-                    now_unix_ms(),
+                    now,
                 ],
             )
             .map_err(|e| e.to_string())?;
@@ -851,14 +985,15 @@ mod tests {
         old.execute_batch(
             r#"CREATE TABLE user_favorites (user_id TEXT, track_id TEXT, track_json TEXT, created_at DATETIME);
             CREATE TABLE playback_history (id INTEGER PRIMARY KEY, user_id TEXT, track_id TEXT,
-                listened_at DATETIME, track_json TEXT);
+                listened_at DATETIME, track_json TEXT, track_title TEXT, artist TEXT, duration_secs INTEGER);
             INSERT INTO user_favorites VALUES
                 ('me', 'a', '{"id":"a","title":"A","artist":"X","album":"","duration_secs":10,"path_or_url":"u","cover_art":null,"source":"soundcloud","file_size_bytes":null}', '2026-01-02 00:00:00'),
                 ('other', 'z', '{"id":"z","title":"Z","source":"youtube"}', '2025-01-02 00:00:00');
             INSERT INTO playback_history VALUES
-                (1, 'me', 'a', '2026-01-01 00:00:00', '{"id":"a","title":"A","source":"soundcloud"}'),
-                (2, 'me', 'b', '2026-01-03 00:00:00', '{"id":"b","title":"B","source":"youtube"}'),
-                (3, 'me', 'c', '2026-01-02 00:00:00', NULL);"#,
+                (1, 'me', 'a', '2026-01-01 00:00:00', '{"id":"a","title":"A","source":"soundcloud","cover_art":"c"}', 'A', 'X', 60),
+                (4, 'me', 'a', '2026-01-01 05:00:00', '{"id":"a","title":"A","source":"soundcloud"}', 'A', 'X', 60),
+                (2, 'me', 'b', '2026-01-03 00:00:00', '{"id":"b","title":"B","source":"youtube"}', 'B', 'Y', NULL),
+                (3, 'me', 'c', '2026-01-02 00:00:00', NULL, 'C', 'Y', 90);"#,
         )
         .unwrap();
 
@@ -869,6 +1004,17 @@ mod tests {
         assert_eq!(favorites[0].source, TrackSource::SoundCloud);
         let ids: Vec<_> = db.get_history(10).unwrap().into_iter().map(|t| t.id).collect();
         assert_eq!(ids, ["b", "a"]);
+
+        // Lượt nghe giữ đủ từng lần, kể cả khi trước đó đã tạm lấy từ lịch sử.
+        db.seed_plays().unwrap();
+        db.record_history(&sample_track("new")).unwrap();
+        for _ in 0..2 {
+            db.import_legacy_plays(&path).unwrap();
+            db.seed_plays().unwrap();
+            let plays: Vec<_> = db.get_plays().unwrap().into_iter().map(|p| p.track_id).collect();
+            assert_eq!(plays, ["a", "a", "c", "b", "new"]);
+        }
+        assert_eq!(db.get_plays().unwrap()[0].cover_art.as_deref(), Some("c"));
 
         // Bỏ thích rồi mở lại app thì bài không được quay về.
         db.toggle_favorite(&favorites[0]).unwrap();

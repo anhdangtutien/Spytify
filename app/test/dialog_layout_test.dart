@@ -9,7 +9,6 @@ import 'package:spytify_ferrum/theme/spytify_theme.dart';
 import 'package:spytify_ferrum/widgets/album_dialogs.dart';
 import 'package:spytify_ferrum/widgets/auth_modal.dart';
 import 'package:spytify_ferrum/widgets/import_album_dialog.dart';
-import 'package:spytify_ferrum/widgets/recap_modal.dart';
 import 'package:spytify_ferrum/widgets/remote_modal.dart';
 import 'package:spytify_ferrum/widgets/settings_dialogs.dart';
 import 'package:spytify_ferrum/widgets/spyjam/screen_share_dialog.dart';
@@ -44,7 +43,6 @@ void main() {
     ),
     'import album': showImportAlbumDialog,
     'sign in': showAuthModal,
-    'recap': showRecapModal,
     'remote': showRemoteModal,
     'change password': showChangePasswordDialog,
     'create server': (x, c) => showCreateSpyJamServerDialog(x, c),

@@ -112,13 +112,15 @@ fn rebase_library_db(path: &Path, old: &str, new: &str) {
     let Ok(conn) = Connection::open(path) else {
         return;
     };
-    const COLUMNS: [(&str, &str); 10] = [
+    const COLUMNS: [(&str, &str); 12] = [
         ("favorites", "id"),
         ("favorites", "path_or_url"),
         ("favorites", "cover_art"),
         ("history", "track_id"),
         ("history", "path_or_url"),
         ("history", "cover_art"),
+        ("plays", "track_id"),
+        ("plays", "cover_art"),
         ("albums", "cover_art"),
         ("album_tracks", "track_id"),
         ("album_tracks", "path_or_url"),

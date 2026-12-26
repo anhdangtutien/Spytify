@@ -917,6 +917,7 @@ class FerrumController extends ChangeNotifier {
       }
       await loadEqPresets();
       await loadLibrary();
+      await loadRecap();
       await _loadArtistMixCache();
       await loadAlbums();
       await _loadOfflineDownloads();
@@ -1079,7 +1080,12 @@ class FerrumController extends ChangeNotifier {
     ].take(80).toList();
     unawaited(_persistAccountHistory());
     if (rustReady) {
-      unawaited(rust.libraryRecordHistory(track: track).catchError((_) {}));
+      unawaited(
+        rust
+            .libraryRecordHistory(track: track)
+            .then((_) => loadRecap())
+            .catchError((_) {}),
+      );
     }
   }
 
@@ -2893,41 +2899,13 @@ class FerrumController extends ChangeNotifier {
   void cancelSleepTimer() => _setSleep(SleepTimerMode.off);
 
   Future<void> loadRecap() async {
-    if (rustReady) {
-      try {
-        recap = await rust.getSpytifyRecap(albumsCount: albums.length);
-        notifyListeners();
-        return;
-      } catch (_) {}
-    }
-    recap = RecapSummaryDto(
-      totalPlays: history.length,
-      estimatedMinutes: BigInt.from(history.length * 3),
-      favoritesCount: favorites.length,
-      albumsCount: albums.length,
-      vibeLabel: history.isEmpty ? 'Stealth Explorer' : 'Night Signal Listener',
-      topArtists: history.isEmpty
-          ? const []
-          : [
-              RecapArtistDto(
-                name: history.first.artist,
-                plays: 1,
-                percent: 100,
-              ),
-            ],
-      topTracks: history
-          .take(5)
-          .map(
-            (t) => RecapTrackDto(
-              id: t.id,
-              title: t.title,
-              artist: t.artist,
-              plays: 1,
-            ),
-          )
-          .toList(),
-    );
-    notifyListeners();
+    if (!rustReady) return;
+    try {
+      recap = await rust.getSpytifyRecap(
+        utcOffsetMinutes: DateTime.now().timeZoneOffset.inMinutes,
+      );
+      notifyListeners();
+    } catch (_) {}
   }
 
   // --- Chặng 4: Albums, Playlist Import, Offline Download & Updater ---
@@ -9341,6 +9319,18 @@ class FerrumController extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Màn hình mở app đã tan hết, từ đây mới được mở cửa sổ khác lên trên.
+  bool splashDone = false;
+
+  void markSplashDone() {
+    if (splashDone) return;
+    splashDone = true;
+    notifyListeners();
+  }
+
+  /// Chưa mở app mới lần nào: vừa cài, hoặc vừa từ bản 1.5.9 lên.
+  bool get isFirstLaunch => _lastSeenOnboardingVersion.isEmpty;
+
   bool shouldShowStartupOnboarding() {
     _loadOnboardingPrefsSync();
     if (!showOnboardingOnInstallOrUpdate) return false;
@@ -9360,12 +9350,12 @@ class FerrumController extends ChangeNotifier {
     _saveOnboardingPrefsSync();
     statusNotice = enabled
         ? tr(
-            'Đã bật tự động hiện hướng dẫn khi mới tải hoặc cập nhật ứng dụng.',
-            'The guide will open after installs and updates.',
+            'Spytify Recap sẽ hiện sau khi cài hoặc cập nhật.',
+            'Spytify Recap will open after installs and updates.',
           )
         : tr(
-            'Đã tắt tự động hiện hướng dẫn khi mới tải hoặc cập nhật ứng dụng.',
-            "The guide won't open after installs and updates.",
+            'Spytify Recap sẽ không tự hiện nữa.',
+            "Spytify Recap won't open by itself.",
           );
     notifyListeners();
   }

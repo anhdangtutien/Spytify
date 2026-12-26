@@ -168,8 +168,10 @@ Future<PlaybackSnapshot> audioToggleShuffle() =>
 Future<List<EqPresetDto>> getEqPresets() =>
     RustLib.instance.api.crateApiGetEqPresets();
 
-Future<RecapSummaryDto> getSpytifyRecap({required int albumsCount}) =>
-    RustLib.instance.api.crateApiGetSpytifyRecap(albumsCount: albumsCount);
+Future<RecapSummaryDto> getSpytifyRecap({required int utcOffsetMinutes}) =>
+    RustLib.instance.api.crateApiGetSpytifyRecap(
+      utcOffsetMinutes: utcOffsetMinutes,
+    );
 
 Future<BigInt?> parseSleepMinutes({required int hours, required int minutes}) =>
     RustLib.instance.api.crateApiParseSleepMinutes(
