@@ -244,7 +244,7 @@ export function checkRateLimit(req, res, options) {
     const retryAfterSec = Math.max(1, Math.ceil((oldest + windowMs - now) / 1000));
     res.setHeader('X-RateLimit-Remaining', '0');
     res.setHeader('Retry-After', String(retryAfterSec));
-    sendJson(res, 429, { ok: false, error: 'Too many requests' });
+    sendJson(res, 429, { ok: false, error: options.error || 'Too many requests' });
     return false;
   }
 
@@ -322,7 +322,7 @@ export async function checkDistributedRateLimit(req, res, options) {
       const retryAfterSec = Math.max(1, Math.ceil(pttl / 1000));
       res.setHeader('X-RateLimit-Remaining', '0');
       res.setHeader('Retry-After', String(retryAfterSec));
-      sendJson(res, 429, { ok: false, error: 'Too many requests' });
+      sendJson(res, 429, { ok: false, error: options.error || 'Too many requests' });
       return false;
     }
 
