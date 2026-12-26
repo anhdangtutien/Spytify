@@ -284,6 +284,10 @@ pub async fn resolve_soundcloud_stream_url(track_url: &str) -> Result<String, St
 
         // Prefer progressive MP3 stream for direct rodio decoding.
         for t in transcodings {
+            // Bài trả phí chỉ cho nghe thử 30 giây. Bỏ qua để tìm bản đủ ở nguồn khác.
+            if t.get("snipped").and_then(Value::as_bool).unwrap_or(false) {
+                continue;
+            }
             let proto = t
                 .pointer("/format/protocol")
                 .and_then(|v| v.as_str())

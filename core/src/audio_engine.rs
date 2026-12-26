@@ -20,6 +20,7 @@ use symphonia::core::formats::{FormatOptions, FormatReader, SeekMode, SeekTo};
 use symphonia::core::io::{MediaSource, MediaSourceStream};
 use symphonia::core::meta::MetadataOptions;
 use symphonia::core::probe::Hint;
+use symphonia::core::units::TimeBase;
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct PlaybackSnapshot {
@@ -100,6 +101,35 @@ struct PreparedTrack {
     source: BoxedSource,
     duration_secs: u64,
     substitute_source: Option<TrackSource>,
+    health: Option<Arc<StreamHealth>>,
+    /// Đã tua sẵn tới giây này lúc mở.
+    started_at: f64,
+}
+
+/// Tình trạng thật của nguồn nhạc, để phân biệt hết bài với đứt mạng giữa bài.
+#[derive(Default)]
+struct StreamHealth {
+    broken: AtomicBool,
+    position_ms: AtomicU64,
+}
+
+impl StreamHealth {
+    fn position(&self) -> f64 {
+        self.position_ms.load(Ordering::Relaxed) as f64 / 1000.0
+    }
+
+    fn set_position(&self, secs: f64) {
+        self.position_ms.store((secs * 1000.0) as u64, Ordering::Relaxed);
+    }
+}
+
+/// Nối lại bài bị đứt giữa chừng.
+struct Recovery {
+    attempts: usize,
+    /// Đứt ở giây này của bài.
+    at: f64,
+    /// Lúc thử lần kế. `None` là đang mở, đã nối được hoặc đã thôi.
+    retry: Option<Instant>,
 }
 
 /// Báo cho luồng đang mở nhạc biết kết quả còn cần hay không.
@@ -334,6 +364,7 @@ fn prepare_track(
                     .filter(|d| *d > 0)
                     .unwrap_or(track.duration_secs)
             };
+            let health = Some(Arc::clone(&source.health));
             let wrapped = EqSpectrumSource::new(
                 source,
                 Arc::clone(eq_params),
@@ -343,6 +374,8 @@ fn prepare_track(
                 source: Box::new(wrapped),
                 duration_secs: dur,
                 substitute_source: None,
+                health,
+                started_at: 0.0,
             });
         }
         let fallback_file = File::open(&clean_path)
@@ -361,6 +394,8 @@ fn prepare_track(
             source: Box::new(wrapped),
             duration_secs: dur,
             substitute_source: None,
+            health: None,
+            started_at: 0.0,
         })
     } else {
         let (reader, dur) = AudioEngine::open_online_audio_stream(track)?;
@@ -372,6 +407,7 @@ fn prepare_track(
         let source = SymphoniaStreamSource::new(reader, ext_hint)
             .map_err(|e| tr_format!("Không giải mã được stream: {e}", "Couldn't decode the stream: {e}"))?;
         let decoded_dur = source.total_duration().map(|d| d.as_secs()).unwrap_or(0);
+        let health = Some(Arc::clone(&source.health));
         let wrapped = EqSpectrumSource::new(
             source,
             Arc::clone(eq_params),
@@ -381,14 +417,17 @@ fn prepare_track(
             source: Box::new(wrapped),
             duration_secs: dur.max(decoded_dur),
             substitute_source: None,
+            health,
+            started_at: 0.0,
         })
     }
 }
 
 /// Mở nguồn nhạc trên luồng riêng. Nguồn trên mạng lỗi thì thử lại một lần, vẫn lỗi thì
-/// tìm cùng bài đó ở nguồn khác.
+/// tìm cùng bài đó ở nguồn khác. `start_at` khác 0 thì tua sẵn tới giây đó.
 fn spawn_prepare(
     track: TrackItem,
+    start_at: f64,
     eq_params: &Arc<Mutex<EqDspParams>>,
     spectrum_24: &Arc<Mutex<[f32; 24]>>,
     still_wanted: impl Fn() -> bool + Send + 'static,
@@ -399,7 +438,21 @@ fn spawn_prepare(
     thread::spawn(move || {
         let attempt = |track: &TrackItem| {
             std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                prepare_track(track, &eq_params, &spectrum_24)
+                let mut prepared = prepare_track(track, &eq_params, &spectrum_24)?;
+                if start_at > 0.0 {
+                    let sought = prepared.source.try_seek(Duration::from_secs_f64(start_at));
+                    let broken = prepared
+                        .health
+                        .as_ref()
+                        .is_some_and(|h| h.broken.load(Ordering::Relaxed));
+                    if broken {
+                        return Err(connection_lost());
+                    }
+                    if sought.is_ok() {
+                        prepared.started_at = start_at;
+                    }
+                }
+                Ok(prepared)
             }))
             .unwrap_or_else(|_| Err(tr("Không giải mã được bài này", "Couldn't decode this song").to_string()))
         };
@@ -424,6 +477,14 @@ fn spawn_prepare(
         }
         done(result);
     });
+}
+
+fn connection_lost() -> String {
+    tr(
+        "Mất kết nối giữa bài. Bấm phát để nghe tiếp.",
+        "The connection dropped mid-song. Press play to continue.",
+    )
+    .to_string()
 }
 
 fn search_substitutes(track: &TrackItem) -> Vec<sources::substitute::Substitute> {
@@ -489,6 +550,16 @@ const PREFETCH_RETRY: Duration = Duration::from_secs(15);
 /// Phần còn lại ngắn hơn mức này thì phát nối tiếp, không trộn hai bài.
 const MIN_CROSSFADE_SECS: f64 = 0.5;
 
+/// Bài đứt khi còn hơn mức này thì nối lại, ngắn hơn thì coi như đã hết.
+const CUT_SHORT_SECS: f64 = 3.0;
+/// Đồng hồ chạy trước nhạc thật quá mức này (mạng chậm làm nhạc khựng) thì chỉnh lại.
+/// Nhạc giải mã đi trước đồng hồ là bình thường, vì loa có bộ đệm.
+const CLOCK_DRIFT_SECS: f64 = 1.0;
+/// Chờ bấy nhiêu giây trước mỗi lần nối lại. Hết lượt thì dừng, không nhảy bài.
+const RECOVERY_DELAYS: [u64; 5] = [0, 2, 5, 10, 20];
+/// Nối lại rồi phát thêm được bấy nhiêu giây thì coi như mạng đã ổn.
+const RECOVERED_AFTER_SECS: f64 = 10.0;
+
 /// Nhịp của luồng âm thanh. Lúc trộn hai bài thì chạy dày hơn để âm lượng đổi êm.
 const TICK: Duration = Duration::from_millis(80);
 const FADE_TICK: Duration = Duration::from_millis(20);
@@ -511,6 +582,7 @@ struct ProgressiveStreamReader {
     pos: u64,
     /// Đang bật thì trình đọc MP4 chỉ đọc tới, không quét hết file.
     forward_only: Arc<AtomicBool>,
+    health: Arc<StreamHealth>,
 }
 
 impl ProgressiveStreamReader {
@@ -520,6 +592,7 @@ impl ProgressiveStreamReader {
             cancelled,
             pos: 0,
             forward_only: Arc::default(),
+            health: Arc::default(),
         }
     }
 }
@@ -565,9 +638,13 @@ impl Read for ProgressiveStreamReader {
                 return Ok(n);
             }
             if let Some(ref err) = buf.error {
+                self.health.broken.store(true, Ordering::Relaxed);
                 return Err(io::Error::other(err.clone()));
             }
             if buf.finished {
+                if buf.total_len.is_some_and(|total| avail < total) {
+                    self.health.broken.store(true, Ordering::Relaxed);
+                }
                 return Ok(0);
             }
             if self.cancelled.load(Ordering::Relaxed) {
@@ -585,6 +662,7 @@ impl Read for ProgressiveStreamReader {
                 && !buf.finished
                 && buf.error.is_none()
             {
+                self.health.broken.store(true, Ordering::Relaxed);
                 return Err(io::Error::new(
                     io::ErrorKind::TimedOut,
                     "Stream chunk timeout",
@@ -657,6 +735,8 @@ struct SymphoniaStreamSource {
     buf_frames: usize,
     sample_idx: usize,
     total_duration: Option<Duration>,
+    time_base: Option<TimeBase>,
+    health: Arc<StreamHealth>,
 }
 
 impl SymphoniaStreamSource {
@@ -670,9 +750,10 @@ impl SymphoniaStreamSource {
             .is_ok_and(|buf| mp4_index_comes_first(&buf.data));
         let forward_only = Arc::clone(&reader.forward_only);
         forward_only.store(index_first, Ordering::Relaxed);
+        let health = Arc::clone(&reader.health);
         let opened = Self::new_from_media_source(Box::new(reader), ext_hint);
         forward_only.store(false, Ordering::Relaxed);
-        opened
+        opened.map(|source| Self { health, ..source })
     }
 
     fn new_from_media_source(
@@ -776,6 +857,8 @@ impl SymphoniaStreamSource {
             buf_frames,
             sample_idx: 0,
             total_duration,
+            time_base: codec_params.time_base,
+            health: Arc::default(),
         })
     }
 }
@@ -815,11 +898,15 @@ impl Iterator for SymphoniaStreamSource {
                         }
                         self.sample_buf.copy_interleaved_ref(decoded);
                         self.sample_idx = 0;
+                        if let Some(base) = self.time_base {
+                            let time = base.calc_time(packet.ts());
+                            self.health.set_position(time.seconds as f64 + time.frac);
+                        }
                         break;
                     }
                     Err(SymphoniaError::DecodeError(_)) => {
                         decode_errors += 1;
-                        if decode_errors > 3 {
+                        if decode_errors > 50 {
                             return None;
                         }
                     }
@@ -852,17 +939,20 @@ impl Source for SymphoniaStreamSource {
     }
 
     fn try_seek(&mut self, pos: Duration) -> Result<(), SeekError> {
-        self.format
-            .seek(
-                SeekMode::Coarse,
-                SeekTo::Time {
-                    time: pos.as_secs_f64().into(),
-                    track_id: Some(self.track_id),
-                },
-            )
-            .map_err(|_| SeekError::NotSupported {
-                underlying_source: "SymphoniaStreamSource",
-            })?;
+        let sought = self.format.seek(
+            SeekMode::Coarse,
+            SeekTo::Time {
+                time: pos.as_secs_f64().into(),
+                track_id: Some(self.track_id),
+            },
+        );
+        // Đứt mạng lúc đang tua thì nối lại ở chỗ người nghe muốn tới.
+        if sought.is_ok() || self.health.broken.load(Ordering::Relaxed) {
+            self.health.set_position(pos.as_secs_f64());
+        }
+        sought.map_err(|_| SeekError::NotSupported {
+            underlying_source: "SymphoniaStreamSource",
+        })?;
         self.decoder.reset();
         self.sample_idx = self.sample_buf.samples().len();
         Ok(())
@@ -1035,7 +1125,10 @@ impl AudioEngine {
                 let first_end = total
                     .map(|t| (STREAM_FIRST_CHUNK_BYTES - 1).min(t.saturating_sub(1)))
                     .unwrap_or(STREAM_FIRST_CHUNK_BYTES - 1);
-                let chunk = fetch_yt_range_chunk(&client, &stream_url, 0, first_end).await?;
+                let chunk = fetch_yt_range_chunk(&client, &stream_url, 0, first_end)
+                    .await
+                    // Link hết hạn thì lần mở sau phải xin link mới.
+                    .inspect_err(|_| sources::youtube::forget_youtube_stream(&track.path_or_url))?;
                 Ok::<(Vec<u8>, Option<u64>), String>((chunk, total))
             })?;
 
@@ -1074,6 +1167,7 @@ impl AudioEngine {
 
                     bg_rt.block_on(async move {
                         let mut offset = initial_len;
+                        let mut failures = 0u32;
                         while !bg_cancel.load(Ordering::Relaxed) {
                             if let Some(t) = total_len {
                                 if offset >= t {
@@ -1090,6 +1184,7 @@ impl AudioEngine {
                                     if got == 0 {
                                         break;
                                     }
+                                    failures = 0;
                                     offset += got;
                                     if let Ok(mut b) = bg_shared.0.lock() {
                                         b.data.extend_from_slice(&chunk);
@@ -1098,6 +1193,11 @@ impl AudioEngine {
                                     if got < STREAM_CHUNK_BYTES && total_len.is_none() {
                                         break;
                                     }
+                                }
+                                // Mạng chập chờn: nhạc còn trong bộ đệm nên cứ thử lại.
+                                Err(_) if failures < 3 => {
+                                    tokio::time::sleep(Duration::from_secs(1 << failures)).await;
+                                    failures += 1;
                                 }
                                 Err(err) => {
                                     if let Ok(mut b) = bg_shared.0.lock() {
@@ -1227,7 +1327,8 @@ impl AudioEngine {
                         .map_err(|_| "Stream mutex poisoned".to_string())?;
                     buf = next_buf;
                 }
-                if let Some(ref err) = buf.error {
+                // Đứt sau khi đã có đủ phần đầu thì cứ phát, lúc hụt sẽ nối lại sau.
+                if let Some(err) = buf.error.as_ref().filter(|_| buf.data.len() < 65_536) {
                     return Err(err.clone());
                 }
                 if buf.data.len() < 1024 {
@@ -1283,6 +1384,8 @@ impl AudioEngine {
             let mut output_stale = false;
             let mut resume_after_interruption = false;
             let mut restore_playing: Option<bool> = None;
+            let mut health: Option<Arc<StreamHealth>> = None;
+            let mut recovery: Option<Recovery> = None;
 
             let init_output = |sink_opt: &mut Option<Sink>,
                                stream_opt: &mut Option<OutputStream>,
@@ -1411,6 +1514,8 @@ impl AudioEngine {
                             // Đổi sang bài mới ngay để giao diện không quay về bài cũ khi tải lỗi.
                             let generation = load_generation.fetch_add(1, Ordering::SeqCst) + 1;
                             tracker.track_started();
+                            recovery = None;
+                            health = None;
                             let ahead = prefetch.take().filter(|p| p.is_for(&track));
                             if let Some(old) = adopted.take() {
                                 let _ = old.reply.send(Err(SUPERSEDED.to_string()));
@@ -1455,6 +1560,7 @@ impl AudioEngine {
                                     let done_tx = thread_sender.clone();
                                     spawn_prepare(
                                         track,
+                                        0.0,
                                         &eq_params,
                                         &spectrum_24,
                                         move || wanted.load(Ordering::SeqCst) == generation,
@@ -1488,6 +1594,7 @@ impl AudioEngine {
                                         // Seeking a stopped audio unit blocks forever. Stay paused;
                                         // the track is reopened when the output comes back.
                                         duration_sec = prepared.duration_secs;
+                                        health = prepared.health;
                                         s.pause();
                                         s.append(prepared.source);
                                         is_paused = true;
@@ -1503,10 +1610,11 @@ impl AudioEngine {
                                                 .map(|src| src.as_str().to_string());
                                         }
                                         duration_sec = prepared.duration_secs;
+                                        health = prepared.health;
                                         s.set_volume(volume);
                                         s.append(prepared.source);
-                                        // Khác 0 khi iOS mở lại đầu ra giữa bài.
-                                        if elapsed_before_pause > 0.0
+                                        // Khác nhau khi vừa tua trong lúc bài đang mở.
+                                        if (elapsed_before_pause - prepared.started_at).abs() > 0.01
                                             && seek_sink(s, elapsed_before_pause).is_err()
                                         {
                                             elapsed_before_pause = 0.0;
@@ -1527,7 +1635,20 @@ impl AudioEngine {
                                     (Err(err), _) => Err(err),
                                 };
                                 if let Err(err) = &outcome {
-                                    last_error = Some(err.clone());
+                                    let delay = recovery
+                                        .as_ref()
+                                        .filter(|_| play_when_ready)
+                                        .and_then(|r| RECOVERY_DELAYS.get(r.attempts));
+                                    if let (Some(r), Some(delay)) = (recovery.as_mut(), delay) {
+                                        r.attempts += 1;
+                                        r.retry =
+                                            Some(Instant::now() + Duration::from_secs(*delay));
+                                        if let Ok(mut guard) = thread_status.lock() {
+                                            guard.is_loading = true;
+                                        }
+                                    } else {
+                                        last_error = Some(err.clone());
+                                    }
                                 }
                                 sync_snapshot(
                                     &sink,
@@ -1562,6 +1683,17 @@ impl AudioEngine {
                                 && sink.as_ref().map(|s| s.empty()).unwrap_or(true);
                             if loading {
                                 play_when_ready = !play_when_ready;
+                            } else if let (true, Some(r)) = (finished, recovery.as_mut()) {
+                                // Đang chờ nối lại thì bấm là dừng, đã dừng thì bấm là nối lại.
+                                if r.retry.take().is_some() {
+                                    if let Ok(mut guard) = thread_status.lock() {
+                                        guard.is_loading = false;
+                                    }
+                                } else {
+                                    r.attempts = 1;
+                                    last_error = None;
+                                    restore_playing = Some(true);
+                                }
                             } else if finished {
                                 if let Some(track) = active_track.clone() {
                                     if let Ok(mut guard) = thread_status.lock() {
@@ -1634,6 +1766,8 @@ impl AudioEngine {
                             }
                             last_error = None;
                             active_track = None;
+                            health = None;
+                            recovery = None;
                             duration_sec = 0;
                             is_paused = false;
                             start_time = None;
@@ -1784,6 +1918,24 @@ impl AudioEngine {
                         None => {}
                     }
 
+                    if let Some(r) = recovery.as_mut() {
+                        if r.retry.take_if(|at| Instant::now() >= *at).is_some() {
+                            restore_playing = Some(true);
+                        } else if !is_paused && health.as_ref().is_some_and(|h| {
+                            (h.position() - r.at).abs() > RECOVERED_AFTER_SECS
+                        }) {
+                            recovery = None;
+                        }
+                    }
+
+                    if let (Some(h), Some(st), false) = (&health, start_time.as_mut(), is_paused) {
+                        let heard = h.position();
+                        if elapsed_before_pause + played(*st) - heard > CLOCK_DRIFT_SECS {
+                            elapsed_before_pause = heard;
+                            *st = Instant::now();
+                        }
+                    }
+
                     if let Some(play) = restore_playing.take() {
                         // The old audio unit stays stopped after an interruption, so
                         // open a new output and continue from the same position.
@@ -1815,6 +1967,7 @@ impl AudioEngine {
                             let done_tx = thread_sender.clone();
                             spawn_prepare(
                                 track,
+                                elapsed_before_pause,
                                 &eq_params,
                                 &spectrum_24,
                                 move || wanted.load(Ordering::SeqCst) == generation,
@@ -1928,6 +2081,7 @@ impl AudioEngine {
                                 let still_wanted = Arc::clone(&wanted.0);
                                 spawn_prepare(
                                     next_track.clone(),
+                                    0.0,
                                     &eq_params,
                                     &spectrum_24,
                                     move || still_wanted.load(Ordering::SeqCst),
@@ -1987,6 +2141,8 @@ impl AudioEngine {
                                         .map(|src| src.as_str().to_string());
                                 }
                                 duration_sec = prepared.duration_secs;
+                                health = prepared.health;
+                                recovery = None;
                                 start_time = Some(Instant::now());
                                 elapsed_before_pause = 0.0;
                                 is_paused = false;
@@ -2000,7 +2156,35 @@ impl AudioEngine {
                         && !is_paused
                         && sink.as_ref().map(|s| s.empty()).unwrap_or(false)
                     {
-                        if let Some(track) = active_track.as_ref() {
+                        let cut_at = health
+                            .as_ref()
+                            .filter(|h| h.broken.load(Ordering::Relaxed))
+                            .map(|h| h.position())
+                            .filter(|at| {
+                                duration_sec == 0 || at + CUT_SHORT_SECS < duration_sec as f64
+                            });
+                        if let (Some(at), Some(track)) = (cut_at, active_track.as_ref()) {
+                            if track.source == TrackSource::YouTube {
+                                sources::youtube::forget_youtube_stream(&track.path_or_url);
+                            }
+                            let attempts = recovery.as_ref().map_or(0, |r| r.attempts);
+                            let delay = RECOVERY_DELAYS.get(attempts);
+                            recovery = Some(Recovery {
+                                attempts: attempts + 1,
+                                at,
+                                retry: delay.map(|s| Instant::now() + Duration::from_secs(*s)),
+                            });
+                            elapsed_before_pause = at;
+                            start_time = None;
+                            is_paused = true;
+                            if delay.is_none() {
+                                last_error = Some(connection_lost());
+                            }
+                            if let Ok(mut guard) = thread_status.lock() {
+                                guard.is_loading = delay.is_some();
+                            }
+                        } else if let Some(track) = active_track.as_ref() {
+                            recovery = None;
                             if let Ok(mut guard) = thread_status.lock() {
                                 guard.is_loading = true;
                             }
@@ -2036,6 +2220,11 @@ impl AudioEngine {
                         _stream = None;
                         stream_handle = None;
                         init_output(&mut sink, &mut _stream, &mut stream_handle, volume);
+                        // Đầu ra mới còn trống, đừng để bị hiểu là bài đã hết.
+                        if active_track.is_some() && !loading && !is_paused {
+                            is_paused = true;
+                            restore_playing = Some(true);
+                        }
                     }
                 }
             }
@@ -2508,6 +2697,106 @@ mod tests {
         };
         assert!((seconds_left_after(10) - 2.0).abs() < 0.3);
         assert!((seconds_left_after(1) - 11.0).abs() < 0.3);
+    }
+
+    /// Máy chủ nhạc đứt giữa chừng ở những lượt tải mà `cut` trả về số byte.
+    fn flaky_server(
+        file: std::path::PathBuf,
+        cut: impl Fn(usize) -> Option<usize> + Send + 'static,
+    ) -> String {
+        use std::io::Write;
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}/song.wav", listener.local_addr().unwrap());
+        thread::spawn(move || {
+            let body = std::fs::read(file).unwrap();
+            for (request, conn) in listener.incoming().enumerate() {
+                let Ok(mut conn) = conn else { continue };
+                let _ = conn.read(&mut [0; 4096]);
+                let end = cut(request).unwrap_or(body.len());
+                let head = format!("HTTP/1.1 200 OK\r\nContent-Length: {}\r\n\r\n", body.len());
+                let _ = conn.write_all(head.as_bytes());
+                let _ = conn.write_all(&body[..end]);
+            }
+        });
+        url
+    }
+
+    fn online(url: String, id: &str, secs: u64) -> TrackItem {
+        TrackItem {
+            id: id.to_string(),
+            title: id.to_string(),
+            artist: "Tester".to_string(),
+            album: "Test".to_string(),
+            duration_secs: secs,
+            path_or_url: url,
+            cover_art: None,
+            source: TrackSource::Audius,
+            file_size_bytes: None,
+        }
+    }
+
+    #[test]
+    fn a_dropped_connection_resumes_the_song_instead_of_skipping_it() {
+        let dir = std::env::temp_dir().join(format!("ferrum_drop_test_{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("song.wav");
+        write_test_wav(&file, 6);
+        let size = std::fs::metadata(&file).unwrap().len() as usize;
+        // Lượt đầu chỉ gửi được một phần ba bài, tức hai giây.
+        let url = flaky_server(file, move |request| (request == 0).then_some(size / 3));
+
+        let engine = AudioEngine::new();
+        let tracks = vec![online(url, "drop_1", 6), wav_track(&dir, "drop_2", 4)];
+        let started = Instant::now();
+        engine.set_queue_and_play(tracks, 0).expect("play");
+        let mut furthest = 0.0f64;
+        while started.elapsed() < Duration::from_millis(4500) {
+            let snap = engine.snapshot();
+            assert_eq!(snap.track_id, "drop_1", "skipped after {:?}", started.elapsed());
+            // Loa giả có thể khởi động trễ, đồng hồ được chỉnh lại tối đa chừng này.
+            assert!(snap.position_sec + CLOCK_DRIFT_SECS + 0.3 > furthest, "restarted: {} after {furthest}", snap.position_sec);
+            furthest = furthest.max(snap.position_sec);
+            thread::sleep(Duration::from_millis(50));
+        }
+        assert!(furthest > 2.5, "{furthest}");
+        wait_for_snapshot(&engine, Duration::from_secs(5), |s| {
+            s.track_id == "drop_2" && s.is_playing
+        })
+        .expect("next song only after the whole song played");
+        assert!(started.elapsed() > Duration::from_millis(5700));
+
+        engine.stop();
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_song_that_keeps_dropping_waits_and_can_be_paused() {
+        let dir = std::env::temp_dir().join(format!("ferrum_dead_test_{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("song.wav");
+        write_test_wav(&file, 6);
+        let size = std::fs::metadata(&file).unwrap().len() as usize;
+        let url = flaky_server(file, move |_| Some(size / 3));
+
+        let engine = AudioEngine::new();
+        let tracks = vec![online(url, "dead_1", 6), wav_track(&dir, "dead_2", 4)];
+        engine.set_queue_and_play(tracks, 0).expect("play");
+        let waiting = wait_for_snapshot(&engine, Duration::from_secs(5), |s| {
+            !s.is_playing && s.is_loading
+        })
+        .expect("waits for the connection");
+        assert_eq!(waiting.track_id, "dead_1");
+        assert!(waiting.position_sec > 1.0);
+        thread::sleep(Duration::from_secs(2));
+        assert_eq!(engine.snapshot().track_id, "dead_1");
+        engine.toggle_pause();
+        let stopped = wait_for_snapshot(&engine, Duration::from_secs(2), |s| !s.is_loading)
+            .expect("pausing gives up waiting");
+        assert!(!stopped.is_playing);
+        assert_eq!(stopped.track_id, "dead_1");
+
+        engine.stop();
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     fn wav_track(dir: &std::path::Path, id: &str, secs: u32) -> TrackItem {

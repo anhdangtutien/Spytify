@@ -30,6 +30,13 @@ fn cached_youtube_stream(video_id: &str) -> Option<YoutubeAudioStream> {
     })
 }
 
+/// Link đã lưu bị lỗi giữa chừng thì lần mở sau phải xin link mới.
+pub(crate) fn forget_youtube_stream(video: &str) {
+    if let Ok(mut cache) = youtube_stream_cache().lock() {
+        cache.remove(&extract_clean_video_id(video));
+    }
+}
+
 fn remember_youtube_stream(video_id: &str, stream: &YoutubeAudioStream) {
     let Some(url) = stream.stream_url.as_ref() else {
         return;

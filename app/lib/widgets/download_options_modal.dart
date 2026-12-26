@@ -33,8 +33,6 @@ int _resolutionToHeight(String label) {
   };
 }
 
-enum _Format { audio, video, instrumental }
-
 Future<void> showDownloadOptionsModal(
   BuildContext context,
   FerrumController controller,
@@ -89,8 +87,8 @@ class _DownloadOptionsDialog extends StatefulWidget {
 }
 
 class _DownloadOptionsDialogState extends State<_DownloadOptionsDialog> {
-  _Format _format = _Format.audio;
-  late bool _keepOriginal;
+  bool _includeVideo = false;
+  bool _withInstrumental = false;
 
   /// Lý do chưa tải được bản không lời, hiện ngay trong hộp thoại.
   String? _problem;
@@ -99,13 +97,10 @@ class _DownloadOptionsDialogState extends State<_DownloadOptionsDialog> {
   bool _busy = false;
   late final Set<String> _selectedIds;
 
-  bool get _includeVideo => _format == _Format.video;
-
   @override
   void initState() {
     super.initState();
     final c = widget.controller;
-    _keepOriginal = !widget.tracks.every(c.isTrackDownloaded);
     if (widget.isAlbum && widget.tracks.isNotEmpty) {
       final notDownloaded = widget.tracks
           .where((t) => !c.isTrackDownloaded(t))
@@ -119,31 +114,38 @@ class _DownloadOptionsDialogState extends State<_DownloadOptionsDialog> {
     }
   }
 
-  bool _isDownloaded(TrackItem track) {
-    final c = widget.controller;
-    return switch (_format) {
-      _Format.audio => c.isTrackDownloaded(track),
-      _Format.video => c.isTrackVideoDownloaded(track),
-      _Format.instrumental => c.savedInstrumental(track) != null,
-    };
-  }
+  bool _isOriginalDownloaded(TrackItem track) => _includeVideo
+      ? widget.controller.isTrackVideoDownloaded(track)
+      : widget.controller.isTrackDownloaded(track);
 
-  void _pickFormat(_Format format) => setState(() {
-    _format = format;
+  bool _isDownloaded(TrackItem track) =>
+      _isOriginalDownloaded(track) &&
+      (!_withInstrumental ||
+          widget.controller.savedInstrumental(track) != null);
+
+  void _pickFormat({required bool video}) => setState(() {
+    _includeVideo = video;
     _problem = null;
   });
 
-  /// Tải bản không lời, kèm bản gốc nếu được chọn. Có bài không tìm thấy thì
-  /// giữ hộp thoại mở để báo rõ.
-  Future<void> _downloadInstrumentals(List<TrackItem> targets) async {
+  Future<void> _downloadOriginal(TrackItem track) => _includeVideo
+      ? widget.controller.downloadTrackMp4(
+          track,
+          maxHeight: _resolutionToHeight(_resolution),
+        )
+      : widget.controller.downloadTrackOffline(track);
+
+  /// Tải bài gốc (bỏ qua nếu đã có) kèm bản không lời. Có bài không tìm thấy
+  /// thì giữ hộp thoại mở để báo rõ.
+  Future<void> _downloadWithInstrumentals(List<TrackItem> targets) async {
     final c = widget.controller;
     final missing = <TrackItem>[];
     var failed = 0;
     var originalFailed = 0;
     for (final track in targets) {
-      if (_keepOriginal && !c.isTrackDownloaded(track)) {
-        await c.downloadTrackOffline(track);
-        if (!c.isTrackDownloaded(track)) originalFailed++;
+      if (!_isOriginalDownloaded(track)) {
+        await _downloadOriginal(track);
+        if (!_isOriginalDownloaded(track)) originalFailed++;
       }
       switch (await c.downloadInstrumental(track)) {
         case InstrumentalDownload.notFound:
@@ -161,8 +163,8 @@ class _DownloadOptionsDialogState extends State<_DownloadOptionsDialog> {
         SnackBar(
           content: Text(
             tr(
-              'Đã có bản không lời, karaoke sẽ tự dùng.',
-              'Instrumental saved. Karaoke will use it.',
+              'Đã tải xong kèm bản không lời, karaoke sẽ tự dùng.',
+              'Downloaded with the instrumental. Karaoke will use it.',
             ),
           ),
           duration: const Duration(seconds: 3),
@@ -242,19 +244,14 @@ class _DownloadOptionsDialogState extends State<_DownloadOptionsDialog> {
     final targets = widget.tracks
         .where((t) => _selectedIds.contains(t.id))
         .toList();
-    final height = _resolutionToHeight(_resolution);
 
     try {
-      if (_format == _Format.instrumental) {
-        await _downloadInstrumentals(targets);
+      if (_withInstrumental) {
+        await _downloadWithInstrumentals(targets);
         return;
       }
       for (final track in targets) {
-        if (_includeVideo) {
-          await c.downloadTrackMp4(track, maxHeight: height);
-        } else {
-          await c.downloadTrackOffline(track);
-        }
+        await _downloadOriginal(track);
       }
       if (!mounted) return;
       final messenger = ScaffoldMessenger.maybeOf(context);
@@ -306,8 +303,8 @@ class _DownloadOptionsDialogState extends State<_DownloadOptionsDialog> {
               'File .m4a hoặc .mp3, nhẹ và tải nhanh.',
               '.m4a or .mp3 file, small and quick.',
             ),
-            selected: _format == _Format.audio,
-            onTap: () => _pickFormat(_Format.audio),
+            selected: !_includeVideo,
+            onTap: () => _pickFormat(video: false),
           ),
           const SizedBox(height: 10),
           _FormatOption(
@@ -319,44 +316,8 @@ class _DownloadOptionsDialogState extends State<_DownloadOptionsDialog> {
               '.mp4 file, plays without internet.',
             ),
             selected: _includeVideo,
-            onTap: () => _pickFormat(_Format.video),
+            onTap: () => _pickFormat(video: true),
           ),
-          const SizedBox(height: 10),
-          _FormatOption(
-            palette: p,
-            icon: Icons.mic_none_rounded,
-            title: tr('Bản không lời', 'Instrumental'),
-            note: tr(
-              'Để hát karaoke, dùng được khi không có mạng.',
-              'For karaoke, works without internet.',
-            ),
-            selected: _format == _Format.instrumental,
-            onTap: () => _pickFormat(_Format.instrumental),
-          ),
-          if (_format == _Format.instrumental) ...[
-            const SizedBox(height: 14),
-            Wrap(
-              children: [
-                for (final (label, both) in [
-                  (tr('Tải cả bản gốc', 'Original too'), true),
-                  (tr('Chỉ bản không lời', 'Instrumental only'), false),
-                ])
-                  SpyChoicePill(
-                    palette: p,
-                    label: label,
-                    selected: _keepOriginal == both,
-                    onTap: () => setState(() => _keepOriginal = both),
-                  ),
-              ],
-            ),
-          ],
-          if (_problem case final problem?) ...[
-            const SizedBox(height: 14),
-            Text(
-              problem,
-              style: TextStyle(fontSize: 15, height: 1.4, color: p.textPrimary),
-            ),
-          ],
           if (_includeVideo) ...[
             const SizedBox(height: 18),
             SpyFieldLabel(
@@ -375,6 +336,39 @@ class _DownloadOptionsDialogState extends State<_DownloadOptionsDialog> {
               ],
             ),
           ],
+          const SizedBox(height: 10),
+          CheckboxListTile(
+            value: _withInstrumental,
+            onChanged: _busy
+                ? null
+                : (value) => setState(() {
+                    _withInstrumental = value ?? false;
+                    _problem = null;
+                  }),
+            controlAffinity: ListTileControlAffinity.leading,
+            activeColor: p.accent,
+            checkColor: p.onAccent,
+            side: BorderSide(color: p.textSecondary, width: 1.5),
+            contentPadding: const EdgeInsets.symmetric(horizontal: 8),
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(16),
+            ),
+            title: Text(
+              tr('Tải thêm bản không lời', 'Also download the instrumental'),
+              style: TextStyle(
+                fontSize: 16,
+                fontWeight: FontWeight.w600,
+                color: p.textPrimary,
+              ),
+            ),
+            subtitle: Text(
+              tr(
+                'Để hát karaoke, dùng được khi không có mạng.',
+                'For karaoke, works without internet.',
+              ),
+              style: TextStyle(fontSize: 14, color: p.textSecondary),
+            ),
+          ),
           if (picking) ...[
             const SizedBox(height: 18),
             SpyFieldLabel(
@@ -425,6 +419,13 @@ class _DownloadOptionsDialogState extends State<_DownloadOptionsDialog> {
                       itemCount: visible.length,
                       itemBuilder: (_, index) => _trackRow(p, visible[index]),
                     ),
+            ),
+          ],
+          if (_problem case final problem?) ...[
+            const SizedBox(height: 14),
+            Text(
+              problem,
+              style: TextStyle(fontSize: 15, height: 1.4, color: p.textPrimary),
             ),
           ],
         ],

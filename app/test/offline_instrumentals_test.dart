@@ -95,9 +95,21 @@ void main() {
       showDownloadOptionsModal(context, controller, _track('yt_a'));
       await tester.pumpAndSettle();
 
-      await tester.tap(find.text('Bản không lời'));
+      await tester.tap(find.text('Tải kèm video'));
       await tester.pumpAndSettle();
-      expect(find.text('Tải cả bản gốc'), findsOneWidget);
+      await tester.ensureVisible(find.byType(CheckboxListTile));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byType(CheckboxListTile));
+      await tester.pumpAndSettle();
+      expect(find.text('1080p'), findsOneWidget, reason: 'video stays chosen');
+      await tester.ensureVisible(find.text('Chỉ tải nhạc'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Chỉ tải nhạc'));
+      await tester.pumpAndSettle();
+      expect(
+        tester.widget<CheckboxListTile>(find.byType(CheckboxListTile)).value,
+        isTrue,
+      );
       await tester.tap(find.text('Tải xuống ngay'));
       await tester.pumpAndSettle();
 
