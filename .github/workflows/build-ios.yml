@@ -81,6 +81,10 @@ jobs:
         run: |
           mkdir -p Payload dist-ios
           cp -R app/build/ios/iphoneos/Runner.app Payload/
+          # Mã app không đổi được sau khi phát hành, sai mã thì dừng.
+          id=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' Payload/Runner.app/Info.plist)
+          echo "Bundle id: $id"
+          test "$id" = stream.spytify.app
           version=$(sed -n 's/^version: *//p' app/pubspec.yaml | tr -d '\r')
           zip -qry "dist-ios/Spytify-iOS-$version-unsigned.ipa" Payload
           ls -lh dist-ios
