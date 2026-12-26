@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:spytify_ferrum/l10n/tr.dart';
+import 'package:spytify_ferrum/platform/win32_bridge.dart';
 import 'package:spytify_ferrum/screens/remote_screen.dart';
 import 'package:spytify_ferrum/services/remote/remote_host.dart';
 import 'package:spytify_ferrum/services/remote/remote_wire.dart';
@@ -39,9 +40,15 @@ class _RemoteDialogState extends State<_RemoteDialog> {
   bool _busy = false;
   bool _failed = false;
 
+  /// Tường lửa Windows đang chặn điện thoại.
+  bool _blocked = false;
+  bool _allowing = false;
+  bool _refused = false;
+
   @override
   void initState() {
     super.initState();
+    if (_host.running) unawaited(_checkFirewall());
     // Chưa có điện thoại nào thì việc duy nhất cần làm ở đây là ghép đôi.
     if (_host.running && _host.devices.isEmpty) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -64,11 +71,31 @@ class _RemoteDialogState extends State<_RemoteDialog> {
     });
     try {
       await _host.start();
+      unawaited(_checkFirewall());
       if (mounted && _host.devices.isEmpty) _host.beginPairing();
     } catch (_) {
       _failed = true;
     }
     if (mounted) setState(() => _busy = false);
+  }
+
+  Future<void> _checkFirewall() async {
+    final allowed = await Win32Bridge.isRemoteAllowed();
+    if (mounted) setState(() => _blocked = !allowed);
+  }
+
+  Future<void> _allow() async {
+    setState(() {
+      _allowing = true;
+      _refused = false;
+    });
+    final allowed = await Win32Bridge.allowRemote();
+    if (!mounted) return;
+    setState(() {
+      _allowing = false;
+      _blocked = !allowed;
+      _refused = !allowed;
+    });
   }
 
   Future<void> _stop() async {
@@ -156,6 +183,37 @@ class _RemoteDialogState extends State<_RemoteDialog> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
+        if (_blocked) ...[
+          Text(
+            _refused
+                ? tr(
+                    'Windows chưa cho phép. Bấm lại rồi chọn Yes khi Windows '
+                        'hỏi, có thể cần mật khẩu quản trị.',
+                    'Windows did not allow it. Try again and choose Yes when '
+                        'Windows asks. It may need an administrator password.',
+                  )
+                : tr(
+                    'Tường lửa Windows đang chặn điện thoại kết nối vào '
+                        'Spytify.',
+                    'Windows Firewall is blocking phones from reaching '
+                        'Spytify.',
+                  ),
+            style: note.copyWith(color: p.danger),
+          ),
+          const SizedBox(height: 10),
+          Align(
+            alignment: Alignment.centerLeft,
+            child: SpyPillButton(
+              palette: p,
+              label: tr('Cho phép kết nối', 'Allow connections'),
+              primary: true,
+              busy: _allowing,
+              height: 44,
+              onTap: _allow,
+            ),
+          ),
+          const SizedBox(height: 20),
+        ],
         if (code != null) ...[
           SpyFieldLabel(palette: p, label: tr('Mã ghép đôi', 'Pairing code')),
           FittedBox(

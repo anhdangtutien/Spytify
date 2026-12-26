@@ -14,6 +14,7 @@ import 'package:spytify_ferrum/services/remote/remote_models.dart';
 import 'package:spytify_ferrum/services/remote/remote_wire.dart';
 import 'package:spytify_ferrum/state/ferrum_controller.dart';
 import 'package:spytify_ferrum/theme/spytify_theme.dart';
+import 'package:spytify_ferrum/widgets/remote_modal.dart';
 
 class _FakePlayer extends ChangeNotifier implements RemotePlayer {
   final List<String> log = [];
@@ -413,6 +414,49 @@ void main() {
       expect(phone.queue.first.id, 't4');
     });
   });
+
+  testWidgets('tường lửa chặn thì có nút cho phép, cho phép xong thì ẩn', (
+    tester,
+  ) async {
+    const channel = MethodChannel('spytify/platform');
+    final messenger = tester.binding.defaultBinaryMessenger;
+    var answer = false;
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      return switch (call.method) {
+        'remoteFirewallAllowed' => false,
+        'remoteFirewallAllow' => answer,
+        _ => null,
+      };
+    });
+    addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+    final controller = FerrumController()..locale = 'vi';
+    addTearDown(controller.dispose);
+    await tester.runAsync(controller.remoteHost.start);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Builder(
+          builder: (context) => TextButton(
+            onPressed: () => showRemoteModal(context, controller),
+            child: const Text('mở'),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('mở'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Tường lửa Windows đang chặn'), findsOneWidget);
+
+    await tester.tap(find.text('Cho phép kết nối'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Windows chưa cho phép'), findsOneWidget);
+
+    answer = true;
+    await tester.tap(find.text('Cho phép kết nối'));
+    await tester.pumpAndSettle();
+    expect(find.text('Cho phép kết nối'), findsNothing);
+    expect(tester.takeException(), isNull);
+    await tester.runAsync(controller.remoteHost.stop);
+  }, skip: !Platform.isWindows);
 
   test('chỉ nhận địa chỉ mạng nội bộ', () {
     expect(RemoteClient.parseAddress('192.168.1.5')?.port, kRemotePort);

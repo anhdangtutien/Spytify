@@ -54,7 +54,7 @@ class _RemoteScreenState extends State<RemoteScreen> {
   @override
   void initState() {
     super.initState();
-    _lifecycle = AppLifecycleListener(onResume: _client.retryNow);
+    _lifecycle = AppLifecycleListener(onResume: _onResume);
     if (widget.client == null) unawaited(_open());
   }
 
@@ -69,9 +69,25 @@ class _RemoteScreenState extends State<RemoteScreen> {
     }
   }
 
+  bool _searchAgain = false;
+
   Future<void> _search() async {
-    await _client.discover();
+    do {
+      _searchAgain = false;
+      await _client.discover();
+      // Hộp hỏi quyền mạng nội bộ vừa đóng, lượt tìm trước đó bị iOS chặn.
+    } while (_searchAgain && mounted && _client.found.isEmpty);
     if (mounted) setState(() => _searched = true);
+  }
+
+  void _onResume() {
+    _client.retryNow();
+    if (_client.current != null || _client.found.isNotEmpty) return;
+    if (_client.searching) {
+      _searchAgain = true;
+    } else {
+      unawaited(_search());
+    }
   }
 
   @override
@@ -326,10 +342,12 @@ class _RemoteScreenState extends State<RemoteScreen> {
               padding: const EdgeInsets.symmetric(vertical: 12),
               child: Text(
                 tr(
-                  'Chưa thấy máy nào. Nếu điện thoại hỏi quyền truy cập mạng '
-                      'nội bộ, hãy cho phép rồi tìm lại.',
-                  'No computer found yet. If your phone asks for local '
-                      'network access, allow it and search again.',
+                  'Chưa thấy máy nào. Mở nút Remote trên máy tính xem tường '
+                      'lửa có đang chặn không, và cho Spytify dùng mạng cục bộ '
+                      'trong Cài đặt của điện thoại.',
+                  'No computer found yet. Open Remote on the computer to see '
+                      'if the firewall is blocking it, and allow Spytify to '
+                      'use the local network in your phone settings.',
                 ),
                 style: TextStyle(
                   fontSize: 15,

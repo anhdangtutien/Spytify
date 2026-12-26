@@ -10,6 +10,7 @@
 #include <windowsx.h>
 
 #include "flutter/generated_plugin_registrant.h"
+#include "remote_firewall.h"
 #include "resource.h"
 #include "utils.h"
 #include <flutter/method_result_functions.h>
@@ -392,6 +393,11 @@ bool FlutterWindow::OnCreate() {
           mciSendStringW(L"stop spytify_ringtone", nullptr, 0, nullptr);
           mciSendStringW(L"close spytify_ringtone", nullptr, 0, nullptr);
           result->Success();
+        } else if (method == "remoteFirewallAllowed") {
+          result->Success(flutter::EncodableValue(IsRemoteAllowedByFirewall()));
+        } else if (method == "remoteFirewallAllow") {
+          result->Success(
+              flutter::EncodableValue(RequestRemoteFirewallRule(hwnd)));
         } else {
           result->NotImplemented();
         }

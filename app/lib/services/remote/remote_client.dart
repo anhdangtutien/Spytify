@@ -48,7 +48,8 @@ class RemoteClient extends ChangeNotifier {
 
   static const _storeKey = 'spytify_remote_client';
   static const _connectTimeout = Duration(seconds: 3);
-  static const _probeTimeout = Duration(milliseconds: 700);
+  // Dài hơn một giây để gói tin đầu bị rơi còn kịp gửi lại.
+  static const _probeTimeout = Duration(milliseconds: 1500);
   static const _probesAtOnce = 64;
   static const _replyTimeout = Duration(seconds: 10);
 

@@ -156,6 +156,18 @@ class Win32Bridge {
     await _invoke('stopRingtoneMp3');
   }
 
+  /// Tường lửa Windows có cho điện thoại trong mạng kết nối vào app không. Hệ
+  /// điều hành khác tự hỏi người dùng nên luôn trả về `true`.
+  static Future<bool> isRemoteAllowed() async {
+    if (!Platform.isWindows) return true;
+    return await _invoke('remoteFirewallAllowed') != false;
+  }
+
+  /// Xin quyền quản trị để cho phép qua tường lửa. Trả về `false` khi người
+  /// dùng từ chối hoặc Windows không cho.
+  static Future<bool> allowRemote() async =>
+      await _invoke('remoteFirewallAllow') == true;
+
   static Future<void> openExternalUrl(String url) async {
     final trimmed = url.trim();
     if (!trimmed.startsWith('https://') && !trimmed.startsWith('http://')) {

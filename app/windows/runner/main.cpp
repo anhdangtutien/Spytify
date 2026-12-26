@@ -3,10 +3,21 @@
 #include <windows.h>
 
 #include "flutter_window.h"
+#include "remote_firewall.h"
 #include "utils.h"
 
 int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
                       _In_ wchar_t *command_line, _In_ int show_command) {
+  // Elevated copy started by RequestRemoteFirewallRule. It never opens a window.
+  if (command_line && ::wcscmp(command_line, kAllowRemoteFlag) == 0) {
+    if (FAILED(::CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED))) {
+      return EXIT_FAILURE;
+    }
+    const bool added = AddRemoteFirewallRule();
+    ::CoUninitialize();
+    return added ? EXIT_SUCCESS : EXIT_FAILURE;
+  }
+
   // Only one copy runs at a time. A second launch, for example from a
   // spytify:// link, hands its link to the running window and exits.
   HANDLE instance_mutex =
