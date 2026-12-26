@@ -41,6 +41,12 @@ Future<void> enqueueWithNotice(
 
 enum _TrackAction { queue, album, download, remove }
 
+/// Bài đã tải vẫn mở được hộp tải xuống, để lấy thêm video hoặc bản không lời.
+String downloadLabel(FerrumController controller, TrackItem track) =>
+    controller.isTrackDownloaded(track)
+    ? tr('Đã tải, bấm để tải thêm', 'Downloaded, tap for more')
+    : tr('Tải xuống', 'Download');
+
 /// Một dòng bài hát, dùng chung cho máy tính và điện thoại ([compact]).
 class SpyTrackRow extends StatelessWidget {
   const SpyTrackRow({
@@ -85,8 +91,10 @@ class SpyTrackRow extends StatelessWidget {
         if (compact)
           SpyPopoverItem(
             value: _TrackAction.download,
-            label: tr('Tải xuống', 'Download'),
-            icon: Icons.download_rounded,
+            label: downloadLabel(controller, track),
+            icon: controller.isTrackDownloaded(track)
+                ? Icons.check_rounded
+                : Icons.download_rounded,
           ),
         if (onRemove != null)
           SpyPopoverItem(
@@ -115,6 +123,7 @@ class SpyTrackRow extends StatelessWidget {
     final p = c.palette;
     final active = c.snapshot.hasTrack && c.snapshot.trackId == track.id;
     final favorite = c.favoriteIds.contains(track.id);
+    final downloaded = c.isTrackDownloaded(track);
     final source = note ?? trackSourceName(track.source);
     final muted = TextStyle(fontSize: 14, color: p.textSecondary);
 
@@ -167,11 +176,27 @@ class SpyTrackRow extends StatelessWidget {
                         color: active ? p.accent : p.textPrimary,
                       ),
                     ),
-                    Text(
-                      compact ? '${track.artist}, $source' : track.artist,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: muted,
+                    Row(
+                      children: [
+                        // Màn hẹp không có nút tải nên dấu tick nằm ở đây.
+                        if (compact && downloaded) ...[
+                          Icon(
+                            Icons.check_rounded,
+                            size: 16,
+                            color: p.accent,
+                            semanticLabel: tr('Đã tải', 'Downloaded'),
+                          ),
+                          const SizedBox(width: 4),
+                        ],
+                        Expanded(
+                          child: Text(
+                            compact ? '${track.artist}, $source' : track.artist,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: muted,
+                          ),
+                        ),
+                      ],
                     ),
                   ],
                 ),
@@ -214,11 +239,13 @@ class SpyTrackRow extends StatelessWidget {
               ),
               if (!compact)
                 IconButton(
-                  tooltip: tr('Tải xuống', 'Download'),
+                  tooltip: downloadLabel(c, track),
                   onPressed: () => showDownloadOptionsModal(context, c, track),
                   iconSize: 20,
-                  color: p.textPrimary,
-                  icon: const Icon(Icons.download_rounded),
+                  color: downloaded ? p.accent : p.textPrimary,
+                  icon: Icon(
+                    downloaded ? Icons.check_rounded : Icons.download_rounded,
+                  ),
                 ),
               Builder(
                 builder: (anchor) => IconButton(

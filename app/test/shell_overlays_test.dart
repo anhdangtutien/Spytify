@@ -140,7 +140,7 @@ void main() {
         final bar = tester.getRect(find.byType(PlayerBar)).width;
         if (bar >= 820) {
           expect(
-            at('Tải xuống Offline').left - at('Thêm vào Album').right,
+            at('Tải xuống').left - at('Thêm vào Album').right,
             lessThan(4),
           );
         }

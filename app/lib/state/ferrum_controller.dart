@@ -3281,11 +3281,19 @@ class FerrumController extends ChangeNotifier {
   bool isTrackDownloaded(TrackItem track) {
     if (track.source == TrackSource.local) return true;
     if (downloadedTrackIds.contains(track.id)) return true;
-    final titleNorm = track.title.trim().toLowerCase();
+    final title = track.title.trim().toLowerCase();
+    final artist = track.artist.trim().toLowerCase();
+    // Nhiều bài trùng tên nên phải đúng cả ca sĩ, trừ file không ghi ca sĩ.
+    bool sameArtist(String other) =>
+        other == 'local audio' ||
+        other.contains(artist) ||
+        artist.contains(other);
     return localTracks.any(
       (l) =>
           l.id == track.id ||
-          (titleNorm.isNotEmpty && l.title.trim().toLowerCase() == titleNorm),
+          (title.isNotEmpty &&
+              l.title.trim().toLowerCase() == title &&
+              sameArtist(l.artist.trim().toLowerCase())),
     );
   }
 

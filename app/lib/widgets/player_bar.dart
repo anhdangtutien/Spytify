@@ -17,6 +17,7 @@ import 'package:spytify_ferrum/widgets/spy_grain_reveal.dart';
 import 'package:spytify_ferrum/widgets/spy_material.dart';
 import 'package:spytify_ferrum/widgets/track_table.dart';
 import 'package:spytify_ferrum/widgets/tour_target.dart';
+import 'package:spytify_ferrum/widgets/track_row.dart';
 
 class PlayerBar extends StatefulWidget {
   const PlayerBar({
@@ -323,6 +324,7 @@ class _PlayerBarState extends State<PlayerBar> {
       'lyrics' => Icons.mic_none_rounded,
       'add' => Icons.add_rounded,
       'download' => Icons.file_download_outlined,
+      'downloaded' => Icons.check_rounded,
       _ => Icons.circle_outlined,
     };
     return IconButton(
@@ -418,8 +420,11 @@ class _PlayerBarState extends State<PlayerBar> {
         ? null
         : _playerIconButton(
             palette: p,
-            tooltip: tr('Tải xuống Offline', 'Download'),
-            icon: 'download',
+            tooltip: downloadLabel(controller, track),
+            icon: controller.isTrackDownloaded(track)
+                ? 'downloaded'
+                : 'download',
+            color: controller.isTrackDownloaded(track) ? p.accent : null,
             onPressed: () =>
                 showDownloadOptionsModal(context, controller, track),
           );
@@ -687,8 +692,10 @@ class _PlayerBarState extends State<PlayerBar> {
                 SpyPopoverItem(
                   value: () =>
                       showDownloadOptionsModal(context, c, downloadable),
-                  label: tr('Tải xuống Offline', 'Download'),
-                  icon: Icons.file_download_outlined,
+                  label: downloadLabel(c, downloadable),
+                  icon: c.isTrackDownloaded(downloadable)
+                      ? Icons.check_rounded
+                      : Icons.file_download_outlined,
                 ),
               if (sound)
                 SpyPopoverItem(
