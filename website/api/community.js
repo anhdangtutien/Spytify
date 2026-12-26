@@ -577,6 +577,16 @@ export function validateJoinRequest(server, userId) {
   return { ok: true };
 }
 
+/** Đọc một bản ghi máy chủ; bản ghi hỏng trả về null để không làm hỏng cả danh sách. */
+function parseServerRecord(value) {
+  try {
+    const server = typeof value === 'string' ? JSON.parse(value) : value;
+    return server?.id && !server.deleted ? server : null;
+  } catch {
+    return null;
+  }
+}
+
 function joinRequestRowId(serverId, userId) {
   return `srv_join_${serverId}_${userId}`;
 }
@@ -1660,7 +1670,7 @@ export default async function handler(req, res) {
     }
 
     if (action === 'list_communities') {
-      const [servers, requests] = await Promise.all([
+      const [communityRows, requests] = await Promise.all([
         supabaseServiceFetch(
           `spytify_community_servers?select=id,server_data&deleted=eq.false&or=(id.eq.${OFFICIAL_SERVER_ID},server_data->>is_public.eq.true)&order=updated_at.desc&limit=200`
         ),
@@ -1668,12 +1678,20 @@ export default async function handler(req, res) {
           `spytify_direct_messages?select=receiver_id&room_id=eq.${JOIN_REQUESTS_ROOM_ID}&sender_id=eq.${encodeURIComponent(verifiedUserId)}`
         ),
       ]);
-      if (!servers.ok || !Array.isArray(servers.data)) {
-        return sendJson(res, 502, { ok: false, error: 'Unable to load communities' });
+      let servers = communityRows.ok && Array.isArray(communityRows.data) ? communityRows.data.map((row) => row.server_data) : [];
+      if (servers.length === 0) {
+        // Bảng cộng đồng chưa có hoặc còn trống: đọc sổ đăng ký máy chủ cũ.
+        const registry = await supabaseServiceFetch(
+          `spytify_direct_messages?select=content&room_id=eq.${SERVERS_REGISTRY_ROOM_ID}&order=sent_at.desc&limit=1000`
+        );
+        if (!registry.ok || !Array.isArray(registry.data)) {
+          return sendJson(res, 502, { ok: false, error: 'Unable to load communities' });
+        }
+        servers = registry.data.map((row) => row.content);
       }
       const requestedIds = new Set((Array.isArray(requests.data) ? requests.data : []).map((row) => row.receiver_id));
-      const communities = servers.data
-        .map((row) => (typeof row.server_data === 'string' ? JSON.parse(row.server_data) : row.server_data))
+      const communities = servers
+        .map(parseServerRecord)
         .map((server) => toCommunityListing(server, verifiedUserId, requestedIds))
         .filter(Boolean)
         .sort((a, b) => Number(b.is_official) - Number(a.is_official) || b.member_count - a.member_count);

@@ -30,6 +30,7 @@ globalThis.fetch = async (url, options = {}) => {
   const target = decodeURIComponent(String(url));
   calls.push({ method: options.method || 'GET', url: target });
   const data = answer(target);
+  if (data === null) return { ok: false, status: 404, json: async () => ({}), text: async () => '{}' };
   return { ok: true, status: 200, json: async () => data, text: async () => JSON.stringify(data) };
 };
 
@@ -166,4 +167,27 @@ test('đổi header không vượt được giới hạn số lần gọi', asyn
     if (res.statusCode === 200) passed++;
   }
   assert.equal(passed, 20);
+});
+
+test('danh sách cộng đồng đọc sổ đăng ký cũ khi chưa có bảng cộng đồng', async () => {
+  const row = (server) => ({ content: JSON.stringify(server) });
+  answer = (url) => {
+    if (url.includes('spytify_community_servers')) return null;
+    if (url.includes('room_id=eq.spytify_servers_registry')) {
+      return [
+        row({ id: 'srv_mo', name: 'Mở', is_public: true, owner_id: BINH, member_ids: [BINH] }),
+        row({ id: 'srv_kin', name: 'Kín', is_public: false, owner_id: BINH, member_ids: [BINH] }),
+        row({ id: 'srv_xoa', is_public: true, deleted: true }),
+        { content: 'hỏng' },
+      ];
+    }
+    return [];
+  };
+  const res = await call(community, { action: 'list_communities' }, { userId: AN });
+  assert.equal(res.statusCode, 200);
+  assert.deepEqual(
+    res.body.communities.map((c) => c.id),
+    ['srv_mo']
+  );
+  assert.equal('member_ids' in res.body.communities[0], false);
 });
