@@ -222,32 +222,14 @@ void main() {
       // Navigate to Spytify Artist catalog (0 seeded items; register from scratch).
       await tester.tap(find.text('Spytify Artist').first);
       await tester.pumpAndSettle();
-      expect(find.text('0 nghệ sĩ · 0 album · 0 bài'), findsOneWidget);
-      expect(
-        find.textContaining('Chưa có nghệ sĩ nào đăng ký trên Spytify Artist'),
-        findsOneWidget,
-      );
-
-      // v1.5.8 visualizer style cycles (bars -> dots -> ribbon -> bars).
-      expect(controller.visualizerStyle, 'bars');
-      await tester.tap(find.byTooltip('Đổi kiểu sóng âm'));
+      expect(find.text('0 nghệ sĩ'), findsOneWidget);
+      expect(find.textContaining('Chưa có nghệ sĩ nào'), findsOneWidget);
+      await tester.tap(find.text('Đăng ký Artist'));
       await tester.pumpAndSettle();
-      expect(controller.visualizerStyle, 'dots');
-      await tester.tap(find.byTooltip('Đổi kiểu sóng âm'));
-      await tester.pumpAndSettle();
-      expect(controller.visualizerStyle, 'ribbon');
-      await tester.tap(find.byTooltip('Đổi kiểu sóng âm'));
-      await tester.pumpAndSettle();
-      expect(controller.visualizerStyle, 'bars');
-
-      await tester.ensureVisible(find.text('Đăng ký ngay'));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('Đăng ký ngay'));
-      await tester.pumpAndSettle();
-      expect(find.text('Hồ sơ Artist'), findsOneWidget);
+      expect(find.text('Tên nghệ sĩ'), findsOneWidget);
       await tester.tap(find.text('Hủy'));
       await tester.pumpAndSettle();
-      expect(find.text('Hồ sơ Artist'), findsNothing);
+      expect(find.text('Tên nghệ sĩ'), findsNothing);
 
       // Mỗi nguồn nhạc là một mục trong kho, kèm thể loại để tìm nhanh.
       await tester.tap(find.text('YouTube').first);

@@ -36,7 +36,6 @@ import 'package:spytify_ferrum/widgets/sidebar.dart';
 import 'package:spytify_ferrum/widgets/splash_screen.dart';
 import 'package:spytify_ferrum/widgets/spy_material.dart';
 import 'package:spytify_ferrum/widgets/top_bar.dart';
-import 'package:spytify_ferrum/widgets/visualizer_strip.dart';
 import 'package:webview_windows/webview_windows.dart';
 
 Future<void> main(List<String> args) async {
@@ -357,28 +356,6 @@ class _FerrumShell extends StatelessWidget {
                                 key: OnboardingTourTargets.topBar,
                                 child: SpyTopBar(controller: controller),
                               ),
-                              if (controller.section == NavSection.catalog &&
-                                  !(controller.catalogLoading &&
-                                      (controller.catalogOverview == null ||
-                                          (controller
-                                                      .catalogOverview!
-                                                      .artistsCount ==
-                                                  0 &&
-                                              controller
-                                                  .catalogOverview!
-                                                  .albums
-                                                  .isEmpty))))
-                                Padding(
-                                  padding: const EdgeInsets.fromLTRB(
-                                    28,
-                                    20,
-                                    28,
-                                    14,
-                                  ),
-                                  child: VisualizerStrip(
-                                    controller: controller,
-                                  ),
-                                ),
                               Expanded(
                                 child: KeyedSubtree(
                                   key: OnboardingTourTargets.mainContent,

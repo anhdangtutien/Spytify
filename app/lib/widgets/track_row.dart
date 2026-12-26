@@ -51,6 +51,7 @@ class SpyTrackRow extends StatelessWidget {
     required this.onPlay,
     this.compact = false,
     this.onRemove,
+    this.note,
   });
 
   final FerrumController controller;
@@ -61,6 +62,9 @@ class SpyTrackRow extends StatelessWidget {
 
   /// Bỏ bài khỏi album đang mở; để trống ở những danh sách khác.
   final VoidCallback? onRemove;
+
+  /// Chữ thay cho tên nguồn nhạc, ví dụ tên album.
+  final String? note;
 
   Future<void> _openMenu(BuildContext anchor, BuildContext context) async {
     final action = await showSpyAnchoredPopover<_TrackAction>(
@@ -111,7 +115,7 @@ class SpyTrackRow extends StatelessWidget {
     final p = c.palette;
     final active = c.snapshot.hasTrack && c.snapshot.trackId == track.id;
     final favorite = c.favoriteIds.contains(track.id);
-    final source = trackSourceName(track.source);
+    final source = note ?? trackSourceName(track.source);
     final muted = TextStyle(fontSize: 14, color: p.textSecondary);
 
     return Material(
@@ -174,7 +178,15 @@ class SpyTrackRow extends StatelessWidget {
               ),
               if (!compact) ...[
                 const SizedBox(width: 12),
-                SizedBox(width: 92, child: Text(source, style: muted)),
+                SizedBox(
+                  width: note == null ? 92 : 168,
+                  child: Text(
+                    source,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: muted,
+                  ),
+                ),
                 SizedBox(
                   width: 56,
                   child: Text(

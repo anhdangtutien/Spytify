@@ -1,6 +1,7 @@
 import 'package:spytify_ferrum/l10n/tr.dart';
 import 'package:spytify_ferrum/app_version.dart';
 import 'package:spytify_ferrum/l10n/app_strings.dart';
+import 'package:spytify_ferrum/screens/catalog_screen.dart';
 import 'package:spytify_ferrum/screens/home_screen.dart';
 import 'package:spytify_ferrum/screens/library_screen.dart';
 import 'package:spytify_ferrum/screens/search_screen.dart';
@@ -15,13 +16,9 @@ import 'package:spytify_ferrum/widgets/spy_glass.dart';
 import 'package:spytify_ferrum/widgets/spy_icon.dart';
 import 'package:spytify_ferrum/widgets/spy_material.dart';
 import 'package:spytify_ferrum/widgets/theater_modal.dart';
-import 'package:spytify_ferrum/widgets/track_row.dart';
 import 'package:spytify_ferrum/widgets/track_table.dart';
 
 /// Chừa chỗ cuối trang cho menu và trình phát nổi.
-EdgeInsets _bodyPadding(BuildContext context) =>
-    EdgeInsets.fromLTRB(14, 14, 14, 24 + MediaQuery.paddingOf(context).bottom);
-
 class SpyMobileShell extends StatelessWidget {
   const SpyMobileShell({super.key, required this.controller});
 
@@ -40,7 +37,7 @@ class SpyMobileShell extends StatelessWidget {
       case NavSection.settings:
         return SettingsScreen(controller: controller, compact: true);
       case NavSection.catalog:
-        return _MobileCatalogBody(controller: controller);
+        return CatalogScreen(controller: controller, compact: true);
     }
   }
 
@@ -331,45 +328,6 @@ class _MobilePlayer extends StatelessWidget {
           ),
         ),
       ),
-    );
-  }
-}
-
-class _MobileCatalogBody extends StatelessWidget {
-  const _MobileCatalogBody({required this.controller});
-
-  final FerrumController controller;
-
-  @override
-  Widget build(BuildContext context) {
-    final c = controller;
-    final p = c.palette;
-    final tracks = c.catalogOverview?.tracks ?? c.smartDjTracks;
-
-    return ListView(
-      padding: _bodyPadding(context),
-      children: [
-        Text('Spytify Artist', style: spyDisplayStyle(p, size: 30)),
-        const SizedBox(height: 10),
-        if (tracks.isEmpty)
-          Text(
-            c.catalogLoading
-                ? tr('Đang tải kho nhạc...', 'Loading the catalog...')
-                : tr(
-                    'Chưa có bài nào từ nghệ sĩ Spytify.',
-                    'No songs from Spytify artists yet.',
-                  ),
-            style: TextStyle(fontSize: 14, color: p.textSecondary),
-          ),
-        for (final (index, track) in tracks.indexed)
-          SpyTrackRow(
-            controller: c,
-            track: track,
-            number: index + 1,
-            compact: true,
-            onPlay: () => c.playTrack(track, queue: tracks),
-          ),
-      ],
     );
   }
 }
