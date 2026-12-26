@@ -271,11 +271,15 @@ class _ImportAlbumDialogState extends State<_ImportAlbumDialog> {
         'Tap a logo to see how to get the link.',
       );
     }
-    final match = tr(
+    var match = tr(
       'Spytify sẽ tìm từng bài trên YouTube, SoundCloud và Audius để bạn nghe được.',
       'Spytify finds each song on YouTube, SoundCloud and Audius so it can '
           'play.',
     );
+    if (service == ImportService.spotify) {
+      match +=
+          ' ${tr('Spotify chỉ cho đọc 100 bài đầu.', 'Spotify only shares the first 100 songs.')}';
+    }
     if (detected != null) {
       final found = tr(
         'Đã nhận ra link ${service.label}.',

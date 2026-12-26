@@ -343,6 +343,13 @@ pub async fn search_soundcloud(query: &str) -> Result<Vec<SearchResultItem>, Str
     Err("No SoundCloud tracks found".to_string())
 }
 
+/// Mã truy cập nằm sẵn trong trang chủ, khỏi phải tải các file script.
+fn page_client_id(html: &str) -> Option<String> {
+    let (_, rest) = html.split_once(r#""hydratable":"apiClient","data":{"id":""#)?;
+    let id = rest.split('"').next()?;
+    (id.len() >= 20 && id.chars().all(|c| c.is_ascii_alphanumeric())).then(|| id.to_string())
+}
+
 async fn get_or_fetch_client_id(client: &reqwest::Client) -> Option<String> {
     if let Ok(guard) = CACHED_DYNAMIC_CLIENT_ID.lock() {
         if let Some(id) = guard.as_ref() {
@@ -352,6 +359,12 @@ async fn get_or_fetch_client_id(client: &reqwest::Client) -> Option<String> {
 
     if let Ok(res) = client.get("https://soundcloud.com").send().await {
         if let Ok(html) = res.text().await {
+            if let Some(id) = page_client_id(&html) {
+                if let Ok(mut guard) = CACHED_DYNAMIC_CLIENT_ID.lock() {
+                    *guard = Some(id.clone());
+                }
+                return Some(id);
+            }
             let mut script_urls = Vec::new();
             for part in html.split("<script crossorigin src=\"") {
                 if let Some(end) = part.find(".js\"") {
@@ -691,6 +704,13 @@ fn urldecode_simple(s: &str) -> String {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn reads_the_client_id_from_the_page() {
+        let html = r#"[{"hydratable":"apiClient","data":{"id":"QhVEWrrJKvW4uSU5u5EoI0FTXYUGzy5k","isExpiring":true}}]"#;
+        assert_eq!(page_client_id(html).as_deref(), Some("QhVEWrrJKvW4uSU5u5EoI0FTXYUGzy5k"));
+        assert_eq!(page_client_id("<html></html>"), None);
+    }
 
     #[test]
     fn playlist_keeps_order_and_fills_in_partial_tracks() {

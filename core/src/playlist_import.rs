@@ -200,19 +200,55 @@ fn unmatched_track(
     }
 }
 
+/// Bỏ phần ghi công như "(feat. Shakira)" hay "[From GTA VI]", vì nơi khác
+/// thường ghi khác đi hoặc không ghi.
+fn strip_credits(title: &str) -> String {
+    const CREDITS: [&str; 7] = ["feat", "ft", "featuring", "featured", "with", "from", "avec"];
+    let mut out = String::with_capacity(title.len());
+    let mut rest = title;
+    while let Some(start) = rest.find(['(', '[']) {
+        let close = if rest[start..].starts_with('(') { ')' } else { ']' };
+        let Some(len) = rest[start..].find(close) else {
+            break;
+        };
+        let end = start + len + 1;
+        let first_word = rest[start + 1..end - 1]
+            .split(|c: char| !c.is_alphanumeric())
+            .next()
+            .unwrap_or("")
+            .to_lowercase();
+        out.push_str(&rest[..start]);
+        if !CREDITS.contains(&first_word.as_str()) {
+            out.push_str(&rest[start..end]);
+        }
+        rest = &rest[end..];
+    }
+    out.push_str(rest);
+    let clean = out.split_whitespace().collect::<Vec<_>>().join(" ");
+    if clean.is_empty() {
+        title.to_string()
+    } else {
+        clean
+    }
+}
+
 /// Tìm bản phát được của một bài từ Spotify hoặc Deezer. `None` khi không có bản nào đủ giống.
 pub async fn match_external_track(track: &TrackItem) -> Option<TrackItem> {
     let client = reqwest::Client::builder()
         .timeout(Duration::from_secs(8))
         .build()
         .ok()?;
-    let query = format!("{} {}", track.title, track.artist);
+    let wanted = TrackItem {
+        title: strip_credits(&track.title),
+        ..track.clone()
+    };
+    let query = format!("{} {}", wanted.title, wanted.artist);
     let songs = youtube::search_youtube_music(&client, &query)
         .await
         .unwrap_or_default();
-    let found = match substitute::rank(track, songs).into_iter().next() {
+    let found = match substitute::rank(&wanted, songs).into_iter().next() {
         Some(found) => found.track,
-        None => substitute::find_substitutes(track).await.into_iter().next()?.track,
+        None => substitute::find_substitutes(&wanted).await.into_iter().next()?.track,
     };
     let prefix = match found.source {
         TrackSource::YouTube => "yt",
@@ -755,6 +791,14 @@ mod tests {
         });
         let track = &parse_ytm_list(&album).tracks[0];
         assert_eq!((track.artist.as_str(), track.album.as_str()), ("Daft Punk", "Discovery"));
+    }
+
+    #[test]
+    fn strips_credits_but_keeps_the_version() {
+        assert_eq!(strip_credits("Raindance (feat. Tems)"), "Raindance");
+        assert_eq!(strip_credits("Rain (with A) (Live) [From GTA VI]"), "Rain (Live)");
+        assert_eq!(strip_credits("(I Can't Get No) Satisfaction"), "(I Can't Get No) Satisfaction");
+        assert_eq!(strip_credits("Fireworks (Without You)"), "Fireworks (Without You)");
     }
 
     #[test]
