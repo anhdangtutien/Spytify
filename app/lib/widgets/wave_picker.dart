@@ -65,12 +65,7 @@ class SpyWaveTile extends StatelessWidget {
                       ),
                       const SizedBox(height: 2),
                       Text(
-                        !p.isGlass
-                            ? tr(
-                                'Chỉ hiện với nền Đen hoặc Trắng',
-                                'Shows on the Black and White themes',
-                              )
-                            : next == null
+                        next == null
                             ? tr('Đã mở cả 8 kiểu', 'All 8 waves unlocked')
                             : _nextLabel(c.waves, next),
                         maxLines: 2,
@@ -146,12 +141,7 @@ class _WavePickerDialogState extends State<_WavePickerDialog> {
         final next = waves.next;
         final locked = !waves.isUnlocked(_shown);
         final muted = TextStyle(fontSize: 15, color: p.textSecondary);
-        final status = !p.isGlass
-            ? tr(
-                'Giao diện Giáng sinh không có sóng nền. Kiểu bạn chọn sẽ hiện khi đổi về nền Đen hoặc Trắng.',
-                'Christmas themes have no wave. Your pick shows once you switch to Black or White.',
-              )
-            : locked
+        final status = locked
             ? tr(
                 'Đang xem thử ${_shown.label}. Nghe đủ ${listeningTimeLabel(_shown.minutes)} để dùng.',
                 'Previewing ${_shown.label}. Listen for ${listeningTimeLabel(_shown.minutes)} to use it.',

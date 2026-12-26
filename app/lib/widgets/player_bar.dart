@@ -92,10 +92,7 @@ class _PlayerBarState extends State<PlayerBar> {
     required bool active,
   }) {
     return IconButton(
-      tooltip: tr(
-        'Phát chế độ Rạp hát (3 chế độ phóng to)',
-        'Video window (3 sizes)',
-      ),
+      tooltip: tr('Chế độ rạp hát', 'Video window'),
       onPressed: widget.controller.toggleMiniTheatre,
       style: _buttonStyle,
       icon: _sourceBadgeIcon(
@@ -325,8 +322,8 @@ class _PlayerBarState extends State<PlayerBar> {
       'audio-settings' => Icons.tune_rounded,
       'lyrics' => Icons.mic_none_rounded,
       'queue' => Icons.queue_music_rounded,
-      'chevron-down' => Icons.keyboard_arrow_down_rounded,
-      'pin' => Icons.push_pin_outlined,
+      'add' => Icons.add_rounded,
+      'download' => Icons.file_download_outlined,
       _ => Icons.circle_outlined,
     };
     return IconButton(
@@ -405,11 +402,30 @@ class _PlayerBarState extends State<PlayerBar> {
             style: _buttonStyle,
             icon: Icon(
               isFav ? Icons.favorite_rounded : Icons.favorite_border_rounded,
-              size: 19,
+              size: 20,
               color: isFav ? p.accent : p.textPrimary,
             ),
           )
         : null;
+    final track = currentTrackItem();
+    final addToAlbum = track == null
+        ? null
+        : _playerIconButton(
+            palette: p,
+            tooltip: tr('Thêm vào Album', 'Add to album'),
+            icon: 'add',
+            size: 22,
+            onPressed: () => showAddToAlbumDialog(context, controller, track),
+          );
+    final download = track == null
+        ? null
+        : _playerIconButton(
+            palette: p,
+            tooltip: tr('Tải xuống Offline', 'Download'),
+            icon: 'download',
+            onPressed: () =>
+                showDownloadOptionsModal(context, controller, track),
+          );
 
     final trackInfo = Row(
       children: [
@@ -467,7 +483,6 @@ class _PlayerBarState extends State<PlayerBar> {
             ],
           ),
         ),
-        ?favorite,
       ],
     );
 
@@ -520,7 +535,7 @@ class _PlayerBarState extends State<PlayerBar> {
       color: p.textPrimary,
       fontFeatures: const [FontFeature.tabularFigures()],
     );
-    final seek = Row(
+    Widget seek({required bool showTotal}) => Row(
       children: [
         if (isLive)
           _buildLiveBadge()
@@ -536,7 +551,7 @@ class _PlayerBarState extends State<PlayerBar> {
             onSeek: controller.seekTo,
           ),
         ),
-        if (!isLive) ...[
+        if (showTotal && !isLive) ...[
           const SizedBox(width: 10),
           Text(formatTrackTime(dur), style: timeStyle),
         ],
@@ -555,31 +570,39 @@ class _PlayerBarState extends State<PlayerBar> {
           type: MaterialType.transparency,
           child: LayoutBuilder(
             builder: (context, constraints) {
-              // Khi hẹp, các nút ít dùng gom vào một menu để thanh tua còn chỗ.
-              final wide = constraints.maxWidth >= 1080;
+              // Thứ tự: bài đang phát và việc làm với nó, điều khiển phát, rồi
+              // các màn mở thêm. Khi hẹp, nút ít dùng gom vào menu "Thêm".
+              final width = constraints.maxWidth;
+              final wide = width >= 1080;
+              final showTheatre = hasTheatre && width >= 960;
+              final roomy = width >= 820;
+              final gap = SizedBox(width: wide ? 12 : 4);
               return Padding(
                 padding: const EdgeInsets.fromLTRB(7, 0, 14, 0),
                 child: Row(
                   children: [
                     SizedBox(
                       width: wide
-                          ? 260
-                          : (constraints.maxWidth < 800 ? 170 : 210),
+                          ? 236
+                          : (width >= 960 ? 180 : (roomy ? 140 : 110)),
                       child: trackInfo,
                     ),
-                    SizedBox(width: wide ? 16 : 4),
+                    const SizedBox(width: 4),
+                    ?favorite,
+                    ?addToAlbum,
+                    if (roomy) ?download,
+                    if (wide) _divider(p),
+                    gap,
                     transport,
-                    SizedBox(width: wide ? 18 : 8),
-                    Expanded(child: seek),
-                    SizedBox(width: wide ? 14 : 6),
+                    gap,
+                    Expanded(child: seek(showTotal: roomy)),
+                    gap,
+                    if (wide) _divider(p),
                     _playerIconButton(
                       palette: p,
-                      tooltip: tr(
-                        'Cài đặt âm thanh (EQ, Crossfade, Sóng nhạc, Hẹn giờ)',
-                        'Sound settings (EQ, crossfade, waves, timer)',
-                      ),
-                      icon: 'audio-settings',
-                      onPressed: () => showEqualizerModal(context, controller),
+                      tooltip: tr('Hàng chờ phát', 'Queue'),
+                      icon: 'queue',
+                      onPressed: () => showQueueModal(context, controller),
                     ),
                     _playerIconButton(
                       palette: p,
@@ -591,46 +614,30 @@ class _PlayerBarState extends State<PlayerBar> {
                       color: controller.karaokeOpen ? p.accent : null,
                       onPressed: controller.toggleKaraokeOverlay,
                     ),
-                    _playerIconButton(
-                      palette: p,
-                      tooltip: tr('Hàng chờ phát', 'Queue'),
-                      icon: 'queue',
-                      onPressed: () => showQueueModal(context, controller),
-                    ),
+                    if (showTheatre)
+                      _buildTheatreButton(
+                        p: p,
+                        source: snap.source,
+                        active: controller.miniTheatreOpen,
+                      ),
+                    if (roomy)
+                      _playerIconButton(
+                        palette: p,
+                        tooltip: tr(
+                          'Cài đặt âm thanh (EQ, Crossfade, Sóng nhạc, Hẹn giờ)',
+                          'Sound settings (EQ, crossfade, waves, timer)',
+                        ),
+                        icon: 'audio-settings',
+                        onPressed: () =>
+                            showEqualizerModal(context, controller),
+                      ),
                     _buildVolumeTrigger(p, snap.volume),
-                    if (wide) ...[
-                      if (hasTheatre)
-                        _buildTheatreButton(
-                          p: p,
-                          source: snap.source,
-                          active: controller.miniTheatreOpen,
-                        ),
-                      _playerIconButton(
-                        palette: p,
-                        tooltip: tr(
-                          'Ghim Mini Player nổi',
-                          'Pin floating mini player',
-                        ),
-                        icon: 'pin',
-                        onPressed: controller.toggleFloatingMiniPlayer,
-                      ),
-                      _playerIconButton(
-                        palette: p,
-                        tooltip: tr(
-                          'Thu nhỏ thanh phát nhạc',
-                          'Collapse player',
-                        ),
-                        icon: 'chevron-down',
-                        onPressed: () => controller.setPlayerBarOpen(false),
-                      ),
-                    ],
-                    if (snap.hasTrack || !wide)
-                      _buildMoreButton(
-                        p,
-                        track: currentTrackItem(),
-                        compact: !wide,
-                        hasTheatre: hasTheatre,
-                      ),
+                    _buildMoreButton(
+                      p,
+                      downloadable: roomy ? null : track,
+                      sound: !roomy,
+                      theatre: hasTheatre && !showTheatre,
+                    ),
                   ],
                 ),
               );
@@ -647,12 +654,19 @@ class _PlayerBarState extends State<PlayerBar> {
     padding: EdgeInsets.zero,
   );
 
-  /// [compact] gom thêm các nút không còn chỗ trên thanh.
+  Widget _divider(SpyPalette p) => Container(
+    width: 1,
+    height: 28,
+    margin: const EdgeInsets.symmetric(horizontal: 8),
+    color: p.borderStrong,
+  );
+
+  /// [downloadable], [sound] và [theatre] có khi các nút đó không còn chỗ trên thanh.
   Widget _buildMoreButton(
     SpyPalette p, {
-    required TrackItem? track,
-    required bool compact,
-    required bool hasTheatre,
+    required TrackItem? downloadable,
+    required bool sound,
+    required bool theatre,
   }) {
     final c = widget.controller;
     return Builder(
@@ -667,37 +681,37 @@ class _PlayerBarState extends State<PlayerBar> {
             alignRight: true,
             minWidth: 230,
             items: [
-              if (track != null) ...[
+              if (downloadable != null)
                 SpyPopoverItem(
-                  value: () => showAddToAlbumDialog(context, c, track),
-                  label: tr('Thêm vào Album', 'Add to album'),
-                  icon: Icons.create_new_folder_outlined,
-                ),
-                SpyPopoverItem(
-                  value: () => showDownloadOptionsModal(context, c, track),
+                  value: () =>
+                      showDownloadOptionsModal(context, c, downloadable),
                   label: tr('Tải xuống Offline', 'Download'),
                   icon: Icons.file_download_outlined,
                 ),
-              ],
-              if (compact && hasTheatre)
+              if (sound)
+                SpyPopoverItem(
+                  value: () => showEqualizerModal(context, c),
+                  label: tr('Chỉnh âm và hẹn giờ', 'Sound and timer'),
+                  icon: Icons.tune_rounded,
+                ),
+              if (theatre)
                 SpyPopoverItem(
                   value: c.toggleMiniTheatre,
                   label: tr('Chế độ rạp hát', 'Video window'),
                   icon: Icons.theaters_outlined,
                   selected: c.miniTheatreOpen,
                 ),
-              if (compact) ...[
-                SpyPopoverItem(
-                  value: c.toggleFloatingMiniPlayer,
-                  label: tr('Ghim Mini Player nổi', 'Pin floating mini player'),
-                  icon: Icons.push_pin_outlined,
-                ),
+              SpyPopoverItem(
+                value: c.toggleFloatingMiniPlayer,
+                label: tr('Ghim Mini Player nổi', 'Pin floating mini player'),
+                icon: Icons.push_pin_outlined,
+              ),
+              if (!c.theatreFillsWindow)
                 SpyPopoverItem(
                   value: () => c.setPlayerBarOpen(false),
                   label: tr('Thu nhỏ thanh phát nhạc', 'Collapse player'),
                   icon: Icons.keyboard_arrow_down_rounded,
                 ),
-              ],
             ],
           );
           action?.call();

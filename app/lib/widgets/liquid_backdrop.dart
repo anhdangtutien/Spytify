@@ -1,8 +1,8 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:spytify_ferrum/state/ferrum_controller.dart';
-import 'package:spytify_ferrum/widgets/spy_grain.dart';
+import 'package:spytify_ferrum/widgets/wave_switch.dart';
 
-/// Nền chung của app: màu nền đen hoặc trắng với sóng hạt pixel phía trên.
+/// Nền chung của app: màu nền của giao diện với sóng hạt pixel phía trên.
 class LiquidBackdrop extends StatelessWidget {
   const LiquidBackdrop({super.key, required this.controller});
 
@@ -15,14 +15,11 @@ class LiquidBackdrop extends StatelessWidget {
       child: IgnorePointer(
         child: ColoredBox(
           color: p.canvas,
-          child: p.isGlass
-              ? SpyGrainWave(
-                  controller: controller,
-                  prominent:
-                      controller.karaokeOpen ||
-                      controller.section == NavSection.home,
-                )
-              : const SizedBox.expand(),
+          child: SwitchingWave(
+            controller: controller,
+            prominent:
+                controller.karaokeOpen || controller.section == NavSection.home,
+          ),
         ),
       ),
     );

@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:math' as math;
+import 'dart:ui' show Offset;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/painting.dart' show FileImage;
@@ -823,8 +824,15 @@ class FerrumController extends ChangeNotifier {
     accentPreset.resolve(isLight: themeMode.isLight),
   );
 
+  final Completer<void> _settingsLoaded = Completer();
+
+  /// Xong khi đã biết giao diện, ngôn ngữ người dùng chọn. Màn hình mở app chờ
+  /// tới đây để không nháy sai màu.
+  Future<void> get settingsLoaded => _settingsLoaded.future;
+
   Future<void> bootstrap() async {
     if (!rustReady) {
+      _settingsLoaded.complete();
       await loadSmartDj(selectedMood);
       return;
     }
@@ -846,6 +854,7 @@ class FerrumController extends ChangeNotifier {
       snowMeltEnabled = saved.snowMeltEnabled;
       discordRpcEnabled = saved.discordRpcEnabled;
       minimizeToTray = saved.minimizeToTray;
+      _settingsLoaded.complete();
       unawaited(Win32Bridge.setMinimizeToTray(minimizeToTray));
       launchAtStartup = saved.launchAtStartup;
       _loadOnboardingPrefsSync();
@@ -890,6 +899,7 @@ class FerrumController extends ChangeNotifier {
       );
     } finally {
       isBootstrapping = false;
+      if (!_settingsLoaded.isCompleted) _settingsLoaded.complete();
     }
     _syncPresenceActivity();
     _persistSettings();
@@ -8891,6 +8901,10 @@ class FerrumController extends ChangeNotifier {
     }
   }
 
+  /// Rạp hát đang chiếm trọn cửa sổ, phần còn lại của app ẩn đi.
+  bool get theatreFillsWindow =>
+      miniTheatreOpen && miniTheatreSize == MiniTheatreSize.fullscreen;
+
   void openMiniTheatre() {
     karaokeOpen = false;
     miniTheatreOpen = true;
@@ -8915,13 +8929,6 @@ class FerrumController extends ChangeNotifier {
   void setMiniTheatreSize(MiniTheatreSize size) {
     if (miniTheatreSize == size) return;
     miniTheatreSize = size;
-    notifyListeners();
-  }
-
-  void cycleMiniTheatreSize() {
-    const vals = MiniTheatreSize.values;
-    final idx = vals.indexOf(miniTheatreSize);
-    miniTheatreSize = vals[(idx + 1) % vals.length];
     notifyListeners();
   }
 
@@ -9068,6 +9075,18 @@ class FerrumController extends ChangeNotifier {
         ..save();
     }
     notifyListeners();
+  }
+
+  /// Lần bấm đổi sóng gần nhất, để nền vẽ hiệu ứng lan ra từ chỗ bấm.
+  final ValueNotifier<WaveSwitch?> waveSwitch = ValueNotifier(null);
+
+  /// Chuyển sang kiểu sóng kế tiếp đã mở khóa. [at] là chỗ bấm trong cửa sổ.
+  void nextWave(Offset at) {
+    final from = waves.selected;
+    final open = SpyWave.values.where(waves.isUnlocked).toList();
+    final to = open[(open.indexOf(from) + 1) % open.length];
+    waveSwitch.value = WaveSwitch(from: from, to: to, at: at);
+    setWave(to);
   }
 
   void dismissUnlockedWave() {

@@ -15,6 +15,7 @@ import 'package:spytify_ferrum/widgets/spy_controls.dart';
 import 'package:spytify_ferrum/widgets/spy_glass.dart';
 import 'package:spytify_ferrum/widgets/spy_grain.dart';
 import 'package:spytify_ferrum/widgets/spy_material.dart';
+import 'package:spytify_ferrum/widgets/wave_switch.dart';
 
 /// Tâm trạng Smart DJ dùng khi chưa có mix riêng của nghệ sĩ.
 const Map<String, String> _kArtistMoods = {
@@ -457,13 +458,19 @@ class _HomeScreenState extends State<HomeScreen> {
             24 + MediaQuery.paddingOf(context).bottom,
           ),
           children: [
-            _Hero(
-              controller: c,
-              compact: compact,
-              hasHistory: hasHistory,
-              onPlay: () => _playMood(c.selectedMood),
-              onMood: c.loadSmartDj,
-              onMoreMoods: _pickMood,
+            // Bấm vào chỗ trống của phần mở đầu là đổi sóng; các nút bên trong
+            // vẫn nhận lượt bấm của mình trước.
+            GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTapUp: (tap) => c.nextWave(tap.globalPosition),
+              child: _Hero(
+                controller: c,
+                compact: compact,
+                hasHistory: hasHistory,
+                onPlay: () => _playMood(c.selectedMood),
+                onMood: c.loadSmartDj,
+                onMoreMoods: _pickMood,
+              ),
             ),
             SizedBox(height: compact ? 24 : 20),
             if (beside)
@@ -671,7 +678,18 @@ class _Hero extends StatelessWidget {
         children: [
           Padding(
             padding: const EdgeInsets.only(right: 16),
-            child: Center(child: SpyGrainLogo(controller: c, width: 220)),
+            child: Stack(
+              alignment: Alignment.bottomCenter,
+              children: [
+                Center(
+                  heightFactor: 1,
+                  child: _WaveTapHint(
+                    child: SpyGrainLogo(controller: c, width: 220),
+                  ),
+                ),
+                WaveNameTag(controller: c),
+              ],
+            ),
           ),
           ...copy,
           play,
@@ -683,16 +701,29 @@ class _Hero extends StatelessWidget {
     return LayoutBuilder(
       builder: (context, box) {
         final logo = math.min(box.maxWidth * 0.36, 420.0);
+        final showLogo = logo >= 300;
         return Stack(
-          // Hạt tan quanh logo được phép tràn xuống mục bên dưới.
-          clipBehavior: Clip.none,
           children: [
-            if (logo >= 300)
+            // Giữ đủ chỗ cho cả logo để các thẻ bên dưới không che mất.
+            if (showLogo)
+              SizedBox(
+                height: SpyGrainLogo.sizeOf(context, logo).height,
+                width: double.infinity,
+              ),
+            if (showLogo)
               Positioned(
                 right: 0,
                 top: 0,
-                child: SpyGrainLogo(controller: c, width: logo),
+                child: _WaveTapHint(
+                  child: SpyGrainLogo(controller: c, width: logo),
+                ),
               ),
+            Positioned(
+              right: 0,
+              bottom: 8,
+              width: showLogo ? logo : box.maxWidth,
+              child: Center(child: WaveNameTag(controller: c)),
+            ),
             Padding(
               padding: const EdgeInsets.only(left: 8, top: 34, bottom: 6),
               child: Column(
@@ -725,6 +756,19 @@ class _Hero extends StatelessWidget {
       },
     );
   }
+}
+
+class _WaveTapHint extends StatelessWidget {
+  const _WaveTapHint({required this.child});
+
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => Tooltip(
+    message: tr('Bấm để đổi sóng', 'Click to change the wave'),
+    triggerMode: TooltipTriggerMode.manual,
+    child: MouseRegion(cursor: SystemMouseCursors.click, child: child),
+  );
 }
 
 class _Section extends StatelessWidget {

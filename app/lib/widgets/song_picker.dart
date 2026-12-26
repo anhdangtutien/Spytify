@@ -302,11 +302,15 @@ class SongTitleAndNote extends StatelessWidget {
     required this.palette,
     required this.title,
     required this.note,
+    this.highlighted = false,
   });
 
   final SpyPalette palette;
   final String title;
   final String note;
+
+  /// Bài đang phát, tên hiện bằng màu nhấn.
+  final bool highlighted;
 
   @override
   Widget build(BuildContext context) => Column(
@@ -320,7 +324,7 @@ class SongTitleAndNote extends StatelessWidget {
         style: TextStyle(
           fontSize: 16,
           fontWeight: FontWeight.w600,
-          color: palette.textPrimary,
+          color: highlighted ? palette.accent : palette.textPrimary,
         ),
       ),
       Text(

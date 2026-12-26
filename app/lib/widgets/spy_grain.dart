@@ -492,16 +492,22 @@ class SpyGrainLogo extends StatelessWidget {
   /// Bề ngang tính cả phần hạt tan ra quanh logo.
   final double width;
 
-  @override
-  Widget build(BuildContext context) {
-    final grid = width < 300 ? _LogoGrid.small : _LogoGrid.large;
+  static _LogoGrid _gridFor(double width) =>
+      width < 300 ? _LogoGrid.small : _LogoGrid.large;
+
+  /// Cỡ thật của logo khi được cho bề ngang [width].
+  static Size sizeOf(BuildContext context, double width) {
+    final grid = _gridFor(width);
     // Mỗi ô phải khớp trọn điểm ảnh, nếu lẻ thì có chỗ hạt dính thành mảng.
     final ratio = MediaQuery.devicePixelRatioOf(context);
     final cell = math.max(1, (width / grid.fullColumns * ratio).floor());
-    final size = Size(
-      grid.fullColumns * cell / ratio,
-      grid.fullRows * cell / ratio,
-    );
+    return Size(grid.fullColumns * cell / ratio, grid.fullRows * cell / ratio);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final grid = _gridFor(width);
+    final size = sizeOf(context, width);
     return Semantics(
       label: 'Spytify',
       image: true,
@@ -512,7 +518,7 @@ class SpyGrainLogo extends StatelessWidget {
           clock: clock,
           color: controller.palette.accent,
           grid: grid,
-          pixel: 1 / ratio,
+          pixel: 1 / MediaQuery.devicePixelRatioOf(context),
         ),
       ),
     );
@@ -762,7 +768,7 @@ class _SpyGrainCoverState extends State<SpyGrainCover> {
                     color: p.textPrimary,
                     accent: p.accent,
                     inverted: p.isLight,
-                    pixel: 1 / ratio,
+                    pixel: 1 / MediaQuery.devicePixelRatioOf(context),
                   ),
                 ),
               ),

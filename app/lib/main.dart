@@ -73,13 +73,16 @@ Future<void> main(List<String> args) async {
     initError: initError,
   );
   PhoneBridge.attach(controller);
-  await controller.bootstrap();
+  final ready = controller.bootstrap();
+  // Hiện app ngay, phần còn lại tải phía sau màn hình mở app.
+  await controller.settingsLoaded;
+  runApp(SpytifyFerrumApp(controller: controller));
+  await ready;
   final link =
       args.map((arg) => arg.trim()).where(isSpytifyLink).firstOrNull ??
       await PhoneBridge.takeLaunchLink();
   if (link != null) unawaited(controller.openExternalLink(link));
   controller.startUpdateChecks();
-  runApp(SpytifyFerrumApp(controller: controller));
 }
 
 /// Trình duyệt nhúng chỉ phát video và phòng thoại nên không cần nhiều bộ nhớ.
@@ -325,11 +328,12 @@ class _FerrumShell extends StatelessWidget {
             if (isMobile)
               SpyMobileShell(controller: controller)
             else
-              // Karaoke phủ kín cửa sổ nên phần còn lại chỉ ẩn đi, giữ nguyên
+              // Karaoke và rạp hát lớn phủ kín cửa sổ nên phần còn lại chỉ ẩn đi, giữ nguyên
               // trạng thái để quay về đúng chỗ.
               SizedBox.expand(
                 child: Offstage(
-                  offstage: controller.karaokeOpen,
+                  offstage:
+                      controller.karaokeOpen || controller.theatreFillsWindow,
                   child: BackdropGroup(
                     child: Row(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -486,13 +490,17 @@ class _FerrumShell extends StatelessWidget {
                 playerBarHeight: playerBarHeight,
               ),
             if (controller.unlockedWave != null &&
-                controller.palette.isGlass &&
                 !controller.karaokeOpen &&
                 !controller.miniTheatreOpen)
               WaveUnlockNotice(controller: controller),
             Positioned.fill(
               child: IgnorePointer(
-                child: ChristmasSnowOverlay(controller: controller),
+                // Không để tuyết rơi lên video, lớp tuyết đã đọng thì giữ lại.
+                child: Visibility(
+                  visible: isMobile || !controller.theatreFillsWindow,
+                  maintainState: true,
+                  child: ChristmasSnowOverlay(controller: controller),
+                ),
               ),
             ),
             if (controller.updatePromptVisible)

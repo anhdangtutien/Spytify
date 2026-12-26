@@ -200,10 +200,12 @@ void main() {
       await tester.tap(find.byIcon(Icons.close_rounded).last);
       await tester.pumpAndSettle();
       // Pin icon toggles floating Mini Player; Theater icon removed.
-      expect(find.byTooltip('Ghim Mini Player nổi'), findsOneWidget);
       expect(find.byTooltip('Thu gọn Mini Player'), findsNothing);
       expect(find.byTooltip('Chế độ Rạp hát (Theater)'), findsNothing);
-      await tester.tap(find.byTooltip('Thu nhỏ thanh phát nhạc'));
+      await tester.tap(find.byTooltip('Thêm'));
+      await tester.pumpAndSettle();
+      expect(find.text('Ghim Mini Player nổi'), findsOneWidget);
+      await tester.tap(find.text('Thu nhỏ thanh phát nhạc'));
       await tester.pumpAndSettle();
       expect(find.text('Chưa phát bài hát'), findsOneWidget);
 
@@ -296,21 +298,26 @@ void main() {
       await tester.pumpAndSettle();
       expect(controller.karaokeOpen, isFalse);
 
-      await tester.tap(
-        find.byTooltip('Phát chế độ Rạp hát (3 chế độ phóng to)'),
-      );
+      await tester.tap(find.byTooltip('Chế độ rạp hát'));
       await tester.pumpAndSettle();
       expect(find.text('Mini Theatre'), findsNothing);
       expect(find.text('Nhỏ'), findsNothing);
       expect(find.text('Lớn'), findsNothing);
       expect(controller.miniTheatreSize, MiniTheatreSize.small);
-      await tester.tap(find.byTooltip('Phóng to / Thu nhỏ (3 chế độ)'));
+      await tester.tap(find.byTooltip('Tùy chọn cửa sổ video'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Cửa sổ lớn hơn'));
       await tester.pumpAndSettle();
       expect(controller.miniTheatreSize, MiniTheatreSize.medium);
-      await tester.tap(find.byTooltip('Phóng to / Thu nhỏ (3 chế độ)'));
+      await tester.tap(find.byTooltip('Phóng to toàn cửa sổ'));
       await tester.pumpAndSettle();
       expect(controller.miniTheatreSize, MiniTheatreSize.fullscreen);
-      await tester.tap(find.byTooltip('Phóng to / Thu nhỏ (3 chế độ)'));
+      // Danh sách ẩn sẵn, bấm nút mới hiện.
+      expect(find.text('Hàng chờ'), findsNothing);
+      await tester.tap(find.text('Danh sách'));
+      await tester.pumpAndSettle();
+      expect(find.text('Hàng chờ'), findsOneWidget);
+      await tester.tap(find.text('Thu nhỏ'));
       await tester.pumpAndSettle();
       expect(controller.miniTheatreSize, MiniTheatreSize.small);
       await tester.tap(find.byTooltip('Đóng').last);

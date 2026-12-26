@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:ui' show Offset;
 
 import 'package:spytify_ferrum/l10n/tr.dart';
 
@@ -43,6 +44,19 @@ enum SpyWave {
 
   static SpyWave fromName(Object? name) =>
       values.where((wave) => wave.name == name).firstOrNull ?? ribbon;
+}
+
+/// Một lần bấm vào sóng: đổi từ [from] sang [to], lan ra từ [at].
+///
+/// Hai kiểu giống nhau khi người dùng chưa mở thêm sóng nào.
+class WaveSwitch {
+  WaveSwitch({required this.from, required this.to, required this.at});
+
+  final SpyWave from;
+  final SpyWave to;
+
+  /// Chỗ vừa bấm, theo tọa độ cửa sổ.
+  final Offset at;
 }
 
 /// "45 phút", "2 giờ", "1 giờ 5 phút".

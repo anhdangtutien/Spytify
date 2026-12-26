@@ -19,6 +19,18 @@ class SpyMark extends StatelessWidget {
   final Color color;
   final String? semanticLabel;
 
+  /// Các ô nằm trên logo khi chia nó thành lưới [columns] x [columns].
+  static List<(int, int)> cells(int columns) {
+    final shape = _MarkShape.of(columns * 4);
+    return [
+      for (var y = 0; y < columns; y++)
+        for (var x = 0; x < columns; x++)
+          if (shape.solid.contains(Offset(x * 4 + 2, y * 4 + 2)) ||
+              shape.grains.contains(Offset(x * 4 + 1, y * 4 + 1)))
+            (x, y),
+    ];
+  }
+
   @override
   Widget build(BuildContext context) => Semantics(
     label: semanticLabel,
