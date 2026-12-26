@@ -14,6 +14,8 @@ pub mod discord_rpc;
 pub mod discovery;
 pub mod env_config;
 pub mod i18n;
+#[cfg(target_os = "ios")]
+mod ios_browser;
 pub mod ios_support;
 pub mod library_db;
 pub mod livekit_auth;

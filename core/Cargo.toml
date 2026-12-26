@@ -43,6 +43,12 @@ windows-sys = { version = "0.61", features = [
 
 [target.'cfg(target_os = "ios")'.dependencies]
 security-framework = { version = "3.7", default-features = false }
+block2 = "0.6"
+dispatch2 = "0.3"
+objc2 = "0.6"
+objc2-authentication-services = { version = "0.3", default-features = false, features = ["std", "block2", "ASFoundation", "ASWebAuthenticationSession"] }
+objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSArray", "NSEnumerator", "NSError", "NSSet", "NSString", "NSURL"] }
+objc2-ui-kit = { version = "0.3", default-features = false, features = ["std", "UIApplication", "UIResponder", "UIScene", "UIView", "UIWindow", "UIWindowScene"] }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 secret-service = { version = "5", features = ["rt-tokio-crypto-rust"] }
