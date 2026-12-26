@@ -7,8 +7,10 @@ Spytify has been rebuilt from the ground up: a new look, a faster core and, for 
 - **Queue.** It opens from a faint button floating at the middle of the left side, and has a new Spytify filter.
 - **Sound.** The speed slider, Preamp and 3D audio now change the music itself.
 - **Weak network.** If the connection drops in the middle of a song, Spytify reconnects and continues from the same spot.
-- **Instrumentals.** The download window can also save the instrumental version of the song.
+- **Downloads.** Downloaded songs show a tick instead of the download button, and the download window can also save the instrumental version.
+- **Discord.** The song you're playing shows on Discord again and follows when the song changes or you seek.
 - **Your data.** Listening history, albums and settings are stored more safely, so closing the app in the middle of a save no longer damages them. Your data is brought over the first time you open the app.
+- **Pictures.** Images over 1.5 MB, animated GIFs included, are shrunk when you upload them. If an upload fails, the app says why.
 - **Spy Jam.** Rename a listening room from its three-dot menu. The Communities tab loads its list again.
 
 ### New in 0.0.2
@@ -64,8 +66,10 @@ Spytify được làm lại từ đầu: giao diện mới, lõi nhanh hơn, và
 - **Hàng chờ.** Mở từ nút mờ nổi ở giữa bên trái, có thêm bộ lọc Spytify.
 - **Âm thanh.** Thanh tốc độ, Preamp và âm thanh 3D giờ tác động thật lên nhạc.
 - **Mạng yếu.** Đứt mạng giữa bài thì Spytify nối lại và phát tiếp đúng chỗ đó.
-- **Bản không lời.** Hộp tải xuống có ô chọn tải thêm bản không lời.
+- **Tải xuống.** Bài đã tải hiện dấu tích thay cho nút tải, và hộp tải xuống có ô chọn tải thêm bản không lời.
+- **Discord.** Bài đang nghe lại hiện trên Discord, đổi theo khi chuyển bài hoặc tua.
 - **Dữ liệu của bạn.** Lịch sử nghe, album và cài đặt được lưu an toàn hơn, tắt app đúng lúc đang lưu cũng không hỏng. Dữ liệu cũ được chuyển sang khi mở app lần đầu.
+- **Hình ảnh.** Ảnh nặng hơn 1,5 MB, kể cả GIF động, được tự thu nhỏ khi tải lên. Khi không tải được, app nói rõ lý do.
 - **Spy Jam.** Đổi tên phòng nghe từ nút ba chấm. Tab Cộng đồng đã hiện lại danh sách.
 
 **Mới trong bản 0.0.2**
