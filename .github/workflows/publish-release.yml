@@ -1,0 +1,73 @@
+name: Publish Spytify release
+
+# Phát hành đúng các file đã build và kiểm tra, không build lại.
+# Bản cũ bị bắt cập nhật trên mọi hệ điều hành cùng lúc, nên chỉ phát hành khi đủ cả năm bản.
+# Bấm Run workflow trên GitHub. Để trống run_id thì lấy lượt build thành công mới nhất của main.
+on:
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: 'Build run to publish (empty = latest successful build on main)'
+        required: false
+        type: string
+
+permissions:
+  contents: write
+  actions: write
+
+concurrency:
+  group: publish-release
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    name: Publish the built packages
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      GH_REPO: ${{ github.repository }}
+      RUN_ID: ${{ inputs.run_id }}
+    steps:
+      - name: Find the build
+        run: |
+          if [ -z "$RUN_ID" ]; then
+            RUN_ID=$(gh api "repos/$GH_REPO/actions/workflows/build-ferrum.yml/runs?branch=main&status=success&per_page=1" --jq '.workflow_runs[0].id')
+          fi
+          echo "$RUN_ID" | grep -qxE '[0-9]+'
+          gh api "repos/$GH_REPO/actions/runs/$RUN_ID" > run.json
+          test "$(jq -r .conclusion run.json)" = success
+          test "$(jq -r .head_branch run.json)" = main
+          case "$(jq -r .path run.json)" in .github/workflows/build-ferrum.yml*) ;; *) exit 1 ;; esac
+          {
+            echo "RUN_ID=$RUN_ID"
+            echo "SHA=$(jq -r .head_sha run.json)"
+          } >> "$GITHUB_ENV"
+
+      - name: Checkout the built commit
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ env.SHA }}
+          path: source
+
+      - name: Download packages
+        run: |
+          for name in Spytify-Windows-x64 Spytify-macOS-universal Spytify-Linux-x64 Spytify-Android Spytify-iOS-unsigned; do
+            gh run download "$RUN_ID" -n "$name" -D packages
+          done
+          ls -l packages
+          for kind in setup.exe .dmg .deb portable.tar.gz .apk .ipa; do
+            test "$(find packages -name "*$kind" | wc -l)" = 1
+          done
+
+      - name: Publish
+        working-directory: packages
+        run: |
+          version=$(sed -nE 's/^version: *([^+ ]+).*/\1/p' ../source/app/pubspec.yaml)
+          label=$(sed -nE "s/.*kSpytifyVersionLabel = '([^']+)'.*/\1/p" ../source/app/lib/app_version.dart)
+          test -n "$version" && test -n "$label"
+          gh release create "v$version" ./* --target "$SHA" --title "Spytify $label" --latest \
+            --notes-file ../source/.github/release-notes.md
+
+      - name: Update the iPhone install source
+        run: gh workflow run sidestore-source.yml --ref main

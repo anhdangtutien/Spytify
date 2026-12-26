@@ -1,12 +1,10 @@
-name: Build & Release Spytify
+name: Build Spytify
 
 on:
   workflow_dispatch:
   push:
     branches:
       - main
-    tags:
-      - 'v*'
     paths:
       - 'core/**'
       - 'app/**'
@@ -14,7 +12,7 @@ on:
       - '.github/workflows/build-ferrum.yml'
 
 permissions:
-  contents: write
+  contents: read
 
 env:
   CARGO_TERM_COLOR: always
@@ -276,12 +274,11 @@ jobs:
             {
               echo "SPYTIFY_KEYSTORE_FILE=$RUNNER_TEMP/spytify.p12"
               echo "SPYTIFY_KEYSTORE_PASSWORD=$password"
+              echo "APK_ARTIFACT=Spytify-Android"
             } >> "$GITHUB_ENV"
-          elif [ "${GITHUB_REF#refs/tags/v}" != "$GITHUB_REF" ]; then
-            echo '::error::Add the ANDROID_SIGNING_KEY secret before publishing a release.'
-            exit 1
           else
-            echo '::warning::No signing key, this APK is signed with a throwaway test key.'
+            echo '::warning::No signing key, this APK is signed with a throwaway test key and cannot be published.'
+            echo 'APK_ARTIFACT=Spytify-Android-test-key' >> "$GITHUB_ENV"
           fi
 
       - name: Build APK for the emulator
@@ -329,65 +326,10 @@ jobs:
       - name: Upload Android package
         uses: actions/upload-artifact@v4
         with:
-          name: Spytify-Android
+          name: ${{ env.APK_ARTIFACT }}
           path: dist/*
           if-no-files-found: error
 
   build-ios:
     name: Build Spytify for iOS
     uses: ./.github/workflows/build-ios.yml
-
-  # Bản cũ bị bắt cập nhật trên mọi hệ điều hành cùng lúc, nên chỉ phát hành
-  # khi đủ cả năm bản.
-  release:
-    name: Publish GitHub Release (version tags)
-    if: startsWith(github.ref, 'refs/tags/v')
-    needs: [build-windows, build-linux, build-macos, build-android, build-ios]
-    runs-on: ubuntu-latest
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-
-      - name: Download packages
-        uses: actions/download-artifact@v4
-        with:
-          path: packages
-
-      - name: Resolve release metadata
-        id: release
-        run: |
-          label=$(sed -nE "s/.*kSpytifyVersionLabel = '([^']+)'.*/\1/p" app/lib/app_version.dart)
-          test -n "$label"
-          echo "name=Spytify $label" >> "$GITHUB_OUTPUT"
-          rm -rf packages/Spytify-Windows-x64-unpacked packages/android-emulator-test
-          find packages -type f
-
-      - name: Publish release
-        uses: softprops/action-gh-release@v2
-        with:
-          name: ${{ steps.release.outputs.name }}
-          body: |
-            ## ${{ steps.release.outputs.name }}
-
-            - **Windows:** download `Spytify_*_x64-setup.exe` and run it.
-            - **macOS:** open `Spytify_*_universal.dmg` and drag Spytify to Applications. The first time, macOS blocks it: allow it in System Settings, Privacy & Security, Open Anyway.
-            - **Linux:** install `Spytify_*_amd64.deb`, or unpack the `portable.tar.gz` and run `Spytify.sh`.
-            - **Android (test version):** download `Spytify_*_android.apk` on the phone, open it and allow installing from this source.
-            - **iPhone (test version):** see [how to install it](https://www.spytify.stream/#cai-dien-thoai).
-
-            The phone versions have not been tested on real phones yet, and voice rooms are not available on them.
-
-            ### Tiếng Việt
-
-            - **Windows:** tải `Spytify_*_x64-setup.exe` rồi mở để cài.
-            - **macOS:** mở `Spytify_*_universal.dmg`, kéo Spytify vào Applications. Lần đầu macOS sẽ chặn: vào System Settings, Privacy & Security, bấm Open Anyway.
-            - **Linux:** cài `Spytify_*_amd64.deb`, hoặc giải nén `portable.tar.gz` rồi chạy `Spytify.sh`.
-            - **Android (bản thử nghiệm):** tải `Spytify_*_android.apk` trên điện thoại, mở ra và cho phép cài từ nguồn này.
-            - **iPhone (bản thử nghiệm):** xem [cách cài](https://www.spytify.stream/#cai-dien-thoai).
-
-            Hai bản điện thoại chưa được thử trên máy thật và chưa có phòng thoại.
-          make_latest: true
-          fail_on_unmatched_files: true
-          files: packages/*/*
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
