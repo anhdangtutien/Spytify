@@ -4400,8 +4400,8 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   AppSettingsDto dco_decode_app_settings_dto(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 18)
-      throw Exception('unexpected arr length: expect 18 but see ${arr.length}');
+    if (arr.length != 20)
+      throw Exception('unexpected arr length: expect 20 but see ${arr.length}');
     return AppSettingsDto(
       themeMode: dco_decode_String(arr[0]),
       accentId: dco_decode_String(arr[1]),
@@ -4421,6 +4421,8 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       profileAvatarPreset: dco_decode_i_32(arr[15]),
       preampDb: dco_decode_f_32(arr[16]),
       spatial3D: dco_decode_bool(arr[17]),
+      eqEnabled: dco_decode_bool(arr[18]),
+      eqBands: dco_decode_list_prim_f_32_strict(arr[19]),
     );
   }
 
@@ -5218,6 +5220,8 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     var var_profileAvatarPreset = sse_decode_i_32(deserializer);
     var var_preampDb = sse_decode_f_32(deserializer);
     var var_spatial3D = sse_decode_bool(deserializer);
+    var var_eqEnabled = sse_decode_bool(deserializer);
+    var var_eqBands = sse_decode_list_prim_f_32_strict(deserializer);
     return AppSettingsDto(
       themeMode: var_themeMode,
       accentId: var_accentId,
@@ -5237,6 +5241,8 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       profileAvatarPreset: var_profileAvatarPreset,
       preampDb: var_preampDb,
       spatial3D: var_spatial3D,
+      eqEnabled: var_eqEnabled,
+      eqBands: var_eqBands,
     );
   }
 
@@ -6269,6 +6275,8 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_i_32(self.profileAvatarPreset, serializer);
     sse_encode_f_32(self.preampDb, serializer);
     sse_encode_bool(self.spatial3D, serializer);
+    sse_encode_bool(self.eqEnabled, serializer);
+    sse_encode_list_prim_f_32_strict(self.eqBands, serializer);
   }
 
   @protected

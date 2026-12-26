@@ -26,6 +26,10 @@ class AppSettingsDto {
   final int profileAvatarPreset;
   final double preampDb;
   final bool spatial3D;
+  final bool eqEnabled;
+
+  /// Mức của 10 dải EQ, tính bằng dB.
+  final Float32List eqBands;
 
   const AppSettingsDto({
     required this.themeMode,
@@ -46,6 +50,8 @@ class AppSettingsDto {
     required this.profileAvatarPreset,
     required this.preampDb,
     required this.spatial3D,
+    required this.eqEnabled,
+    required this.eqBands,
   });
 
   @override
@@ -67,7 +73,9 @@ class AppSettingsDto {
       profileBannerPath.hashCode ^
       profileAvatarPreset.hashCode ^
       preampDb.hashCode ^
-      spatial3D.hashCode;
+      spatial3D.hashCode ^
+      eqEnabled.hashCode ^
+      eqBands.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -91,5 +99,7 @@ class AppSettingsDto {
           profileBannerPath == other.profileBannerPath &&
           profileAvatarPreset == other.profileAvatarPreset &&
           preampDb == other.preampDb &&
-          spatial3D == other.spatial3D;
+          spatial3D == other.spatial3D &&
+          eqEnabled == other.eqEnabled &&
+          eqBands == other.eqBands;
 }

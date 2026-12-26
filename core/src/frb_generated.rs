@@ -4378,6 +4378,8 @@ impl SseDecode for crate::settings_store::AppSettingsDto {
         let mut var_profileAvatarPreset = <i32>::sse_decode(deserializer);
         let mut var_preampDb = <f32>::sse_decode(deserializer);
         let mut var_spatial3D = <bool>::sse_decode(deserializer);
+        let mut var_eqEnabled = <bool>::sse_decode(deserializer);
+        let mut var_eqBands = <Vec<f32>>::sse_decode(deserializer);
         return crate::settings_store::AppSettingsDto {
             theme_mode: var_themeMode,
             accent_id: var_accentId,
@@ -4397,6 +4399,8 @@ impl SseDecode for crate::settings_store::AppSettingsDto {
             profile_avatar_preset: var_profileAvatarPreset,
             preamp_db: var_preampDb,
             spatial_3d: var_spatial3D,
+            eq_enabled: var_eqEnabled,
+            eq_bands: var_eqBands,
         };
     }
 }
@@ -5552,6 +5556,8 @@ impl flutter_rust_bridge::IntoDart for crate::settings_store::AppSettingsDto {
             self.profile_avatar_preset.into_into_dart().into_dart(),
             self.preamp_db.into_into_dart().into_dart(),
             self.spatial_3d.into_into_dart().into_dart(),
+            self.eq_enabled.into_into_dart().into_dart(),
+            self.eq_bands.into_into_dart().into_dart(),
         ]
         .into_dart()
     }
@@ -6353,6 +6359,8 @@ impl SseEncode for crate::settings_store::AppSettingsDto {
         <i32>::sse_encode(self.profile_avatar_preset, serializer);
         <f32>::sse_encode(self.preamp_db, serializer);
         <bool>::sse_encode(self.spatial_3d, serializer);
+        <bool>::sse_encode(self.eq_enabled, serializer);
+        <Vec<f32>>::sse_encode(self.eq_bands, serializer);
     }
 }
 

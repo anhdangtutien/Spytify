@@ -44,8 +44,6 @@ class _EqualizerDialog extends StatefulWidget {
 class _EqualizerDialogState extends State<_EqualizerDialog> {
   final TextEditingController _hoursCtrl = TextEditingController(text: '0');
   final TextEditingController _minsCtrl = TextEditingController(text: '20');
-  String _activePresetLabel = tr('Cân bằng (Flat)', 'Balanced (Flat)');
-  double _bassBoostPct = 0.0;
 
   @override
   void dispose() {
@@ -67,6 +65,44 @@ class _EqualizerDialogState extends State<_EqualizerDialog> {
           10,
           (i) => i < s.eqBands.length ? s.eqBands[i].toDouble() : 0.0,
         );
+        final activePreset = c.eqPresets.where((preset) {
+          final gains = preset.gains;
+          return gains.length == bands.length &&
+              Iterable<int>.generate(10)
+                  .every((i) => (gains[i] - bands[i]).abs() < 0.05);
+        }).firstOrNull;
+        final activeLabel = activePreset == null
+            ? tr('Tùy chỉnh', 'Custom')
+            : activePreset.id == 'flat'
+            ? tr('Cân bằng (Flat)', 'Balanced (Flat)')
+            : activePreset.label;
+        final eqWorking = s.eqEnabled && !c.isLiveStream;
+        final bassPct = ((bands[0] + bands[1] + bands[2]) / 3 / 6 * 100).clamp(
+          0.0,
+          100.0,
+        );
+        // Kéo thanh nào thì nghe được ngay, kể cả khi EQ đang tắt.
+        void setBands(List<double> gains, {required bool save}) =>
+            c.setEq10Bands(
+              enabled: true,
+              gains: gains,
+              vocalCut: s.vocalCut,
+              save: save,
+            );
+        void setBass(double pct, {required bool save}) => setBands([
+          for (var i = 0; i < 3; i++) pct / 100 * 6,
+          ...bands.skip(3),
+        ], save: save);
+        Future<void> setPreamp(double db, {required bool save}) async {
+          if (!s.eqEnabled) {
+            await c.setEq10Bands(
+              enabled: true,
+              gains: bands,
+              vocalCut: s.vocalCut,
+            );
+          }
+          await c.setPreampAnd3d(preampDb: db, save: save);
+        }
 
         final leftColumn = Column(
           mainAxisSize: MainAxisSize.min,
@@ -115,12 +151,9 @@ class _EqualizerDialogState extends State<_EqualizerDialog> {
                     runSpacing: 6,
                     children: [
                       ...c.eqPresets.map((preset) {
-                        final selected = _activePresetLabel == preset.label;
+                        final selected = preset == activePreset;
                         return InkWell(
-                          onTap: () {
-                            setState(() => _activePresetLabel = preset.label);
-                            c.applyEqPreset(preset);
-                          },
+                          onTap: () => c.applyEqPreset(preset),
                           borderRadius: BorderRadius.circular(999),
                           child: Container(
                             padding: const EdgeInsets.symmetric(
@@ -426,8 +459,8 @@ class _EqualizerDialogState extends State<_EqualizerDialog> {
                 max: 12,
                 divisions: 24,
                 value: s.preampDb.clamp(-12, 12),
-                onChanged: (v) => c.setPreampAnd3d(preampDb: v, save: false),
-                onChangeEnd: (v) => c.setPreampAnd3d(preampDb: v),
+                onChanged: (v) => setPreamp(v, save: false),
+                onChangeEnd: (v) => setPreamp(v, save: true),
               ),
             ],
           ),
@@ -458,7 +491,7 @@ class _EqualizerDialogState extends State<_EqualizerDialog> {
                   ),
                   const SizedBox(width: 6),
                   Text(
-                    '${_bassBoostPct.round()}%',
+                    '${bassPct.round()}%',
                     style: TextStyle(fontSize: 13, color: p.textMuted),
                   ),
                 ],
@@ -466,16 +499,9 @@ class _EqualizerDialogState extends State<_EqualizerDialog> {
               Slider(
                 min: 0,
                 max: 100,
-                value: _bassBoostPct.clamp(0, 100),
-                onChanged: (v) {
-                  setState(() => _bassBoostPct = v);
-                  c.setQuickEq(
-                    enabled: s.eqEnabled,
-                    bassDb: (v / 100) * 6.0,
-                    midDb: s.midDb,
-                    trebleDb: s.trebleDb,
-                  );
-                },
+                value: bassPct,
+                onChanged: (v) => setBass(v, save: false),
+                onChangeEnd: (v) => setBass(v, save: true),
               ),
             ],
           ),
@@ -538,7 +564,7 @@ class _EqualizerDialogState extends State<_EqualizerDialog> {
                       ),
                       const Spacer(),
                       Text(
-                        _activePresetLabel,
+                        activeLabel,
                         style: TextStyle(
                           fontSize: 13,
                           fontWeight: FontWeight.w600,
@@ -595,21 +621,10 @@ class _EqualizerDialogState extends State<_EqualizerDialog> {
                               max: 12,
                               divisions: 24,
                               value: val.clamp(-12.0, 12.0),
-                              onChanged: (nextVal) {
-                                final nextBands = List<double>.from(bands);
-                                nextBands[idx] = nextVal;
-                                setState(
-                                  () => _activePresetLabel = tr(
-                                    'Tùy chỉnh',
-                                    'Custom',
-                                  ),
-                                );
-                                c.setEq10Bands(
-                                  enabled: s.eqEnabled,
-                                  gains: nextBands,
-                                  vocalCut: s.vocalCut,
-                                );
-                              },
+                              onChanged: (v) =>
+                                  setBands([...bands]..[idx] = v, save: false),
+                              onChangeEnd: (v) =>
+                                  setBands([...bands]..[idx] = v, save: true),
                             ),
                           ),
                         ),
@@ -713,14 +728,16 @@ class _EqualizerDialogState extends State<_EqualizerDialog> {
                                     height: 6,
                                     decoration: BoxDecoration(
                                       shape: BoxShape.circle,
-                                      color: s.eqEnabled
+                                      color: eqWorking
                                           ? p.success
                                           : p.textMuted,
                                     ),
                                   ),
                                   const SizedBox(width: 5),
                                   Text(
-                                    s.eqEnabled
+                                    c.isLiveStream
+                                        ? tr('Không áp dụng', 'Not available')
+                                        : s.eqEnabled
                                         ? tr('Đang bật', 'On')
                                         : tr('Đang tắt', 'Off'),
                                     style: TextStyle(
@@ -807,6 +824,20 @@ class _EqualizerDialogState extends State<_EqualizerDialog> {
                   ),
                 ),
                 Divider(height: 1, color: p.border),
+                if (c.isLiveStream)
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(20, 12, 20, 0),
+                    child: Text(
+                      tr(
+                        'Đang phát trực tiếp nên tiếng đi thẳng từ YouTube. '
+                            'EQ, Preamp, âm thanh 3D và tốc độ chỉ có tác dụng '
+                            'khi nghe bài hát.',
+                        'Live streams play straight from YouTube. EQ, Preamp, '
+                            '3D audio and speed only work on songs.',
+                      ),
+                      style: TextStyle(fontSize: 13, color: p.textSecondary),
+                    ),
+                  ),
                 Flexible(
                   child: SingleChildScrollView(
                     padding: const EdgeInsets.all(16),

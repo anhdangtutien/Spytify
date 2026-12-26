@@ -953,6 +953,12 @@ class FerrumController extends ChangeNotifier {
         spatial3d: saved.spatial3D,
         save: false,
       );
+      await setEq10Bands(
+        enabled: saved.eqEnabled,
+        gains: saved.eqBands,
+        vocalCut: false,
+        save: false,
+      );
       authSession = await rust.authRestoreSession();
       await _loadSavedAccounts();
       if (authSession.authenticated) {
@@ -2306,30 +2312,6 @@ class FerrumController extends ChangeNotifier {
     notifyListeners();
   }
 
-  Future<void> setQuickEq({
-    required bool enabled,
-    required double bassDb,
-    required double midDb,
-    required double trebleDb,
-  }) async {
-    if (rustReady) {
-      snapshot = await rust.audioSetQuickEq(
-        enabled: enabled,
-        bassDb: bassDb,
-        midDb: midDb,
-        trebleDb: trebleDb,
-      );
-    } else {
-      snapshot = _copySnapshot(
-        eqEnabled: enabled,
-        bassDb: bassDb,
-        midDb: midDb,
-        trebleDb: trebleDb,
-      );
-    }
-    notifyListeners();
-  }
-
   Future<void> resetEq() async {
     if (rustReady) {
       snapshot = await rust.audioResetEq();
@@ -2421,10 +2403,12 @@ class FerrumController extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// [save] là false khi đang kéo thanh, để không ghi file liên tục.
   Future<void> setEq10Bands({
     required bool enabled,
     required List<double> gains,
     required bool vocalCut,
+    bool save = true,
   }) async {
     final normalized = List<double>.generate(
       10,
@@ -2450,6 +2434,7 @@ class FerrumController extends ChangeNotifier {
         trebleDb: treble,
       );
     }
+    if (save) _persistSettings();
     notifyListeners();
   }
 
@@ -9259,6 +9244,8 @@ class FerrumController extends ChangeNotifier {
               profileAvatarPreset: profileAvatarPreset,
               preampDb: snapshot.preampDb,
               spatial3D: snapshot.spatial3D,
+              eqEnabled: snapshot.eqEnabled,
+              eqBands: snapshot.eqBands,
             ),
           )
           .catchError((_) {}),

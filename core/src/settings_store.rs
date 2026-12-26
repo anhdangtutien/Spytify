@@ -27,6 +27,9 @@ pub struct AppSettingsDto {
     pub profile_avatar_preset: i32,
     pub preamp_db: f32,
     pub spatial_3d: bool,
+    pub eq_enabled: bool,
+    /// Mức của 10 dải EQ, tính bằng dB.
+    pub eq_bands: Vec<f32>,
 }
 
 impl Default for AppSettingsDto {
@@ -50,6 +53,8 @@ impl Default for AppSettingsDto {
             profile_avatar_preset: 0,
             preamp_db: 0.0,
             spatial_3d: false,
+            eq_enabled: true,
+            eq_bands: vec![0.0; 10],
         }
     }
 }
@@ -110,6 +115,8 @@ mod tests {
             accent_id: "sky".to_string(),
             locale: "vi".to_string(),
             crossfade_secs: 6,
+            eq_enabled: false,
+            eq_bands: vec![6.0, 5.0, 3.0, 1.0, 0.0, 0.0, 0.0, 1.0, 1.0, -2.0],
             visualizer_style: "dots".to_string(),
             ..AppSettingsDto::default()
         };
@@ -120,6 +127,9 @@ mod tests {
         fs::write(&path, r#"{"discord_client_id":"1580652090123456789"}"#).unwrap();
         let repaired = load_settings_from_path(&path);
         assert_eq!(repaired.discord_client_id, DEFAULT_DISCORD_RPC_CLIENT_ID);
+        // File của bản cũ chưa có EQ.
+        assert!(repaired.eq_enabled);
+        assert_eq!(repaired.eq_bands, [0.0; 10]);
         let _ = fs::remove_dir_all(&dir);
     }
 }

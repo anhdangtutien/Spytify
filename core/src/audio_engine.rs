@@ -3264,4 +3264,23 @@ mod tests {
         assert!(source.sample_rate() > 0);
         assert_eq!(source.take(1024).count(), 1024);
     }
+
+    #[test]
+    #[ignore = "cần mạng"]
+    fn live_soundcloud_song_plays_to_the_end_and_seeks() {
+        let song = sources::soundcloud::search_soundcloud("DAVID Laid OUTSIDE SLOWED Lovell");
+        let songs = tokio::runtime::Runtime::new().unwrap().block_on(song).unwrap();
+        let song = songs.first().expect("song");
+        println!("{} {}", song.title, song.url_or_id);
+        let mut track = online(song.url_or_id.clone(), &song.title, song.duration_secs);
+        track.source = TrackSource::SoundCloud;
+        let started = Instant::now();
+        let (reader, secs) = AudioEngine::open_online_audio_stream(&track).expect("stream");
+        let mut source = SymphoniaStreamSource::new(reader, None).expect("open");
+        println!("mở sau {:?}", started.elapsed());
+        let per_sec = source.sample_rate() as f64 * source.channels() as f64;
+        assert!((source.by_ref().count() as f64 / per_sec - secs as f64).abs() < 2.0);
+        source.try_seek(Duration::from_secs(secs - 10)).expect("seek");
+        assert!((source.count() as f64 / per_sec - 10.0).abs() < 2.0);
+    }
 }
