@@ -79,6 +79,7 @@ class _ServerSettingsDialogState extends State<_ServerSettingsDialog> {
       _busy = true;
       _error = null;
     });
+    _c.uploadError = '';
     final ok = await action();
     if (!mounted) return;
     if (ok) {
@@ -87,7 +88,7 @@ class _ServerSettingsDialogState extends State<_ServerSettingsDialog> {
     }
     setState(() {
       _busy = false;
-      _error = failure;
+      _error = _c.uploadError.isEmpty ? failure : _c.uploadError;
     });
   }
 

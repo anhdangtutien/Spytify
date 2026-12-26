@@ -1674,15 +1674,16 @@ class _DmConversationState extends State<_DmConversation> {
                   } else if (choice == 'image') {
                     final path = await Win32Bridge.pickImageFile();
                     if (path != null && path.isNotEmpty) {
-                      final fileName = path.split(RegExp(r'[/\\]')).last;
                       final cdnUrl = await c.uploadImageToR2(
                         folder: 'chat',
                         scope: 'dm',
                         filePath: path,
                       );
-                      _input.text = cdnUrl != null
-                          ? '🖼️ $cdnUrl'
-                          : tr('🖼️ [Ảnh] $fileName', '🖼️ [Image] $fileName');
+                      if (cdnUrl == null) {
+                        _notify(c.uploadError);
+                        return;
+                      }
+                      _input.text = '🖼️ $cdnUrl';
                       _send();
                     }
                   } else if (choice == 'file') {
@@ -1693,9 +1694,11 @@ class _DmConversationState extends State<_DmConversation> {
                         scope: 'dm',
                         filePath: path,
                       );
-                      _input.text = cdnUrl != null
-                          ? '📎 $fileName — $cdnUrl'
-                          : tr('📎 [Tệp] $fileName', '📎 [File] $fileName');
+                      if (cdnUrl == null) {
+                        _notify(c.uploadError);
+                        return;
+                      }
+                      _input.text = '📎 $fileName — $cdnUrl';
                     }
                   }
                 },

@@ -73,14 +73,8 @@ Future<bool> _tryPasteClipboardImage(
   if (context.mounted) {
     ScaffoldMessenger.maybeOf(context)?.showSnackBar(
       SnackBar(
-        content: Text(
-          tr(
-            'Không thể tải ảnh dán từ clipboard lên Cloud R2.',
-            "Couldn't upload the pasted image to Cloud R2.",
-          ),
-          style: TextStyle(fontSize: 12),
-        ),
-        duration: Duration(seconds: 2),
+        content: Text(c.uploadError, style: TextStyle(fontSize: 12)),
+        duration: Duration(seconds: 4),
       ),
     );
   }

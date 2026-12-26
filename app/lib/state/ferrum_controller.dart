@@ -1271,30 +1271,41 @@ class FerrumController extends ChangeNotifier {
     }
   }
 
+  /// Vì sao lần tải ảnh hoặc tệp gần nhất thất bại, để hộp thoại nói đúng lý do.
+  String uploadError = '';
+
+  void _setUploadError(Object error) {
+    uploadError = error is String
+        ? error
+        : tr(
+            'Chưa tải lên được. Thử lại sau.',
+            "Couldn't upload. Try again later.",
+          );
+    statusNotice = uploadError;
+    notifyListeners();
+  }
+
   Future<String?> uploadImageToR2({
     required String folder,
     required String scope,
     required String filePath,
   }) async {
-    if (!rustReady) return null;
+    if (!rustReady) {
+      _setUploadError(Exception('core not ready'));
+      return null;
+    }
+    uploadError = '';
     try {
       final res = await rust.r2UploadImage(
         folder: folder,
         scope: scope,
         filePath: filePath,
       );
-      statusNotice = tr(
-        'Đã tải ảnh lên Cloudflare R2.',
-        'Image uploaded to Cloudflare R2.',
-      );
+      statusNotice = tr('Đã tải ảnh lên.', 'Picture uploaded.');
       notifyListeners();
       return res.url;
     } catch (e) {
-      statusNotice = tr(
-        'Chưa tải được lên R2 (dùng file cục bộ): $e',
-        "Couldn't upload to R2 (using the local file): $e",
-      );
-      notifyListeners();
+      _setUploadError(e);
       return null;
     }
   }
@@ -1303,21 +1314,18 @@ class FerrumController extends ChangeNotifier {
     required String scope,
     required String filePath,
   }) async {
-    if (!rustReady) return null;
+    if (!rustReady) {
+      _setUploadError(Exception('core not ready'));
+      return null;
+    }
+    uploadError = '';
     try {
       final res = await rust.r2UploadFile(scope: scope, filePath: filePath);
-      statusNotice = tr(
-        'Đã tải tệp lên Cloudflare R2.',
-        'File uploaded to Cloudflare R2.',
-      );
+      statusNotice = tr('Đã tải tệp lên.', 'File uploaded.');
       notifyListeners();
       return res.url;
     } catch (e) {
-      statusNotice = tr(
-        'Chưa tải được tệp lên R2: $e',
-        "Couldn't upload the file to R2: $e",
-      );
-      notifyListeners();
+      _setUploadError(e);
       return null;
     }
   }
@@ -4145,11 +4153,6 @@ class FerrumController extends ChangeNotifier {
         filePath: iconPath,
       );
       if (iconUrl == null) {
-        statusNotice = tr(
-          'Chưa tải được ảnh lên. Thử lại hoặc bỏ ảnh.',
-          "Couldn't upload the picture. Try again or remove it.",
-        );
-        notifyListeners();
         return false;
       }
     }
@@ -4275,11 +4278,6 @@ class FerrumController extends ChangeNotifier {
         filePath: iconPath,
       );
       if (iconUrl == null) {
-        statusNotice = tr(
-          'Chưa tải được ảnh lên. Thử lại hoặc bỏ ảnh.',
-          "Couldn't upload the picture. Try again or remove it.",
-        );
-        notifyListeners();
         return false;
       }
     }
@@ -5501,6 +5499,7 @@ class FerrumController extends ChangeNotifier {
         scope: authSession.userId.trim(),
         filePath: rawAvatar,
       );
+      if (avatarUrl == null) return uploadError;
     }
     final res = await _postSignedApi('/api/catalog', {
       'action': 'submit_artist_profile',

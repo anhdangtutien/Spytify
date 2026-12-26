@@ -711,12 +711,7 @@ class _ChatPaneState extends State<_ChatPane> {
                             if (cdnUrl != null) {
                               await c.sendSpyJamMessage('', imageUrl: cdnUrl);
                             } else {
-                              onUnavailable(
-                                tr(
-                                  'Không thể tải ảnh lên Cloud R2.',
-                                  "Couldn't upload the image to Cloud R2.",
-                                ),
-                              );
+                              onUnavailable(c.uploadError);
                             }
                           }
                         } else if (choice == 'file') {
@@ -735,12 +730,7 @@ class _ChatPaneState extends State<_ChatPane> {
                                 fileUrl: cdnUrl,
                               );
                             } else {
-                              onUnavailable(
-                                tr(
-                                  'Không thể tải tệp lên Cloud R2.',
-                                  "Couldn't upload the file to Cloud R2.",
-                                ),
-                              );
+                              onUnavailable(c.uploadError);
                             }
                           }
                         }

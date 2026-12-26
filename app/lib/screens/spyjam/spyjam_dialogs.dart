@@ -161,10 +161,7 @@ class _RadioStationDialogState extends State<_RadioStationDialog> {
     setState(() {
       _uploading = false;
       if (url == null) {
-        _error = tr(
-          'Chưa tải được ảnh lên. Kiểm tra mạng rồi thử lại.',
-          "Couldn't upload the picture. Check your connection and try again.",
-        );
+        _error = widget.controller.uploadError;
       } else {
         _avatar = url;
       }
