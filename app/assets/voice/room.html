@@ -111,10 +111,30 @@ function micOptions(deviceId) {
     echoCancellation: settings.echoCancellation,
   };
 }
-async function setMic(on) {
-  const deviceId = on ? await SpyDevices.find('audioinput', settings.micLabel) : '';
-  await room.localParticipant.setMicrophoneEnabled(on, micOptions(deviceId));
-  const track = room.localParticipant.getTrackPublication(Track.Source.Microphone)?.track;
+// Các lệnh bật tắt micro chạy lần lượt, bấm nhanh cũng không đăng micro hai lần.
+let micQueue = Promise.resolve();
+function setMic(on) {
+  const done = micQueue.then(() => switchMic(on));
+  micQueue = done.catch(() => {});
+  return done;
+}
+async function switchMic(on) {
+  const me = room.localParticipant;
+  if (!on || me.getTrackPublication(Track.Source.Microphone)) {
+    await me.setMicrophoneEnabled(on);
+  } else {
+    // Mở được micro rồi mới đăng. setMicrophoneEnabled đăng ký trước khi mở, nên
+    // micro lỗi lần đầu thì những lần bật sau báo đang mở mà không ai nghe thấy.
+    const deviceId = await SpyDevices.find('audioinput', settings.micLabel);
+    const mic = await LivekitClient.createLocalAudioTrack(micOptions(deviceId));
+    try {
+      await me.publishTrack(mic, { source: Track.Source.Microphone });
+    } catch (error) {
+      mic.stop();
+      throw error;
+    }
+  }
+  const track = me.getTrackPublication(Track.Source.Microphone)?.track;
   if (on && track && !track.getProcessor()) await track.setProcessor(micGain);
 }
 async function setCamera(on) {
