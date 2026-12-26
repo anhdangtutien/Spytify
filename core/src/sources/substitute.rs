@@ -2,6 +2,7 @@
 
 use crate::lyrics::{compare_key, lyric_queries};
 use crate::models::{SearchResultItem, TrackItem, TrackSource};
+use crate::sources::youtube::is_instrumental_title;
 
 /// Lệch quá số giây này thì nhiều khả năng là bản dựng khác.
 const MAX_GAP_SECS: u64 = 12;
@@ -38,6 +39,9 @@ fn artist_keys(artist: &str) -> Vec<String> {
 /// Điểm khớp, càng nhỏ càng tốt. `None` nếu là bài khác hoặc bản dựng khác.
 fn score(track: &TrackItem, queries: &[(String, String)], item: &SearchResultItem) -> Option<u64> {
     if item.url_or_id == track.path_or_url {
+        return None;
+    }
+    if is_instrumental_title(&track.title) && !is_instrumental_title(&item.title) {
         return None;
     }
     let original = words(&track.title);
@@ -233,5 +237,18 @@ mod tests {
         };
         assert_eq!(rank(&live, result()).len(), 1);
         assert!(rank(&studio, result()).is_empty());
+    }
+
+    #[test]
+    fn an_instrumental_is_never_replaced_by_the_version_with_vocals() {
+        let beat = track("Chăm Hoa (Instrumental)", "MONO", 200, TrackSource::YouTube);
+        let picked = rank(
+            &beat,
+            vec![
+                found("Chăm Hoa", "MONO", 200, TrackSource::YouTube, "vocals"),
+                found("Chăm Hoa Instrumental", "MONO", 201, TrackSource::YouTube, "beat"),
+            ],
+        );
+        assert!(!urls(&picked).contains(&"vocals"));
     }
 }

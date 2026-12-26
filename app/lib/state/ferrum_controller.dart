@@ -13,6 +13,7 @@ import 'package:spytify_ferrum/platform/unix_login_item.dart';
 import 'package:spytify_ferrum/platform/win32_bridge.dart';
 import 'package:spytify_ferrum/services/music_charts_service.dart';
 import 'package:spytify_ferrum/services/instrumental_finder.dart';
+import 'package:spytify_ferrum/services/offline_instrumentals.dart';
 import 'package:spytify_ferrum/services/realtime_presence_service.dart';
 import 'package:spytify_ferrum/services/remote/ferrum_remote_player.dart';
 import 'package:spytify_ferrum/services/remote/remote_host.dart';
@@ -763,6 +764,7 @@ class FerrumController extends ChangeNotifier {
   final Set<String> downloadedTrackIds = {};
   final Set<String> downloadedVideoTrackIds = {};
   final Map<String, String> downloadedSourceUrls = {};
+  final OfflineInstrumentals _offlineInstrumentals = OfflineInstrumentals();
   bool _offlineDownloadsLoaded = false;
   final Map<String, List<TrackItem>> _artistMixCache = {};
   final Map<String, Future<List<TrackItem>>> _artistMixInFlight = {};
@@ -2504,7 +2506,20 @@ class FerrumController extends ChangeNotifier {
   bool findingInstrumental = false;
 
   bool get playingInstrumental =>
-      snapshot.hasTrack && _instrumentalOriginals.containsKey(snapshot.path);
+      snapshot.hasTrack && _originalOfCurrent() != null;
+
+  /// Bài có lời, khi đang phát bản không lời.
+  TrackItem? _originalOfCurrent() => _originalAt(snapshot.path);
+
+  TrackItem? _originalAt(String path) =>
+      _instrumentalOriginals[path] ?? _offlineInstrumentals.at(path)?.original;
+
+  /// Bài có lời của [track] nếu nó đang là bản không lời, không thì chính nó.
+  TrackItem originalOf(TrackItem track) =>
+      _originalAt(track.pathOrUrl) ?? track;
+
+  TrackItem? _queuedCurrentTrack() =>
+      queue.where((t) => t.id == snapshot.trackId).firstOrNull;
 
   bool get vocalsRemoved => playingInstrumental || snapshot.vocalCut;
 
@@ -2518,9 +2533,49 @@ class FerrumController extends ChangeNotifier {
       return;
     }
     await _setVocalCut(false);
-    final original = _instrumentalOriginals[snapshot.path];
-    if (original != null) await _swapCurrentTrack(original);
+    final original = _originalOfCurrent();
+    final instrumental = _queuedCurrentTrack();
+    if (original == null || instrumental == null) return;
+    if (await _swapCurrentTrack(original)) return;
+    // Không phát được bản gốc, thường là do mất mạng: thử file đã tải trong
+    // máy, không có thì hát tiếp với bản không lời.
+    if (snapshot.trackId != original.id) return;
+    final local = _downloadedCopyOf(original);
+    if (local != null && await _swapCurrentTrack(local)) return;
+    if (snapshot.trackId != original.id) return;
+    _vocalsRemoved = true;
+    await _swapCurrentTrack(instrumental);
+    statusNotice = tr(
+      'Chưa mở được bản có lời.',
+      "Couldn't open the version with vocals.",
+    );
+    notifyListeners();
   }
+
+  TrackItem? _downloadedCopyOf(TrackItem original) {
+    final url = downloadedSourceUrls[original.id];
+    if (url == null) return null;
+    final copy = localTracks
+        .where((t) => downloadedSourceUrls[t.id] == url)
+        .where((t) => File(t.pathOrUrl).existsSync())
+        .firstOrNull;
+    return copy == null
+        ? null
+        : _withSource(original, copy.pathOrUrl, copy.durationSecs);
+  }
+
+  /// Vẫn là bài đó trong hàng chờ, nhưng phát từ file trong máy.
+  static TrackItem _withSource(TrackItem track, String path, BigInt duration) =>
+      TrackItem(
+        id: track.id,
+        title: track.title,
+        artist: track.artist,
+        album: track.album,
+        durationSecs: duration,
+        pathOrUrl: path,
+        coverArt: track.coverArt,
+        source: TrackSource.local,
+      );
 
   Future<void> _setVocalCut(bool on) => setEq10Bands(
     enabled: snapshot.eqEnabled,
@@ -2537,6 +2592,21 @@ class FerrumController extends ChangeNotifier {
     final original = queue[index];
     if (original.id != snapshot.trackId) return;
     final duration = snapshot.durationSec;
+    final saved = savedInstrumental(original, durationSecs: duration);
+    if (saved != null) {
+      final offline = _withSource(
+        original,
+        saved.path,
+        saved.original.durationSecs,
+      );
+      _instrumentalOriginals[offline.pathOrUrl] = original;
+      if (await _swapCurrentTrack(offline)) {
+        await _setVocalCut(false);
+        return;
+      }
+      // File hỏng thì tìm bản khác trên mạng.
+      if (snapshot.trackId != original.id) return;
+    }
     findingInstrumental = true;
     notifyListeners();
     TrackItem? found;
@@ -2582,7 +2652,7 @@ class FerrumController extends ChangeNotifier {
 
   /// Đổi nguồn phát của bài hiện tại mà vẫn giữ vị trí đang nghe.
   Future<bool> _swapCurrentTrack(TrackItem replacement) async {
-    final index = queue.indexWhere((t) => t.id == replacement.id);
+    final index = queue.indexWhere((t) => t.id == snapshot.trackId);
     if (index < 0) return false;
     final seq = ++_playSeq;
     final position = snapshot.positionSec;
@@ -3287,6 +3357,13 @@ class FerrumController extends ChangeNotifier {
             }
           });
         }
+        final instrumentals = decoded['instrumentals'];
+        if (instrumentals is List) {
+          for (final raw in instrumentals) {
+            final item = OfflineInstrumental.fromJson(raw, _trackFromJson);
+            if (item != null) _offlineInstrumentals.add(item);
+          }
+        }
       }
     } catch (_) {}
   }
@@ -3301,6 +3378,10 @@ class FerrumController extends ChangeNotifier {
           'audio': downloadedTrackIds.toList(),
           'video': downloadedVideoTrackIds.toList(),
           'sourceUrls': downloadedSourceUrls,
+          'instrumentals': [
+            for (final item in _offlineInstrumentals.items)
+              item.toJson(_trackToJson),
+          ],
         }),
       );
     } catch (_) {}
@@ -3463,6 +3544,136 @@ class FerrumController extends ChangeNotifier {
       );
     }
     notifyListeners();
+  }
+
+  static String? _youtubeUrlOf(TrackItem track) {
+    final id =
+        YoutubeVideoResolver.extractVideoId(track.id) ??
+        YoutubeVideoResolver.extractVideoId(track.pathOrUrl);
+    return id == null ? null : 'https://www.youtube.com/watch?v=$id';
+  }
+
+  /// [_canonicalSongKey] bỏ hết chữ Nhật, Hàn nên khi đó dùng nguyên tên bài.
+  static String _instrumentalKey(TrackItem track) {
+    final key = _canonicalSongKey(track.title, track.artist);
+    return key.isNotEmpty ? key : track.title.trim().toLowerCase();
+  }
+
+  /// Bản không lời đã tải của [track], null khi chưa tải hoặc file đã bị xóa.
+  OfflineInstrumental? savedInstrumental(
+    TrackItem track, {
+    BigInt? durationSecs,
+  }) => _offlineInstrumentals.find(
+    durationSecs == null
+        ? track
+        : TrackItem(
+            id: track.id,
+            title: track.title,
+            artist: track.artist,
+            album: track.album,
+            durationSecs: durationSecs,
+            pathOrUrl: track.pathOrUrl,
+            source: track.source,
+          ),
+    songKey: _instrumentalKey(track),
+    sourceUrl: downloadedSourceUrls[track.id] ?? _youtubeUrlOf(track),
+  );
+
+  /// Độ dài thật của bài. Bài từ bảng xếp hạng chỉ có độ dài tạm.
+  Future<BigInt> _realDuration(TrackItem track) async {
+    if (snapshot.trackId == track.id && snapshot.durationSec > BigInt.zero) {
+      return snapshot.durationSec;
+    }
+    if (track.durationSecs > BigInt.zero &&
+        !track.pathOrUrl.startsWith('am_resolve:')) {
+      return track.durationSecs;
+    }
+    final found = await rust.searchTracks(
+      query: '${track.title} ${track.artist} official audio'.trim(),
+      sourceFilter: 'youtube',
+    );
+    return found.firstOrNull?.durationSecs ?? BigInt.zero;
+  }
+
+  /// Tìm và tải bản không lời để hát karaoke, kèm lời khi có.
+  Future<InstrumentalDownload> downloadInstrumental(TrackItem track) async {
+    if (savedInstrumental(track) != null) {
+      return InstrumentalDownload.alreadySaved;
+    }
+    if (!rustReady) return InstrumentalDownload.notFound;
+    try {
+      final duration = await _realDuration(track);
+      if (savedInstrumental(track, durationSecs: duration) != null) {
+        return InstrumentalDownload.alreadySaved;
+      }
+      final match = findInstrumental(
+        await rust.searchTracks(
+          query: '${track.title} ${track.artist}',
+          sourceFilter: 'instrumental',
+        ),
+        title: track.title,
+        artist: track.artist,
+        durationSecs: duration.toInt(),
+      );
+      if (match == null) return InstrumentalDownload.notFound;
+
+      final found = searchResultToTrackItem(match);
+      final saved = await rust.downloadTrackOffline(
+        track: TrackItem(
+          id: found.id,
+          title: '${track.title} (Instrumental)',
+          artist: track.artist,
+          album: found.album,
+          durationSecs: found.durationSecs,
+          pathOrUrl: found.pathOrUrl,
+          coverArt: track.coverArt ?? found.coverArt,
+          source: TrackSource.youTube,
+        ),
+        targetDir: localFolderPath.trim().isNotEmpty
+            ? localFolderPath.trim()
+            : null,
+      );
+      // Nguồn hỏng thì lõi Rust tải bản khác, có thể không khớp lời.
+      if ((saved.durationSecs - duration).toInt().abs() > 3) {
+        await File(saved.pathOrUrl).delete();
+        return InstrumentalDownload.notFound;
+      }
+      LyricsDataDto? lyrics;
+      try {
+        lyrics = await rust.fetchTrackLyrics(
+          title: track.title,
+          artist: track.artist,
+          durationSecs: duration,
+        );
+      } catch (_) {
+        // Chưa có lời thì karaoke tìm lại khi mở.
+      }
+      _offlineInstrumentals.add(
+        OfflineInstrumental(
+          original: TrackItem(
+            id: track.id,
+            title: track.title,
+            artist: track.artist,
+            album: track.album,
+            durationSecs: duration,
+            pathOrUrl: track.pathOrUrl,
+            coverArt: track.coverArt,
+            source: track.source,
+          ),
+          path: saved.pathOrUrl,
+          songKey: _instrumentalKey(track),
+          sourceUrl: downloadedSourceUrls[track.id] ?? _youtubeUrlOf(track),
+          lyrics: lyrics,
+        ),
+      );
+      localTracks = [saved, ...localTracks.where((t) => t.id != saved.id)];
+      unawaited(_saveLocalMusicState());
+      await _saveOfflineDownloads();
+      notifyListeners();
+      return InstrumentalDownload.saved;
+    } catch (_) {
+      return InstrumentalDownload.failed;
+    }
   }
 
   Future<String?> downloadTrackMp4(
@@ -8830,12 +9041,30 @@ class FerrumController extends ChangeNotifier {
       return;
     }
 
+    final current = _queuedCurrentTrack();
+    final saved =
+        _offlineInstrumentals.at(snapshot.path) ??
+        (current == null
+            ? null
+            : savedInstrumental(current, durationSecs: reqDur));
+    if (saved?.lyrics case final lyrics?) {
+      currentLyrics = lyrics;
+      _lyricsTrackId = reqTrackId;
+      lyricsLoading = false;
+      notifyListeners();
+      return;
+    }
+
     try {
       final fetched = await rust.fetchTrackLyrics(
-        title: reqTitle,
-        artist: reqArtist,
+        title: saved?.original.title ?? reqTitle,
+        artist: saved?.original.artist ?? reqArtist,
         durationSecs: reqDur > BigInt.zero ? reqDur : null,
       );
+      if (saved != null) {
+        saved.lyrics = fetched;
+        unawaited(_saveOfflineDownloads());
+      }
       if (seq != _lyricsRequestSeq || snapshot.trackId != reqTrackId) {
         return;
       }

@@ -528,12 +528,23 @@ fn has_cjk_token(token: &str) -> bool {
     token.chars().any(is_cjk_char)
 }
 
+/// Bản không lời hỏng thì không được thay bằng bản có lời.
+pub(crate) fn is_instrumental_title(title: &str) -> bool {
+    let title = title.to_lowercase();
+    ["instrumental", "karaoke", "không lời", "off vocal"]
+        .iter()
+        .any(|mark| title.contains(mark))
+}
+
 fn is_strict_track_match(
     candidate_title: &str,
     candidate_artist: &str,
     target_title: &str,
     target_artist: &str,
 ) -> bool {
+    if is_instrumental_title(target_title) && !is_instrumental_title(candidate_title) {
+        return false;
+    }
     let target_title_tokens: Vec<String> = tokenize_alnum(target_title)
         .into_iter()
         .filter(|w| w.chars().count() >= 2 || has_cjk_token(w))
