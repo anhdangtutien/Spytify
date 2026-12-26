@@ -93,6 +93,13 @@ pub(crate) fn load_access_token() -> Option<(String, String, String)> {
     Some((parsed.access_token, parsed.user_id, parsed.display_name))
 }
 
+/// Chủ của album tạo lúc này, rỗng khi chưa đăng nhập.
+pub(crate) fn album_owner() -> String {
+    load_cloud_session_identity()
+        .map(|(_, user_id, email, _)| if user_id.is_empty() { email } else { user_id })
+        .unwrap_or_default()
+}
+
 pub(crate) fn load_cloud_session_identity() -> Option<(String, String, String, String)> {
     let raw = secure_store_get(CLOUD_SESSION_KEY).ok().flatten()?;
     let parsed: StoredCloudSession = serde_json::from_str(&raw).ok()?;

@@ -306,6 +306,16 @@ Future<AlbumSummary> libraryAlbumSetCover({
   coverArt: coverArt,
 );
 
+Future<AlbumSummary> libraryAlbumUpdate({
+  required String albumId,
+  required String name,
+  required String description,
+}) => RustLib.instance.api.crateApiLibraryAlbumUpdate(
+  albumId: albumId,
+  name: name,
+  description: description,
+);
+
 Future<List<AlbumSummary>> libraryAlbumList() =>
     RustLib.instance.api.crateApiLibraryAlbumList();
 
@@ -671,6 +681,10 @@ Future<LiveKitJoinInfoDto> livekitFetchRoomToken({
 
 Future<CloudLibrarySyncDto> librarySyncCloud() =>
     RustLib.instance.api.crateApiLibrarySyncCloud();
+
+/// Chỉ đồng bộ album, chạy sau mỗi lần sửa album.
+Future<void> librarySyncAlbums() =>
+    RustLib.instance.api.crateApiLibrarySyncAlbums();
 
 Future<String> supportSubmitTicket({
   required String email,

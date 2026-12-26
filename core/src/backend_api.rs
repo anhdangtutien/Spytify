@@ -2,7 +2,7 @@ use crate::i18n::tr;
 use crate::tr_format;
 use crate::cloud_auth::load_access_token;
 use crate::env_config::{api_origin, supabase_anon_key, supabase_url};
-use crate::library_db::{album_key, LibraryDb};
+use crate::library_db::LibraryDb;
 use crate::livekit_auth::create_livekit_token;
 use crate::models::{TrackItem, TrackSource};
 use crate::security::sign_client_attestation_with_secret;
@@ -67,11 +67,21 @@ pub fn sanitize_livekit_room_name(raw: &str) -> String {
 }
 
 fn attach_auth_and_attestation(
-    mut req: reqwest::RequestBuilder,
+    req: reqwest::RequestBuilder,
     method: &str,
     path: &str,
 ) -> reqwest::RequestBuilder {
-    if let Some((token, _, _)) = load_access_token() {
+    let token = load_access_token().map(|(token, _, _)| token);
+    attach_token_and_attestation(req, token.as_deref(), method, path)
+}
+
+pub(crate) fn attach_token_and_attestation(
+    mut req: reqwest::RequestBuilder,
+    token: Option<&str>,
+    method: &str,
+    path: &str,
+) -> reqwest::RequestBuilder {
+    if let Some(token) = token {
         req = req.bearer_auth(token);
     }
     let now_secs = SystemTime::now()
@@ -186,7 +196,7 @@ fn try_local_livekit_env_fallback(room: &str, participant_name: &str) -> Option<
     })
 }
 
-fn track_to_library_json(t: &TrackItem) -> Value {
+pub(crate) fn track_to_library_json(t: &TrackItem) -> Value {
     json!({
         "id": t.id,
         "title": t.title,
@@ -196,6 +206,22 @@ fn track_to_library_json(t: &TrackItem) -> Value {
         "source": t.source.as_str(),
         "path_or_url": t.path_or_url,
         "cover_art": t.cover_art,
+    })
+}
+
+pub(crate) fn track_from_library_json(raw: &Value) -> Option<TrackItem> {
+    let text = |key: &str| raw[key].as_str();
+    let id = text("id").filter(|s| !s.is_empty())?;
+    Some(TrackItem {
+        id: id.to_string(),
+        title: text("title").unwrap_or("Unknown").to_string(),
+        artist: text("artist").unwrap_or("Unknown").to_string(),
+        album: text("album").unwrap_or("").to_string(),
+        duration_secs: raw["duration_secs"].as_u64().unwrap_or(0),
+        path_or_url: text("path_or_url").unwrap_or(id).to_string(),
+        cover_art: text("cover_art").map(ToString::to_string),
+        source: TrackSource::from_str_lossy(text("source").unwrap_or("youtube")),
+        file_size_bytes: None,
     })
 }
 
@@ -211,29 +237,17 @@ async fn post_library(client: &reqwest::Client, endpoint: &str, body: &Value) ->
 pub async fn sync_library_with_cloud() -> Result<CloudLibrarySyncDto, String> {
     let (_, _, _) =
         load_access_token().ok_or_else(|| tr("Cần đăng nhập tài khoản để đồng bộ Cloud.", "Sign in to sync with the Cloud.").to_string())?;
+    // Album không phụ thuộc phần yêu thích, nên lỗi bên này không chặn bên kia.
+    let albums = crate::album_sync::sync_albums().await;
     let endpoint = format!("{}/api/library", api_origin());
     let client = reqwest::Client::builder()
         .timeout(Duration::from_secs(15))
         .build()
         .map_err(|e| e.to_string())?;
 
-    let (favorites, album_payload, history) = {
+    let (favorites, history) = {
         let db = LibraryDb::open_default()?;
-        let favorites = db.get_favorites()?;
-        let albums = db.album_list()?;
-        let history = db.get_history(30)?;
-
-        let mut album_payload = Vec::new();
-        for alb in &albums {
-            let tracks = db.album_get_tracks(&alb.id).unwrap_or_default();
-            album_payload.push(json!({
-                "id": alb.id,
-                "title": alb.name,
-                "description": "",
-                "tracks": tracks.iter().map(track_to_library_json).collect::<Vec<Value>>(),
-            }));
-        }
-        (favorites, album_payload, history)
+        (db.get_favorites()?, db.get_history(30)?)
     };
 
     let fav_payload: Vec<Value> = favorites.iter().map(track_to_library_json).collect();
@@ -267,20 +281,6 @@ pub async fn sync_library_with_cloud() -> Result<CloudLibrarySyncDto, String> {
         }
     }
 
-    if !album_payload.is_empty() {
-        let res = attach_auth_and_attestation(
-            client.post(&endpoint).json(&json!({ "action": "sync_albums", "albums": album_payload })),
-            "POST",
-            "/api/library",
-        )
-        .send()
-        .await
-        .map_err(|e| tr_format!("Lỗi sync albums: {e}", "Couldn't sync albums: {e}"))?;
-        if !res.status().is_success() {
-            return Err(tr_format!("Library sync_albums trả về HTTP {}", "Couldn't sync albums (HTTP {})", res.status().as_u16()));
-        }
-    }
-
     if !hist_payload.is_empty() {
         let _ = attach_auth_and_attestation(
             client.post(&endpoint).json(&json!({ "action": "sync_history", "history": hist_payload })),
@@ -308,8 +308,6 @@ pub async fn sync_library_with_cloud() -> Result<CloudLibrarySyncDto, String> {
 
     let existing_fav_ids: HashSet<String> = favorites.into_iter().map(|t| t.id).collect();
     let mut unsent_favorites = Vec::<String>::new();
-    // (tên để so khớp, id trên đám mây)
-    let mut unsent_albums = Vec::<(String, String)>::new();
     let mut pulled_favorites = 0u32;
     if let Some(arr) = pull_val.get("favorites").and_then(|v| v.as_array()) {
         let db = LibraryDb::open_default()?;
@@ -329,128 +327,12 @@ pub async fn sync_library_with_cloud() -> Result<CloudLibrarySyncDto, String> {
                 }
                 continue;
             }
-            let item = TrackItem {
-                id: id.to_string(),
-                title: raw_track.get("title").and_then(|v| v.as_str()).unwrap_or("Unknown").to_string(),
-                artist: raw_track.get("artist").and_then(|v| v.as_str()).unwrap_or("Unknown").to_string(),
-                album: raw_track.get("album").and_then(|v| v.as_str()).unwrap_or("").to_string(),
-                duration_secs: raw_track.get("duration_secs").and_then(|v| v.as_u64()).unwrap_or(0),
-                path_or_url: raw_track.get("path_or_url").and_then(|v| v.as_str()).unwrap_or(id).to_string(),
-                cover_art: raw_track.get("cover_art").and_then(|v| v.as_str()).map(ToString::to_string),
-                source: TrackSource::from_str_lossy(
-                    raw_track.get("source").and_then(|v| v.as_str()).unwrap_or("youtube"),
-                ),
-                file_size_bytes: None,
+            let Some(item) = track_from_library_json(raw_track) else {
+                continue;
             };
             if db.toggle_favorite(&item).is_ok() {
                 pulled_favorites += 1;
             }
-        }
-    }
-
-    let mut pulled_albums = 0u32;
-    if let Some(arr) = pull_val.get("albums").and_then(|v| v.as_array()) {
-        let db = LibraryDb::open_default()?;
-        let mut local_albums = db.album_list()?;
-        let removed = db.removed_items("album")?;
-        for alb_row in arr {
-            let title = alb_row
-                .get("title")
-                .or_else(|| alb_row.get("name"))
-                .and_then(|v| v.as_str())
-                .map(str::trim)
-                .unwrap_or("");
-            if title.is_empty() {
-                continue;
-            }
-            let cloud_id = alb_row
-                .get("id")
-                .and_then(|v| v.as_str())
-                .map(str::trim)
-                .unwrap_or("");
-            let title_lower = album_key(title);
-            if let Some(sent) = removed.get(&title_lower) {
-                if !sent && !cloud_id.is_empty() {
-                    unsent_albums.push((title_lower, cloud_id.to_string()));
-                }
-                continue;
-            }
-            let target_id = if let Some(existing) = local_albums.iter().find(|a| {
-                (!cloud_id.is_empty() && a.id == cloud_id)
-                    || a.name.trim().to_lowercase() == title_lower
-            }) {
-                existing.id.clone()
-            } else {
-                match db.album_create(title) {
-                    Ok(created) => {
-                        let new_id = created.id.clone();
-                        local_albums.push(created);
-                        new_id
-                    }
-                    Err(_) => continue,
-                }
-            };
-            if let Some(cover) = alb_row
-                .get("cover_art")
-                .or_else(|| alb_row.get("cover_url"))
-                .and_then(|v| v.as_str())
-                .map(str::trim)
-                .filter(|s| !s.is_empty())
-            {
-                let _ = db.album_set_cover(&target_id, Some(cover.to_string()));
-            }
-            if let Some(tracks) = alb_row.get("tracks").and_then(|v| v.as_array()) {
-                for raw_track in tracks {
-                    let t_obj = raw_track.get("track_json").unwrap_or(raw_track);
-                    let Some(tid) = t_obj
-                        .get("id")
-                        .and_then(|v| v.as_str())
-                        .filter(|s| !s.is_empty())
-                    else {
-                        continue;
-                    };
-                    let item = TrackItem {
-                        id: tid.to_string(),
-                        title: t_obj
-                            .get("title")
-                            .and_then(|v| v.as_str())
-                            .unwrap_or("Unknown")
-                            .to_string(),
-                        artist: t_obj
-                            .get("artist")
-                            .and_then(|v| v.as_str())
-                            .unwrap_or("Unknown")
-                            .to_string(),
-                        album: t_obj
-                            .get("album")
-                            .and_then(|v| v.as_str())
-                            .unwrap_or(title)
-                            .to_string(),
-                        duration_secs: t_obj
-                            .get("duration_secs")
-                            .and_then(|v| v.as_u64())
-                            .unwrap_or(0),
-                        path_or_url: t_obj
-                            .get("path_or_url")
-                            .and_then(|v| v.as_str())
-                            .unwrap_or(tid)
-                            .to_string(),
-                        cover_art: t_obj
-                            .get("cover_art")
-                            .and_then(|v| v.as_str())
-                            .map(ToString::to_string),
-                        source: TrackSource::from_str_lossy(
-                            t_obj
-                                .get("source")
-                                .and_then(|v| v.as_str())
-                                .unwrap_or("youtube"),
-                        ),
-                        file_size_bytes: None,
-                    };
-                    let _ = db.album_add_track(&target_id, &item);
-                }
-            }
-            pulled_albums += 1;
         }
     }
 
@@ -465,23 +347,14 @@ pub async fn sync_library_with_cloud() -> Result<CloudLibrarySyncDto, String> {
             }
         }
     }
-    if !unsent_albums.is_empty() {
-        let ids: Vec<&str> = unsent_albums.iter().map(|(_, id)| id.as_str()).collect();
-        let body = json!({ "action": "delete_albums", "albumIds": ids });
-        if post_library(&client, &endpoint, &body).await {
-            let db = LibraryDb::open_default()?;
-            for (key, _) in &unsent_albums {
-                db.mark_removed_sent("album", key)?;
-            }
-        }
-    }
+    let albums = albums?;
 
     Ok(CloudLibrarySyncDto {
         pushed_favorites: fav_payload.len() as u32,
-        pushed_albums: album_payload.len() as u32,
+        pushed_albums: albums.pushed,
         pushed_history: hist_payload.len() as u32,
         pulled_favorites,
-        pulled_albums,
+        pulled_albums: albums.pulled,
     })
 }
 

@@ -326,7 +326,12 @@ class _ShelfPanel extends StatelessWidget {
                     ],
                   ),
                 ),
-                if (c.albums.isEmpty)
+                if (c.albumsSyncing || c.albumSyncFailed)
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(8, 2, 8, 8),
+                    child: AlbumSyncStatus(controller: c),
+                  )
+                else if (c.albums.isEmpty)
                   Padding(
                     padding: const EdgeInsets.fromLTRB(8, 2, 8, 8),
                     child: Text(
@@ -1162,6 +1167,47 @@ class _Collage extends StatelessWidget {
   }
 }
 
+/// Báo đang lấy album từ tài khoản, hoặc chưa lấy được.
+class AlbumSyncStatus extends StatelessWidget {
+  const AlbumSyncStatus({super.key, required this.controller});
+
+  final FerrumController controller;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = controller.palette;
+    final syncing = controller.albumsSyncing;
+    return Row(
+      children: [
+        if (syncing)
+          SizedBox.square(
+            dimension: 16,
+            child: CircularProgressIndicator(strokeWidth: 2, color: p.accent),
+          )
+        else
+          Icon(Icons.cloud_off_rounded, size: 18, color: p.textSecondary),
+        const SizedBox(width: 10),
+        Flexible(
+          child: Text(
+            syncing
+                ? tr('Đang tải album của bạn…', 'Loading your albums…')
+                : tr(
+                    'Chưa tải được album từ tài khoản. App sẽ tự thử lại.',
+                    "Couldn't load your account's albums. Retrying soon.",
+                  ),
+            style: TextStyle(fontSize: 14, color: p.textSecondary),
+          ),
+        ),
+        if (!syncing)
+          TextButton(
+            onPressed: controller.syncAlbums,
+            child: Text(tr('Thử lại', 'Retry')),
+          ),
+      ],
+    );
+  }
+}
+
 /// Tất cả album, hoặc lời mời tạo album đầu tiên.
 class _AlbumGrid extends StatelessWidget {
   const _AlbumGrid({required this.controller, required this.compact});
@@ -1188,7 +1234,7 @@ class _AlbumGrid extends StatelessWidget {
         ),
         const SizedBox(height: 8),
         Text(
-          c.albums.isEmpty
+          c.albums.isEmpty && !c.albumsSyncing && !c.albumSyncFailed
               ? tr(
                   'Bạn chưa có album nào. Tạo một album mới, hoặc dán link '
                       'playlist để lấy cả danh sách về.',
@@ -1198,6 +1244,10 @@ class _AlbumGrid extends StatelessWidget {
               : _Shelf.albums.note,
           style: TextStyle(fontSize: 16, height: 1.45, color: p.textSecondary),
         ),
+        if (c.albumsSyncing || c.albumSyncFailed) ...[
+          const SizedBox(height: 12),
+          AlbumSyncStatus(controller: c),
+        ],
         const SizedBox(height: 18),
         Align(
           alignment: Alignment.centerLeft,

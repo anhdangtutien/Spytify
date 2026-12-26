@@ -330,11 +330,11 @@ pub fn discord_clear_presence() {
 }
 
 pub fn library_album_create(name: String) -> Result<AlbumSummary, String> {
-    LibraryDb::open_default()?.album_create(&name)
+    LibraryDb::open_default()?.album_create(&crate::cloud_auth::album_owner(), &name)
 }
 
 pub fn library_album_delete(album_id: String) -> Result<(), String> {
-  LibraryDb::open_default()?.album_delete(&album_id)
+  LibraryDb::open_default()?.album_delete(&crate::cloud_auth::album_owner(), &album_id)
 }
 
 pub fn library_album_set_cover(
@@ -344,8 +344,16 @@ pub fn library_album_set_cover(
   LibraryDb::open_default()?.album_set_cover(&album_id, cover_art)
 }
 
+pub fn library_album_update(
+    album_id: String,
+    name: String,
+    description: String,
+) -> Result<AlbumSummary, String> {
+    LibraryDb::open_default()?.album_update(&album_id, &name, &description)
+}
+
 pub fn library_album_list() -> Result<Vec<AlbumSummary>, String> {
-    LibraryDb::open_default()?.album_list()
+    LibraryDb::open_default()?.album_list(&crate::cloud_auth::album_owner())
 }
 
 pub fn library_album_add_track(album_id: String, track: TrackItem) -> Result<(), String> {
@@ -709,6 +717,11 @@ pub async fn livekit_fetch_room_token(
 
 pub async fn library_sync_cloud() -> Result<CloudLibrarySyncDto, String> {
     backend_api::sync_library_with_cloud().await
+}
+
+/// Chỉ đồng bộ album, chạy sau mỗi lần sửa album.
+pub async fn library_sync_albums() -> Result<(), String> {
+    crate::album_sync::sync_albums().await.map(|_| ())
 }
 
 pub async fn support_submit_ticket(

@@ -40,7 +40,13 @@ void main() {
     'add songs': (x, c) => showAddTracksToAlbumDialog(
       x,
       c,
-      const AlbumSummary(id: 'a', name: 'Đêm', trackCount: 0, createdAt: 0),
+      const AlbumSummary(
+        id: 'a',
+        name: 'Đêm',
+        description: '',
+        trackCount: 0,
+        createdAt: 0,
+      ),
     ),
     'import album': showImportAlbumDialog,
     'sign in': showAuthModal,

@@ -808,8 +808,16 @@ class FerrumController extends ChangeNotifier {
   /// [smartDjTracks] để bảng xếp hạng ở Home luôn đúng mục đang chọn.
   List<TrackItem> similarTracks = [];
   String? _similarSeedId;
-  final Map<String, Map<String, String>> _albumMetaOverrides = {};
-  bool _albumMetaLoaded = false;
+  Timer? _albumSyncTimer;
+  int _albumSyncFailures = 0;
+
+  /// Đang lấy album của tài khoản lần đầu, hoặc đang thử lại sau khi lỗi.
+  bool albumsSyncing = false;
+
+  /// Lần lấy album gần nhất bị lỗi, app sẽ tự thử lại.
+  bool albumSyncFailed = false;
+  bool _albumsFetched = false;
+  int _albumLoads = 0;
   final Set<String> downloadedTrackIds = {};
   final Set<String> downloadedVideoTrackIds = {};
   final Map<String, String> downloadedSourceUrls = {};
@@ -966,6 +974,7 @@ class FerrumController extends ChangeNotifier {
       await _loadSavedAccounts();
       if (authSession.authenticated) {
         _startRealtimePresence();
+        unawaited(syncAlbums());
         unawaited(syncCloudProfile());
         unawaited(syncLibraryCloud());
       } else {
@@ -1194,6 +1203,7 @@ class FerrumController extends ChangeNotifier {
     if (next == NavSection.library) {
       loadLibrary();
       loadAlbums();
+      _syncAlbumsSoon();
     } else if (next == NavSection.catalog &&
         (catalogOverview == null ||
             (catalogOverview!.albums.isEmpty &&
@@ -2856,65 +2866,92 @@ class FerrumController extends ChangeNotifier {
   }
 
   // --- Chặng 4: Albums, Playlist Import, Offline Download & Updater ---
-  Future<void> _loadAlbumMetaOverrides() async {
-    if (_albumMetaLoaded) return;
-    _albumMetaLoaded = true;
-    if (_store.read('album_meta') case final Map saved) {
-      for (final MapEntry(:key, :value) in saved.entries) {
-        if (key is! String || value is! Map) continue;
-        _albumMetaOverrides[key] = {
-          for (final field in value.entries)
-            if ((field.key, field.value) case (
-              final String name,
-              final String text,
-            ))
-              name: text,
-        };
+  String albumDescription(String albumId) {
+    for (final album in albums) {
+      if (album.id == albumId && album.description.isNotEmpty) {
+        return album.description;
       }
     }
-  }
-
-  Future<void> _saveAlbumMetaOverrides() =>
-      _store.write('album_meta', _albumMetaOverrides);
-
-  String albumDescription(String albumId) {
-    final desc = _albumMetaOverrides[albumId]?['description']?.trim();
-    if (desc != null && desc.isNotEmpty) return desc;
     return tr(
       'Bộ sưu tập bài hát bạn đã tạo trên Spytify.',
       'Songs you collected on Spytify.',
     );
   }
 
-  AlbumSummary _applyAlbumMetaOverride(AlbumSummary a) {
-    final overrideName = _albumMetaOverrides[a.id]?['name']?.trim();
-    if (overrideName == null || overrideName.isEmpty) return a;
-    return AlbumSummary(
-      id: a.id,
-      name: overrideName,
-      coverArt: a.coverArt,
-      trackCount: a.trackCount,
-      createdAt: a.createdAt,
-    );
-  }
-
   Future<void> loadAlbums() async {
-    await _loadAlbumMetaOverrides();
     if (!rustReady) {
-      albums = albums.map(_applyAlbumMetaOverride).toList();
       notifyListeners();
       return;
     }
+    // Lượt đọc cũ về sau khi đã đổi tài khoản thì bỏ đi.
+    final load = ++_albumLoads;
     try {
-      final raw = await rust.libraryAlbumList();
-      albums = raw.map(_applyAlbumMetaOverride).toList();
-      if (selectedAlbumId != null) {
-        selectedAlbumTracks = await rust.libraryAlbumGetTracks(
-          albumId: selectedAlbumId!,
-        );
+      final loaded = await rust.libraryAlbumList();
+      if (load != _albumLoads) return;
+      albums = loaded;
+      // Lần đồng bộ có thể vừa bỏ album đang mở.
+      if (!albums.any((a) => a.id == selectedAlbumId)) {
+        selectedAlbumId = null;
+        selectedAlbumTracks = [];
+      }
+      if (selectedAlbumId case final id?) {
+        final tracks = await rust.libraryAlbumGetTracks(albumId: id);
+        if (load != _albumLoads) return;
+        if (selectedAlbumId == id) selectedAlbumTracks = tracks;
       }
       notifyListeners();
     } catch (_) {}
+  }
+
+  /// Hiện album của tài khoản vừa đăng nhập, hoặc của khách khi vừa đăng xuất.
+  void _switchAlbumAccount() {
+    _albumSyncTimer?.cancel();
+    _albumSyncFailures = 0;
+    albumSyncFailed = false;
+    albumsSyncing = false;
+    _albumsFetched = false;
+    if (!rustReady) return;
+    albums = [];
+    selectedAlbumId = null;
+    selectedAlbumTracks = [];
+    unawaited(loadAlbums());
+    unawaited(syncAlbums());
+  }
+
+  /// Lấy album của tài khoản về và gửi thay đổi trên máy lên. Lỗi mạng thì tự
+  /// thử lại, thưa dần tới 5 phút một lần.
+  Future<void> syncAlbums() async {
+    _albumSyncTimer?.cancel();
+    if (!rustReady || !authSession.authenticated) return;
+    final userId = authSession.userId;
+    bool stale() =>
+        _disposed || !authSession.authenticated || authSession.userId != userId;
+    albumsSyncing = !_albumsFetched || albumSyncFailed;
+    notifyListeners();
+    var ok = true;
+    try {
+      await rust.librarySyncAlbums();
+    } catch (_) {
+      ok = false;
+    }
+    if (stale()) return;
+    albumsSyncing = false;
+    albumSyncFailed = !ok;
+    _albumsFetched = _albumsFetched || ok;
+    _albumSyncFailures = ok ? 0 : _albumSyncFailures + 1;
+    if (!ok && !(_albumSyncTimer?.isActive ?? false)) {
+      final seconds = math.min(300, 15 << math.min(_albumSyncFailures, 5));
+      _albumSyncTimer = Timer(Duration(seconds: seconds), syncAlbums);
+    }
+    notifyListeners();
+    await loadAlbums();
+  }
+
+  /// Đồng bộ sau khi ngừng sửa album vài giây.
+  void _syncAlbumsSoon() {
+    if (!rustReady || !authSession.authenticated) return;
+    _albumSyncTimer?.cancel();
+    _albumSyncTimer = Timer(const Duration(seconds: 4), syncAlbums);
   }
 
   Future<void> updateAlbumDetails(
@@ -2924,37 +2961,40 @@ class FerrumController extends ChangeNotifier {
     String? coverPath,
     bool updateCover = false,
   }) async {
-    await _loadAlbumMetaOverrides();
     final cleanName = name.trim();
     final cleanDesc = description?.trim() ?? '';
-    final existing = Map<String, String>.from(
-      _albumMetaOverrides[albumId] ?? {},
-    );
-    if (cleanName.isNotEmpty) {
-      existing['name'] = cleanName;
-    }
-    if (cleanDesc.isNotEmpty) {
-      existing['description'] = cleanDesc;
+    if (rustReady) {
+      try {
+        final updated = await rust.libraryAlbumUpdate(
+          albumId: albumId,
+          name: cleanName,
+          description: cleanDesc,
+        );
+        albums = albums.map((a) => a.id == albumId ? updated : a).toList();
+      } catch (e) {
+        statusNotice = tr(
+          'Không cập nhật được album: $e',
+          "Couldn't update the album: $e",
+        );
+        notifyListeners();
+        return;
+      }
     } else {
-      existing.remove('description');
+      albums = albums.map((a) {
+        if (a.id != albumId) return a;
+        return AlbumSummary(
+          id: a.id,
+          name: cleanName.isNotEmpty ? cleanName : a.name,
+          description: cleanDesc,
+          coverArt: a.coverArt,
+          trackCount: a.trackCount,
+          createdAt: a.createdAt,
+        );
+      }).toList();
     }
-    _albumMetaOverrides[albumId] = existing;
-    await _saveAlbumMetaOverrides();
+    if (updateCover) await setAlbumCover(albumId, coverPath);
+    _syncAlbumsSoon();
 
-    if (updateCover) {
-      await setAlbumCover(albumId, coverPath);
-    }
-
-    albums = albums.map((a) {
-      if (a.id != albumId) return a;
-      return AlbumSummary(
-        id: a.id,
-        name: cleanName.isNotEmpty ? cleanName : a.name,
-        coverArt: updateCover ? coverPath : a.coverArt,
-        trackCount: a.trackCount,
-        createdAt: a.createdAt,
-      );
-    }).toList();
     statusNotice = tr('Đã cập nhật thông tin album.', 'Album details updated.');
     notifyListeners();
   }
@@ -2968,6 +3008,7 @@ class FerrumController extends ChangeNotifier {
         AlbumSummary(
           id: id,
           name: clean,
+          description: '',
           trackCount: 0,
           createdAt: DateTime.now().millisecondsSinceEpoch,
         ),
@@ -2982,6 +3023,7 @@ class FerrumController extends ChangeNotifier {
     try {
       final created = await rust.libraryAlbumCreate(name: clean);
       selectedAlbumId = created.id;
+      _syncAlbumsSoon();
       await loadAlbums();
     } catch (e) {
       statusNotice = tr('Lỗi tạo Album: $e', "Couldn't create the album: $e");
@@ -3002,6 +3044,7 @@ class FerrumController extends ChangeNotifier {
     }
     try {
       await rust.libraryAlbumDelete(albumId: albumId);
+      _syncAlbumsSoon();
       if (selectedAlbumId == albumId) {
         selectedAlbumId = null;
         selectedAlbumTracks = [];
@@ -3021,6 +3064,7 @@ class FerrumController extends ChangeNotifier {
                 ? AlbumSummary(
                     id: a.id,
                     name: a.name,
+                    description: a.description,
                     coverArt: coverPath,
                     trackCount: a.trackCount,
                     createdAt: a.createdAt,
@@ -3079,6 +3123,7 @@ class FerrumController extends ChangeNotifier {
                 ? AlbumSummary(
                     id: a.id,
                     name: a.name,
+                    description: a.description,
                     coverArt: a.coverArt ?? track.coverArt,
                     trackCount: list.length,
                     createdAt: a.createdAt,
@@ -3098,6 +3143,7 @@ class FerrumController extends ChangeNotifier {
     }
     try {
       await rust.libraryAlbumAddTrack(albumId: albumId, track: track);
+      _syncAlbumsSoon();
       statusNotice = tr(
         'Đã thêm "${track.title}" vào Album.',
         'Added "${track.title}" to the album.',
@@ -3132,6 +3178,7 @@ class FerrumController extends ChangeNotifier {
       );
       notifyListeners();
     }
+    _syncAlbumsSoon();
     await loadAlbums();
     return ok;
   }
@@ -3148,6 +3195,7 @@ class FerrumController extends ChangeNotifier {
     }
     try {
       await rust.libraryAlbumRemoveTrack(albumId: albumId, trackId: trackId);
+      _syncAlbumsSoon();
       await loadAlbums();
     } catch (_) {}
   }
@@ -3864,6 +3912,7 @@ class FerrumController extends ChangeNotifier {
       );
       authLoading = false;
       _clearArtistMixes();
+      _switchAlbumAccount();
       history = [];
       _startRealtimePresence();
       notifyListeners();
@@ -3905,9 +3954,11 @@ class FerrumController extends ChangeNotifier {
       notifyListeners();
       if (authSession.authenticated) {
         _clearArtistMixes();
+        _switchAlbumAccount();
         history = [];
         _startRealtimePresence();
         unawaited(_loadAccountHistory());
+        unawaited(syncLibraryCloud());
         unawaited(_preloadSpyJam());
       }
       return true;
@@ -3964,6 +4015,7 @@ class FerrumController extends ChangeNotifier {
     favorites = [];
     favoriteIds = {};
     _clearArtistMixes();
+    _switchAlbumAccount();
     _presenceService.stop();
     _spyJamPollTimer?.cancel();
     _spyJamPollTimer = null;
@@ -4052,6 +4104,7 @@ class FerrumController extends ChangeNotifier {
       'Signed in with Google (${authSession.displayName}).',
     );
     _clearArtistMixes();
+    _switchAlbumAccount();
     history = [];
     _startRealtimePresence();
     notifyListeners();
@@ -9876,6 +9929,7 @@ class FerrumController extends ChangeNotifier {
   void dispose() {
     _roomBotStartTimer?.cancel();
     _disposed = true;
+    _albumSyncTimer?.cancel();
     _voiceSettingsSave?.cancel();
     unawaited(_playbackEvents?.cancel());
     _spyJamUnmountTimer?.cancel();

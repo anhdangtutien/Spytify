@@ -522,7 +522,13 @@ void main() {
     final controller = await openSpyJam(tester, const Size(1440, 900));
     controller.albums = [
       for (final (name, count) in const [('Gym', 14), ('Rigaloony Mashups', 6)])
-        AlbumSummary(id: name, name: name, trackCount: count, createdAt: 0),
+        AlbumSummary(
+          id: name,
+          name: name,
+          description: '',
+          trackCount: count,
+          createdAt: 0,
+        ),
     ];
     await tester.enterText(
       find.byWidgetPredicate(

@@ -1,6 +1,7 @@
 mod frb_generated; /* AUTO INJECTED BY flutter_rust_bridge. This line may not be accurate, and you can change it according to your needs. */
 #[cfg(target_os = "android")]
 pub mod android_support;
+pub mod album_sync;
 pub mod api;
 pub mod audio_dsp;
 pub mod audio_engine;

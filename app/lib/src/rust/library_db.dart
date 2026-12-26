@@ -10,6 +10,7 @@ import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 class AlbumSummary {
   final String id;
   final String name;
+  final String description;
   final String? coverArt;
   final int trackCount;
   final PlatformInt64 createdAt;
@@ -17,6 +18,7 @@ class AlbumSummary {
   const AlbumSummary({
     required this.id,
     required this.name,
+    required this.description,
     this.coverArt,
     required this.trackCount,
     required this.createdAt,
@@ -26,6 +28,7 @@ class AlbumSummary {
   int get hashCode =>
       id.hashCode ^
       name.hashCode ^
+      description.hashCode ^
       coverArt.hashCode ^
       trackCount.hashCode ^
       createdAt.hashCode;
@@ -37,6 +40,7 @@ class AlbumSummary {
           runtimeType == other.runtimeType &&
           id == other.id &&
           name == other.name &&
+          description == other.description &&
           coverArt == other.coverArt &&
           trackCount == other.trackCount &&
           createdAt == other.createdAt;

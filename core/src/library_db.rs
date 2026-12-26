@@ -4,7 +4,7 @@ use crate::security::snutify_appdata_dir;
 use rusqlite::{params, Connection, OpenFlags, OptionalExtension};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::fs::File;
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -21,6 +21,7 @@ const SUPPORTED_EXTS: &[&str] = &["mp3", "flac", "wav", "ogg", "m4a", "aac", "op
 pub struct AlbumSummary {
     pub id: String,
     pub name: String,
+    pub description: String,
     pub cover_art: Option<String>,
     pub track_count: u32,
     pub created_at: i64,
@@ -95,9 +96,36 @@ pub struct LibraryDb {
     conn: Connection,
 }
 
-/// Tên album dùng để so khớp với đám mây.
+/// Tên album dùng để so khớp, không phân biệt chữ hoa.
 pub fn album_key(name: &str) -> String {
     name.trim().to_lowercase()
+}
+
+/// Album chưa thuộc tài khoản nào: tạo lúc chưa đăng nhập, hoặc có từ bản cũ.
+/// Tài khoản nào cũng thấy, cho tới khi lần đồng bộ đầu tiên gán chủ.
+pub const NO_OWNER: &str = "";
+/// Máy chủ báo album là của tài khoản khác nhưng không cho biết là ai. Album
+/// được giữ lại và ẩn đi, tới khi đúng chủ đăng nhập.
+pub const OTHER_OWNER: &str = "?";
+
+/// Album đầy đủ, dùng khi đồng bộ.
+#[derive(Debug, Clone)]
+pub struct StoredAlbum {
+    pub id: String,
+    pub name: String,
+    pub description: String,
+    pub cover_art: Option<String>,
+    pub created_at: i64,
+    pub owner: String,
+    /// Nội dung trên đám mây ở lần đồng bộ gần nhất.
+    pub synced: Option<String>,
+    pub tracks: Vec<TrackItem>,
+}
+
+/// Mục đã xóa của từng tài khoản, để album bị xóa ở tài khoản này không bị xóa
+/// theo ở tài khoản khác.
+fn removed_album_kind(owner: &str) -> String {
+    format!("album:{owner}")
 }
 
 impl LibraryDb {
@@ -287,6 +315,11 @@ impl LibraryDb {
         let conn = Connection::open(path).map_err(|e| e.to_string())?;
         let db = Self { conn };
         db.init_schema()?;
+        if !db.albums_have_owner()? {
+            // Tên và mô tả đã sửa trước đây nằm riêng trong mục này.
+            let meta = crate::local_store::load("album_meta")?;
+            db.add_album_owner(meta.as_deref())?;
+        }
         // Lỗi đọc dữ liệu cũ không được chặn thư viện mới; lần mở sau sẽ thử lại.
         if let Some(legacy) = legacy_library_db_path() {
             let _ = db.import_legacy_library(&legacy);
@@ -301,7 +334,52 @@ impl LibraryDb {
         let conn = Connection::open_in_memory().map_err(|e| e.to_string())?;
         let db = Self { conn };
         db.init_schema()?;
+        db.add_album_owner(None)?;
         Ok(db)
+    }
+
+    pub(crate) fn begin(&self) -> Result<rusqlite::Transaction<'_>, String> {
+        rusqlite::Transaction::new_unchecked(&self.conn, rusqlite::TransactionBehavior::Immediate)
+            .map_err(|e| e.to_string())
+    }
+
+    fn albums_have_owner(&self) -> Result<bool, String> {
+        self.conn
+            .query_row(
+                "SELECT EXISTS(SELECT 1 FROM pragma_table_info('albums') WHERE name = 'owner')",
+                [],
+                |r| r.get(0),
+            )
+            .map_err(|e| e.to_string())
+    }
+
+    /// Thêm chủ sở hữu cho album của bản cũ, đúng một lần. Album cũ bắt đầu ở
+    /// trạng thái chưa có chủ. `meta` là tên và mô tả đã sửa, theo id album.
+    fn add_album_owner(&self, meta: Option<&str>) -> Result<(), String> {
+        let tx = self.begin()?;
+        // Một kết nối khác có thể vừa làm xong trong lúc chờ.
+        if self.albums_have_owner()? {
+            return Ok(());
+        }
+        tx.execute_batch(
+            "ALTER TABLE albums ADD COLUMN owner TEXT NOT NULL DEFAULT '';
+             ALTER TABLE albums ADD COLUMN description TEXT NOT NULL DEFAULT '';
+             ALTER TABLE albums ADD COLUMN synced TEXT;",
+        )
+        .map_err(|e| e.to_string())?;
+        let meta: serde_json::Value = meta
+            .and_then(|raw| serde_json::from_str(raw).ok())
+            .unwrap_or_default();
+        for (id, fields) in meta.as_object().into_iter().flatten() {
+            let text = |key: &str| fields[key].as_str().unwrap_or_default().trim();
+            tx.execute(
+                "UPDATE albums SET name = COALESCE(NULLIF(?2, ''), name), description = ?3
+                 WHERE id = ?1",
+                params![id, text("name"), text("description")],
+            )
+            .map_err(|e| e.to_string())?;
+        }
+        tx.commit().map_err(|e| e.to_string())
     }
 
     fn init_schema(&self) -> Result<(), String> {
@@ -543,49 +621,81 @@ impl LibraryDb {
         Ok(out)
     }
 
-    pub fn album_create(&self, name: &str) -> Result<AlbumSummary, String> {
+    pub fn album_create(&self, owner: &str, name: &str) -> Result<AlbumSummary, String> {
         let clean = name.trim();
         if clean.is_empty() {
             return Err(tr("Tên album không được để trống", "Enter an album name").to_string());
         }
-        let ts = now_unix_ms();
-        let id = format!("alb_{ts}");
+        // Id dùng chung trên đám mây cho mọi tài khoản, nên không được trùng.
+        let id = format!("alb_{}", uuid::Uuid::new_v4());
         self.conn
             .execute(
-                "INSERT INTO albums (id, name, cover_art, created_at) VALUES (?1, ?2, NULL, ?3)",
-                params![id, clean, ts],
+                "INSERT INTO albums (id, name, cover_art, created_at, owner)
+                 VALUES (?1, ?2, NULL, ?3, ?4)",
+                params![id, clean, now_unix_ms(), owner],
             )
             .map_err(|e| e.to_string())?;
-        self.clear_removed("album", &album_key(clean))?;
-        Ok(AlbumSummary {
-            id,
-            name: clean.to_string(),
-            cover_art: None,
-            track_count: 0,
-            created_at: ts,
-        })
+        self.album_summary(&id)
     }
 
-    pub fn album_delete(&self, album_id: &str) -> Result<(), String> {
-        // Album kéo từ đám mây có id khác ở máy này, nên nhớ theo tên.
-        let name: Option<String> = self
-            .conn
-            .query_row(
-                "SELECT name FROM albums WHERE id = ?1",
-                params![album_id],
-                |r| r.get(0),
-            )
-            .ok();
-        if let Some(name) = name {
-            self.mark_removed("album", &album_key(&name))?;
+    /// Xóa album và ghi nhớ để lần đồng bộ sau xóa theo trên tài khoản `owner`.
+    pub fn album_delete(&self, owner: &str, album_id: &str) -> Result<(), String> {
+        let tx = self.begin()?;
+        self.mark_removed(&removed_album_kind(owner), album_id)?;
+        self.album_drop(album_id)?;
+        tx.commit().map_err(|e| e.to_string())
+    }
+
+    /// Chỉ xóa bản trên máy.
+    pub(crate) fn album_drop(&self, album_id: &str) -> Result<(), String> {
+        for sql in [
+            "DELETE FROM album_tracks WHERE album_id = ?1",
+            "DELETE FROM albums WHERE id = ?1",
+        ] {
+            self.conn
+                .execute(sql, params![album_id])
+                .map_err(|e| e.to_string())?;
         }
-        self.conn
-            .execute("DELETE FROM album_tracks WHERE album_id = ?1", params![album_id])
-            .map_err(|e| e.to_string())?;
-        self.conn
-            .execute("DELETE FROM albums WHERE id = ?1", params![album_id])
-            .map_err(|e| e.to_string())?;
         Ok(())
+    }
+
+    /// Id các album mà tài khoản này đã xóa.
+    pub(crate) fn removed_albums(&self, owner: &str) -> Result<HashSet<String>, String> {
+        Ok(self.removed_items(&removed_album_kind(owner))?.into_keys().collect())
+    }
+
+    /// Bản cũ nhớ album đã xóa theo tên. Lấy ra những tên chưa kịp gửi lên đám
+    /// mây rồi bỏ cách nhớ cũ đó.
+    pub(crate) fn take_removed_album_names(&self) -> Result<HashSet<String>, String> {
+        let names = self
+            .removed_items("album")?
+            .into_iter()
+            .filter_map(|(name, sent)| (!sent).then_some(name))
+            .collect();
+        self.conn
+            .execute("DELETE FROM removed_items WHERE kind = 'album'", [])
+            .map_err(|e| e.to_string())?;
+        Ok(names)
+    }
+
+    pub(crate) fn mark_album_removed(&self, owner: &str, album_id: &str) -> Result<(), String> {
+        self.mark_removed(&removed_album_kind(owner), album_id)
+    }
+
+    pub fn album_update(
+        &self,
+        album_id: &str,
+        name: &str,
+        description: &str,
+    ) -> Result<AlbumSummary, String> {
+        self.conn
+            .execute(
+                "UPDATE albums SET name = COALESCE(NULLIF(?2, ''), name), description = ?3
+                 WHERE id = ?1",
+                params![album_id, name.trim(), description.trim()],
+            )
+            .map_err(|e| e.to_string())?;
+        self.album_summary(album_id)
     }
 
     pub fn album_set_cover(
@@ -601,64 +711,114 @@ impl LibraryDb {
                 Some(trimmed)
             }
         });
-        let updated = self
-            .conn
+        self.conn
             .execute(
                 "UPDATE albums SET cover_art = ?1 WHERE id = ?2",
                 params![clean, album_id],
             )
             .map_err(|e| e.to_string())?;
-        if updated == 0 {
-            return Err(tr("Album không tồn tại", "This album no longer exists").to_string());
-        }
+        self.album_summary(album_id)
+    }
+
+    fn album_summary(&self, album_id: &str) -> Result<AlbumSummary, String> {
         self.conn
             .query_row(
-                "SELECT a.id, a.name, a.cover_art, COUNT(t.track_id) AS cnt, a.created_at
-                 FROM albums a
-                 LEFT JOIN album_tracks t ON t.album_id = a.id
-                 WHERE a.id = ?1
-                 GROUP BY a.id",
+                &format!("{SELECT_ALBUM} WHERE a.id = ?1 GROUP BY a.id"),
+                params![album_id],
+                map_album_row,
+            )
+            .optional()
+            .map_err(|e| e.to_string())?
+            .ok_or_else(|| tr("Album không tồn tại", "This album no longer exists").to_string())
+    }
+
+    /// Album mà tài khoản `owner` được thấy, kể cả album chưa có chủ.
+    pub fn album_list(&self, owner: &str) -> Result<Vec<AlbumSummary>, String> {
+        let mut stmt = self
+            .conn
+            .prepare(&format!(
+                "{SELECT_ALBUM} WHERE a.owner IN (?1, '')
+                 GROUP BY a.id ORDER BY a.created_at DESC, a.rowid DESC"
+            ))
+            .map_err(|e| e.to_string())?;
+        let rows = stmt
+            .query_map(params![owner], map_album_row)
+            .map_err(|e| e.to_string())?;
+        rows.collect::<Result<_, _>>().map_err(|e| e.to_string())
+    }
+
+    /// Một album đầy đủ, của bất kỳ tài khoản nào.
+    pub(crate) fn album_stored(&self, album_id: &str) -> Result<Option<StoredAlbum>, String> {
+        let album = self
+            .conn
+            .query_row(
+                "SELECT id, name, description, cover_art, created_at, owner, synced
+                 FROM albums WHERE id = ?1",
                 params![album_id],
                 |r| {
-                    Ok(AlbumSummary {
+                    Ok(StoredAlbum {
                         id: r.get(0)?,
                         name: r.get(1)?,
-                        cover_art: r.get(2)?,
-                        track_count: r.get::<_, i64>(3)?.max(0) as u32,
+                        description: r.get(2)?,
+                        cover_art: r.get(3)?,
                         created_at: r.get(4)?,
+                        owner: r.get(5)?,
+                        synced: r.get(6)?,
+                        tracks: Vec::new(),
                     })
                 },
             )
+            .optional()
+            .map_err(|e| e.to_string())?;
+        album
+            .map(|mut album| {
+                album.tracks = self.album_get_tracks(album_id)?;
+                Ok(album)
+            })
+            .transpose()
+    }
+
+    /// Thêm album trống lấy từ đám mây. `created_at` theo dạng ISO của máy chủ.
+    pub(crate) fn album_insert_pulled(
+        &self,
+        id: &str,
+        name: &str,
+        created_at: &str,
+    ) -> Result<(), String> {
+        self.conn
+            .execute(
+                "INSERT INTO albums (id, name, created_at)
+                 VALUES (?1, ?2, COALESCE(CAST(strftime('%s', ?3) AS INTEGER) * 1000, ?4))",
+                params![id, name, created_at, now_unix_ms()],
+            )
+            .map(|_| ())
             .map_err(|e| e.to_string())
     }
 
-    pub fn album_list(&self) -> Result<Vec<AlbumSummary>, String> {
-        let mut stmt = self
-            .conn
-            .prepare(
-                "SELECT a.id, a.name, a.cover_art, COUNT(t.track_id) AS cnt, a.created_at
-                 FROM albums a
-                 LEFT JOIN album_tracks t ON t.album_id = a.id
-                 GROUP BY a.id
-                 ORDER BY a.created_at DESC",
+    pub(crate) fn album_set_created_at(&self, album_id: &str, at: i64) -> Result<(), String> {
+        self.conn
+            .execute(
+                "UPDATE albums SET created_at = ?2 WHERE id = ?1",
+                params![album_id, at],
             )
-            .map_err(|e| e.to_string())?;
-        let rows = stmt
-            .query_map([], |r| {
-                Ok(AlbumSummary {
-                    id: r.get(0)?,
-                    name: r.get(1)?,
-                    cover_art: r.get(2)?,
-                    track_count: r.get::<_, i64>(3)?.max(0) as u32,
-                    created_at: r.get(4)?,
-                })
-            })
-            .map_err(|e| e.to_string())?;
-        let mut out = Vec::new();
-        for row in rows {
-            out.push(row.map_err(|e| e.to_string())?);
-        }
-        Ok(out)
+            .map(|_| ())
+            .map_err(|e| e.to_string())
+    }
+
+    /// Gán chủ và nội dung đã khớp với đám mây.
+    pub(crate) fn album_set_sync(
+        &self,
+        album_id: &str,
+        owner: &str,
+        synced: Option<&str>,
+    ) -> Result<(), String> {
+        self.conn
+            .execute(
+                "UPDATE albums SET owner = ?2, synced = ?3 WHERE id = ?1",
+                params![album_id, owner, synced],
+            )
+            .map(|_| ())
+            .map_err(|e| e.to_string())
     }
 
     pub fn album_add_track(&self, album_id: &str, track: &TrackItem) -> Result<(), String> {
@@ -728,6 +888,21 @@ impl LibraryDb {
         }
         Ok(out)
     }
+}
+
+const SELECT_ALBUM: &str =
+    "SELECT a.id, a.name, a.description, a.cover_art, COUNT(t.track_id), a.created_at
+     FROM albums a LEFT JOIN album_tracks t ON t.album_id = a.id";
+
+fn map_album_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<AlbumSummary> {
+    Ok(AlbumSummary {
+        id: row.get(0)?,
+        name: row.get(1)?,
+        description: row.get(2)?,
+        cover_art: row.get(3)?,
+        track_count: row.get::<_, i64>(4)?.max(0) as u32,
+        created_at: row.get(5)?,
+    })
 }
 
 fn map_track_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<TrackItem> {
@@ -1036,11 +1211,10 @@ mod tests {
         db.toggle_favorite(&t).unwrap();
         assert!(db.removed_items("favorite").unwrap().is_empty());
 
-        let album = db.album_create("Mưa Đêm").unwrap();
-        db.album_delete(&album.id).unwrap();
-        assert!(db.removed_items("album").unwrap().contains_key("mưa đêm"));
-        db.album_create("mưa đêm").unwrap();
-        assert!(db.removed_items("album").unwrap().is_empty());
+        let album = db.album_create("me", "Mưa Đêm").unwrap();
+        db.album_delete("me", &album.id).unwrap();
+        assert!(db.removed_albums("me").unwrap().contains(&album.id));
+        assert!(db.removed_albums("other").unwrap().is_empty());
     }
 
     #[test]
@@ -1104,7 +1278,7 @@ mod tests {
     #[test]
     fn album_crud_roundtrip() {
         let db = LibraryDb::open_in_memory().unwrap();
-        let alb = db.album_create("Night Vibes").unwrap();
+        let alb = db.album_create("me", "Night Vibes").unwrap();
         assert_eq!(alb.name, "Night Vibes");
         assert_eq!(alb.track_count, 0);
 
@@ -1113,7 +1287,7 @@ mod tests {
         db.album_add_track(&alb.id, &t1).unwrap();
         db.album_add_track(&alb.id, &t2).unwrap();
 
-        let listed = db.album_list().unwrap();
+        let listed = db.album_list("me").unwrap();
         assert_eq!(listed.len(), 1);
         assert_eq!(listed[0].track_count, 2);
 
@@ -1124,7 +1298,50 @@ mod tests {
         db.album_remove_track(&alb.id, "yt_a").unwrap();
         assert_eq!(db.album_get_tracks(&alb.id).unwrap().len(), 1);
 
-        db.album_delete(&alb.id).unwrap();
-        assert!(db.album_list().unwrap().is_empty());
+        let edited = db.album_update(&alb.id, " Đêm ", "Nghe khuya").unwrap();
+        assert_eq!((edited.name.as_str(), edited.description.as_str()), ("Đêm", "Nghe khuya"));
+        assert_eq!(db.album_update(&alb.id, "", "").unwrap().name, "Đêm");
+
+        db.album_delete("me", &alb.id).unwrap();
+        assert!(db.album_list("me").unwrap().is_empty());
+        assert!(db.album_update(&alb.id, "x", "").is_err());
+    }
+
+    #[test]
+    fn each_account_sees_its_own_albums_and_unclaimed_ones() {
+        let db = LibraryDb::open_in_memory().unwrap();
+        for owner in ["a", "b", NO_OWNER, OTHER_OWNER] {
+            db.album_create(owner, &format!("of {owner}")).unwrap();
+        }
+        let names = |owner: &str| -> Vec<String> {
+            let mut names: Vec<_> =
+                db.album_list(owner).unwrap().into_iter().map(|a| a.name).collect();
+            names.sort();
+            names
+        };
+        assert_eq!(names("a"), ["of", "of a"]);
+        assert_eq!(names("b"), ["of", "of b"]);
+        assert_eq!(names(NO_OWNER), ["of"]);
+    }
+
+    #[test]
+    fn old_albums_are_kept_with_their_edited_names() {
+        let db = LibraryDb { conn: Connection::open_in_memory().unwrap() };
+        db.init_schema().unwrap();
+        db.conn
+            .execute_batch("INSERT INTO albums VALUES ('alb_1', 'Cũ', 'c.jpg', 1), ('alb_2', 'Hai', NULL, 2);")
+            .unwrap();
+        db.album_add_track("alb_1", &sample_track("yt_1")).unwrap();
+        let meta = r#"{"alb_1":{"name":"Mới","description":"Ghi chú"},"gone":{"name":"x"}}"#;
+        db.add_album_owner(Some(meta)).unwrap();
+        db.add_album_owner(Some(r#"{"alb_1":{"name":"Lần hai"}}"#)).unwrap();
+
+        let albums = db.album_list("me").unwrap();
+        assert_eq!(albums.len(), 2);
+        assert_eq!(albums[0].name, "Hai");
+        assert_eq!(albums[1].name, "Mới");
+        assert_eq!(albums[1].description, "Ghi chú");
+        assert_eq!(albums[1].cover_art.as_deref(), Some("c.jpg"));
+        assert_eq!(albums[1].track_count, 1);
     }
 }
