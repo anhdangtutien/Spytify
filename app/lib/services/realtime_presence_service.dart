@@ -1,10 +1,11 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:math';
 
 import 'package:spytify_ferrum/l10n/tr.dart';
 import 'package:flutter/foundation.dart'
-    show ValueChanged, VoidCallback, kIsWeb;
+    show ValueChanged, VoidCallback, kIsWeb, visibleForTesting;
 
 class IncomingVoiceInvite {
   const IncomingVoiceInvite({
@@ -90,22 +91,58 @@ class PeerPresenceState {
   }
 }
 
-/// Lightweight Supabase Realtime Phoenix-channel client for `spytify_global_social`.
+/// Tên hai kênh máy chủ cấp cho người đã đăng nhập.
+class RealtimeTopics {
+  const RealtimeTopics({
+    required this.inbox,
+    required this.presence,
+    required this.refreshIn,
+  });
+
+  /// Trả về null khi máy chủ không cấp đủ tên kênh.
+  static RealtimeTopics? fromJson(Map<String, dynamic>? json) {
+    final inbox = json?['inbox'];
+    final presence = json?['presence'];
+    final seconds = json?['refreshInSec'];
+    if (inbox is! String || presence is! String || seconds is! num) return null;
+    if (inbox.isEmpty || presence.isEmpty) return null;
+    return RealtimeTopics(
+      inbox: inbox,
+      presence: presence,
+      refreshIn: Duration(seconds: seconds.toInt()),
+    );
+  }
+
+  final String inbox;
+  final String presence;
+  final Duration refreshIn;
+}
+
+/// Báo ai đang trực tuyến, ai vừa nhắn và ai đang gọi.
 ///
-/// Mirrors Spytify Main's presence broadcast protocol so users online on the
-/// desktop/web Main app appear immediately under `TRỰC TUYẾN` and `ĐANG HOẠT ĐỘNG`
-/// in Ferrum (and vice versa).
+/// Trạng thái đi qua kênh chung của người đã đăng nhập. Tin báo và cuộc gọi chỉ
+/// đi qua kênh riêng, do máy chủ gửi sau khi kiểm tra người gửi; những sự kiện
+/// đó đến từ kênh chung đều bị bỏ qua.
 class RealtimePresenceService {
   static const String _wsUrl =
       'wss://ggfbbmdyughnhrmyrwea.supabase.co/realtime/v1/websocket'
       '?apikey=sb_publishable_v6t5_lUSc8snoAtuntaWKQ_TBTh4nUT&vsn=1.0.0';
-  static const String _topic = 'realtime:spytify_global_social';
   static const Duration _ttl = Duration(seconds: 95);
   static const Duration _phoenixHeartbeatInterval = Duration(seconds: 25);
   static const Duration _presenceHeartbeatInterval = Duration(seconds: 40);
   static const Duration _replyBroadcastCooldown = Duration(seconds: 10);
   static const Duration _syncRequestCooldown = Duration(seconds: 15);
   static const Duration _reconnectDelay = Duration(seconds: 5);
+
+  /// Lấy tên kênh từ máy chủ. Gọi lại mỗi lần kết nối.
+  Future<RealtimeTopics?> Function()? loadTopics;
+
+  String _topic = '';
+  String _inboxTopic = '';
+  Timer? _topicTimer;
+  RealtimeTopics? _topics;
+  DateTime _topicsExpireAt = DateTime(0);
+  int _failedAttempts = 0;
 
   final Map<String, PeerPresenceState> _presenceById = {};
   final Map<String, PeerPresenceState> _presenceByUsername = {};
@@ -214,6 +251,8 @@ class RealtimePresenceService {
     if (thought != null) _thought = thought.trim();
 
     if (!_active || identityChanged) {
+      _topics = null;
+      _failedAttempts = 0;
       _active = true;
       _lastBroadcastSignature = null;
       unawaited(_connect());
@@ -282,6 +321,7 @@ class RealtimePresenceService {
     }
     _active = false;
     _joined = false;
+    _topics = null;
     _lastBroadcastSignature = null;
     _reconnectTimer?.cancel();
     _reconnectTimer = null;
@@ -298,85 +338,10 @@ class RealtimePresenceService {
     stop();
   }
 
-  void sendVoiceCallInvite({
-    required String targetUserId,
-    required String serverId,
-    required String serverName,
-    required String channelId,
-    required String channelName,
-    required bool isVoice,
-    required bool isDmCall,
-    String? callId,
-  }) {
-    if (_userId.isEmpty || targetUserId.trim().isEmpty) return;
-    _sendJson({
-      'topic': _topic,
-      'event': 'broadcast',
-      'payload': {
-        'type': 'broadcast',
-        'event': 'voice_call_invite',
-        'payload': {
-          'callId': callId ?? 'call_${DateTime.now().millisecondsSinceEpoch}',
-          'fromUserId': _userId,
-          'fromDisplayName': _displayName,
-          'fromUsername': _username,
-          if (_avatarUrl != null) 'fromAvatar': _avatarUrl,
-          'targetUserId': targetUserId.trim(),
-          'serverId': serverId,
-          'serverName': serverName,
-          'channelId': channelId,
-          'channelName': channelName,
-          'isVoice': isVoice,
-          'isDmCall': isDmCall,
-        },
-      },
-      'ref': '${_refSeq++}',
-    });
-  }
-
-  /// Báo cho người nhận là có tin mới. Kênh này ai đăng nhập cũng nghe được
-  /// nên chỉ gửi id, không gửi nội dung.
-  void sendDirectMessageNotice({
-    required String targetUserId,
-    required String roomId,
-  }) {
-    if (_userId.isEmpty || targetUserId.trim().isEmpty) return;
-    _sendJson({
-      'topic': _topic,
-      'event': 'broadcast',
-      'payload': {
-        'type': 'broadcast',
-        'event': 'dm_message_notify',
-        'payload': {
-          'roomId': roomId,
-          'senderId': _userId,
-          'receiverId': targetUserId.trim(),
-        },
-      },
-      'ref': '${_refSeq++}',
-    });
-  }
-
-  void sendVoiceCallCancel({required String targetUserId, String? callId}) {
-    if (_userId.isEmpty || targetUserId.trim().isEmpty) return;
-    _sendJson({
-      'topic': _topic,
-      'event': 'broadcast',
-      'payload': {
-        'type': 'broadcast',
-        'event': 'voice_call_cancel',
-        'payload': {
-          if (callId != null && callId.isNotEmpty) 'callId': callId,
-          'fromUserId': _userId,
-          'targetUserId': targetUserId.trim(),
-        },
-      },
-      'ref': '${_refSeq++}',
-    });
-  }
-
   void _disconnectSocket() {
     _joined = false;
+    _topicTimer?.cancel();
+    _topicTimer = null;
     _phoenixTimer?.cancel();
     _phoenixTimer = null;
     _presenceTimer?.cancel();
@@ -400,6 +365,14 @@ class RealtimePresenceService {
     _disconnectSocket();
 
     try {
+      final topics = await _currentTopics();
+      if (!_active) return;
+      if (topics == null) {
+        _scheduleReconnect();
+        return;
+      }
+      _topic = 'realtime:${topics.presence}';
+      _inboxTopic = 'realtime:${topics.inbox}';
       final ws = await WebSocket.connect(_wsUrl)
           .timeout(const Duration(seconds: 10));
       if (!_active) {
@@ -414,18 +387,26 @@ class RealtimePresenceService {
         cancelOnError: true,
       );
 
-      // Join spytify_global_social Phoenix channel matching Spytify Main config
-      _sendJson({
-        'topic': _topic,
-        'event': 'phx_join',
-        'payload': {
-          'config': {
-            'broadcast': {'ack': false, 'self': false},
-            'presence': {'key': _userId},
+      for (final topic in [_topic, _inboxTopic]) {
+        _sendJson({
+          'topic': topic,
+          'event': 'phx_join',
+          'payload': {
+            'config': {
+              'broadcast': {'ack': false, 'self': false},
+              if (topic == _topic) 'presence': {'key': _userId},
+            },
           },
-        },
-        'ref': '${_refSeq++}',
-      });
+          'ref': '${_refSeq++}',
+        });
+      }
+      // Kênh riêng đổi tên mỗi ngày. Máy chủ còn gửi vào tên cũ thêm một ngày,
+      // nên mỗi máy chuyển ở một lúc khác nhau trong giờ đầu.
+      _topicTimer = Timer(
+        _topicsExpireAt.difference(DateTime.now()) +
+            Duration(seconds: 30 + Random().nextInt(3600)),
+        () => unawaited(_connect()),
+      );
 
       _phoenixTimer = Timer.periodic(_phoenixHeartbeatInterval, (_) {
         _sendJson({
@@ -454,10 +435,24 @@ class RealtimePresenceService {
     }
   }
 
+  /// Tên kênh còn hạn thì dùng lại, để mất mạng chập chờn không gọi máy chủ mãi.
+  Future<RealtimeTopics?> _currentTopics() async {
+    final cached = _topics;
+    if (cached != null && DateTime.now().isBefore(_topicsExpireAt)) {
+      return cached;
+    }
+    final userId = _userId;
+    final fresh = await loadTopics?.call();
+    if (fresh == null || userId != _userId) return null;
+    _topicsExpireAt = DateTime.now().add(fresh.refreshIn);
+    return _topics = fresh;
+  }
+
   void _scheduleReconnect() {
     if (!_active || _reconnectTimer != null) return;
     _disconnectSocket();
-    _reconnectTimer = Timer(_reconnectDelay, () {
+    final delay = _reconnectDelay * (1 << min(_failedAttempts++, 6));
+    _reconnectTimer = Timer(delay, () {
       _reconnectTimer = null;
       if (_active) unawaited(_connect());
     });
@@ -541,6 +536,16 @@ class RealtimePresenceService {
     });
   }
 
+  @visibleForTesting
+  void handleRawMessage(dynamic raw) => _handleRawMessage(raw);
+
+  @visibleForTesting
+  void useTopicsForTest(RealtimeTopics topics, String userId) {
+    _topic = 'realtime:${topics.presence}';
+    _inboxTopic = 'realtime:${topics.inbox}';
+    _userId = userId;
+  }
+
   void _handleRawMessage(dynamic raw) {
     if (raw is! String) return;
     Map<String, dynamic> frame;
@@ -560,6 +565,7 @@ class RealtimePresenceService {
           payload is Map &&
           payload['status'] == 'ok') {
         _joined = true;
+        _failedAttempts = 0;
         _sendPresenceSyncRequest(force: true);
         if (_status != 'invisible' && _status != 'offline') {
           _sendUserPresence(force: true);
@@ -571,6 +577,11 @@ class RealtimePresenceService {
     if (event == 'broadcast' && payload is Map) {
       final bEvent = payload['event']?.toString() ?? '';
       final inner = payload['payload'];
+      final isInbox = frame['topic'] == _inboxTopic;
+      if (isInbox) {
+        if (inner is Map) _handleInboxEvent(bEvent, inner);
+        return;
+      }
       if (bEvent == 'user_presence_sync_request') {
         if (_status != 'invisible' && _status != 'offline') {
           _sendUserPresence(force: true);
@@ -603,50 +614,6 @@ class RealtimePresenceService {
             _sendPresenceSyncRequest();
           }
           if (changed) onPresenceChanged?.call();
-        }
-      } else if (bEvent == 'voice_call_invite') {
-        final targetId = inner['targetUserId']?.toString().trim() ?? '';
-        if (_userId.isNotEmpty && targetId == _userId) {
-          final isDm =
-              inner['isDmCall'] == true ||
-              inner['serverId']?.toString() == 'dm_private';
-          final invite = IncomingVoiceInvite(
-            callId: inner['callId']?.toString().trim().isNotEmpty == true
-                ? inner['callId'].toString().trim()
-                : 'call_${DateTime.now().millisecondsSinceEpoch}',
-            fromUserId: inner['fromUserId']?.toString().trim() ?? '',
-            fromName:
-                (inner['fromDisplayName'] ??
-                        inner['fromName'] ??
-                        inner['fromUsername'] ??
-                        tr('Người dùng', 'User'))
-                    .toString()
-                    .trim(),
-            fromAvatar: inner['fromAvatar']?.toString().trim(),
-            serverId: inner['serverId']?.toString().trim() ?? '',
-            serverName: inner['serverName']?.toString().trim() ?? 'Spy Jam',
-            channelId: inner['channelId']?.toString().trim() ?? '',
-            channelName:
-                inner['channelName']?.toString().trim() ??
-                tr('Phòng thoại', 'Voice room'),
-            isVoice: isDm || inner['isVoice'] != false,
-            isDmCall: isDm,
-            receivedAt: DateTime.now(),
-          );
-          onVoiceInviteReceived?.call(invite);
-        }
-      } else if (bEvent == 'dm_message_notify') {
-        final senderId = inner['senderId']?.toString().trim() ?? '';
-        if (_userId.isNotEmpty &&
-            inner['receiverId']?.toString().trim() == _userId &&
-            senderId.isNotEmpty) {
-          onDirectMessage?.call(senderId);
-        }
-      } else if (bEvent == 'voice_call_cancel' || bEvent == 'dm_call_ended') {
-        final targetId = inner['targetUserId']?.toString().trim() ?? '';
-        if (_userId.isNotEmpty && (targetId.isEmpty || targetId == _userId)) {
-          final cid = inner['callId']?.toString().trim() ?? '';
-          onVoiceInviteCancelled?.call(cid);
         }
       }
       return;
@@ -691,6 +658,36 @@ class RealtimePresenceService {
         });
       }
       if (changed) onPresenceChanged?.call();
+    }
+  }
+
+  /// Kênh riêng chỉ chở sự kiện gửi cho chính người đang đăng nhập.
+  void _handleInboxEvent(String bEvent, Map<dynamic, dynamic> inner) {
+    String text(String key) => inner[key]?.toString().trim() ?? '';
+    String or(String value, String fallback) =>
+        value.isEmpty ? fallback : value;
+
+    if (bEvent == 'dm_message_notify') {
+      if (text('senderId').isNotEmpty) onDirectMessage?.call(text('senderId'));
+    } else if (bEvent == 'voice_call_cancel') {
+      onVoiceInviteCancelled?.call(text('callId'));
+    } else if (bEvent == 'voice_call_invite') {
+      final now = DateTime.now();
+      final isDm = inner['isDmCall'] == true;
+      onVoiceInviteReceived?.call(
+        IncomingVoiceInvite(
+          callId: or(text('callId'), 'call_${now.millisecondsSinceEpoch}'),
+          fromUserId: text('fromUserId'),
+          fromName: or(text('fromDisplayName'), tr('Người dùng', 'User')),
+          serverId: text('serverId'),
+          serverName: or(text('serverName'), 'Spy Jam'),
+          channelId: text('channelId'),
+          channelName: or(text('channelName'), tr('Phòng thoại', 'Voice room')),
+          isVoice: isDm || inner['isVoice'] != false,
+          isDmCall: isDm,
+          receivedAt: now,
+        ),
+      );
     }
   }
 

@@ -370,6 +370,8 @@ class FerrumController extends ChangeNotifier {
   FerrumController({this.rustReady = false, String? initError}) {
     spyLanguage = _locale;
     if (rustReady) _loadCustomBot();
+    _presenceService.loadTopics = () async =>
+        RealtimeTopics.fromJson(await _communityAction('realtime_topics'));
     _presenceService.onPresenceChanged = _refreshMemberOnlineStates;
     _presenceService.onVoiceInviteReceived = _handleIncomingVoiceInvite;
     _presenceService.onVoiceInviteCancelled = _handleIncomingVoiceCancel;
@@ -3915,6 +3917,7 @@ class FerrumController extends ChangeNotifier {
   Future<bool> signInWithGoogle() async {
     if (googleAuthPending) return false;
     googleAuthPending = true;
+    googleNeedsCode = false;
     authLoading = true;
     statusNotice = tr(
       'Đang mở trình duyệt để đăng nhập Google OAuth...',
@@ -3933,48 +3936,66 @@ class FerrumController extends ChangeNotifier {
     }
     try {
       authSession = await rust.authSignInGoogle();
-      googleAuthPending = false;
-      authLoading = false;
-      if (authSession.authenticated) {
-        final idKey = authSession.email.trim().isNotEmpty
-            ? authSession.email.trim()
-            : authSession.userId.trim();
-        await upsertSavedAccount(
-          SavedAccountEntry(
-            identifier: idKey,
-            displayName: authSession.displayName.trim().isNotEmpty
-                ? authSession.displayName.trim()
-                : idKey,
-            email: authSession.email.trim(),
-            provider: 'google',
-            avatarUrl: profileAvatarPath,
-          ),
-        );
-      }
-      statusNotice = tr(
-        'Đăng nhập Google thành công (${authSession.displayName}).',
-        'Signed in with Google (${authSession.displayName}).',
-      );
-      _clearArtistMixes();
-      history = [];
-      _startRealtimePresence();
-      notifyListeners();
-      unawaited(_loadAccountHistory());
-      unawaited(syncLibraryCloud());
-      unawaited(_preloadSpyJam());
-      unawaited(loadCatalog());
-      unawaited(syncCloudProfile());
-      return authSession.authenticated;
+      return await _finishGoogleSignIn();
     } catch (e) {
+      googleNeedsCode = e.toString().contains('REQUIRES_2FA');
+      statusNotice = googleNeedsCode
+          ? null
+          : tr('Đăng nhập Google thất bại: $e', 'Google sign-in failed: $e');
+      return false;
+    } finally {
       googleAuthPending = false;
       authLoading = false;
-      statusNotice = tr(
-        'Đăng nhập Google thất bại: $e',
-        'Google sign-in failed: $e',
-      );
       notifyListeners();
-      return false;
     }
+  }
+
+  /// Google đã nhận ra tài khoản nhưng tài khoản bật 2FA, còn chờ mã 6 số.
+  bool googleNeedsCode = false;
+
+  /// Gửi mã 2FA để hoàn tất đăng nhập Google. Trả về lỗi, hoặc null khi xong.
+  Future<String?> completeGoogleTwoFactor(String code) async {
+    try {
+      authSession = await rust.authCompleteGoogle2Fa(code: code.trim());
+      googleNeedsCode = false;
+      await _finishGoogleSignIn();
+      return null;
+    } catch (e) {
+      return '$e';
+    }
+  }
+
+  Future<bool> _finishGoogleSignIn() async {
+    if (authSession.authenticated) {
+      final idKey = authSession.email.trim().isNotEmpty
+          ? authSession.email.trim()
+          : authSession.userId.trim();
+      await upsertSavedAccount(
+        SavedAccountEntry(
+          identifier: idKey,
+          displayName: authSession.displayName.trim().isNotEmpty
+              ? authSession.displayName.trim()
+              : idKey,
+          email: authSession.email.trim(),
+          provider: 'google',
+          avatarUrl: profileAvatarPath,
+        ),
+      );
+    }
+    statusNotice = tr(
+      'Đăng nhập Google thành công (${authSession.displayName}).',
+      'Signed in with Google (${authSession.displayName}).',
+    );
+    _clearArtistMixes();
+    history = [];
+    _startRealtimePresence();
+    notifyListeners();
+    unawaited(_loadAccountHistory());
+    unawaited(syncLibraryCloud());
+    unawaited(_preloadSpyJam());
+    unawaited(loadCatalog());
+    unawaited(syncCloudProfile());
+    return authSession.authenticated;
   }
 
   Future<bool> sendOtpEmail(String email, {bool createUser = false}) async {
@@ -5388,10 +5409,6 @@ class FerrumController extends ChangeNotifier {
         channelId: roomId,
         body: clean,
         sharedAlbumCount: 0,
-      );
-      _presenceService.sendDirectMessageNotice(
-        targetUserId: otherUserId,
-        roomId: roomId.substring('dm::'.length),
       );
       return true;
     } catch (_) {
@@ -6839,15 +6856,6 @@ class FerrumController extends ChangeNotifier {
     required bool isVoice,
   }) async {
     if (!rustReady || !authSession.authenticated) return false;
-    _presenceService.sendVoiceCallInvite(
-      targetUserId: member.id,
-      serverId: serverId,
-      serverName: serverName,
-      channelId: channelId,
-      channelName: channelName,
-      isVoice: isVoice,
-      isDmCall: false,
-    );
     final res = await _postSignedApi('/api/community', {
       'action': 'send_invite',
       'invite': {
@@ -6863,6 +6871,10 @@ class FerrumController extends ChangeNotifier {
     });
     return res != null && res['_httpError'] != true;
   }
+
+  /// Mã đoạn chat riêng theo cách máy chủ ghi.
+  String _ringRoomId(String userId) =>
+      dmRoomIdFor(userId).substring('dm::'.length);
 
   void startDmPrivateCall({required String friendName, SpyJamMember? member}) {
     final roomName = 'DM · $friendName';
@@ -6880,15 +6892,12 @@ class FerrumController extends ChangeNotifier {
       final callId = 'dm_call_${DateTime.now().millisecondsSinceEpoch}';
       _outgoingCallTargetUserId = member.id.trim();
       _outgoingCallId = callId;
-      _presenceService.sendVoiceCallInvite(
-        targetUserId: member.id.trim(),
-        serverId: 'dm_private',
-        serverName: tr('Cuộc gọi riêng tư', 'Private call'),
-        channelId: dmRoomIdFor(member.id.trim()),
-        channelName: roomName,
-        isVoice: true,
-        isDmCall: true,
-        callId: callId,
+      unawaited(
+        _communityAction('ring_dm', {
+          'targetUserId': _outgoingCallTargetUserId,
+          'roomId': _ringRoomId(_outgoingCallTargetUserId!),
+          'callId': callId,
+        }),
       );
     }
     startCallRingtone(loop: true, volume: 850);
@@ -8316,9 +8325,12 @@ class FerrumController extends ChangeNotifier {
       _outgoingRingTimer = null;
       if (_outgoingCallTargetUserId != null &&
           _outgoingCallTargetUserId!.isNotEmpty) {
-        _presenceService.sendVoiceCallCancel(
-          targetUserId: _outgoingCallTargetUserId!,
-          callId: _outgoingCallId,
+        unawaited(
+          _communityAction('cancel_ring', {
+            'targetUserId': _outgoingCallTargetUserId,
+            'roomId': _ringRoomId(_outgoingCallTargetUserId!),
+            'callId': _outgoingCallId,
+          }),
         );
       }
       _outgoingCallTargetUserId = null;

@@ -3,6 +3,7 @@ import 'package:spytify_ferrum/l10n/tr.dart';
 import 'package:spytify_ferrum/src/rust/cloud_auth.dart';
 import 'package:spytify_ferrum/state/ferrum_controller.dart';
 import 'package:spytify_ferrum/theme/spytify_theme.dart';
+import 'package:spytify_ferrum/widgets/google_two_factor_dialog.dart';
 import 'package:spytify_ferrum/widgets/spy_icon.dart';
 import 'package:spytify_ferrum/widgets/spy_material.dart';
 
@@ -255,6 +256,13 @@ class _AuthDialogState extends State<_AuthDialog> {
     }
   }
 
+  Future<bool> _signInWithGoogle() async {
+    final c = widget.controller;
+    if (await c.signInWithGoogle()) return true;
+    if (!c.googleNeedsCode || !mounted) return false;
+    return showGoogleTwoFactorDialog(context, c);
+  }
+
   @override
   Widget build(BuildContext context) {
     return ListenableBuilder(
@@ -441,7 +449,7 @@ class _AuthDialogState extends State<_AuthDialog> {
                       onPressed: c.googleAuthPending
                           ? null
                           : () async {
-                              final ok = await c.signInWithGoogle();
+                              final ok = await _signInWithGoogle();
                               if (ok && context.mounted) {
                                 Navigator.of(context).pop();
                               }
@@ -533,7 +541,7 @@ class _AuthDialogState extends State<_AuthDialog> {
                                     child: InkWell(
                                       onTap: () async {
                                         if (acc.provider == 'google') {
-                                          final ok = await c.signInWithGoogle();
+                                          final ok = await _signInWithGoogle();
                                           if (ok && context.mounted) {
                                             Navigator.of(context).pop();
                                           }

@@ -1,6 +1,7 @@
 // Chạy: node --test tests/
 // Cơ sở dữ liệu là giả: mọi lệnh fetch đều bị thay, không chạm máy chủ thật.
 import assert from 'node:assert/strict';
+import { createHmac } from 'node:crypto';
 import { beforeEach, test } from 'node:test';
 import {
   isUserInIdPair,
@@ -12,8 +13,10 @@ import account from '../website/api/account.js';
 import community, {
   isReservedRecordId,
   isUserInDmRoom,
+  dmPartnerOf,
   validateServerMutation,
 } from '../website/api/community.js';
+import { inboxTopic, presenceTopic } from '../website/api/_realtime.js';
 import { isUserAuthorizedForDmVoiceRoom } from '../website/api/livekit-token.js';
 
 process.env.SUPABASE_URL = 'https://db.test';
@@ -28,7 +31,7 @@ let answer = () => [];
 
 globalThis.fetch = async (url, options = {}) => {
   const target = decodeURIComponent(String(url));
-  calls.push({ method: options.method || 'GET', url: target });
+  calls.push({ method: options.method || 'GET', url: target, body: options.body && JSON.parse(options.body) });
   const data = answer(target);
   if (data === null) return { ok: false, status: 404, json: async () => ({}), text: async () => '{}' };
   return { ok: true, status: 200, json: async () => data, text: async () => JSON.stringify(data) };
@@ -39,6 +42,18 @@ beforeEach(() => {
   calls = [];
   answer = () => [];
 });
+
+function totp(secret) {
+  const bits = [...secret]
+    .map((c) => 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567'.indexOf(c).toString(2).padStart(5, '0'))
+    .join('');
+  const key = Buffer.from(bits.match(/.{8}/g).map((b) => parseInt(b, 2)));
+  const counter = Buffer.alloc(8);
+  counter.writeBigUInt64BE(BigInt(Math.floor(Date.now() / 30_000)));
+  const mac = createHmac('sha1', key).update(counter).digest();
+  const offset = mac[19] & 15;
+  return String((mac.readUInt32BE(offset) & 0x7fffffff) % 1_000_000).padStart(6, '0');
+}
 
 async function call(handler, body, { userId, headers = {} } = {}) {
   const res = {
@@ -190,4 +205,108 @@ test('danh sách cộng đồng đọc sổ đăng ký cũ khi chưa có bảng 
     ['srv_mo']
   );
   assert.equal('member_ids' in res.body.communities[0], false);
+});
+
+const broadcasts = () =>
+  calls.filter((c) => c.url.endsWith('/realtime/v1/api/broadcast')).flatMap((c) => c.body.messages);
+
+test('tên kênh riêng chỉ cấp cho chính người gọi và không đoán được', async () => {
+  const res = await call(community, { action: 'realtime_topics', userId: BINH }, { userId: AN });
+  assert.equal(res.body.inbox, inboxTopic(AN));
+  assert.equal(res.body.presence, presenceTopic());
+  assert.notEqual(inboxTopic(AN), inboxTopic(BINH));
+  assert.equal(res.body.inbox.includes(AN), false);
+  assert.ok(res.body.refreshInSec > 0 && res.body.refreshInSec <= 86_400);
+  assert.equal((await call(community, { action: 'realtime_topics' })).statusCode, 401);
+});
+
+test('cuộc gọi mang tên thật của người gọi, dù app gửi tên khác', async () => {
+  answer = (url) =>
+    url.includes('spytify_profiles') ? [{ id: AN, username: 'an', display_name: 'An' }] : [];
+  const ring = { action: 'ring_dm', targetUserId: BINH, roomId: ROOM, callId: 'c1', fromUserId: 'usr_x' };
+  assert.equal((await call(community, ring, { userId: AN })).statusCode, 200);
+  assert.deepEqual([...new Set(broadcasts().map((m) => m.topic))].includes(inboxTopic(BINH)), true);
+  for (const { payload } of broadcasts()) {
+    assert.equal(payload.fromUserId, AN);
+    assert.equal(payload.fromDisplayName, 'An');
+  }
+});
+
+test('không gọi hay hủy cuộc gọi trong phòng của người khác', async () => {
+  const other = `usr_${'c'.repeat(18)}`;
+  for (const action of ['ring_dm', 'cancel_ring']) {
+    const res = await call(
+      community,
+      { action, targetUserId: BINH, roomId: ROOM, callId: 'c1' },
+      { userId: other }
+    );
+    assert.equal(res.statusCode, 400);
+  }
+  assert.equal(broadcasts().length, 0);
+  assert.equal(dmPartnerOf(ROOM, AN), BINH);
+  assert.equal(dmPartnerOf(ROOM, BINH), AN);
+  assert.equal(dmPartnerOf(ROOM, other), '');
+});
+
+test('báo tin nhắn riêng đi vào kênh của người nhận, không kèm nội dung', async () => {
+  const message = { id: 'm1', room_id: ROOM, content: 'bí mật' };
+  await call(community, { action: 'send_message', message }, { userId: AN });
+  assert.equal(broadcasts()[0].topic, inboxTopic(BINH));
+  assert.equal(JSON.stringify(broadcasts()).includes('bí mật'), false);
+});
+
+const TWO_FACTOR = {
+  id: AN,
+  username: 'an',
+  email: 'an@example.com',
+  google_id: 'g-an',
+  token_version: 1,
+  two_factor_enabled: true,
+  two_factor_secret: 'JBSWY3DPEHPK3PXP',
+  two_factor_scope: 'both',
+};
+
+function asGoogle(profile) {
+  answer = (url) => {
+    if (url.endsWith('/auth/v1/user')) {
+      return { id: 'g-an', email: 'an@example.com', email_confirmed_at: '2026-01-01' };
+    }
+    return url.includes('spytify_profiles') ? [profile] : [];
+  };
+}
+
+test('đăng nhập Google vào tài khoản bật 2FA phải qua bước nhập mã', async () => {
+  asGoogle(TWO_FACTOR);
+  const headers = { authorization: 'Bearer google-2fa' };
+  const res = await call(account, { action: 'google_login' }, { headers });
+  assert.equal(res.statusCode, 403);
+  assert.equal(res.body.requires2fa, true);
+  assert.equal(res.body.token, undefined);
+
+  const verify = { action: 'verify_2fa', userId: AN, challengeToken: res.body.twoFactorChallengeToken };
+  assert.equal((await call(account, { ...verify, code: '000000' })).body.token, undefined);
+  const ok = await call(account, { ...verify, code: totp(TWO_FACTOR.two_factor_secret) });
+  assert.match(ok.body.token, /^spytify_v1\./);
+});
+
+test('phiên Google chưa qua 2FA không dùng được API', async () => {
+  asGoogle({ ...TWO_FACTOR, google_id: 'g-khac' });
+  const headers = { authorization: 'Bearer google-api' };
+  assert.equal((await call(community, { action: 'realtime_topics' }, { headers })).statusCode, 401);
+});
+
+test('mã khôi phục qua email không thay cho 2FA khi đăng nhập', async () => {
+  asGoogle(TWO_FACTOR);
+  const headers = { authorization: 'Bearer otp-reset' };
+  const reset = { action: 'reset_password', userId: AN, newPassword: 'mat-khau-moi' };
+  const res = await call(account, reset, { headers });
+  assert.equal(res.statusCode, 200);
+  assert.equal(res.body.token, undefined);
+});
+
+test('tài khoản Google không bật 2FA vẫn đăng nhập như cũ', async () => {
+  asGoogle({ ...TWO_FACTOR, two_factor_enabled: false });
+  const headers = { authorization: 'Bearer google-thuong' };
+  assert.equal((await call(account, { action: 'google_login' }, { headers })).statusCode, 200);
+  assert.equal((await call(community, { action: 'realtime_topics' }, { headers })).statusCode, 200);
 });

@@ -333,6 +333,15 @@ export async function checkDistributedRateLimit(req, res, options) {
   }
 }
 
+/** Tài khoản này phải nhập mã 2FA khi đăng nhập. */
+export function requiresLoginTwoFactor(profile) {
+  return Boolean(
+    profile?.two_factor_enabled &&
+      profile?.two_factor_secret &&
+      (profile.two_factor_scope || 'both') !== 'reset_password'
+  );
+}
+
 export function timingSafeEqualStrings(a, b) {
   if (typeof a !== 'string' || typeof b !== 'string') return false;
   const bufA = Buffer.from(a, 'utf8');
@@ -763,7 +772,7 @@ export async function resolveVerifiedSpytifyUserId(auth, requestedId = '') {
       try {
         const controller = new AbortController();
         const timer = setTimeout(() => controller.abort(), 5000);
-        const queryUrl = `${url}/rest/v1/spytify_profiles?select=id,email,google_id&or=(${filters.join(',')})&limit=10`;
+        const queryUrl = `${url}/rest/v1/spytify_profiles?select=id,email,google_id,two_factor_enabled,two_factor_secret,two_factor_scope&or=(${filters.join(',')})&limit=10`;
         const res = await fetch(queryUrl, {
           method: 'GET',
           headers: buildSupabaseRestHeaders(restKey),
@@ -773,12 +782,15 @@ export async function resolveVerifiedSpytifyUserId(auth, requestedId = '') {
         if (res.ok) {
           const rows = await res.json();
           if (Array.isArray(rows)) {
-            ownedIds = rows
-              .filter(
-                (row) =>
-                  (auth.googleId && row?.google_id === auth.googleId) ||
-                  isSameEmail(row?.email, verifiedEmail)
-              )
+            const owned = rows.filter(
+              (row) =>
+                (auth.googleId && row?.google_id === auth.googleId) ||
+                isSameEmail(row?.email, verifiedEmail)
+            );
+            // Phiên Google hoặc email chưa qua bước 2FA, nên không dùng được
+            // cho tài khoản bật 2FA; sau khi nhập mã, app nhận phiên Spytify.
+            if (owned.some(requiresLoginTwoFactor)) return '';
+            ownedIds = owned
               .map((row) => (typeof row?.id === 'string' ? row.id.trim() : ''))
               .filter(Boolean);
           }

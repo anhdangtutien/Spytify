@@ -605,6 +605,10 @@ pub async fn auth_sign_in_google() -> Result<AuthSessionDto, String> {
     cloud_auth::sign_in_with_google_oauth().await
 }
 
+pub async fn auth_complete_google_2fa(code: String) -> Result<AuthSessionDto, String> {
+    cloud_auth::complete_google_two_factor(&code).await
+}
+
 pub async fn auth_send_otp(email: String, create_user: bool) -> Result<(), String> {
     cloud_auth::send_otp_email(&email, create_user).await
 }

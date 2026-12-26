@@ -875,6 +875,19 @@ pub async fn sign_in_with_google_oauth() -> Result<AuthSessionDto, String> {
     }
 
     if let Ok(acct_resp) = account_req.send().await {
+        let status = acct_resp.status().as_u16();
+        if matches!(status, 401 | 403) {
+            let refusal: Value = acct_resp.json().await.unwrap_or(Value::Null);
+            if refusal.get("requires2fa").and_then(|v| v.as_bool()) == Some(true) {
+                let pending = parse_google_two_factor_challenge(&refusal, &fallback_name)?;
+                *pending_google_login() = Some(pending);
+                return Err("REQUIRES_2FA".to_string());
+            }
+            return Err(tr_format!(
+                "Xác thực Google thất bại (HTTP {}).", "Google sign-in failed (HTTP {}).",
+                status
+            ));
+        }
         if acct_resp.status().is_success() {
             if let Ok(acct_val) = acct_resp.json::<Value>().await {
                 if acct_val.get("ok").and_then(|v| v.as_bool()) == Some(true) {
@@ -928,6 +941,105 @@ pub async fn sign_in_with_google_oauth() -> Result<AuthSessionDto, String> {
     }
 
     build_google_session_from_user_json(access_token, refresh_token, &user_val)
+}
+
+/// Đăng nhập Google đang chờ mã 2FA. Chỉ nằm trong bộ nhớ.
+struct PendingGoogleLogin {
+    challenge_token: String,
+    session: StoredCloudSession,
+}
+
+fn pending_google_login() -> std::sync::MutexGuard<'static, Option<PendingGoogleLogin>> {
+    static PENDING: std::sync::Mutex<Option<PendingGoogleLogin>> = std::sync::Mutex::new(None);
+    PENDING.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+fn parse_google_two_factor_challenge(
+    val: &Value,
+    fallback_name: &str,
+) -> Result<PendingGoogleLogin, String> {
+    let text = |pointer: &str| {
+        val.pointer(pointer)
+            .and_then(|v| v.as_str())
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_string)
+    };
+    let (Some(challenge_token), Some(user_id)) =
+        (text("/twoFactorChallengeToken"), text("/profile/id"))
+    else {
+        return Err(tr("Phản hồi đăng nhập không hợp lệ.", "The sign-in response is invalid.").to_string());
+    };
+    Ok(PendingGoogleLogin {
+        challenge_token,
+        session: StoredCloudSession {
+            access_token: String::new(),
+            refresh_token: String::new(),
+            user_id,
+            email: text("/email").unwrap_or_default(),
+            display_name: text("/profile/display_name")
+                .or_else(|| text("/profile/username"))
+                .unwrap_or_else(|| fallback_name.to_string()),
+        },
+    })
+}
+
+/// Bước hai của đăng nhập Google: đổi mã 2FA lấy phiên Spytify.
+pub async fn complete_google_two_factor(code: &str) -> Result<AuthSessionDto, String> {
+    let clean_code = code.trim();
+    if clean_code.len() != 6 || !clean_code.chars().all(|c| c.is_ascii_digit()) {
+        return Err(tr("Vui lòng nhập mã xác thực 2FA gồm 6 chữ số.", "Enter your 6-digit 2FA code.").to_string());
+    }
+    let expired = || tr("Phiên đăng nhập đã hết hạn. Hãy đăng nhập Google lại.", "This sign-in has expired. Sign in with Google again.").to_string();
+    let payload = {
+        let pending = pending_google_login();
+        let login = pending.as_ref().ok_or_else(expired)?;
+        json!({
+            "action": "verify_2fa",
+            "userId": login.session.user_id,
+            "code": clean_code,
+            "challengeToken": login.challenge_token,
+        })
+    };
+    let req = attach_attestation(
+        auth_http_client()
+            .post(format!("{}/api/account", api_origin()))
+            .json(&payload),
+        "POST",
+        "/api/account",
+    );
+    let resp = req
+        .send()
+        .await
+        .map_err(|e| tr_format!("Không kiểm tra được mã 2FA: {e}", "Couldn't check the 2FA code: {e}"))?;
+    if resp.status().as_u16() == 429 {
+        return Err(tr("Bạn thử quá nhiều lần. Hãy đợi vài phút.", "Too many attempts. Wait a few minutes.").to_string());
+    }
+    let val: Value = resp.json().await.unwrap_or(Value::Null);
+    if val.get("valid").and_then(|v| v.as_bool()) != Some(true) {
+        return Err(tr("Mã 2FA không đúng hoặc đã hết hạn.", "The 2FA code is wrong or has expired.").to_string());
+    }
+    let token = val.get("token").and_then(|v| v.as_str()).ok_or_else(expired)?;
+    let mut login = pending_google_login().take().ok_or_else(expired)?;
+    login.session.access_token = token.to_string();
+    let serialized = serde_json::to_string(&login.session).map_err(|e| e.to_string())?;
+    secure_store_set(CLOUD_SESSION_KEY, &serialized)?;
+    Ok(login.session.to_dto())
+}
+
+/// Đổi phiên đang lưu sang phiên Spytify mới do máy chủ cấp, ví dụ sau khi bật 2FA.
+pub(crate) fn adopt_session_token(token: &str) -> Result<(), String> {
+    if !token.starts_with("spytify_v1.") {
+        return Ok(());
+    }
+    let Some(raw) = secure_store_get(CLOUD_SESSION_KEY)? else {
+        return Ok(());
+    };
+    let mut stored: StoredCloudSession = serde_json::from_str(&raw).map_err(|e| e.to_string())?;
+    stored.access_token = token.to_string();
+    stored.refresh_token = String::new();
+    let serialized = serde_json::to_string(&stored).map_err(|e| e.to_string())?;
+    secure_store_set(CLOUD_SESSION_KEY, &serialized)
 }
 
 pub async fn send_otp_email(email: &str, create_user: bool) -> Result<(), String> {
@@ -1215,6 +1327,10 @@ pub async fn change_password_cloud(
             .unwrap_or(tr("Đổi mật khẩu thất bại. Vui lòng kiểm tra lại.", "Couldn't change the password. Check it and try again."));
         return Err(msg.to_string());
     }
+    // Đổi mật khẩu làm mọi phiên cũ hết hạn, nên giữ phiên mới cho máy này.
+    if let Some(token) = val.get("token").and_then(|v| v.as_str()) {
+        adopt_session_token(token)?;
+    }
     Ok(())
 }
 
@@ -1305,6 +1421,23 @@ mod tests {
 
         let missing = parse_account_lookup_response(&json!({ "ok": true, "found": false }));
         assert!(!missing.found);
+    }
+
+    #[test]
+    fn google_two_factor_challenge_never_carries_a_session() {
+        let pending = parse_google_two_factor_challenge(
+            &json!({
+                "requires2fa": true,
+                "email": "an@example.com",
+                "profile": {"id": "usr_1", "username": "an", "display_name": "An"},
+                "twoFactorChallengeToken": "spytify_2fa_v1.a.b"
+            }),
+            "Google User",
+        )
+        .unwrap();
+        assert_eq!(pending.session.display_name, "An");
+        assert!(!pending.session.to_dto().authenticated);
+        assert!(parse_google_two_factor_challenge(&json!({"requires2fa": true}), "x").is_err());
     }
 
     #[test]

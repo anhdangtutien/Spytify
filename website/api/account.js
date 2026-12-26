@@ -13,6 +13,7 @@ import {
   isSameEmail,
   rateLimitAccountKey,
   readJsonBody,
+  requiresLoginTwoFactor,
   resolveVerifiedSpytifyUserId,
   sendJson,
   signSpytifySessionToken,
@@ -384,7 +385,7 @@ export default async function handler(req, res) {
 
       const twoFactorEnabled = Boolean(profile.two_factor_enabled && profile.two_factor_secret);
       const twoFactorScope = profile.two_factor_scope || 'both';
-      const requiresLogin2fa = twoFactorEnabled && twoFactorScope !== 'reset_password';
+      const requiresLogin2fa = requiresLoginTwoFactor(profile);
       const suppliedTotp = typeof body?.totpCode === 'string' ? body.totpCode.trim() : '';
 
       if (requiresLogin2fa) {
@@ -626,6 +627,23 @@ export default async function handler(req, res) {
         if (byIdRes.ok && Array.isArray(byIdRes.data) && byIdRes.data[0]) {
           profile = byIdRes.data[0];
         }
+      }
+
+      if (requiresLoginTwoFactor(profile)) {
+        const secret = getSessionSecret();
+        if (!secret) return sendJson(res, 503, { ok: false, error: '2FA is not available right now' });
+        return sendJson(res, 403, {
+          ok: false,
+          requires2fa: true,
+          error: '2FA verification required',
+          email: profile.email || cleanEmail,
+          profile: sanitizePublicProfile(profile),
+          twoFactorChallengeToken: signTwoFactorChallengeToken({
+            userId: profile.id,
+            username: profile.username || '',
+            secret,
+          }),
+        });
       }
 
       let isNewUser = false;
@@ -1062,7 +1080,12 @@ export default async function handler(req, res) {
         return sendJson(res, 502, { ok: false, error: 'Failed to update new password in database' });
       }
       invalidateTokenVersionCache(profile.id);
-      const token = mintOptionalSessionToken(profile.id, profile.username || '', nextTokenVersion);
+      // An emailed code alone must not sign in to an account that uses 2FA.
+      const maySignIn =
+        !requiresLoginTwoFactor(profile) || verifyTotpCode(profile.two_factor_secret, totpCode);
+      const token = maySignIn
+        ? mintOptionalSessionToken(profile.id, profile.username || '', nextTokenVersion)
+        : null;
       return sendJson(res, 200, { ok: true, ...(token ? { token } : {}) });
     }
 
@@ -1137,7 +1160,12 @@ export default async function handler(req, res) {
       if (!patchRes.ok) {
         return sendJson(res, 502, { ok: false, error: 'Failed to update 2FA settings' });
       }
-      return sendJson(res, 200, { ok: true });
+      // The caller just proved the code, so a Google session is swapped for a Spytify one.
+      const token =
+        body?.enabled === true
+          ? mintOptionalSessionToken(userId, current.username || '', Number(current.token_version) || 1)
+          : null;
+      return sendJson(res, 200, { ok: true, ...(token ? { token } : {}) });
     }
 
     if (action === 'verify_2fa') {

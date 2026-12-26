@@ -600,7 +600,11 @@ pub async fn cloud_signed_post(path: String, payload_json: String) -> Result<Str
     let status = res.status().as_u16();
     let text = res.text().await.unwrap_or_default();
     if (200..300).contains(&status) {
-        return Ok(text);
+        return Ok(if clean_path == "/api/account" {
+            keep_session_token_in_core(text)?
+        } else {
+            text
+        });
     }
     let err_msg = serde_json::from_str::<Value>(&text)
         .ok()
@@ -616,6 +620,20 @@ pub async fn cloud_signed_post(path: String, payload_json: String) -> Result<Str
         "error": err_msg,
     })
     .to_string())
+}
+
+/// Phiên mới máy chủ cấp được lưu ngay trong lõi, không đưa ra giao diện.
+fn keep_session_token_in_core(text: String) -> Result<String, String> {
+    let Ok(Value::Object(mut body)) = serde_json::from_str::<Value>(&text) else {
+        return Ok(text);
+    };
+    let Some(token) = body.remove("token") else {
+        return Ok(text);
+    };
+    if let Some(token) = token.as_str() {
+        crate::cloud_auth::adopt_session_token(token)?;
+    }
+    Ok(Value::Object(body).to_string())
 }
 
 /// Fetches public `spytify_profiles` rows via the pooled Rust TLS client.

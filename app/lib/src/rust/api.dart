@@ -567,6 +567,9 @@ Future<R2UploadResultDto> r2UploadFile({
 Future<AuthSessionDto> authSignInGoogle() =>
     RustLib.instance.api.crateApiAuthSignInGoogle();
 
+Future<AuthSessionDto> authCompleteGoogle2Fa({required String code}) =>
+    RustLib.instance.api.crateApiAuthCompleteGoogle2Fa(code: code);
+
 Future<void> authSendOtp({required String email, required bool createUser}) =>
     RustLib.instance.api.crateApiAuthSendOtp(
       email: email,

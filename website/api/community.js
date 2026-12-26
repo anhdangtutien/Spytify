@@ -12,6 +12,7 @@ import {
   sendJson,
   verifyClientAttestation,
 } from './_security.js';
+import { realtimeTopicsFor, sendToInbox } from './_realtime.js';
 
 const MAX_BODY_BYTES = 256 * 1024;
 const MAX_CHAT_MESSAGES_LIMIT = 80;
@@ -84,6 +85,16 @@ export function isUserInDmRoom(roomId, userId) {
   if (typeof roomId !== 'string' || typeof userId !== 'string') return false;
   const cleanRoom = roomId.trim();
   return cleanRoom.startsWith('dm_') && isUserInIdPair(cleanRoom.slice(3), userId);
+}
+
+/** The other person in a DM room, or '' when the caller is not one of the two. */
+export function dmPartnerOf(roomId, userId) {
+  if (!isUserInDmRoom(roomId, userId)) return '';
+  const pair = roomId.trim().slice(3);
+  const partner = pair.startsWith(`${userId}_`)
+    ? pair.slice(userId.length + 1)
+    : pair.slice(0, -(userId.length + 1));
+  return partner === userId ? '' : partner;
 }
 
 export function sanitizeServerSafeUrl(raw, allowDataImage = false) {
@@ -1117,7 +1128,62 @@ export default async function handler(req, res) {
         }
       }
 
+      const partnerId = serverId ? '' : dmPartnerOf(roomId, verifiedUserId);
+      if (partnerId) {
+        await sendToInbox(partnerId, 'dm_message_notify', {
+          roomId,
+          senderId: verifiedUserId,
+          receiverId: partnerId,
+        });
+      }
+
       return sendJson(res, 200, { ok: true, id: safeMsgId, senderId: effectiveSenderId });
+    }
+
+    if (action === 'realtime_topics') {
+      return sendJson(res, 200, { ok: true, ...realtimeTopicsFor(verifiedUserId) });
+    }
+
+    if (action === 'ring_dm' || action === 'cancel_ring') {
+      const targetUserId = typeof body?.targetUserId === 'string' ? body.targetUserId.trim() : '';
+      const callId = typeof body?.callId === 'string' ? body.callId.trim().slice(0, 80) : '';
+      const roomId = typeof body?.roomId === 'string' ? body.roomId.trim() : '';
+      if (!targetUserId || !callId || dmPartnerOf(roomId, verifiedUserId) !== targetUserId) {
+        return sendJson(res, 400, { ok: false, error: 'Invalid call' });
+      }
+      if (
+        !(await checkDistributedRateLimit(req, res, {
+          bucket: 'comm_ring',
+          limit: 20,
+          windowMs: 60_000,
+          key: communityUserKey,
+        }))
+      ) {
+        return;
+      }
+      if (action === 'cancel_ring') {
+        const sent = await sendToInbox(targetUserId, 'voice_call_cancel', {
+          callId,
+          fromUserId: verifiedUserId,
+          targetUserId,
+        });
+        return sendJson(res, 200, { ok: true, sent });
+      }
+      const caller = await fetchProfileBasic(verifiedUserId);
+      const sent = await sendToInbox(targetUserId, 'voice_call_invite', {
+        callId,
+        fromUserId: verifiedUserId,
+        fromUsername: caller?.username || '',
+        fromDisplayName: caller?.display_name || caller?.username || 'Operative',
+        targetUserId,
+        serverId: 'dm_private',
+        serverName: '',
+        channelId: roomId,
+        channelName: '',
+        isVoice: true,
+        isDmCall: true,
+      });
+      return sendJson(res, 200, { ok: true, sent });
     }
 
     if (action === 'fetch_messages') {
@@ -1852,6 +1918,19 @@ export default async function handler(req, res) {
           },
         }),
       ]);
+      await sendToInbox(targetUserId, 'voice_call_invite', {
+        callId: `invite_${Date.now()}`,
+        fromUserId: verifiedUserId,
+        fromUsername: safeInvite.inviterUsername,
+        fromDisplayName: safeInvite.inviterDisplayName,
+        targetUserId,
+        serverId,
+        serverName: String(srv?.name || 'Spy Jam').slice(0, 100),
+        channelId: String(invite?.channelId || '').slice(0, 160),
+        channelName: String(invite?.channelName || '').slice(0, 100),
+        isVoice: invite?.isVoice !== false,
+        isDmCall: false,
+      });
       return sendJson(res, 200, { ok: true });
     }
 
