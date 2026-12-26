@@ -14,6 +14,7 @@ import {
 const MAX_BODY_BYTES = 256 * 1024;
 const MAX_CHAT_MESSAGES_LIMIT = 80;
 const MAX_CONTENT_LEN = 24_000;
+const MAX_TAGS_PER_MEMBER = 30;
 const OFFICIAL_SERVER_ID = 'srv_spytify_official';
 const OFFICIAL_ADMIN_USER_ID = 'usr_9481e0971887170122';
 const DEFAULT_OFFICIAL_ADMIN_USER_IDS = [
@@ -393,9 +394,19 @@ export function validateServerMutation({
         })()
       : existingOptedOut;
 
+  // A member may choose their own interest tags, never anyone else's.
+  const memberTags = { ...existingServer.member_tags };
+  const ownTags = incomingServer.member_tags?.[cleanActor];
+  if (!actorInIncoming) {
+    delete memberTags[cleanActor];
+  } else if (Array.isArray(ownTags)) {
+    memberTags[cleanActor] = normalizeIdList(ownTags).slice(0, MAX_TAGS_PER_MEMBER);
+  }
+
   const mergedServer = {
     ...existingServer,
     member_ids: nextMembers,
+    member_tags: memberTags,
     ...(serverId === OFFICIAL_SERVER_ID ? { opted_out_ids: nextOptedOut } : {}),
   };
 

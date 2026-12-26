@@ -43,6 +43,20 @@ test('thành viên cũ của cộng đồng công khai vẫn lưu được', () 
   assert.ok(join(server({ member_ids: ['usr_owner', 'usr_new'] })).ok);
 });
 
+test('thành viên chỉ đổi được sở thích của chính mình', () => {
+  const save = (member_ids) =>
+    validateServerMutation({
+      existingServer: server({
+        member_ids: ['usr_owner', 'usr_new'],
+        member_tags: { usr_owner: ['tag_a'], usr_new: ['tag_old'] },
+      }),
+      incomingServer: { id: 'srv_a', member_ids, member_tags: { usr_owner: [], usr_new: ['tag_b'] } },
+      actorId: 'usr_new',
+    }).mergedServer.member_tags;
+  assert.deepEqual(save(['usr_owner', 'usr_new']), { usr_owner: ['tag_a'], usr_new: ['tag_b'] });
+  assert.deepEqual(save(['usr_owner']), { usr_owner: ['tag_a'] });
+});
+
 test('danh sách không lộ máy chủ riêng, thành viên hay kênh', () => {
   assert.equal(toCommunityListing(server({ is_public: false }), 'usr_new'), null);
   assert.equal(toCommunityListing(server({ kicked_ids: ['usr_new'] }), 'usr_new'), null);
