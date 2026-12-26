@@ -3,15 +3,19 @@ Spytify has been rebuilt from the ground up: a new look, a faster core and, for 
 ### New in 0.0.3
 
 - **Everyone should update.** 0.0.3 and older versions can't call each other or see each other online.
-- **Security.** Google sign-in now asks for your 6-digit code if two-factor authentication is on. Calls, messages and online status are better protected, and sign-in data is encrypted on Linux and Android.
+- **Security.** Google sign-in now asks for your 6-digit code if two-factor authentication is on, and you turn it on by scanning a QR code. Calls, messages and online status are better protected, and sign-in data is encrypted on Linux and Android.
 - **Queue.** It opens from a faint button floating at the middle of the left side, and has a new Spytify filter.
-- **Sound.** The speed slider, Preamp and 3D audio now change the music itself.
+- **Sound.** The speed slider, Preamp and 3D audio now change the music itself, and the equalizer is remembered when you reopen the app.
+- **SoundCloud.** Songs play and download again.
 - **Weak network.** If the connection drops in the middle of a song, Spytify reconnects and continues from the same spot.
 - **Downloads.** Downloaded songs show a tick instead of the download button, and the download window can also save the instrumental version.
 - **Discord.** The song you're playing shows on Discord again and follows when the song changes or you seek.
 - **Your data.** Listening history, albums and settings are stored more safely, so closing the app in the middle of a save no longer damages them. Your data is brought over the first time you open the app.
 - **Pictures.** Images over 1.5 MB, animated GIFs included, are shrunk when you upload them. If an upload fails, the app says why.
-- **Spy Jam.** Rename a listening room from its three-dot menu. The Communities tab loads its list again.
+- **Listening rooms.** The room list shows who is inside, and owners and Mods can rename a room from its three-dot menu. Turning your microphone back on now works after it failed once, and the room tells you when it can't open it.
+- **Music bots.** A bot plays the same song at the same moment for everyone in the room, once they all have this version. A server can have up to 10 bots, each with its own command character.
+- **Communities.** The tab loads its list again.
+- **Keyboard.** Space only plays or pauses while you watch a video or sing karaoke.
 
 ### New in 0.0.2
 
@@ -62,15 +66,19 @@ Spytify được làm lại từ đầu: giao diện mới, lõi nhanh hơn, và
 **Mới trong bản 0.0.3**
 
 - **Mọi người nên cập nhật.** Bản 0.0.3 và các bản cũ hơn không gọi được cho nhau và không thấy nhau trực tuyến.
-- **Bảo mật.** Đăng nhập bằng Google sẽ hỏi mã 6 số nếu bạn đã bật xác thực hai bước. Cuộc gọi, tin nhắn và trạng thái trực tuyến được bảo vệ tốt hơn, dữ liệu đăng nhập trên Linux và Android được mã hóa.
+- **Bảo mật.** Đăng nhập bằng Google sẽ hỏi mã 6 số nếu bạn đã bật xác thực hai lớp, và bật lớp này bằng cách quét mã QR. Cuộc gọi, tin nhắn và trạng thái trực tuyến được bảo vệ tốt hơn, dữ liệu đăng nhập trên Linux và Android được mã hóa.
 - **Hàng chờ.** Mở từ nút mờ nổi ở giữa bên trái, có thêm bộ lọc Spytify.
-- **Âm thanh.** Thanh tốc độ, Preamp và âm thanh 3D giờ tác động thật lên nhạc.
+- **Âm thanh.** Thanh tốc độ, Preamp và âm thanh 3D giờ tác động thật lên nhạc, và EQ được nhớ khi mở lại app.
+- **SoundCloud.** Bài hát phát và tải về được trở lại.
 - **Mạng yếu.** Đứt mạng giữa bài thì Spytify nối lại và phát tiếp đúng chỗ đó.
 - **Tải xuống.** Bài đã tải hiện dấu tích thay cho nút tải, và hộp tải xuống có ô chọn tải thêm bản không lời.
 - **Discord.** Bài đang nghe lại hiện trên Discord, đổi theo khi chuyển bài hoặc tua.
 - **Dữ liệu của bạn.** Lịch sử nghe, album và cài đặt được lưu an toàn hơn, tắt app đúng lúc đang lưu cũng không hỏng. Dữ liệu cũ được chuyển sang khi mở app lần đầu.
 - **Hình ảnh.** Ảnh nặng hơn 1,5 MB, kể cả GIF động, được tự thu nhỏ khi tải lên. Khi không tải được, app nói rõ lý do.
-- **Spy Jam.** Đổi tên phòng nghe từ nút ba chấm. Tab Cộng đồng đã hiện lại danh sách.
+- **Phòng nghe.** Danh sách phòng hiện ảnh đại diện của người đang ở trong, chủ máy chủ và Mod đổi được tên phòng từ nút ba chấm. Bật lại micro sau một lần lỗi đã có tiếng, và phòng báo rõ khi không mở được micro.
+- **Bot nhạc.** Bot phát cùng bài, cùng đoạn cho cả phòng khi mọi người đều dùng bản này. Mỗi máy chủ có tối đa 10 bot, mỗi bot một ký tự gọi riêng.
+- **Cộng đồng.** Tab đã hiện lại danh sách.
+- **Bàn phím.** Phím Space chỉ phát hoặc dừng nhạc khi đang xem video hoặc hát Karaoke.
 
 **Mới trong bản 0.0.2**
 
