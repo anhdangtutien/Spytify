@@ -105,6 +105,12 @@ Future<void> _limitWebviewMemory() async {
   }
 }
 
+/// Con trỏ đang ở ô nhập chữ, kể cả ô nằm trong cửa sổ đang mở.
+bool _isTextInputFocused() =>
+    FocusManager.instance.primaryFocus?.context
+        ?.findAncestorWidgetOfExactType<EditableText>() !=
+    null;
+
 class SpytifyFerrumApp extends StatefulWidget {
   const SpytifyFerrumApp({super.key, required this.controller});
 
@@ -115,12 +121,14 @@ class SpytifyFerrumApp extends StatefulWidget {
 }
 
 class _SpytifyFerrumAppState extends State<SpytifyFerrumApp> {
+  final _navigator = GlobalKey<NavigatorState>();
   late final AppLifecycleListener _lifecycle;
 
   @override
   void initState() {
     super.initState();
-    HardwareKeyboard.instance.addHandler(_onGlobalKey);
+    HardwareKeyboard.instance.addHandler(_onEscape);
+    FocusManager.instance.addEarlyKeyEventHandler(_onPlaybackKey);
     Win32Bridge.setTrayActionHandler((action) {
       switch (action) {
         case 'togglePause':
@@ -140,68 +148,65 @@ class _SpytifyFerrumAppState extends State<SpytifyFerrumApp> {
     );
   }
 
-  bool _isTextInputFocused() {
-    final ctx = FocusManager.instance.primaryFocus?.context;
-    if (ctx == null) return false;
-    if (ctx.widget is EditableText || ctx.widget is TextField) return true;
-    if (ctx.findAncestorWidgetOfExactType<EditableText>() != null ||
-        ctx.findAncestorWidgetOfExactType<TextField>() != null) {
-      return true;
-    }
-    var hasEditable = false;
-    void visit(Element el) {
-      if (hasEditable) return;
-      if (el.widget is EditableText || el.widget is TextField) {
-        hasEditable = true;
-        return;
-      }
-      el.visitChildren(visit);
-    }
+  bool get _windowOpen => _navigator.currentState?.canPop() ?? false;
 
-    if (ctx is Element) {
-      ctx.visitChildren(visit);
-    }
-    return hasEditable;
-  }
-
-  bool _onGlobalKey(KeyEvent event) {
-    if (event is! KeyDownEvent) return false;
-    final key = event.logicalKey;
-    if (key == LogicalKeyboardKey.escape) {
-      if (widget.controller.miniTheatreOpen) {
-        widget.controller.closeMiniTheatre();
-        return true;
-      }
-      if (widget.controller.karaokeOpen) {
-        widget.controller.closeKaraokeOverlay();
-        return true;
-      }
+  bool _onEscape(KeyEvent event) {
+    // Đang có cửa sổ thì Esc chỉ đóng cửa sổ đó, video phía sau giữ nguyên.
+    if (event is! KeyDownEvent ||
+        event.logicalKey != LogicalKeyboardKey.escape ||
+        _windowOpen) {
       return false;
     }
-
-    if (_isTextInputFocused()) return false;
-
-    final ctrl = HardwareKeyboard.instance.isControlPressed;
-    if (!ctrl && widget.controller.snapshot.hasTrack) {
-      if (key == LogicalKeyboardKey.space) {
-        widget.controller.togglePause();
-        return true;
-      }
-      if (key == LogicalKeyboardKey.arrowLeft) {
-        widget.controller.seekRelative(-5);
-        return true;
-      }
-      if (key == LogicalKeyboardKey.arrowRight) {
-        widget.controller.seekRelative(5);
-        return true;
-      }
+    if (widget.controller.miniTheatreOpen) {
+      widget.controller.closeMiniTheatre();
+      return true;
+    }
+    if (widget.controller.karaokeOpen) {
+      widget.controller.closeKaraokeOverlay();
+      return true;
     }
     return false;
   }
 
+  /// Phím phát nhạc phải chặn trước khi tới nút đang được chọn, nếu không một
+  /// lần nhấn vừa phát hoặc tua nhạc vừa bấm hay chuyển sang nút khác.
+  KeyEventResult _onPlaybackKey(KeyEvent event) {
+    if (event is KeyUpEvent ||
+        !widget.controller.snapshot.hasTrack ||
+        HardwareKeyboard.instance.isControlPressed ||
+        _isTextInputFocused()) {
+      return KeyEventResult.ignored;
+    }
+    final focused = FocusManager.instance.primaryFocus?.context;
+    final VoidCallback action;
+    switch (event.logicalKey) {
+      case LogicalKeyboardKey.space:
+        // Nút đã chọn bằng Tab thì Space bấm nút đó.
+        if (focused != null &&
+            Actions.maybeFind<ActivateIntent>(focused) != null) {
+          return KeyEventResult.ignored;
+        }
+        action = widget.controller.togglePause;
+      case LogicalKeyboardKey.arrowLeft || LogicalKeyboardKey.arrowRight:
+        // Cửa sổ đang mở và thanh trượt đang chọn tự dùng phím mũi tên.
+        if (_windowOpen ||
+            focused?.findAncestorWidgetOfExactType<Slider>() != null) {
+          return KeyEventResult.ignored;
+        }
+        final back = event.logicalKey == LogicalKeyboardKey.arrowLeft;
+        action = () => widget.controller.seekRelative(back ? -5 : 5);
+      default:
+        return KeyEventResult.ignored;
+    }
+    // Giữ phím chỉ tính một lần.
+    if (event is KeyDownEvent) action();
+    return KeyEventResult.handled;
+  }
+
   @override
   void dispose() {
-    HardwareKeyboard.instance.removeHandler(_onGlobalKey);
+    HardwareKeyboard.instance.removeHandler(_onEscape);
+    FocusManager.instance.removeEarlyKeyEventHandler(_onPlaybackKey);
     _lifecycle.dispose();
     super.dispose();
   }
@@ -213,6 +218,7 @@ class _SpytifyFerrumAppState extends State<SpytifyFerrumApp> {
       builder: (context, _) {
         final palette = widget.controller.palette;
         return MaterialApp(
+          navigatorKey: _navigator,
           title: 'Spytify',
           debugShowCheckedModeBanner: false,
           theme: buildSpytifyThemeData(palette),
@@ -259,14 +265,7 @@ class _FerrumShell extends StatelessWidget {
 
   KeyEventResult _handleKeyEvent(FocusNode node, KeyEvent event) {
     if (event is! KeyDownEvent) return KeyEventResult.ignored;
-    final ctx = FocusManager.instance.primaryFocus?.context;
-    if (ctx != null &&
-        (ctx.widget is EditableText ||
-            ctx.widget is TextField ||
-            ctx.findAncestorWidgetOfExactType<EditableText>() != null ||
-            ctx.findAncestorWidgetOfExactType<TextField>() != null)) {
-      return KeyEventResult.ignored;
-    }
+    if (_isTextInputFocused()) return KeyEventResult.ignored;
 
     final key = event.logicalKey;
     final ctrl = HardwareKeyboard.instance.isControlPressed;
@@ -334,8 +333,8 @@ class _FerrumShell extends StatelessWidget {
               // Karaoke và rạp hát lớn phủ kín cửa sổ nên phần còn lại chỉ ẩn đi, giữ nguyên
               // trạng thái để quay về đúng chỗ.
               SizedBox.expand(
-                child: Offstage(
-                  offstage:
+                child: _HiddenPart(
+                  hidden:
                       controller.karaokeOpen || controller.theatreFillsWindow,
                   child: BackdropGroup(
                     child: Stack(
@@ -369,8 +368,8 @@ class _FerrumShell extends StatelessWidget {
                                         if (controller.spyJamMounted ||
                                             controller.section ==
                                                 NavSection.spyjam)
-                                          Offstage(
-                                            offstage:
+                                          _HiddenPart(
+                                            hidden:
                                                 controller.section !=
                                                 NavSection.spyjam,
                                             child: Padding(
@@ -515,6 +514,21 @@ class _FerrumShell extends StatelessWidget {
         return const SizedBox.shrink();
     }
   }
+}
+
+/// Ẩn một phần giao diện mà vẫn giữ trạng thái. Phần đang ẩn cũng không nhận
+/// phím, vì [Offstage] vẫn để nút bên trong giữ tiêu điểm.
+class _HiddenPart extends StatelessWidget {
+  const _HiddenPart({required this.hidden, required this.child});
+
+  final bool hidden;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => Offstage(
+    offstage: hidden,
+    child: ExcludeFocus(excluding: hidden, child: child),
+  );
 }
 
 class _WindowResizeBorders extends StatelessWidget {
