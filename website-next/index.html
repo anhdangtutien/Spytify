@@ -86,6 +86,9 @@ input[type=checkbox]{width:24px;height:24px;accent-color:var(--acc)}
 .get .btn:not(.fill) .pre{display:none}
 .get .btn.fill{background:var(--acc);border-color:transparent;order:-1}
 .get small{white-space:nowrap;font-size:15px;font-weight:500}
+.v1,[data-rel=old] .v2{display:none!important}
+[data-rel=old] span.v1{display:inline!important}
+[data-rel=old] details.v1{display:block!important}
 .facts{font-size:15px;color:var(--dim)}
 .facts strong{color:var(--ink)}
 details.lin{font-size:15px;color:var(--dim);max-width:62ch}
@@ -262,8 +265,10 @@ footer span{margin-right:auto}
     <a class="btn" data-os="linux" href="https://github.com/anhdangtutien/Spytify/releases"><span class="pre" data-vi="Tải cho">Download for</span> Linux</a>
     <a class="btn" data-os="phone" href="#cai-dien-thoai"><span class="pre" data-vi="Cài trên">Install on</span> iPhone, Android</a>
    </div>
-   <div class="facts"><strong id="verb" hidden><span data-vi="Bản">Version</span> <span id="ver"></span>.</strong> <span data-vi="Miễn phí, cho Windows 10, macOS 10.15">Free, for Windows 10, macOS 10.15</span><span data-for="linux">, Ubuntu 22.04, Mint 21</span> <span data-vi="trở lên.">and later.</span> <span id="soon" hidden data-vi="Bản 0.0.1 beta với giao diện mới bên dưới sắp phát hành.">Version 0.0.1 beta, with the new look below, is coming soon.</span>
-    <details class="lin" data-for="linux"><summary data-vi="Cách cài trên Linux">How to install on Linux</summary><span data-vi="Bản portable: giải nén file .tar.gz rồi chạy <code>Spytify.sh</code>, không cần cài. Bản AppImage cần <code>sudo apt install libfuse2</code>, hoặc chạy kèm <code>--appimage-extract-and-run</code>. Bản .deb cần <code>sudo apt install libwebkit2gtk-4.1-0</code>.">Portable: extract the .tar.gz and run <code>Spytify.sh</code>, nothing to install. AppImage needs <code>sudo apt install libfuse2</code>, or run it with <code>--appimage-extract-and-run</code>. The .deb needs <code>sudo apt install libwebkit2gtk-4.1-0</code>.</span></details>
+   <div class="facts"><strong id="verb" hidden><span data-vi="Bản">Version</span> <span id="ver"></span>.</strong> <span data-vi="Miễn phí, cho Windows 10, macOS">Free, for Windows 10, macOS</span> <span class="v1">10.15</span><span class="v2">12</span><span data-for="linux">, Ubuntu 22.04, Mint 21</span> <span data-vi="trở lên.">and later.</span> <span id="soon" hidden data-vi="Bản 0.0.1 beta với giao diện mới bên dưới sắp phát hành.">Version 0.0.1 beta, with the new look below, is coming soon.</span>
+    <details class="lin v1" data-for="linux"><summary data-vi="Cách cài trên Linux">How to install on Linux</summary><span data-vi="Bản portable: giải nén file .tar.gz rồi chạy <code>Spytify.sh</code>, không cần cài. Bản AppImage cần <code>sudo apt install libfuse2</code>, hoặc chạy kèm <code>--appimage-extract-and-run</code>. Bản .deb cần <code>sudo apt install libwebkit2gtk-4.1-0</code>.">Portable: extract the .tar.gz and run <code>Spytify.sh</code>, nothing to install. AppImage needs <code>sudo apt install libfuse2</code>, or run it with <code>--appimage-extract-and-run</code>. The .deb needs <code>sudo apt install libwebkit2gtk-4.1-0</code>.</span></details>
+    <details class="lin v2" data-for="mac"><summary data-vi="Cách mở lần đầu trên macOS">First launch on macOS</summary><span data-vi="Mở file .dmg và kéo Spytify vào Applications. App chưa được Apple ký nên lần đầu macOS sẽ chặn. Vào <b>Cài đặt hệ thống, Quyền riêng tư & Bảo mật</b>, bấm <b>Vẫn mở</b>.">Open the .dmg and drag Spytify to Applications. The app isn’t signed with Apple, so macOS blocks it the first time. Go to <b>System Settings, Privacy & Security</b> and click <b>Open Anyway</b>.</span></details>
+    <details class="lin v2" data-for="linux"><summary data-vi="Cách cài trên Linux">How to install on Linux</summary><span data-vi="Giải nén file .tar.gz rồi chạy <code>Spytify.sh</code>, không cần cài. Muốn cài hẳn vào máy thì lấy file .deb ở <a href=&quot;https://github.com/anhdangtutien/Spytify/releases/latest&quot;>trang phát hành</a>.">Extract the .tar.gz and run <code>Spytify.sh</code>, nothing to install. To install it properly, get the .deb from the <a href="https://github.com/anhdangtutien/Spytify/releases/latest">release page</a>.</span></details>
    </div>
   </div>
   <canvas id="logo" role="img" aria-label="Spytify logo"></canvas>
@@ -322,7 +327,7 @@ footer span{margin-right:auto}
  <div class="party" id="party"></div>
  <div class="scrub glass"><button class="round fill" id="wpBtn" aria-label="Pause video" data-vil="Dừng video"><svg data-i="pause" width="24"></svg></button><input type="range" id="wp" min="0" max="1000" value="380" aria-label="Seek for the whole room" data-vil="Tua video của cả phòng"></div>
  <div class="tri">
-  <div><h3 data-vi="Chia sẻ màn hình 1080p 60fps">Screen sharing at 1080p, 60 fps</h3><p data-vi="Miễn phí, kèm luôn âm thanh của máy.">Free, with your computer’s sound included.</p></div>
+  <div><h3 data-vi="Chia sẻ màn hình 1080p 60fps">Screen sharing at 1080p, 60 fps</h3><p data-vi="Miễn phí. Trên Windows, kèm luôn âm thanh của máy.">Free. On Windows, your computer’s sound is included.</p></div>
   <div><h3 data-vi="Bot mở nhạc theo lệnh">A bot that takes requests</h3><p data-vi="Gõ <code>/play</code> kèm tên bài, cả phòng cùng nghe.">Type <code>/play</code> and a song name, and the whole room hears it.</p></div>
   <div><h3 data-vi="Nhắn tin đủ dùng">Chat that keeps up</h3><p data-vi="Ghim tin, xem lịch sử sửa tin, dán ảnh chụp bằng Ctrl+V, trong máy chủ lẫn tin nhắn riêng.">Pin messages, check edit history, and paste screenshots with Ctrl+V, in servers and private chats.</p></div>
  </div>
@@ -381,6 +386,7 @@ footer span{margin-right:auto}
   <details open><summary><span data-vi="Windows báo “Windows protected your PC”, có sao không?">Windows says “Windows protected your PC”. Is that normal?</span><svg data-i="plus" width="24"></svg></summary><p data-vi="Spytify do một cá nhân làm và chưa mua chứng chỉ ký số của Microsoft nên Windows cảnh báo. Bấm <b>More info</b>, rồi chọn <b>Run anyway</b> để cài.">Spytify is made by one person and has no paid Microsoft signing certificate yet, so Windows warns you. Choose <b>More info</b>, then <b>Run anyway</b>.</p></details>
   <details><summary><span data-vi="Chia sẻ màn hình và xem chung có mất phí không?">Do screen sharing and watch parties cost anything?</span><svg data-i="plus" width="24"></svg></summary><p data-vi="Không. Nghe nhạc, gọi thoại, chia sẻ màn hình 1080p 60fps và xem YouTube chung đều miễn phí.">No. Playing music, voice calls, 1080p 60 fps sharing and watching YouTube together are all free.</p></details>
   <details><summary><span data-vi="Có cần tạo tài khoản không?">Do I need an account?</span><svg data-i="plus" width="24"></svg></summary><p data-vi="Chỉ cần khi bạn muốn vào Spy Jam, hoặc đồng bộ hồ sơ và album sang máy khác.">Only to join Spy Jam, or to sync your profile and albums to another computer.</p></details>
+  <details class="v2"><summary><span data-vi="Phòng thoại có chạy trên mọi máy không?">Do voice rooms work on every device?</span><svg data-i="plus" width="24"></svg></summary><p data-vi="Trên Windows, phòng thoại nằm ngay trong app. Trên macOS và Linux, phòng thoại, radio và video mở trong một tab trình duyệt. Bản điện thoại chưa có phòng thoại.">On Windows they run inside the app. On macOS and Linux, voice rooms, radio and video open in a browser tab. The phone versions don’t have voice rooms yet.</p></details>
  </div>
 </div></section>
 
@@ -577,7 +583,8 @@ const PH=[
   ['Trên iPhone, mở <b>Cài đặt, Cài đặt chung, VPN & Quản lý thiết bị</b>, chọn Apple ID của bạn và bấm <b>Tin cậy</b>. Sau đó bật <b>Quyền riêng tư & Bảo mật, Chế độ nhà phát triển</b>. iPhone sẽ khởi động lại.','On the iPhone, open <b>Settings, General, VPN & Device Management</b>, choose your Apple ID and tap <b>Trust</b>. Then turn on <b>Privacy & Security, Developer Mode</b>. The iPhone restarts.'],
   ['Mở LocalDevVPN, bấm <b>Connect</b>. Mở SideStore, đăng nhập cùng Apple ID đó, vào <b>My Apps</b> và bấm vào số <b>7 DAYS</b>. Từ đây không cần cáp nữa.','Open LocalDevVPN and tap <b>Connect</b>. Open SideStore, sign in with the same Apple ID, go to <b>My Apps</b> and tap <b>7 DAYS</b>. You can put the cable away now.'],
   ['Mở trang này trên iPhone, bấm <b>Thêm vào SideStore</b>, rồi cài Spytify trong SideStore.','Open this page on the iPhone, tap <b>Add to SideStore</b>, then install Spytify from SideStore.']],
-  n:[['App cài kiểu này hết hạn sau 7 ngày. SideStore tự gia hạn trước đó, nhưng iPhone có thể bỏ lỡ. Mỗi tuần nên mở SideStore một lần khi có Wi-Fi và LocalDevVPN đang bật.','Apps installed this way expire after 7 days. SideStore renews them before that, but the iPhone can miss it. Open SideStore once a week with Wi-Fi and LocalDevVPN on.'],
+  n:[['Đây là bản thử nghiệm, chưa được thử trên máy thật và chưa có phòng thoại.','This is a test version. It hasn’t been tried on a real phone yet, and it has no voice rooms.'],
+  ['App cài kiểu này hết hạn sau 7 ngày. SideStore tự gia hạn trước đó, nhưng iPhone có thể bỏ lỡ. Mỗi tuần nên mở SideStore một lần khi có Wi-Fi và LocalDevVPN đang bật.','Apps installed this way expire after 7 days. SideStore renews them before that, but the iPhone can miss it. Open SideStore once a week with Wi-Fi and LocalDevVPN on.'],
   ['Có bản Spytify mới, SideStore sẽ hiện nút cập nhật trong My Apps.','When a new Spytify is out, SideStore shows an update button in My Apps.'],
   ['Cần iOS 15 trở lên. Apple ID miễn phí giữ được 3 app kiểu này, tính cả SideStore.','You need iOS 15 or later. A free Apple ID allows 3 apps like this, SideStore included.'],
   ['SideStore, iloader và LocalDevVPN là phần mềm của bên khác. Bạn nên dùng một Apple ID phụ.','SideStore, iloader and LocalDevVPN are made by other people. A spare Apple ID is a good idea.']]},
@@ -586,13 +593,14 @@ const PH=[
   ['Mở file vừa tải. Android sẽ hỏi quyền, bấm <b>Cài đặt</b> rồi bật <b>Cho phép từ nguồn này</b>.','Open the file. When Android asks for permission, tap <b>Settings</b> and turn on <b>Allow from this source</b>.'],
   ['Quay lại và bấm <b>Cài đặt</b> để cài app. Nếu Play Protect muốn quét, cứ để nó quét.','Go back and tap <b>Install</b>. If Play Protect offers to scan the app, let it.'],
   ['Cài xong, tắt lại <b>Cho phép từ nguồn này</b> để máy an toàn hơn.','When it’s done, turn <b>Allow from this source</b> off again to keep your phone safer.']],
-  n:[['Không cần máy tính, không cần cáp.','No computer and no cable needed.'],
+  n:[['Đây là bản thử nghiệm, chưa được thử trên máy thật và chưa có phòng thoại.','This is a test version. It hasn’t been tried on a real phone yet, and it has no voice rooms.'],
+  ['Cần Android 8 trở lên. Không cần máy tính hay cáp.','You need Android 8 or later. No computer or cable needed.'],
   ['Muốn cập nhật thì tải file .apk mới và cài đè lên.','To update, download the new .apk and install it over the old one.'],
   ['Tên nút có thể khác một chút tuỳ hãng điện thoại.','Button names vary a little between phone brands.']]}];
 const FILE=['',''];
 const ua=navigator.userAgent,ipad=/iPad/.test(ua)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1),andr=/Android/.test(ua),ios=/iPhone|iPod/.test(ua)||ipad;let pw=andr?1:0;
 function guide(){const e=+(lang==='en'),P=PH[pw],f=$('#file');$('#steps').innerHTML=P.s.map(s=>`<li><span>${s[e]}</span></li>`).join('');$('#pnote').innerHTML=P.n.map(s=>`<li>${s[e]}</li>`).join('');
- if(FILE[pw]){const st=!pw&&ios;f.href=st?'sidestore://source?url=https://www.spytify.stream/sidestore.json':FILE[pw];f.textContent=st?L('Thêm vào SideStore','Add to SideStore'):L('Tải file ','Download the ')+P.ext}else{f.removeAttribute('href');f.textContent=L(`File ${P.ext} sắp có`,`${P.ext} file coming soon`)}
+ if(FILE[pw]){const st=!pw&&ios;f.href=st?'sidestore://source?url=https://www.spytify.stream/sidestore.json':FILE[pw];f.textContent=st?L('Thêm vào SideStore','Add to SideStore'):L(`Tải file ${P.ext} (bản thử)`,`Download the ${P.ext} (test)`)}else{f.removeAttribute('href');f.textContent=L(`File ${P.ext} sắp có`,`${P.ext} file coming soon`)}
  $('#web').hidden=!!FILE[pw];$('#src').hidden=!!pw||!FILE[0];$$('#ph button').forEach((b,i)=>b.setAttribute('aria-pressed',i===pw))}
 $$('#ph button').forEach((b,i)=>b.addEventListener('click',()=>{pw=i;guide()}));
 const os=ios||andr?'phone':/Mac/.test(ua)?'mac':/Linux/.test(ua)?'linux':'win';$(`[data-os=${os}]`).classList.add('fill');
@@ -609,7 +617,7 @@ navigator.serviceWorker?.getRegistrations().then(a=>a.forEach(x=>{if(x.scope===l
 /* Chỉ lấy file từ bản phát hành mới nhất, để không lẫn sang bản cũ. Hệ máy nào bản đó không có file thì ẩn nút.
    Bản 1.x là app cũ nên ghi đúng số của file tải về. Từ 2.0.0 (số nội bộ) thì khách thấy 0.0.1 beta. */
 (async()=>{try{const r=await fetch('https://api.github.com/repos/anhdangtutien/Spytify/releases?per_page=10');if(!r.ok)return;const R=(await r.json()).find(x=>!x.draft),A=R?.assets||[];if(!A.length)return;
- const old=/^v?(1\.[\d.]+)/.exec(R.tag_name||'');$('#ver').textContent=old?old[1]:'0.0.1 beta';$('#verb').hidden=false;$('#soon').hidden=!old;
+ const old=/^v?(1\.[\d.]+)/.exec(R.tag_name||'');$('#ver').textContent=old?old[1]:'0.0.1 beta';$('#verb').hidden=false;$('#soon').hidden=!old;root.dataset.rel=old?'old':'new';
  const find=x=>A.find(a=>x.test(a.name)),put=(k,a)=>{const b=$(`[data-os=${k}]`);if(a&&/^https:\/\/github\.com\//.test(a.browser_download_url)){b.href=a.browser_download_url;return}b.hidden=true;$$(`[data-for=${k}]`).forEach(e=>e.hidden=true);if(b.classList.contains('fill')){b.classList.remove('fill');$('[data-os=phone]').classList.add('fill')}};
  const k=A.find(a=>a.name.endsWith('.apk'));if(k&&/^https:\/\/github\.com\//.test(k.browser_download_url)){FILE[1]=k.browser_download_url;guide()}
  const w=find(/\.exe$/);put('win',w);if(w)$('#size').textContent=(w.size/1048576).toFixed(1)+' MB';put('mac',find(/\.dmg$/));put('linux',find(/linux-x64-portable\.tar\.gz$/)||find(/\.AppImage$/)||find(/\.deb$/))}catch{}})();
