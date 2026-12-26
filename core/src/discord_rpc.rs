@@ -76,6 +76,7 @@ pub fn build_activity_payload(
     large_text: &str,
     is_playing: bool,
     now_secs: u64,
+    elapsed_secs: u64,
     remaining_secs: Option<u64>,
 ) -> serde_json::Value {
     let mut activity = json!({
@@ -89,13 +90,14 @@ pub fn build_activity_payload(
     });
 
     if is_playing {
+        let start = now_secs.saturating_sub(elapsed_secs);
         if let Some(rem) = remaining_secs.filter(|&r| r > 0) {
             activity["timestamps"] = json!({
-                "start": now_secs,
+                "start": start,
                 "end": now_secs.saturating_add(rem),
             });
         } else {
-            activity["timestamps"] = json!({ "start": now_secs });
+            activity["timestamps"] = json!({ "start": start });
         }
     }
 
@@ -277,6 +279,7 @@ pub fn update_presence_blocking(
     state: &str,
     large_text: &str,
     is_playing: bool,
+    elapsed_secs: u64,
     remaining_secs: Option<u64>,
 ) -> Result<(), String> {
     let effective_id = resolve_client_id(client_id);
@@ -295,7 +298,7 @@ pub fn update_presence_blocking(
             .map(|d| d.as_secs())
             .unwrap_or(0);
         let activity =
-            build_activity_payload(details, state, large_text, is_playing, now_secs, remaining_secs);
+            build_activity_payload(details, state, large_text, is_playing, now_secs, elapsed_secs, remaining_secs);
 
         // Kết nối cũ có thể đã chết vì Discord khởi động lại, nên thử thêm một lần.
         for _ in 0..2 {
@@ -357,12 +360,13 @@ mod tests {
             "OutRun",
             true,
             1_700_000_000,
+            30,
             Some(120),
         );
         assert_eq!(playing["type"], 2);
         assert_eq!(playing["details"], "Nightcall");
         assert_eq!(playing["assets"]["small_text"], "Playing on Spytify");
-        assert_eq!(playing["timestamps"]["start"], 1_700_000_000u64);
+        assert_eq!(playing["timestamps"]["start"], 1_699_999_970u64);
         assert_eq!(playing["timestamps"]["end"], 1_700_000_120u64);
 
         let paused = build_activity_payload(
@@ -371,6 +375,7 @@ mod tests {
             "OutRun",
             false,
             1_700_000_000,
+            30,
             Some(120),
         );
         assert_eq!(paused["assets"]["small_text"], "Paused");

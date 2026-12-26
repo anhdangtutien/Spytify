@@ -1644,6 +1644,7 @@ fn wire__crate__api__discord_update_presence_impl(
             let api_state = <String>::sse_decode(&mut deserializer);
             let api_large_text = <String>::sse_decode(&mut deserializer);
             let api_is_playing = <bool>::sse_decode(&mut deserializer);
+            let api_elapsed_secs = <u64>::sse_decode(&mut deserializer);
             let api_remaining_secs = <Option<u64>>::sse_decode(&mut deserializer);
             deserializer.end();
             move |context| {
@@ -1654,6 +1655,7 @@ fn wire__crate__api__discord_update_presence_impl(
                         api_state,
                         api_large_text,
                         api_is_playing,
+                        api_elapsed_secs,
                         api_remaining_secs,
                     )?;
                     std::result::Result::Ok(output_ok)

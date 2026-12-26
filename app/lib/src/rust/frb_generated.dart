@@ -258,6 +258,7 @@ abstract class RustLibApi extends BaseApi {
     required String state,
     required String largeText,
     required bool isPlaying,
+    required BigInt elapsedSecs,
     BigInt? remainingSecs,
   });
 
@@ -1924,6 +1925,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     required String state,
     required String largeText,
     required bool isPlaying,
+    required BigInt elapsedSecs,
     BigInt? remainingSecs,
   }) {
     return handler.executeNormal(
@@ -1935,6 +1937,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           sse_encode_String(state, serializer);
           sse_encode_String(largeText, serializer);
           sse_encode_bool(isPlaying, serializer);
+          sse_encode_u_64(elapsedSecs, serializer);
           sse_encode_opt_box_autoadd_u_64(remainingSecs, serializer);
           pdeCallFfi(
             generalizedFrbRustBinding,
@@ -1954,6 +1957,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           state,
           largeText,
           isPlaying,
+          elapsedSecs,
           remainingSecs,
         ],
         apiImpl: this,
@@ -1970,6 +1974,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           "state",
           "largeText",
           "isPlaying",
+          "elapsedSecs",
           "remainingSecs",
         ],
       );

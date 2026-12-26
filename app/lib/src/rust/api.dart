@@ -257,6 +257,7 @@ Future<void> discordUpdatePresence({
   required String state,
   required String largeText,
   required bool isPlaying,
+  required BigInt elapsedSecs,
   BigInt? remainingSecs,
 }) => RustLib.instance.api.crateApiDiscordUpdatePresence(
   clientId: clientId,
@@ -264,6 +265,7 @@ Future<void> discordUpdatePresence({
   state: state,
   largeText: largeText,
   isPlaying: isPlaying,
+  elapsedSecs: elapsedSecs,
   remainingSecs: remainingSecs,
 );
 

@@ -287,6 +287,7 @@ pub fn discord_update_presence(
     state: String,
     large_text: String,
     is_playing: bool,
+    elapsed_secs: u64,
     remaining_secs: Option<u64>,
 ) -> Result<(), String> {
     discord_rpc::update_presence_blocking(
@@ -295,6 +296,7 @@ pub fn discord_update_presence(
         &state,
         &large_text,
         is_playing,
+        elapsed_secs,
         remaining_secs,
     )
 }

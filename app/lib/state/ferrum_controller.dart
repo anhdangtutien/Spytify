@@ -9142,6 +9142,7 @@ class FerrumController extends ChangeNotifier {
         state: 'by ${snapshot.artist}',
         largeText: 'Spytify',
         isPlaying: snapshot.isPlaying,
+        elapsedSecs: BigInt.from(snapshot.positionSec / snapshot.speed),
         remainingSecs: rem,
       );
       return null;
@@ -9198,7 +9199,9 @@ class FerrumController extends ChangeNotifier {
     final playingChanged = next.isPlaying != snapshot.isPlaying;
     final timingChanged =
         next.isLoading != snapshot.isLoading ||
-        next.durationSec != snapshot.durationSec;
+        next.durationSec != snapshot.durationSec ||
+        // Lặp một bài: vị trí nhảy về đầu mà bài không đổi.
+        next.positionSec < snapshot.positionSec - 2;
     snapshot = next;
     if (trackChanged) _resetLyricsForTrackChange();
     if (trackChanged || playingChanged) _syncPresenceActivity();
