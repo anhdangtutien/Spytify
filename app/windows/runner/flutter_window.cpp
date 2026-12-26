@@ -12,6 +12,7 @@
 #include "flutter/generated_plugin_registrant.h"
 #include "resource.h"
 #include "utils.h"
+#include <flutter/method_result_functions.h>
 #include <flutter/standard_method_codec.h>
 
 namespace {
@@ -242,6 +243,16 @@ bool FlutterWindow::OnCreate() {
             ShowWindow(hwnd, SW_HIDE);
           }
           result->Success();
+        } else if (method == "windowShow") {
+          if (hwnd) {
+            RestoreFromTray(hwnd);
+          }
+          result->Success();
+        } else if (method == "windowQuit") {
+          result->Success();
+          if (hwnd) {
+            Quit(hwnd);
+          }
         } else if (method == "windowToggleMaximize") {
           if (hwnd) {
             if (IsZoomed(hwnd)) {
@@ -432,6 +443,32 @@ void FlutterWindow::RestoreFromTray(HWND hwnd) {
   SetForegroundWindow(hwnd);
 }
 
+void FlutterWindow::Quit(HWND hwnd) {
+  force_exit_ = true;
+  HideTrayIcon();
+  PostMessage(hwnd, WM_CLOSE, 0, 0);
+}
+
+void FlutterWindow::ShowTrayMenu(HWND hwnd) {
+  if (!platform_channel_) {
+    ShowTrayContextMenu(hwnd);
+    return;
+  }
+  auto fall_back = [this, hwnd]() {
+    if (IsWindow(hwnd)) ShowTrayContextMenu(hwnd);
+  };
+  platform_channel_->InvokeMethod(
+      "trayMenu", nullptr,
+      std::make_unique<flutter::MethodResultFunctions<flutter::EncodableValue>>(
+          [fall_back](const flutter::EncodableValue* opened) {
+            const bool* ok = opened ? std::get_if<bool>(opened) : nullptr;
+            if (!ok || !*ok) fall_back();
+          },
+          [fall_back](const std::string&, const std::string&,
+                      const flutter::EncodableValue*) { fall_back(); },
+          fall_back));
+}
+
 void FlutterWindow::ShowTrayContextMenu(HWND hwnd) {
   HMENU menu = CreatePopupMenu();
   if (!menu) return;
@@ -466,9 +503,7 @@ void FlutterWindow::ShowTrayContextMenu(HWND hwnd) {
         "trayAction",
         std::make_unique<flutter::EncodableValue>(std::string("next")));
   } else if (cmd == kTrayMenuExit) {
-    force_exit_ = true;
-    HideTrayIcon();
-    PostMessage(hwnd, WM_CLOSE, 0, 0);
+    Quit(hwnd);
   }
 }
 
@@ -559,7 +594,7 @@ FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
       if (lparam == WM_LBUTTONUP || lparam == WM_LBUTTONDBLCLK) {
         RestoreFromTray(hwnd);
       } else if (lparam == WM_RBUTTONUP || lparam == WM_CONTEXTMENU) {
-        ShowTrayContextMenu(hwnd);
+        ShowTrayMenu(hwnd);
       }
       return 0;
     }

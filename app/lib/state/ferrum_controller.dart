@@ -2798,6 +2798,23 @@ class FerrumController extends ChangeNotifier {
 
   void cancelSleepTimer() => _setSleep(SleepTimerMode.off);
 
+  /// Đổi lần lượt: tắt, 15, 30, 60 phút, hết bài đang phát, rồi lại tắt.
+  void cycleSleepTimer() {
+    final left = sleepEndsAt?.difference(DateTime.now()) ?? Duration.zero;
+    switch (sleepMode) {
+      case SleepTimerMode.off:
+        setSleepDurationMinutes(15);
+      case SleepTimerMode.duration when left <= const Duration(minutes: 15):
+        setSleepDurationMinutes(30);
+      case SleepTimerMode.duration when left <= const Duration(minutes: 30):
+        setSleepDurationMinutes(60);
+      case SleepTimerMode.duration:
+        _setSleep(SleepTimerMode.endOfTrack);
+      case SleepTimerMode.endOfTrack || SleepTimerMode.endOfAlbum:
+        cancelSleepTimer();
+    }
+  }
+
   Future<void> loadRecap() async {
     if (!rustReady) return;
     try {

@@ -31,6 +31,7 @@ import 'screen_capture.dart';
 import 'settings_store.dart';
 import 'sources/youtube_video.dart';
 import 'spyjam.dart';
+import 'tray_menu.dart';
 import 'updater.dart';
 
 /// Main entrypoint of the Rust API
@@ -86,7 +87,7 @@ class RustLib extends BaseEntrypoint<RustLibApi, RustLibApiImpl, RustLibWire> {
   String get codegenVersion => '2.13.0';
 
   @override
-  int get rustContentHash => 1302474565;
+  int get rustContentHash => 649302003;
 
   static const kDefaultExternalLibraryLoaderConfig =
       ExternalLibraryLoaderConfig(
@@ -515,6 +516,14 @@ abstract class RustLibApi extends BaseApi {
     required String secret,
     required String code,
   });
+
+  Future<bool> crateApiTrayMenuAvailable();
+
+  Stream<TrayEventDto> crateApiTrayMenuOpen({required TrayMenuStateDto state});
+
+  Future<void> crateApiTrayMenuSetCover({TrayCoverDto? cover});
+
+  Future<void> crateApiTrayMenuUpdate({required TrayMenuStateDto state});
 
   Future<ReleaseInfoDto> crateApiUpdaterCheckForUpdate();
 
@@ -4118,7 +4127,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   );
 
   @override
-  Future<ReleaseInfoDto> crateApiUpdaterCheckForUpdate() {
+  Future<bool> crateApiTrayMenuAvailable() {
     return handler.executeNormal(
       NormalTask(
         callFfi: (port_) {
@@ -4127,6 +4136,126 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
             generalizedFrbRustBinding,
             serializer,
             funcId: 113,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_bool,
+          decodeErrorData: null,
+        ),
+        constMeta: kCrateApiTrayMenuAvailableConstMeta,
+        argValues: [],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiTrayMenuAvailableConstMeta =>
+      const TaskConstMeta(debugName: "tray_menu_available", argNames: []);
+
+  @override
+  Stream<TrayEventDto> crateApiTrayMenuOpen({required TrayMenuStateDto state}) {
+    final sink = RustStreamSink<TrayEventDto>();
+    unawaited(
+      handler.executeNormal(
+        NormalTask(
+          callFfi: (port_) {
+            final serializer = SseSerializer(generalizedFrbRustBinding);
+            sse_encode_box_autoadd_tray_menu_state_dto(state, serializer);
+            sse_encode_StreamSink_tray_event_dto_Sse(sink, serializer);
+            pdeCallFfi(
+              generalizedFrbRustBinding,
+              serializer,
+              funcId: 114,
+              port: port_,
+            );
+          },
+          codec: SseCodec(
+            decodeSuccessData: sse_decode_unit,
+            decodeErrorData: null,
+          ),
+          constMeta: kCrateApiTrayMenuOpenConstMeta,
+          argValues: [state, sink],
+          apiImpl: this,
+        ),
+      ),
+    );
+    return sink.stream;
+  }
+
+  TaskConstMeta get kCrateApiTrayMenuOpenConstMeta => const TaskConstMeta(
+    debugName: "tray_menu_open",
+    argNames: ["state", "sink"],
+  );
+
+  @override
+  Future<void> crateApiTrayMenuSetCover({TrayCoverDto? cover}) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_opt_box_autoadd_tray_cover_dto(cover, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 115,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_unit,
+          decodeErrorData: null,
+        ),
+        constMeta: kCrateApiTrayMenuSetCoverConstMeta,
+        argValues: [cover],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiTrayMenuSetCoverConstMeta => const TaskConstMeta(
+    debugName: "tray_menu_set_cover",
+    argNames: ["cover"],
+  );
+
+  @override
+  Future<void> crateApiTrayMenuUpdate({required TrayMenuStateDto state}) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_box_autoadd_tray_menu_state_dto(state, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 116,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_unit,
+          decodeErrorData: null,
+        ),
+        constMeta: kCrateApiTrayMenuUpdateConstMeta,
+        argValues: [state],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiTrayMenuUpdateConstMeta =>
+      const TaskConstMeta(debugName: "tray_menu_update", argNames: ["state"]);
+
+  @override
+  Future<ReleaseInfoDto> crateApiUpdaterCheckForUpdate() {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 117,
             port: port_,
           );
         },
@@ -4156,7 +4285,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 114,
+            funcId: 118,
             port: port_,
           );
         },
@@ -4186,7 +4315,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 115,
+            funcId: 119,
             port: port_,
           );
         },
@@ -4218,7 +4347,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 116,
+            funcId: 120,
             port: port_,
           );
         },
@@ -4257,7 +4386,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 117,
+            funcId: 121,
             port: port_,
           );
         },
@@ -4291,7 +4420,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 118,
+            funcId: 122,
             port: port_,
           );
         },
@@ -4323,7 +4452,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 119,
+            funcId: 123,
             port: port_,
           );
         },
@@ -4352,6 +4481,14 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
 
   @protected
   RustStreamSink<PlaybackEventDto> dco_decode_StreamSink_playback_event_dto_Sse(
+    dynamic raw,
+  ) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    throw UnimplementedError();
+  }
+
+  @protected
+  RustStreamSink<TrayEventDto> dco_decode_StreamSink_tray_event_dto_Sse(
     dynamic raw,
   ) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
@@ -4472,6 +4609,18 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   TrackItem dco_decode_box_autoadd_track_item(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return dco_decode_track_item(raw);
+  }
+
+  @protected
+  TrayCoverDto dco_decode_box_autoadd_tray_cover_dto(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return dco_decode_tray_cover_dto(raw);
+  }
+
+  @protected
+  TrayMenuStateDto dco_decode_box_autoadd_tray_menu_state_dto(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return dco_decode_tray_menu_state_dto(raw);
   }
 
   @protected
@@ -4790,6 +4939,12 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  TrayCoverDto? dco_decode_opt_box_autoadd_tray_cover_dto(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return raw == null ? null : dco_decode_box_autoadd_tray_cover_dto(raw);
+  }
+
+  @protected
   int? dco_decode_opt_box_autoadd_u_32(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return raw == null ? null : dco_decode_box_autoadd_u_32(raw);
@@ -5096,6 +5251,74 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  TrayActionDto dco_decode_tray_action_dto(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return TrayActionDto.values[raw as int];
+  }
+
+  @protected
+  TrayCoverDto dco_decode_tray_cover_dto(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 2)
+      throw Exception('unexpected arr length: expect 2 but see ${arr.length}');
+    return TrayCoverDto(
+      side: dco_decode_u_32(arr[0]),
+      rgba: dco_decode_list_prim_u_8_strict(arr[1]),
+    );
+  }
+
+  @protected
+  TrayEventDto dco_decode_tray_event_dto(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 2)
+      throw Exception('unexpected arr length: expect 2 but see ${arr.length}');
+    return TrayEventDto(
+      action: dco_decode_tray_action_dto(arr[0]),
+      volume: dco_decode_f_32(arr[1]),
+    );
+  }
+
+  @protected
+  TrayMenuStateDto dco_decode_tray_menu_state_dto(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 11)
+      throw Exception('unexpected arr length: expect 11 but see ${arr.length}');
+    return TrayMenuStateDto(
+      palette: dco_decode_tray_palette_dto(arr[0]),
+      iconSet: dco_decode_String(arr[1]),
+      hasTrack: dco_decode_bool(arr[2]),
+      title: dco_decode_String(arr[3]),
+      credit: dco_decode_String(arr[4]),
+      isPlaying: dco_decode_bool(arr[5]),
+      liked: dco_decode_bool(arr[6]),
+      volume: dco_decode_f_32(arr[7]),
+      miniPlayer: dco_decode_bool(arr[8]),
+      sleepLabel: dco_decode_String(arr[9]),
+      sleepOn: dco_decode_bool(arr[10]),
+    );
+  }
+
+  @protected
+  TrayPaletteDto dco_decode_tray_palette_dto(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 7)
+      throw Exception('unexpected arr length: expect 7 but see ${arr.length}');
+    return TrayPaletteDto(
+      surface: dco_decode_u_32(arr[0]),
+      border: dco_decode_u_32(arr[1]),
+      textPrimary: dco_decode_u_32(arr[2]),
+      textSecondary: dco_decode_u_32(arr[3]),
+      textMuted: dco_decode_u_32(arr[4]),
+      accent: dco_decode_u_32(arr[5]),
+      isLight: dco_decode_bool(arr[6]),
+    );
+  }
+
+  @protected
   int dco_decode_u_16(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return raw as int;
@@ -5146,6 +5369,14 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
 
   @protected
   RustStreamSink<PlaybackEventDto> sse_decode_StreamSink_playback_event_dto_Sse(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    throw UnimplementedError('Unreachable ()');
+  }
+
+  @protected
+  RustStreamSink<TrayEventDto> sse_decode_StreamSink_tray_event_dto_Sse(
     SseDeserializer deserializer,
   ) {
     // Codec=Sse (Serialization based), see doc to use other codecs
@@ -5297,6 +5528,22 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   TrackItem sse_decode_box_autoadd_track_item(SseDeserializer deserializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     return (sse_decode_track_item(deserializer));
+  }
+
+  @protected
+  TrayCoverDto sse_decode_box_autoadd_tray_cover_dto(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    return (sse_decode_tray_cover_dto(deserializer));
+  }
+
+  @protected
+  TrayMenuStateDto sse_decode_box_autoadd_tray_menu_state_dto(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    return (sse_decode_tray_menu_state_dto(deserializer));
   }
 
   @protected
@@ -5760,6 +6007,19 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  TrayCoverDto? sse_decode_opt_box_autoadd_tray_cover_dto(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    if (sse_decode_bool(deserializer)) {
+      return (sse_decode_box_autoadd_tray_cover_dto(deserializer));
+    } else {
+      return null;
+    }
+  }
+
+  @protected
   int? sse_decode_opt_box_autoadd_u_32(SseDeserializer deserializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
 
@@ -6150,6 +6410,81 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  TrayActionDto sse_decode_tray_action_dto(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var inner = sse_decode_i_32(deserializer);
+    return TrayActionDto.values[inner];
+  }
+
+  @protected
+  TrayCoverDto sse_decode_tray_cover_dto(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_side = sse_decode_u_32(deserializer);
+    var var_rgba = sse_decode_list_prim_u_8_strict(deserializer);
+    return TrayCoverDto(side: var_side, rgba: var_rgba);
+  }
+
+  @protected
+  TrayEventDto sse_decode_tray_event_dto(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_action = sse_decode_tray_action_dto(deserializer);
+    var var_volume = sse_decode_f_32(deserializer);
+    return TrayEventDto(action: var_action, volume: var_volume);
+  }
+
+  @protected
+  TrayMenuStateDto sse_decode_tray_menu_state_dto(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_palette = sse_decode_tray_palette_dto(deserializer);
+    var var_iconSet = sse_decode_String(deserializer);
+    var var_hasTrack = sse_decode_bool(deserializer);
+    var var_title = sse_decode_String(deserializer);
+    var var_credit = sse_decode_String(deserializer);
+    var var_isPlaying = sse_decode_bool(deserializer);
+    var var_liked = sse_decode_bool(deserializer);
+    var var_volume = sse_decode_f_32(deserializer);
+    var var_miniPlayer = sse_decode_bool(deserializer);
+    var var_sleepLabel = sse_decode_String(deserializer);
+    var var_sleepOn = sse_decode_bool(deserializer);
+    return TrayMenuStateDto(
+      palette: var_palette,
+      iconSet: var_iconSet,
+      hasTrack: var_hasTrack,
+      title: var_title,
+      credit: var_credit,
+      isPlaying: var_isPlaying,
+      liked: var_liked,
+      volume: var_volume,
+      miniPlayer: var_miniPlayer,
+      sleepLabel: var_sleepLabel,
+      sleepOn: var_sleepOn,
+    );
+  }
+
+  @protected
+  TrayPaletteDto sse_decode_tray_palette_dto(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_surface = sse_decode_u_32(deserializer);
+    var var_border = sse_decode_u_32(deserializer);
+    var var_textPrimary = sse_decode_u_32(deserializer);
+    var var_textSecondary = sse_decode_u_32(deserializer);
+    var var_textMuted = sse_decode_u_32(deserializer);
+    var var_accent = sse_decode_u_32(deserializer);
+    var var_isLight = sse_decode_bool(deserializer);
+    return TrayPaletteDto(
+      surface: var_surface,
+      border: var_border,
+      textPrimary: var_textPrimary,
+      textSecondary: var_textSecondary,
+      textMuted: var_textMuted,
+      accent: var_accent,
+      isLight: var_isLight,
+    );
+  }
+
+  @protected
   int sse_decode_u_16(SseDeserializer deserializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     return deserializer.buffer.getUint16();
@@ -6207,6 +6542,23 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       self.setupAndSerialize(
         codec: SseCodec(
           decodeSuccessData: sse_decode_playback_event_dto,
+          decodeErrorData: sse_decode_AnyhowException,
+        ),
+      ),
+      serializer,
+    );
+  }
+
+  @protected
+  void sse_encode_StreamSink_tray_event_dto_Sse(
+    RustStreamSink<TrayEventDto> self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_String(
+      self.setupAndSerialize(
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_tray_event_dto,
           decodeErrorData: sse_decode_AnyhowException,
         ),
       ),
@@ -6332,6 +6684,24 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   ) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     sse_encode_track_item(self, serializer);
+  }
+
+  @protected
+  void sse_encode_box_autoadd_tray_cover_dto(
+    TrayCoverDto self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_tray_cover_dto(self, serializer);
+  }
+
+  @protected
+  void sse_encode_box_autoadd_tray_menu_state_dto(
+    TrayMenuStateDto self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_tray_menu_state_dto(self, serializer);
   }
 
   @protected
@@ -6740,6 +7110,19 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  void sse_encode_opt_box_autoadd_tray_cover_dto(
+    TrayCoverDto? self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    sse_encode_bool(self != null, serializer);
+    if (self != null) {
+      sse_encode_box_autoadd_tray_cover_dto(self, serializer);
+    }
+  }
+
+  @protected
   void sse_encode_opt_box_autoadd_u_32(int? self, SseSerializer serializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
 
@@ -7013,6 +7396,63 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   void sse_encode_track_source(TrackSource self, SseSerializer serializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     sse_encode_i_32(self.index, serializer);
+  }
+
+  @protected
+  void sse_encode_tray_action_dto(
+    TrayActionDto self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_32(self.index, serializer);
+  }
+
+  @protected
+  void sse_encode_tray_cover_dto(TrayCoverDto self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_u_32(self.side, serializer);
+    sse_encode_list_prim_u_8_strict(self.rgba, serializer);
+  }
+
+  @protected
+  void sse_encode_tray_event_dto(TrayEventDto self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_tray_action_dto(self.action, serializer);
+    sse_encode_f_32(self.volume, serializer);
+  }
+
+  @protected
+  void sse_encode_tray_menu_state_dto(
+    TrayMenuStateDto self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_tray_palette_dto(self.palette, serializer);
+    sse_encode_String(self.iconSet, serializer);
+    sse_encode_bool(self.hasTrack, serializer);
+    sse_encode_String(self.title, serializer);
+    sse_encode_String(self.credit, serializer);
+    sse_encode_bool(self.isPlaying, serializer);
+    sse_encode_bool(self.liked, serializer);
+    sse_encode_f_32(self.volume, serializer);
+    sse_encode_bool(self.miniPlayer, serializer);
+    sse_encode_String(self.sleepLabel, serializer);
+    sse_encode_bool(self.sleepOn, serializer);
+  }
+
+  @protected
+  void sse_encode_tray_palette_dto(
+    TrayPaletteDto self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_u_32(self.surface, serializer);
+    sse_encode_u_32(self.border, serializer);
+    sse_encode_u_32(self.textPrimary, serializer);
+    sse_encode_u_32(self.textSecondary, serializer);
+    sse_encode_u_32(self.textMuted, serializer);
+    sse_encode_u_32(self.accent, serializer);
+    sse_encode_bool(self.isLight, serializer);
   }
 
   @protected

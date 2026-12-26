@@ -11,6 +11,7 @@ import 'package:spytify_ferrum/screens/library_screen.dart';
 import 'package:spytify_ferrum/screens/search_screen.dart';
 import 'package:spytify_ferrum/screens/settings_screen.dart';
 import 'package:spytify_ferrum/screens/spyjam_screen.dart';
+import 'package:spytify_ferrum/services/tray_menu.dart';
 import 'package:spytify_ferrum/platform/phone_bridge.dart';
 import 'package:spytify_ferrum/platform/win32_bridge.dart';
 import 'package:spytify_ferrum/src/rust/frb_generated.dart';
@@ -116,21 +117,26 @@ class SpytifyFerrumApp extends StatefulWidget {
 
 class _SpytifyFerrumAppState extends State<SpytifyFerrumApp> {
   late final AppLifecycleListener _lifecycle;
+  late final TrayMenu _trayMenu = TrayMenu(widget.controller);
 
   @override
   void initState() {
     super.initState();
     HardwareKeyboard.instance.addHandler(_onGlobalKey);
-    Win32Bridge.setTrayActionHandler((action) {
-      switch (action) {
-        case 'togglePause':
-          widget.controller.togglePause();
-        case 'prev':
-          widget.controller.prevTrack();
-        case 'next':
-          widget.controller.nextTrack();
-      }
-    }, onOpenLink: widget.controller.openExternalLink);
+    Win32Bridge.setTrayActionHandler(
+      (action) {
+        switch (action) {
+          case 'togglePause':
+            widget.controller.togglePause();
+          case 'prev':
+            widget.controller.prevTrack();
+          case 'next':
+            widget.controller.nextTrack();
+        }
+      },
+      onTrayMenu: _trayMenu.open,
+      onOpenLink: widget.controller.openExternalLink,
+    );
     _lifecycle = AppLifecycleListener(
       onShow: () => widget.controller.setAppVisible(true),
       onResume: () => widget.controller.setAppVisible(true),

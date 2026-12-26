@@ -34,7 +34,11 @@ class FlutterWindow : public Win32Window {
   void ShowTrayIcon(HWND hwnd);
   void HideTrayIcon();
   void RestoreFromTray(HWND hwnd);
+  // Asks the app to open its own menu. Falls back to the Windows one below when
+  // the app can't, for example while it is still starting.
+  void ShowTrayMenu(HWND hwnd);
   void ShowTrayContextMenu(HWND hwnd);
+  void Quit(HWND hwnd);
 
   // The project to run.
   flutter::DartProject project_;

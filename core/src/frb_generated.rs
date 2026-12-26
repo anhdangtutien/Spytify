@@ -39,7 +39,7 @@ flutter_rust_bridge::frb_generated_boilerplate!(
     default_rust_auto_opaque = RustAutoOpaqueMoi,
 );
 pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_VERSION: &str = "2.13.0";
-pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = 1302474565;
+pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = 649302003;
 
 // Section: executor
 
@@ -4022,6 +4022,147 @@ fn wire__crate__api__totp_verify_code_impl(
         },
     )
 }
+fn wire__crate__api__tray_menu_available_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_normal::<flutter_rust_bridge::for_generated::SseCodec, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "tray_menu_available",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            deserializer.end();
+            move |context| {
+                transform_result_sse::<_, ()>((move || {
+                    let output_ok = Ok::<_, ()>(crate::api::tray_menu_available())?;
+                    std::result::Result::Ok(output_ok)
+                })())
+            }
+        },
+    )
+}
+fn wire__crate__api__tray_menu_open_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_normal::<flutter_rust_bridge::for_generated::SseCodec, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "tray_menu_open",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_state = <crate::tray_menu::TrayMenuStateDto>::sse_decode(&mut deserializer);
+            let api_sink = <StreamSink<
+                crate::tray_menu::TrayEventDto,
+                flutter_rust_bridge::for_generated::SseCodec,
+            >>::sse_decode(&mut deserializer);
+            deserializer.end();
+            move |context| {
+                transform_result_sse::<_, ()>((move || {
+                    let output_ok = Ok::<_, ()>({
+                        crate::api::tray_menu_open(api_state, api_sink);
+                    })?;
+                    std::result::Result::Ok(output_ok)
+                })())
+            }
+        },
+    )
+}
+fn wire__crate__api__tray_menu_set_cover_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_normal::<flutter_rust_bridge::for_generated::SseCodec, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "tray_menu_set_cover",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_cover = <Option<crate::tray_menu::TrayCoverDto>>::sse_decode(&mut deserializer);
+            deserializer.end();
+            move |context| {
+                transform_result_sse::<_, ()>((move || {
+                    let output_ok = Ok::<_, ()>({
+                        crate::api::tray_menu_set_cover(api_cover);
+                    })?;
+                    std::result::Result::Ok(output_ok)
+                })())
+            }
+        },
+    )
+}
+fn wire__crate__api__tray_menu_update_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_normal::<flutter_rust_bridge::for_generated::SseCodec, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "tray_menu_update",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_state = <crate::tray_menu::TrayMenuStateDto>::sse_decode(&mut deserializer);
+            deserializer.end();
+            move |context| {
+                transform_result_sse::<_, ()>((move || {
+                    let output_ok = Ok::<_, ()>({
+                        crate::api::tray_menu_update(api_state);
+                    })?;
+                    std::result::Result::Ok(output_ok)
+                })())
+            }
+        },
+    )
+}
 fn wire__crate__api__updater_check_for_update_impl(
     port_: flutter_rust_bridge::for_generated::MessagePort,
     ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
@@ -4301,6 +4442,16 @@ impl SseDecode
         crate::playback_tracker::PlaybackEventDto,
         flutter_rust_bridge::for_generated::SseCodec,
     >
+{
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut inner = <String>::sse_decode(deserializer);
+        return StreamSink::deserialize(inner);
+    }
+}
+
+impl SseDecode
+    for StreamSink<crate::tray_menu::TrayEventDto, flutter_rust_bridge::for_generated::SseCodec>
 {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
@@ -4871,6 +5022,17 @@ impl SseDecode for Option<crate::models::TrackItem> {
     }
 }
 
+impl SseDecode for Option<crate::tray_menu::TrayCoverDto> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        if (<bool>::sse_decode(deserializer)) {
+            return Some(<crate::tray_menu::TrayCoverDto>::sse_decode(deserializer));
+        } else {
+            return None;
+        }
+    }
+}
+
 impl SseDecode for Option<u32> {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
@@ -5285,6 +5447,103 @@ impl SseDecode for crate::models::TrackSource {
     }
 }
 
+impl SseDecode for crate::tray_menu::TrayActionDto {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut inner = <i32>::sse_decode(deserializer);
+        return match inner {
+            0 => crate::tray_menu::TrayActionDto::Open,
+            1 => crate::tray_menu::TrayActionDto::TogglePause,
+            2 => crate::tray_menu::TrayActionDto::Previous,
+            3 => crate::tray_menu::TrayActionDto::Next,
+            4 => crate::tray_menu::TrayActionDto::ToggleLike,
+            5 => crate::tray_menu::TrayActionDto::ToggleMute,
+            6 => crate::tray_menu::TrayActionDto::SetVolume,
+            7 => crate::tray_menu::TrayActionDto::CycleSleep,
+            8 => crate::tray_menu::TrayActionDto::ToggleMiniPlayer,
+            9 => crate::tray_menu::TrayActionDto::Settings,
+            10 => crate::tray_menu::TrayActionDto::Quit,
+            _ => unreachable!("Invalid variant for TrayActionDto: {}", inner),
+        };
+    }
+}
+
+impl SseDecode for crate::tray_menu::TrayCoverDto {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_side = <u32>::sse_decode(deserializer);
+        let mut var_rgba = <Vec<u8>>::sse_decode(deserializer);
+        return crate::tray_menu::TrayCoverDto {
+            side: var_side,
+            rgba: var_rgba,
+        };
+    }
+}
+
+impl SseDecode for crate::tray_menu::TrayEventDto {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_action = <crate::tray_menu::TrayActionDto>::sse_decode(deserializer);
+        let mut var_volume = <f32>::sse_decode(deserializer);
+        return crate::tray_menu::TrayEventDto {
+            action: var_action,
+            volume: var_volume,
+        };
+    }
+}
+
+impl SseDecode for crate::tray_menu::TrayMenuStateDto {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_palette = <crate::tray_menu::TrayPaletteDto>::sse_decode(deserializer);
+        let mut var_iconSet = <String>::sse_decode(deserializer);
+        let mut var_hasTrack = <bool>::sse_decode(deserializer);
+        let mut var_title = <String>::sse_decode(deserializer);
+        let mut var_credit = <String>::sse_decode(deserializer);
+        let mut var_isPlaying = <bool>::sse_decode(deserializer);
+        let mut var_liked = <bool>::sse_decode(deserializer);
+        let mut var_volume = <f32>::sse_decode(deserializer);
+        let mut var_miniPlayer = <bool>::sse_decode(deserializer);
+        let mut var_sleepLabel = <String>::sse_decode(deserializer);
+        let mut var_sleepOn = <bool>::sse_decode(deserializer);
+        return crate::tray_menu::TrayMenuStateDto {
+            palette: var_palette,
+            icon_set: var_iconSet,
+            has_track: var_hasTrack,
+            title: var_title,
+            credit: var_credit,
+            is_playing: var_isPlaying,
+            liked: var_liked,
+            volume: var_volume,
+            mini_player: var_miniPlayer,
+            sleep_label: var_sleepLabel,
+            sleep_on: var_sleepOn,
+        };
+    }
+}
+
+impl SseDecode for crate::tray_menu::TrayPaletteDto {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_surface = <u32>::sse_decode(deserializer);
+        let mut var_border = <u32>::sse_decode(deserializer);
+        let mut var_textPrimary = <u32>::sse_decode(deserializer);
+        let mut var_textSecondary = <u32>::sse_decode(deserializer);
+        let mut var_textMuted = <u32>::sse_decode(deserializer);
+        let mut var_accent = <u32>::sse_decode(deserializer);
+        let mut var_isLight = <bool>::sse_decode(deserializer);
+        return crate::tray_menu::TrayPaletteDto {
+            surface: var_surface,
+            border: var_border,
+            text_primary: var_textPrimary,
+            text_secondary: var_textSecondary,
+            text_muted: var_textMuted,
+            accent: var_accent,
+            is_light: var_isLight,
+        };
+    }
+}
+
 impl SseDecode for u16 {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
@@ -5445,13 +5704,17 @@ fn pde_ffi_dispatcher_primary_impl(
         109 => wire__crate__api__support_submit_ticket_impl(port, ptr, rust_vec_len, data_len),
         111 => wire__crate__api__totp_generate_secret_impl(port, ptr, rust_vec_len, data_len),
         112 => wire__crate__api__totp_verify_code_impl(port, ptr, rust_vec_len, data_len),
-        113 => wire__crate__api__updater_check_for_update_impl(port, ptr, rust_vec_len, data_len),
-        114 => wire__crate__api__updater_download_installer_impl(port, ptr, rust_vec_len, data_len),
-        115 => wire__crate__api__updater_repair_app_impl(port, ptr, rust_vec_len, data_len),
-        116 => wire__crate__api__validate_spytify_token_impl(port, ptr, rust_vec_len, data_len),
-        117 => wire__crate__api__youtube_download_mp4_impl(port, ptr, rust_vec_len, data_len),
-        118 => wire__crate__api__youtube_mp4_url_impl(port, ptr, rust_vec_len, data_len),
-        119 => wire__crate__api__youtube_video_streams_impl(port, ptr, rust_vec_len, data_len),
+        113 => wire__crate__api__tray_menu_available_impl(port, ptr, rust_vec_len, data_len),
+        114 => wire__crate__api__tray_menu_open_impl(port, ptr, rust_vec_len, data_len),
+        115 => wire__crate__api__tray_menu_set_cover_impl(port, ptr, rust_vec_len, data_len),
+        116 => wire__crate__api__tray_menu_update_impl(port, ptr, rust_vec_len, data_len),
+        117 => wire__crate__api__updater_check_for_update_impl(port, ptr, rust_vec_len, data_len),
+        118 => wire__crate__api__updater_download_installer_impl(port, ptr, rust_vec_len, data_len),
+        119 => wire__crate__api__updater_repair_app_impl(port, ptr, rust_vec_len, data_len),
+        120 => wire__crate__api__validate_spytify_token_impl(port, ptr, rust_vec_len, data_len),
+        121 => wire__crate__api__youtube_download_mp4_impl(port, ptr, rust_vec_len, data_len),
+        122 => wire__crate__api__youtube_mp4_url_impl(port, ptr, rust_vec_len, data_len),
+        123 => wire__crate__api__youtube_video_streams_impl(port, ptr, rust_vec_len, data_len),
         _ => unreachable!(),
     }
 }
@@ -6261,6 +6524,134 @@ impl flutter_rust_bridge::IntoIntoDart<crate::models::TrackSource> for crate::mo
     }
 }
 // Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::tray_menu::TrayActionDto {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        match self {
+            Self::Open => 0.into_dart(),
+            Self::TogglePause => 1.into_dart(),
+            Self::Previous => 2.into_dart(),
+            Self::Next => 3.into_dart(),
+            Self::ToggleLike => 4.into_dart(),
+            Self::ToggleMute => 5.into_dart(),
+            Self::SetVolume => 6.into_dart(),
+            Self::CycleSleep => 7.into_dart(),
+            Self::ToggleMiniPlayer => 8.into_dart(),
+            Self::Settings => 9.into_dart(),
+            Self::Quit => 10.into_dart(),
+            _ => unreachable!(),
+        }
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for crate::tray_menu::TrayActionDto
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<crate::tray_menu::TrayActionDto>
+    for crate::tray_menu::TrayActionDto
+{
+    fn into_into_dart(self) -> crate::tray_menu::TrayActionDto {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::tray_menu::TrayCoverDto {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        [
+            self.side.into_into_dart().into_dart(),
+            self.rgba.into_into_dart().into_dart(),
+        ]
+        .into_dart()
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for crate::tray_menu::TrayCoverDto
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<crate::tray_menu::TrayCoverDto>
+    for crate::tray_menu::TrayCoverDto
+{
+    fn into_into_dart(self) -> crate::tray_menu::TrayCoverDto {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::tray_menu::TrayEventDto {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        [
+            self.action.into_into_dart().into_dart(),
+            self.volume.into_into_dart().into_dart(),
+        ]
+        .into_dart()
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for crate::tray_menu::TrayEventDto
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<crate::tray_menu::TrayEventDto>
+    for crate::tray_menu::TrayEventDto
+{
+    fn into_into_dart(self) -> crate::tray_menu::TrayEventDto {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::tray_menu::TrayMenuStateDto {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        [
+            self.palette.into_into_dart().into_dart(),
+            self.icon_set.into_into_dart().into_dart(),
+            self.has_track.into_into_dart().into_dart(),
+            self.title.into_into_dart().into_dart(),
+            self.credit.into_into_dart().into_dart(),
+            self.is_playing.into_into_dart().into_dart(),
+            self.liked.into_into_dart().into_dart(),
+            self.volume.into_into_dart().into_dart(),
+            self.mini_player.into_into_dart().into_dart(),
+            self.sleep_label.into_into_dart().into_dart(),
+            self.sleep_on.into_into_dart().into_dart(),
+        ]
+        .into_dart()
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for crate::tray_menu::TrayMenuStateDto
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<crate::tray_menu::TrayMenuStateDto>
+    for crate::tray_menu::TrayMenuStateDto
+{
+    fn into_into_dart(self) -> crate::tray_menu::TrayMenuStateDto {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::tray_menu::TrayPaletteDto {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        [
+            self.surface.into_into_dart().into_dart(),
+            self.border.into_into_dart().into_dart(),
+            self.text_primary.into_into_dart().into_dart(),
+            self.text_secondary.into_into_dart().into_dart(),
+            self.text_muted.into_into_dart().into_dart(),
+            self.accent.into_into_dart().into_dart(),
+            self.is_light.into_into_dart().into_dart(),
+        ]
+        .into_dart()
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for crate::tray_menu::TrayPaletteDto
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<crate::tray_menu::TrayPaletteDto>
+    for crate::tray_menu::TrayPaletteDto
+{
+    fn into_into_dart(self) -> crate::tray_menu::TrayPaletteDto {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
 impl flutter_rust_bridge::IntoDart for crate::sources::youtube_video::YoutubeVideoStreamsDto {
     fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
         [
@@ -6294,6 +6685,15 @@ impl SseEncode
         crate::playback_tracker::PlaybackEventDto,
         flutter_rust_bridge::for_generated::SseCodec,
     >
+{
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        unimplemented!("")
+    }
+}
+
+impl SseEncode
+    for StreamSink<crate::tray_menu::TrayEventDto, flutter_rust_bridge::for_generated::SseCodec>
 {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
@@ -6712,6 +7112,16 @@ impl SseEncode for Option<crate::models::TrackItem> {
     }
 }
 
+impl SseEncode for Option<crate::tray_menu::TrayCoverDto> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <bool>::sse_encode(self.is_some(), serializer);
+        if let Some(value) = self {
+            <crate::tray_menu::TrayCoverDto>::sse_encode(value, serializer);
+        }
+    }
+}
+
 impl SseEncode for Option<u32> {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
@@ -6982,6 +7392,77 @@ impl SseEncode for crate::models::TrackSource {
             },
             serializer,
         );
+    }
+}
+
+impl SseEncode for crate::tray_menu::TrayActionDto {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <i32>::sse_encode(
+            match self {
+                crate::tray_menu::TrayActionDto::Open => 0,
+                crate::tray_menu::TrayActionDto::TogglePause => 1,
+                crate::tray_menu::TrayActionDto::Previous => 2,
+                crate::tray_menu::TrayActionDto::Next => 3,
+                crate::tray_menu::TrayActionDto::ToggleLike => 4,
+                crate::tray_menu::TrayActionDto::ToggleMute => 5,
+                crate::tray_menu::TrayActionDto::SetVolume => 6,
+                crate::tray_menu::TrayActionDto::CycleSleep => 7,
+                crate::tray_menu::TrayActionDto::ToggleMiniPlayer => 8,
+                crate::tray_menu::TrayActionDto::Settings => 9,
+                crate::tray_menu::TrayActionDto::Quit => 10,
+                _ => {
+                    unimplemented!("");
+                }
+            },
+            serializer,
+        );
+    }
+}
+
+impl SseEncode for crate::tray_menu::TrayCoverDto {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <u32>::sse_encode(self.side, serializer);
+        <Vec<u8>>::sse_encode(self.rgba, serializer);
+    }
+}
+
+impl SseEncode for crate::tray_menu::TrayEventDto {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <crate::tray_menu::TrayActionDto>::sse_encode(self.action, serializer);
+        <f32>::sse_encode(self.volume, serializer);
+    }
+}
+
+impl SseEncode for crate::tray_menu::TrayMenuStateDto {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <crate::tray_menu::TrayPaletteDto>::sse_encode(self.palette, serializer);
+        <String>::sse_encode(self.icon_set, serializer);
+        <bool>::sse_encode(self.has_track, serializer);
+        <String>::sse_encode(self.title, serializer);
+        <String>::sse_encode(self.credit, serializer);
+        <bool>::sse_encode(self.is_playing, serializer);
+        <bool>::sse_encode(self.liked, serializer);
+        <f32>::sse_encode(self.volume, serializer);
+        <bool>::sse_encode(self.mini_player, serializer);
+        <String>::sse_encode(self.sleep_label, serializer);
+        <bool>::sse_encode(self.sleep_on, serializer);
+    }
+}
+
+impl SseEncode for crate::tray_menu::TrayPaletteDto {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <u32>::sse_encode(self.surface, serializer);
+        <u32>::sse_encode(self.border, serializer);
+        <u32>::sse_encode(self.text_primary, serializer);
+        <u32>::sse_encode(self.text_secondary, serializer);
+        <u32>::sse_encode(self.text_muted, serializer);
+        <u32>::sse_encode(self.accent, serializer);
+        <bool>::sse_encode(self.is_light, serializer);
     }
 }
 

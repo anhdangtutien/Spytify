@@ -26,6 +26,7 @@ use crate::sources::{self, youtube_video::YoutubeVideoStreamsDto};
 use crate::spyjam::{self, SpyJamChannelDto, SpyJamMessageDto, SpyJamServerDto};
 use crate::presence_identity::PresenceOwner;
 use crate::totp;
+use crate::tray_menu::{self, TrayCoverDto, TrayEventDto, TrayMenuStateDto};
 use crate::updater::{self, ReleaseInfoDto};
 
 #[derive(Debug, Clone)]
@@ -228,6 +229,24 @@ pub fn playback_events(sink: StreamSink<PlaybackEventDto>) {
     audio_engine::global_audio()
         .tracker()
         .listen(move |event| sink.add(event).is_ok());
+}
+
+/// Có dùng được menu khay hệ thống tự vẽ hay không, không thì dùng menu của Windows.
+pub fn tray_menu_available() -> bool {
+    tray_menu::available()
+}
+
+/// Mở menu khay hệ thống cạnh con trỏ. Luồng sự kiện kết thúc khi menu đóng.
+pub fn tray_menu_open(state: TrayMenuStateDto, sink: StreamSink<TrayEventDto>) {
+    tray_menu::open(state, sink);
+}
+
+pub fn tray_menu_update(state: TrayMenuStateDto) {
+    tray_menu::update(state);
+}
+
+pub fn tray_menu_set_cover(cover: Option<TrayCoverDto>) {
+    tray_menu::set_cover(cover);
 }
 
 pub fn playback_set_visible(visible: bool) {
