@@ -4,11 +4,13 @@ import {
   authenticateApiCaller,
   buildSupabaseRestHeaders,
   checkDistributedRateLimit,
+  escapeLikePattern,
   getSessionSecret,
   getSupabaseServerConfig,
   hashPasswordPbkdf2,
   invalidateTokenVersionCache,
   isRealPasswordHash,
+  isSameEmail,
   rateLimitAccountKey,
   readJsonBody,
   resolveVerifiedSpytifyUserId,
@@ -275,7 +277,7 @@ async function findProfileByIdentifier(identifier) {
   const isEmail = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(raw);
   if (isEmail) {
     const res = await supabaseServiceFetch(
-      `spytify_profiles?select=*&email=ilike.${encodeURIComponent(raw)}&limit=1`
+      `spytify_profiles?select=*&email=ilike.${encodeURIComponent(escapeLikePattern(raw))}&limit=1`
     );
     if (!res.ok || !Array.isArray(res.data)) return null;
     return res.data[0] || null;
@@ -283,7 +285,7 @@ async function findProfileByIdentifier(identifier) {
   const cleanUsername = raw.replace(/^@+/, '');
   if (!/^[a-z0-9._-]{1,64}$/.test(cleanUsername)) return null;
   const res = await supabaseServiceFetch(
-    `spytify_profiles?select=*&username=ilike.${encodeURIComponent(cleanUsername)}&limit=1`
+    `spytify_profiles?select=*&username=ilike.${encodeURIComponent(escapeLikePattern(cleanUsername))}&limit=1`
   );
   if (!res.ok || !Array.isArray(res.data)) return null;
   return res.data[0] || null;
@@ -495,7 +497,7 @@ export default async function handler(req, res) {
       }
 
       const rawIdInput = typeof body?.id === 'string' ? body.id.trim() : '';
-      if (rawIdInput && !/^usr_[a-zA-Z0-9_-]{6,64}$/.test(rawIdInput)) {
+      if (rawIdInput && !/^usr_[a-zA-Z0-9-]{6,64}$/.test(rawIdInput)) {
         return sendJson(res, 400, { ok: false, error: 'Invalid user ID format' });
       }
       const userId = rawIdInput || generateDeterministicUserId(rawEmail || rawUsername);
@@ -506,7 +508,7 @@ export default async function handler(req, res) {
       }
 
       const byUsernameRes = await supabaseServiceFetch(
-        `spytify_profiles?select=id&username=ilike.${encodeURIComponent(rawUsername)}&limit=1`
+        `spytify_profiles?select=id&username=ilike.${encodeURIComponent(escapeLikePattern(rawUsername))}&limit=1`
       );
       if (!byUsernameRes.ok) {
         return sendJson(res, 502, { ok: false, error: 'Failed to validate username availability' });
@@ -517,7 +519,7 @@ export default async function handler(req, res) {
 
       if (rawEmail) {
         const byEmailRes = await supabaseServiceFetch(
-          `spytify_profiles?select=id&email=ilike.${encodeURIComponent(rawEmail)}&limit=1`
+          `spytify_profiles?select=id&email=ilike.${encodeURIComponent(escapeLikePattern(rawEmail))}&limit=1`
         );
         if (!byEmailRes.ok) {
           return sendJson(res, 502, { ok: false, error: 'Failed to validate email availability' });
@@ -606,9 +608,9 @@ export default async function handler(req, res) {
         profile = byGoogleRes.data[0];
       } else {
         const byEmailRes = await supabaseServiceFetch(
-          `spytify_profiles?select=*&email=ilike.${encodeURIComponent(cleanEmail)}&limit=1`
+          `spytify_profiles?select=*&email=ilike.${encodeURIComponent(escapeLikePattern(cleanEmail))}&limit=1`
         );
-        if (byEmailRes.ok && Array.isArray(byEmailRes.data) && byEmailRes.data[0]) {
+        if (byEmailRes.ok && isSameEmail(byEmailRes.data?.[0]?.email, cleanEmail)) {
           profile = byEmailRes.data[0];
         }
       }
@@ -812,7 +814,7 @@ export default async function handler(req, res) {
         }
         updatePayload.username = cleanUname;
         const conflictRes = await supabaseServiceFetch(
-          `spytify_profiles?select=id&username=ilike.${encodeURIComponent(cleanUname)}&id=neq.${encodeURIComponent(userId)}&limit=1`
+          `spytify_profiles?select=id&username=ilike.${encodeURIComponent(escapeLikePattern(cleanUname))}&id=neq.${encodeURIComponent(userId)}&limit=1`
         );
         const conflict = Array.isArray(conflictRes.data) ? conflictRes.data[0] : null;
         if (conflict) {
@@ -899,7 +901,7 @@ export default async function handler(req, res) {
           return sendJson(res, 403, { ok: false, error: 'Username này thuộc hệ thống Spytify và không thể sử dụng.' });
         }
         const conflictRes = await supabaseServiceFetch(
-          `spytify_profiles?select=id&username=ilike.${encodeURIComponent(cleanUname)}&id=neq.${encodeURIComponent(userId)}&limit=1`
+          `spytify_profiles?select=id&username=ilike.${encodeURIComponent(escapeLikePattern(cleanUname))}&id=neq.${encodeURIComponent(userId)}&limit=1`
         );
         const conflict = Array.isArray(conflictRes.data) ? conflictRes.data[0] : null;
         if (conflict) {
@@ -1004,7 +1006,7 @@ export default async function handler(req, res) {
 
       if (hasBearer) {
         const auth = await authenticateApiCaller(req);
-        if (auth.ok && auth.authType === 'supabase' && auth.email) {
+        if (auth.ok && auth.authType === 'supabase' && auth.email && auth.emailVerified) {
           if (!profile) {
             profile = await findProfileByIdentifier(auth.email);
           }
@@ -1078,6 +1080,20 @@ export default async function handler(req, res) {
       );
       if (!userId) {
         return sendJson(res, 401, { ok: false, error: 'Unable to verify caller identity' });
+      }
+
+      // With 2FA on, a stolen session alone must not be able to turn it off or move it.
+      const current = await findProfileById(userId);
+      if (!current) return sendJson(res, 404, { ok: false, error: 'Profile not found' });
+      if (current.two_factor_enabled && current.two_factor_secret) {
+        const currentCode = body?.currentCode ?? (body?.enabled === true ? '' : body?.code);
+        if (!verifyTotpCode(current.two_factor_secret, currentCode)) {
+          return sendJson(res, 403, {
+            ok: false,
+            requires2fa: true,
+            error: 'Enter the current authenticator code to change 2FA',
+          });
+        }
       }
 
       const updateFields = {

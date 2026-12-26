@@ -3,7 +3,9 @@ import {
   authenticateApiCaller,
   buildSupabaseRestHeaders,
   checkDistributedRateLimit,
+  escapeLikePattern,
   getSupabaseServerConfig,
+  isUserInIdPair,
   rateLimitAccountKey,
   readJsonBody,
   resolveVerifiedSpytifyUserId,
@@ -62,6 +64,9 @@ export function isReservedRecordId(id) {
   if (clean === 'remote_config_current') return true;
   if (
     clean.startsWith('srv_reg_') ||
+    clean.startsWith('srv_inv_') ||
+    clean.startsWith('srv_join_') ||
+    clean.startsWith('dm_autodel_') ||
     clean.startsWith('inv_') ||
     clean.startsWith('follow_') ||
     clean.startsWith('spytify_dm_auto_delete_') ||
@@ -78,10 +83,7 @@ export function isReservedRecordId(id) {
 export function isUserInDmRoom(roomId, userId) {
   if (typeof roomId !== 'string' || typeof userId !== 'string') return false;
   const cleanRoom = roomId.trim();
-  const cleanUser = userId.trim();
-  if (!cleanUser || !cleanRoom.startsWith('dm_')) return false;
-  const rest = cleanRoom.slice(3);
-  return rest.startsWith(`${cleanUser}_`) || rest.endsWith(`_${cleanUser}`);
+  return cleanRoom.startsWith('dm_') && isUserInIdPair(cleanRoom.slice(3), userId);
 }
 
 export function sanitizeServerSafeUrl(raw, allowDataImage = false) {
@@ -234,6 +236,16 @@ function mergePreservedServerMembers(existingMembers, incomingMembers, kickedIds
   return Array.from(next).slice(0, 500);
 }
 
+/** Badges and the deleted mark are never taken from a client. */
+function protectedServerFields(existing, isOfficialAdmin, incoming) {
+  const source = isOfficialAdmin ? { ...existing, ...incoming } : existing;
+  return {
+    is_verified: Boolean(source?.is_verified),
+    is_official: Boolean(source?.is_official),
+    deleted: undefined,
+  };
+}
+
 export function validateServerMutation({
   existingServer,
   incomingServer,
@@ -269,6 +281,7 @@ export function validateServerMutation({
       channels: sanitizeServerChannels(incomingServer.channels),
       icon: sanitizeServerIcon(incomingServer.icon, '🎧'),
       banner: sanitizeServerSafeUrl(incomingServer.banner, true) || undefined,
+      ...protectedServerFields(null, isOfficialAdmin, incomingServer),
     };
     return { ok: true, mergedServer };
   }
@@ -302,6 +315,7 @@ export function validateServerMutation({
     const mergedServer = {
       ...existingServer,
       ...incomingServer,
+      ...protectedServerFields(existingServer, isOfficialAdmin, incomingServer),
       id: serverId,
       name: typeof incomingServer.name === 'string' && incomingServer.name.trim() ? incomingServer.name.trim().slice(0, 100) : existingServer.name,
       owner_id: nextOwner,
@@ -337,6 +351,7 @@ export function validateServerMutation({
     const mergedServer = {
       ...existingServer,
       ...incomingServer,
+      ...protectedServerFields(existingServer, isOfficialAdmin, incomingServer),
       id: serverId,
       name: typeof incomingServer.name === 'string' && incomingServer.name.trim() ? incomingServer.name.trim().slice(0, 100) : existingServer.name,
       owner_id: existingServer.owner_id,
@@ -570,7 +585,9 @@ async function hasPendingInvite(serverId, userId) {
   const rowId = encodeURIComponent(`srv_inv_${serverId}_${userId}`);
   const [invite, legacy] = await Promise.all([
     supabaseServiceFetch(`spytify_community_invites?select=id&id=eq.${rowId}&limit=1`),
-    supabaseServiceFetch(`spytify_direct_messages?select=id&id=eq.${rowId}&limit=1`),
+    supabaseServiceFetch(
+      `spytify_direct_messages?select=id&id=eq.${rowId}&room_id=eq.${SERVER_INVITES_ROOM_ID}&limit=1`
+    ),
   ]);
   return [invite, legacy].some((r) => r.ok && Array.isArray(r.data) && r.data.length > 0);
 }
@@ -999,7 +1016,9 @@ export default async function handler(req, res) {
       const safeDisplayName = isOfficialWelcomeSeed
         ? OFFICIAL_ADMIN_DISPLAY_NAME
         : String(profile?.display_name || msg?.sender_display_name || safeUsername).slice(0, 100);
-      const rawSentAt = typeof msg?.sent_at === 'string' ? msg.sent_at.slice(0, 64) : '';
+      // A future date would push everyone else's messages out of the kept history.
+      const claimedSentAt = typeof msg?.sent_at === 'string' ? msg.sent_at.slice(0, 64) : '';
+      const rawSentAt = Date.parse(claimedSentAt) <= Date.now() + 60_000 ? claimedSentAt : '';
       const rawCreatedAt = typeof msg?.created_at === 'string' ? msg.created_at.slice(0, 64) : '';
       const nowIso = new Date().toISOString();
       const sentAt = isOfficialWelcomeSeed
@@ -1501,14 +1520,16 @@ export default async function handler(req, res) {
         return sendJson(res, 403, { ok: false, error: 'Official community server cannot be deleted' });
       }
       const existing = await fetchServerByIdService(serverId);
-      if (existing && !existing.deleted && existing.owner_id !== verifiedUserId) {
+      // Nothing to delete. Never run the queries below for an ID that has no server.
+      if (!existing || existing.deleted) return sendJson(res, 200, { ok: true });
+      if (existing.owner_id !== verifiedUserId) {
         return sendJson(res, 403, { ok: false, error: 'Only the server owner can delete this server' });
       }
       const updatedAt = new Date().toISOString();
       await Promise.all([
         supabaseServiceFetch(`spytify_community_messages?server_id=eq.${encodeURIComponent(serverId)}`, { method: 'DELETE' }),
-        supabaseServiceFetch(`spytify_direct_messages?room_id=like.${encodeURIComponent(`${SERVER_CHAT_ROOM_PREFIX}${serverId}%`)}`, { method: 'DELETE' }),
-        supabaseServiceFetch(`spytify_direct_messages?id=like.${encodeURIComponent(`srv_inv_${serverId}%`)}`, { method: 'DELETE' }),
+        supabaseServiceFetch(`spytify_direct_messages?room_id=eq.${encodeURIComponent(`${SERVER_CHAT_ROOM_PREFIX}${serverId}`)}`, { method: 'DELETE' }),
+        supabaseServiceFetch(`spytify_direct_messages?room_id=eq.${SERVER_INVITES_ROOM_ID}&id=like.${encodeURIComponent(`${escapeLikePattern(`srv_inv_${serverId}_`)}%`)}`, { method: 'DELETE' }),
         supabaseServiceFetch(`spytify_direct_messages?room_id=eq.${JOIN_REQUESTS_ROOM_ID}&receiver_id=eq.${encodeURIComponent(serverId)}`, { method: 'DELETE' }),
         supabaseServiceFetch('spytify_community_servers?on_conflict=id', {
           method: 'POST',

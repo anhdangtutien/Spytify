@@ -161,7 +161,7 @@ export function isAllowedReferer(req) {
 export function getClientIp(req) {
   const headers = req?.headers || {};
   const raw =
-    headers['cf-connecting-ip'] ||
+    // Vercel overwrites these two. Any other header can be set by the caller.
     headers['x-forwarded-for'] ||
     headers['x-real-ip'] ||
     req?.socket?.remoteAddress ||
@@ -169,6 +169,31 @@ export function getClientIp(req) {
   const first = Array.isArray(raw) ? raw[0] : String(raw).split(',')[0];
   const normalized = String(first || '').trim().slice(0, 64);
   return normalized || 'unknown';
+}
+
+/** Escapes LIKE wildcards: `_` in an email would otherwise match any character. */
+export function escapeLikePattern(value) {
+  return String(value ?? '').replace(/[\\%_]/g, '\\$&');
+}
+
+export function isSameEmail(a, b) {
+  const clean = (value) => (typeof value === 'string' ? value.trim().toLowerCase() : '');
+  return Boolean(clean(a)) && clean(a) === clean(b);
+}
+
+/**
+ * True when `userId` is one of the two people named in `pair` (`idA_idB`).
+ * IDs may contain `_`, so an ID that spans or splits another one is refused.
+ */
+export function isUserInIdPair(pair, userId) {
+  if (typeof pair !== 'string' || typeof userId !== 'string') return false;
+  const user = userId.trim();
+  const spansTwoIds = (id) => /_usr(?:_|$)/.test(id);
+  if (!user || spansTwoIds(user)) return false;
+  const others = [];
+  if (pair.startsWith(`${user}_`)) others.push(pair.slice(user.length + 1));
+  if (pair.endsWith(`_${user}`)) others.push(pair.slice(0, -user.length - 1));
+  return others.some((other) => other && !spansTwoIds(other));
 }
 
 export function rateLimitAccountKey(value) {
@@ -728,8 +753,10 @@ export async function resolveVerifiedSpytifyUserId(auth, requestedId = '') {
     if (auth.googleId) {
       filters.push(`google_id.eq.${encodeURIComponent(auth.googleId)}`);
     }
-    if (auth.email) {
-      filters.push(`email.ilike.${encodeURIComponent(auth.email)}`);
+    const verifiedEmail = auth.emailVerified === true ? auth.email : '';
+    if (verifiedEmail) {
+      const quoted = escapeLikePattern(verifiedEmail).replace(/[\\"]/g, '\\$&');
+      filters.push(`email.ilike.${encodeURIComponent(`"${quoted}"`)}`);
     }
 
     if (url && restKey && filters.length > 0) {
@@ -747,6 +774,11 @@ export async function resolveVerifiedSpytifyUserId(auth, requestedId = '') {
           const rows = await res.json();
           if (Array.isArray(rows)) {
             ownedIds = rows
+              .filter(
+                (row) =>
+                  (auth.googleId && row?.google_id === auth.googleId) ||
+                  isSameEmail(row?.email, verifiedEmail)
+              )
               .map((row) => (typeof row?.id === 'string' ? row.id.trim() : ''))
               .filter(Boolean);
           }

@@ -4,6 +4,7 @@ import {
   applyCors,
   buildSupabaseRestHeaders,
   checkDistributedRateLimit,
+  escapeLikePattern,
   getSessionSecret,
   getSupabaseServerConfig,
   hashPasswordPbkdf2,
@@ -97,8 +98,8 @@ export default async function handler(req, res) {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), 5000);
     const queryFilter = isEmail
-      ? `email=ilike.${encodeURIComponent(rawIdentifier)}`
-      : `username=ilike.${encodeURIComponent(cleanUsername)}`;
+      ? `email=ilike.${encodeURIComponent(escapeLikePattern(rawIdentifier))}`
+      : `username=ilike.${encodeURIComponent(escapeLikePattern(cleanUsername))}`;
     const profileRes = await fetch(
       `${url}/rest/v1/spytify_profiles?select=*&${queryFilter}&limit=1`,
       {

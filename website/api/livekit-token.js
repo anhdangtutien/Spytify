@@ -4,6 +4,7 @@ import {
   buildSupabaseRestHeaders,
   checkDistributedRateLimit,
   getSupabaseServerConfig,
+  isUserInIdPair,
   readJsonBody,
   resolveVerifiedSpytifyUserId,
   sendJson,
@@ -37,11 +38,7 @@ export function isUserAuthorizedForDmVoiceRoom(roomName, userId) {
     rest = rest.slice('spytify_dm_'.length);
   }
 
-  return (
-    rest === cleanUser ||
-    rest.startsWith(`${cleanUser}_`) ||
-    rest.endsWith(`_${cleanUser}`)
-  );
+  return isUserInIdPair(rest, cleanUser);
 }
 
 async function fetchServerRecordFromSupabase(serverId) {
