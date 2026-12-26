@@ -8,6 +8,7 @@ import 'package:spytify_ferrum/state/ferrum_controller.dart';
 import 'package:spytify_ferrum/theme/spytify_theme.dart';
 import 'package:spytify_ferrum/widgets/album_dialogs.dart';
 import 'package:spytify_ferrum/widgets/auth_modal.dart';
+import 'package:spytify_ferrum/widgets/equalizer_modal.dart';
 import 'package:spytify_ferrum/widgets/import_album_dialog.dart';
 import 'package:spytify_ferrum/widgets/remote_modal.dart';
 import 'package:spytify_ferrum/widgets/settings_dialogs.dart';
@@ -51,9 +52,10 @@ void main() {
     'voice settings': (x, c) => showVoiceVideoSettingsDialog(x, c),
     'screen share': (x, c) => showScreenSharePickerDialog(x, c),
     'edit profile': (x, c) => showSpyJamProfileEditorDialog(x, c),
+    'equalizer': (x, c) => showEqualizerModal(x, c),
   };
 
-  for (final size in const [Size(390, 844), Size(1040, 640)]) {
+  for (final size in const [Size(360, 740), Size(390, 844), Size(1040, 640)]) {
     testWidgets('dialogs fit a ${size.width.toInt()} wide window', (
       tester,
     ) async {

@@ -12,6 +12,9 @@ Spytify has been rebuilt from the ground up: a new look, a faster core and, for 
 - **Trending.** Each category now shows only songs of that genre.
 - **Spytify Artist.** The page has been redesigned.
 - **Spy Jam.** Every voice room has its own chat, servers can have several music bots, and channels and rooms can be deleted. Messages no longer vanish after sending, and a new menu lets you reply, copy, pin, edit or delete them.
+- **Karaoke.** Download the instrumental version of a song and sing offline.
+- **Recap.** A new look back at your listening, shown once after an update and always available in Settings.
+- **Guided tour.** Five short stops where you press the real buttons. You can replay any of them.
 - **Logo.** The logo in the app has its pixel tail again.
 
 ### What's new since 1.5.9
@@ -57,6 +60,9 @@ Spytify được làm lại từ đầu: giao diện mới, lõi nhanh hơn, và
 - **Đang thịnh hành.** Mỗi mục chỉ hiện bài đúng thể loại.
 - **Spytify Artist.** Trang được thiết kế lại.
 - **Spy Jam.** Mỗi phòng thoại có khung chat riêng, máy chủ có được nhiều bot nhạc, xóa được kênh và phòng. Tin nhắn vừa gửi không còn biến mất, và có menu để trả lời, sao chép, ghim, sửa hoặc xóa.
+- **Karaoke.** Tải bản không lời của bài hát để hát cả khi mất mạng.
+- **Recap.** Màn nhìn lại nhạc bạn đã nghe được làm mới, hiện một lần sau khi cập nhật và mở lại được trong Cài đặt.
+- **Hướng dẫn.** Năm chặng ngắn, bấm thật trên các nút của app, xem lại được từng chặng.
 - **Logo.** Logo trong app có lại đuôi tan thành pixel.
 
 **Có gì mới so với 1.5.9**

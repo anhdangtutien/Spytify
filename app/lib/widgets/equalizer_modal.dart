@@ -65,6 +65,7 @@ class _EqualizerDialogState extends State<_EqualizerDialog> {
         final c = widget.controller;
         final p = c.palette;
         final s = c.snapshot;
+        final compact = MediaQuery.sizeOf(context).width < 560;
         final bands = List<double>.generate(
           10,
           (i) => i < s.eqBands.length ? s.eqBands[i].toDouble() : 0.0,
@@ -391,6 +392,130 @@ class _EqualizerDialogState extends State<_EqualizerDialog> {
           ],
         );
 
+        final preampCard = Container(
+          padding: const EdgeInsets.all(10),
+          decoration: BoxDecoration(
+            color: p.background,
+            borderRadius: BorderRadius.circular(18),
+            border: Border.all(color: p.border),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      'Preamp',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w700,
+                        color: p.textPrimary,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 6),
+                  Text(
+                    '${_preampDb.round()} dB',
+                    style: TextStyle(fontSize: 13, color: p.textMuted),
+                  ),
+                ],
+              ),
+              Slider(
+                min: -12,
+                max: 12,
+                value: _preampDb.clamp(-12, 12),
+                onChanged: (v) => setState(() => _preampDb = v),
+              ),
+            ],
+          ),
+        );
+        final bassCard = Container(
+          padding: const EdgeInsets.all(10),
+          decoration: BoxDecoration(
+            color: p.background,
+            borderRadius: BorderRadius.circular(18),
+            border: Border.all(color: p.border),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      tr('Tăng âm trầm', 'Bass boost'),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w700,
+                        color: p.textPrimary,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 6),
+                  Text(
+                    '${_bassBoostPct.round()}%',
+                    style: TextStyle(fontSize: 13, color: p.textMuted),
+                  ),
+                ],
+              ),
+              Slider(
+                min: 0,
+                max: 100,
+                value: _bassBoostPct.clamp(0, 100),
+                onChanged: (v) {
+                  setState(() => _bassBoostPct = v);
+                  c.setQuickEq(
+                    enabled: s.eqEnabled,
+                    bassDb: (v / 100) * 6.0,
+                    midDb: s.midDb,
+                    trebleDb: s.trebleDb,
+                  );
+                },
+              ),
+            ],
+          ),
+        );
+        final spatialCard = Container(
+          padding: const EdgeInsets.all(10),
+          decoration: BoxDecoration(
+            color: p.background,
+            borderRadius: BorderRadius.circular(18),
+            border: Border.all(color: p.border),
+          ),
+          child: Row(
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      tr('Âm thanh 3D', '3D audio'),
+                      style: TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w700,
+                        color: p.textPrimary,
+                      ),
+                    ),
+                    Text(
+                      tr('Không gian vòm', 'Surround space'),
+                      style: TextStyle(fontSize: 13, color: p.textMuted),
+                    ),
+                  ],
+                ),
+              ),
+              Switch(
+                value: _spatial3d,
+                activeThumbColor: p.accent,
+                onChanged: (v) => setState(() => _spatial3d = v),
+              ),
+            ],
+          ),
+        );
         final rightColumn = Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
@@ -489,7 +614,12 @@ class _EqualizerDialogState extends State<_EqualizerDialog> {
                           ),
                         ),
                         Text(
-                          _kBandLabels[idx],
+                          // Cột hẹp trên điện thoại chỉ đủ chỗ cho số, bỏ chữ Hz.
+                          compact
+                              ? _kBandLabels[idx].replaceAll('Hz', '').trim()
+                              : _kBandLabels[idx],
+                          maxLines: 1,
+                          softWrap: false,
                           style: TextStyle(fontSize: 13, color: p.textMuted),
                         ),
                       ],
@@ -499,150 +629,32 @@ class _EqualizerDialogState extends State<_EqualizerDialog> {
               ),
             ),
             const SizedBox(height: 10),
-            Row(
-              children: [
-                Expanded(
-                  child: Container(
-                    padding: const EdgeInsets.all(10),
-                    decoration: BoxDecoration(
-                      color: p.background,
-                      borderRadius: BorderRadius.circular(18),
-                      border: Border.all(color: p.border),
-                    ),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Row(
-                          children: [
-                            Expanded(
-                              child: Text(
-                                'Preamp',
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: TextStyle(
-                                  fontSize: 13,
-                                  fontWeight: FontWeight.w700,
-                                  color: p.textPrimary,
-                                ),
-                              ),
-                            ),
-                            const SizedBox(width: 6),
-                            Text(
-                              '${_preampDb.round()} dB',
-                              style: TextStyle(
-                                fontSize: 13,
-                                color: p.textMuted,
-                              ),
-                            ),
-                          ],
-                        ),
-                        Slider(
-                          min: -12,
-                          max: 12,
-                          value: _preampDb.clamp(-12, 12),
-                          onChanged: (v) => setState(() => _preampDb = v),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: Container(
-                    padding: const EdgeInsets.all(10),
-                    decoration: BoxDecoration(
-                      color: p.background,
-                      borderRadius: BorderRadius.circular(18),
-                      border: Border.all(color: p.border),
-                    ),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Row(
-                          children: [
-                            Expanded(
-                              child: Text(
-                                tr('Tăng âm trầm', 'Bass boost'),
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: TextStyle(
-                                  fontSize: 13,
-                                  fontWeight: FontWeight.w700,
-                                  color: p.textPrimary,
-                                ),
-                              ),
-                            ),
-                            const SizedBox(width: 6),
-                            Text(
-                              '${_bassBoostPct.round()}%',
-                              style: TextStyle(
-                                fontSize: 13,
-                                color: p.textMuted,
-                              ),
-                            ),
-                          ],
-                        ),
-                        Slider(
-                          min: 0,
-                          max: 100,
-                          value: _bassBoostPct.clamp(0, 100),
-                          onChanged: (v) {
-                            setState(() => _bassBoostPct = v);
-                            c.setQuickEq(
-                              enabled: s.eqEnabled,
-                              bassDb: (v / 100) * 6.0,
-                              midDb: s.midDb,
-                              trebleDb: s.trebleDb,
-                            );
-                          },
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: Container(
-                    padding: const EdgeInsets.all(10),
-                    decoration: BoxDecoration(
-                      color: p.background,
-                      borderRadius: BorderRadius.circular(18),
-                      border: Border.all(color: p.border),
-                    ),
-                    child: Row(
-                      children: [
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                tr('Âm thanh 3D', '3D audio'),
-                                style: TextStyle(
-                                  fontSize: 13,
-                                  fontWeight: FontWeight.w700,
-                                  color: p.textPrimary,
-                                ),
-                              ),
-                              Text(
-                                tr('Không gian vòm', 'Surround space'),
-                                style: TextStyle(
-                                  fontSize: 13,
-                                  color: p.textMuted,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                        Switch(
-                          value: _spatial3d,
-                          activeThumbColor: p.accent,
-                          onChanged: (v) => setState(() => _spatial3d = v),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-              ],
+            // Màn điện thoại không đủ chỗ cho ba thẻ một hàng.
+            LayoutBuilder(
+              builder: (context, constraints) {
+                final narrow = constraints.maxWidth < 480;
+                final levels = [
+                  Expanded(child: preampCard),
+                  const SizedBox(width: 8),
+                  Expanded(child: bassCard),
+                ];
+                if (narrow) {
+                  return Column(
+                    children: [
+                      Row(children: levels),
+                      const SizedBox(height: 8),
+                      spatialCard,
+                    ],
+                  );
+                }
+                return Row(
+                  children: [
+                    ...levels,
+                    const SizedBox(width: 8),
+                    Expanded(child: spatialCard),
+                  ],
+                );
+              },
             ),
             const SizedBox(height: 10),
             _SleepTimerCard(
@@ -655,6 +667,9 @@ class _EqualizerDialogState extends State<_EqualizerDialog> {
         );
 
         return Dialog(
+          insetPadding: compact
+              ? const EdgeInsets.all(16)
+              : const EdgeInsets.symmetric(horizontal: 40, vertical: 24),
           backgroundColor: p.dialogSurface,
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(28),
@@ -745,25 +760,36 @@ class _EqualizerDialogState extends State<_EqualizerDialog> {
                         ),
                       ),
                       const SizedBox(width: 8),
-                      TextButton.icon(
-                        onPressed: c.resetEq,
-                        style: TextButton.styleFrom(
-                          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                          padding: const EdgeInsets.symmetric(horizontal: 8),
-                        ),
-                        icon: Icon(
-                          Icons.restart_alt_rounded,
-                          size: 15,
-                          color: p.textSecondary,
-                        ),
-                        label: Text(
-                          tr('Đặt lại', 'Reset'),
-                          style: TextStyle(
-                            fontSize: 14,
+                      if (compact)
+                        IconButton(
+                          tooltip: tr('Đặt lại', 'Reset'),
+                          onPressed: c.resetEq,
+                          icon: Icon(
+                            Icons.restart_alt_rounded,
+                            size: 20,
                             color: p.textSecondary,
                           ),
+                        )
+                      else
+                        TextButton.icon(
+                          onPressed: c.resetEq,
+                          style: TextButton.styleFrom(
+                            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                            padding: const EdgeInsets.symmetric(horizontal: 8),
+                          ),
+                          icon: Icon(
+                            Icons.restart_alt_rounded,
+                            size: 15,
+                            color: p.textSecondary,
+                          ),
+                          label: Text(
+                            tr('Đặt lại', 'Reset'),
+                            style: TextStyle(
+                              fontSize: 14,
+                              color: p.textSecondary,
+                            ),
+                          ),
                         ),
-                      ),
                       IconButton(
                         onPressed: () => Navigator.of(context).pop(),
                         style: IconButton.styleFrom(
