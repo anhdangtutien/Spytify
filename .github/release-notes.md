@@ -1,3 +1,22 @@
+Spytify has been rebuilt from the ground up: a new look, a faster core and, for the first time, versions for Android and iPhone.
+
+### What's new
+
+- **New design.** Black or white, with your own accent color, glass panels, a moving pixel wave and three icon sets. The interface is in English or Vietnamese.
+- **Home and search.** Trending songs by genre, what plays next, and search across YouTube, SoundCloud and Audius.
+- **Playback.** If a song can't be played, Spytify looks for the same song on another source.
+- **Karaoke.** Large synced lyrics, better lyrics matching, and "Remove vocals" looks for an instrumental version first.
+- **Spy Jam.** New voice rooms, private messages with auto-delete, a list of communities you can ask to join, and one window for adding channels and rooms.
+- **Phone remote.** Control the computer from your phone on the same Wi-Fi.
+
+### Good to know
+
+- On Windows, your 1.5.9 library is brought over the first time you open the app.
+- On macOS and Linux, voice rooms, radio and video open in a browser tab.
+- This is a beta. "Listen together" links, giving Mod rights and handing over a community from 1.5.9 are not back yet.
+
+### Download
+
 - **Windows:** download `Spytify_*_x64-setup.exe` and run it.
 - **macOS:** open `Spytify_*_universal.dmg` and drag Spytify to Applications. The first time, macOS blocks it: allow it in System Settings, Privacy & Security, Open Anyway.
 - **Linux:** install `Spytify_*_amd64.deb`, or unpack the `portable.tar.gz` and run `Spytify.sh`.
@@ -6,7 +25,28 @@
 
 The phone versions have not been tested on real phones yet, and voice rooms are not available on them.
 
+---
+
 ### Tiếng Việt
+
+Spytify được làm lại từ đầu: giao diện mới, lõi nhanh hơn, và lần đầu có bản cho Android và iPhone.
+
+**Có gì mới**
+
+- **Giao diện mới.** Nền đen hoặc trắng, tự chọn màu nhấn, tấm kính, sóng pixel chuyển động và ba bộ icon. Có tiếng Anh và tiếng Việt.
+- **Trang chủ và tìm kiếm.** Nhạc thịnh hành theo thể loại, bài tiếp theo, tìm trên YouTube, SoundCloud và Audius.
+- **Phát nhạc.** Bài nào không phát được thì Spytify tìm chính bài đó ở nguồn khác.
+- **Karaoke.** Lời đồng bộ cỡ lớn, tìm lời chính xác hơn, và "Tách giọng ca sĩ" tìm bản không lời trước.
+- **Spy Jam.** Phòng thoại mới, tin nhắn riêng có tự hủy, danh sách cộng đồng để xin vào, thêm kênh và phòng trong một cửa sổ.
+- **Remote.** Điều khiển máy tính từ điện thoại cùng Wi-Fi.
+
+**Cần biết**
+
+- Trên Windows, thư viện của bản 1.5.9 được chuyển sang khi mở app lần đầu.
+- Trên macOS và Linux, phòng thoại, radio và video mở trong một tab trình duyệt.
+- Đây là bản beta. Link cùng nghe, cấp quyền Mod và nhượng quyền chủ cộng đồng của bản 1.5.9 chưa có lại.
+
+**Tải về**
 
 - **Windows:** tải `Spytify_*_x64-setup.exe` rồi mở để cài.
 - **macOS:** mở `Spytify_*_universal.dmg`, kéo Spytify vào Applications. Lần đầu macOS sẽ chặn: vào System Settings, Privacy & Security, bấm Open Anyway.
