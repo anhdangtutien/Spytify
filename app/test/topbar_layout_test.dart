@@ -1,10 +1,13 @@
+import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:spytify_ferrum/main.dart';
+import 'package:spytify_ferrum/platform/win32_bridge.dart';
 import 'package:spytify_ferrum/state/ferrum_controller.dart';
 import 'package:spytify_ferrum/widgets/player_bar.dart';
 import 'package:spytify_ferrum/widgets/top_bar.dart';
+import 'package:spytify_ferrum/widgets/window_controls.dart';
 
 void main() {
   testWidgets(
@@ -51,4 +54,65 @@ void main() {
     expect(find.byType(PlayerBar), findsOneWidget);
     expect(find.byTooltip('Thêm'), findsOneWidget);
   });
+
+  testWidgets(
+    'Thanh tiêu đề: nút nhận bấm ngay, nhấp đúp chỗ trống mới phóng to',
+    (tester) async {
+      final before = Win32Bridge.drawsWindowFrame;
+      Win32Bridge.drawsWindowFrame = true;
+      addTearDown(() => Win32Bridge.drawsWindowFrame = before);
+      const channel = MethodChannel('spytify/platform');
+      final calls = <String>[];
+      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(channel, (
+        call,
+      ) async {
+        calls.add(call.method);
+        return null;
+      });
+      addTearDown(
+        () => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+          channel,
+          null,
+        ),
+      );
+
+      var taps = 0;
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Align(
+            alignment: Alignment.topLeft,
+            child: SpyWindowDragArea(
+              child: Row(
+                children: [
+                  TextButton(onPressed: () => taps++, child: const Text('Nút')),
+                  const Spacer(),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+
+      await tester.tap(find.text('Nút'));
+      expect(taps, 1, reason: 'không phải chờ cú nhấp thứ hai');
+      await tester.pump(kDoubleTapMinTime);
+      await tester.tap(find.text('Nút'));
+      await tester.pump(kDoubleTapTimeout);
+      expect(taps, 2);
+      expect(calls, isEmpty);
+
+      final empty = tester.getCenter(find.byType(Spacer));
+      await tester.tapAt(empty);
+      await tester.pump(kDoubleTapMinTime);
+      await tester.tapAt(empty);
+      await tester.pump(kDoubleTapTimeout);
+      final maximize = calls.toList();
+      expect(maximize, hasLength(1));
+
+      await tester.drag(find.text('Nút'), const Offset(0, 60));
+      await tester.pump(kDoubleTapTimeout);
+      expect(calls, hasLength(2), reason: 'kéo từ nút vẫn dời cửa sổ');
+      expect(calls.last, isNot(maximize.single));
+    },
+  );
 }

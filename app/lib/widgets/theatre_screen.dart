@@ -135,10 +135,7 @@ class TheatreScreen extends StatelessWidget {
     final c = controller;
     final p = c.palette;
     final frame = Win32Bridge.drawsWindowFrame;
-    return GestureDetector(
-      behavior: HitTestBehavior.translucent,
-      onPanStart: frame ? (_) => Win32Bridge.dragWindow() : null,
-      onDoubleTap: frame ? toggleWindowMaximized : null,
+    return SpyWindowDragArea(
       child: Padding(
         padding: const EdgeInsets.fromLTRB(24, 16, 24, 12),
         child: Row(
