@@ -35,6 +35,7 @@ import 'package:spytify_ferrum/src/rust/spyjam.dart';
 import 'package:spytify_ferrum/src/rust/updater.dart';
 import 'package:spytify_ferrum/state/spy_chat_store.dart';
 import 'package:spytify_ferrum/state/listening_waves.dart';
+import 'package:spytify_ferrum/state/room_bot.dart';
 import 'package:spytify_ferrum/state/voice_room.dart';
 import 'package:spytify_ferrum/state/voice_settings.dart';
 import 'package:spytify_ferrum/theme/spytify_theme.dart';
@@ -189,7 +190,12 @@ class SpyMusicBot {
   static const baseId = 'bot_rhythm';
 
   /// Ký tự gọi bot thêm. Dấu / luôn dành cho bot gốc.
-  static const extraPrefixes = ['!', '.', '?', '-', '+', r'$', '%', '>'];
+  static const extraPrefixes = [
+    '!', '.', '?', '-', '+', r'$', '%', '>', '=', '~', //
+  ];
+
+  /// Số bot nhạc nhiều nhất của một máy chủ, tính cả bot gốc.
+  static const maxPerServer = 10;
 
   final String id;
   final String name;
@@ -367,7 +373,11 @@ class AlbumImport {
 }
 
 class FerrumController extends ChangeNotifier {
-  FerrumController({this.rustReady = false, String? initError}) {
+  FerrumController({
+    this.rustReady = false,
+    String? initError,
+    @visibleForTesting RealtimePresenceService? presence,
+  }) : _presenceService = presence ?? RealtimePresenceService() {
     spyLanguage = _locale;
     if (rustReady) _loadCustomBot();
     _presenceService.loadTopics = () async => RealtimeTopics.fromJson(
@@ -387,7 +397,7 @@ class FerrumController extends ChangeNotifier {
     }
   }
 
-  final RealtimePresenceService _presenceService = RealtimePresenceService();
+  final RealtimePresenceService _presenceService;
   IncomingVoiceInvite? pendingIncomingInvite;
   String? resolvedCloudUserId;
   String? _outgoingCallTargetUserId;
@@ -694,6 +704,35 @@ class FerrumController extends ChangeNotifier {
 
   /// Bot theo yêu cầu đang phát; trống khi là trạm radio.
   String? activeRadioBotId;
+
+  /// Máy chủ có bot theo yêu cầu đang phát.
+  String? _musicBotServerId;
+
+  /// Gửi một tin cho người cùng phòng thoại, hoặc chỉ cho [to]. Trang thoại
+  /// gắn vào; trống khi chưa có phòng thật.
+  void Function(Map<String, dynamic> message, {String? to})? sendToRoom;
+  final RoomBotClock _roomBotClock = RoomBotClock();
+  Timer? _roomBotStartTimer;
+
+  /// Máy này vừa gọi bài, nên mọi người bắt đầu khi máy này tải xong.
+  bool _roomBotStartsHere = false;
+  Duration? _radioBotPausedAt;
+
+  /// Bot theo yêu cầu, được đồng bộ cho cả phòng. Trạm radio thì phát thẳng.
+  bool get isRoomBotActive => isRadioBotActive && activeRadioBotId != null;
+
+  bool get radioBotPaused => _radioBotPausedAt != null;
+
+  /// Bài đã tới lúc phát chưa; trong lúc chờ thì mọi máy đứng ở đầu bài.
+  bool get radioBotPlaying => activeRadioStartedAt != null && !radioBotPaused;
+
+  Duration get radioBotPosition {
+    final paused = _radioBotPausedAt;
+    if (paused != null) return paused;
+    final started = activeRadioStartedAt;
+    return started == null ? Duration.zero : DateTime.now().difference(started);
+  }
+
   String? activeRadioStreamTitle;
   String? activeRadioStreamUrl;
   bool activeRadioIsStation = false;
@@ -5591,8 +5630,12 @@ class FerrumController extends ChangeNotifier {
   Future<void> tuneIntoRadioChannel(SpyJamChannelDto ch) async {
     _botShareIdleTimer?.cancel();
     _botShareIdleTimer = null;
-    final switchingRoom = !inVoiceCall || voiceRoomName != ch.name;
+    final switchingRoom = !inVoiceCall || voiceChannelId != ch.id;
+    // Cả phòng đang nghe bot thì mở lại phòng không được đổi nhạc của riêng ai.
+    if (!switchingRoom && isRoomBotActive) return;
     if (switchingRoom) {
+      _clearRadioBotState();
+      _roomBotClock.reset();
       inVoiceCall = true;
       voiceRoomName = ch.name;
       voiceChannelId = ch.id;
@@ -5631,14 +5674,20 @@ class FerrumController extends ChangeNotifier {
     activeRadioIsStation = true;
     activeRadioVoiceRoomName = ch.name;
     activeRadioStartedAt = DateTime.now();
+    _syncPresenceActivity();
     notifyListeners();
   }
 
   void _clearRadioBotState() {
+    _roomBotStartTimer?.cancel();
+    _roomBotStartTimer = null;
+    _roomBotStartsHere = false;
+    _radioBotPausedAt = null;
     activeRadioChannelId = null;
     activeRadioServerId = null;
     activeRadioBotName = null;
     activeRadioBotId = null;
+    _musicBotServerId = null;
     activeRadioBotAvatar = null;
     activeRadioStreamTitle = null;
     activeRadioStreamUrl = null;
@@ -5647,6 +5696,214 @@ class FerrumController extends ChangeNotifier {
     activeRadioStartedAt = null;
     radioBotQueue.clear();
     radioBotQueueIndex = 0;
+    _syncPresenceActivity();
+  }
+
+  /// Dừng bot. Bot theo yêu cầu thì dừng cho cả phòng.
+  void _stopRoomBot() {
+    final shared = activeRadioBotId != null;
+    _clearRadioBotState();
+    if (shared) _shareRoomBot();
+  }
+
+  /// Cho [bot] phát [url] trong phòng đang ở và báo cho cả phòng.
+  void _startRoomBot(
+    SpyMusicBot bot, {
+    required String title,
+    required String url,
+  }) {
+    activeRadioChannelId =
+        activeRadioChannelId ?? activeChannelId ?? 'voice_bot';
+    activeRadioServerId = activeRadioServerId ?? activeServerId;
+    activeRadioBotName = bot.name;
+    activeRadioBotId = bot.id;
+    _musicBotServerId = activeServerId;
+    activeRadioBotAvatar = bot.avatarUrl;
+    activeRadioIsStation = false;
+    activeRadioVoiceRoomName = voiceRoomName;
+    _playRoomBotTrack(title: title, url: url);
+  }
+
+  void _playRoomBotTrack({required String title, required String url}) {
+    activeRadioStreamTitle = title;
+    activeRadioStreamUrl = url;
+    radioBotMuted = false;
+    _radioBotPausedAt = null;
+    _roomBotStartsHere = sendToRoom != null;
+    activeRadioStartedAt = _roomBotStartsHere ? null : DateTime.now();
+    _waitForRoomBotStart();
+    _syncPresenceActivity();
+    _shareRoomBot();
+  }
+
+  /// Máy gọi bot có thể rời phòng hoặc không tải được bài, nên không chờ mãi.
+  void _waitForRoomBotStart() {
+    _roomBotStartTimer?.cancel();
+    _roomBotStartTimer = activeRadioStartedAt != null || radioBotPaused
+        ? null
+        : Timer(const Duration(seconds: 15), _beginRoomBotTrack);
+  }
+
+  void _beginRoomBotTrack() {
+    _roomBotStartTimer?.cancel();
+    _roomBotStartTimer = null;
+    final here = _roomBotStartsHere;
+    _roomBotStartsHere = false;
+    if (activeRadioStartedAt != null || !isRoomBotActive) return;
+    if (!radioBotPaused) activeRadioStartedAt = DateTime.now();
+    if (here) _shareRoomBot();
+    notifyListeners();
+  }
+
+  /// Trình phát đã tải xong bài của bot.
+  void radioBotLoaded() {
+    if (_roomBotStartsHere) _beginRoomBotTrack();
+  }
+
+  /// Trình phát đã hết bài của bot.
+  void radioBotEnded() {
+    if (isRoomBotActive) unawaited(skipRadioBotTrack());
+  }
+
+  /// Tạm dừng hoặc phát tiếp bot cho cả phòng. Trạm radio không dừng được nên
+  /// chỉ tắt tiếng trên máy này.
+  void setRoomBotPaused(bool paused) {
+    if (!isRoomBotActive) {
+      setRadioBotMuted(paused);
+      return;
+    }
+    if (paused == radioBotPaused) return;
+    if (paused) {
+      _radioBotPausedAt = radioBotPosition;
+    } else {
+      activeRadioStartedAt = DateTime.now().subtract(radioBotPosition);
+      _radioBotPausedAt = null;
+    }
+    _roomBotStartsHere = false;
+    _waitForRoomBotStart();
+    _shareRoomBot();
+    notifyListeners();
+  }
+
+  void _shareRoomBot() {
+    _roomBotClock.advance();
+    _sendRoomBot();
+  }
+
+  void _sendRoomBot({String? to}) {
+    final send = sendToRoom;
+    if (send == null || !_roomBotClock.started) return;
+    final videoId = YoutubeVideoResolver.extractVideoId(
+      activeRadioStreamUrl ?? '',
+    );
+    final playback = !isRoomBotActive || videoId == null
+        ? null
+        : RoomBotPlayback(
+            botId: activeRadioBotId!,
+            serverId: _musicBotServerId,
+            name: activeRadioBotName ?? '',
+            avatarUrl: activeRadioBotAvatar,
+            title: activeRadioStreamTitle ?? '',
+            videoId: videoId,
+            position: activeRadioStartedAt == null && !radioBotPaused
+                ? null
+                : radioBotPosition,
+            paused: radioBotPaused,
+            queue: radioBotQueue,
+            queueIndex: radioBotQueueIndex,
+          );
+    send({
+      'type': 'bot',
+      ..._roomBotClock.toJson(),
+      'playback': playback?.toJson(),
+    }, to: to);
+  }
+
+  /// Vừa vào hoặc vừa nối lại phòng: hỏi bot đang phát gì, và báo bot của mình.
+  void roomBotConnected() {
+    sendToRoom?.call({'type': 'botAsk'});
+    _sendRoomBot();
+  }
+
+  /// Tin của một người cùng phòng, đã qua LiveKit nên [from] là thật.
+  void handleRoomMessage(String from, Object? message) {
+    if (message is! Map || !inVoiceCall) return;
+    if (message['type'] == 'botAsk') {
+      _sendRoomBot(to: from);
+      return;
+    }
+    if (message['type'] != 'bot') return;
+    final playback = RoomBotPlayback.fromJson(message['playback']);
+    if (playback == null && message['playback'] != null) return;
+    if (!_roomBotClock.accept(message['rev'], message['by'])) return;
+    if (playback == null) {
+      // Bot nghỉ thì trạm radio của phòng, nếu có, vẫn phát tiếp.
+      if (!activeRadioIsStation) _clearRadioBotState();
+      notifyListeners();
+      return;
+    }
+    // Tắt tiếng là chuyện của riêng từng máy, nên bài mới giữ nguyên.
+    if (!isRoomBotActive) radioBotMuted = voiceDeafened;
+    _roomBotStartsHere = false;
+    activeRadioChannelId = voiceChannelId ?? 'voice_bot';
+    activeRadioServerId = _voiceServerId;
+    activeRadioBotName = playback.name.isEmpty ? 'Music Bot' : playback.name;
+    activeRadioBotId = playback.botId;
+    _musicBotServerId = playback.serverId;
+    activeRadioBotAvatar = playback.avatarUrl;
+    activeRadioStreamTitle = playback.title;
+    activeRadioStreamUrl = playback.url;
+    activeRadioIsStation = false;
+    activeRadioVoiceRoomName = voiceRoomName;
+    radioBotQueue
+      ..clear()
+      ..addAll(playback.queue);
+    radioBotQueueIndex = playback.queueIndex;
+    final position = playback.position;
+    _radioBotPausedAt = playback.paused ? position ?? Duration.zero : null;
+    activeRadioStartedAt = position == null
+        ? null
+        : DateTime.now().subtract(position);
+    _waitForRoomBotStart();
+    _syncPresenceActivity();
+    notifyListeners();
+  }
+
+  /// Mã bot máy này đang dùng, để máy khác biết bot bận.
+  String? get _activeBotKey {
+    final server = _musicBotServerId, bot = activeRadioBotId;
+    return isRoomBotActive && server != null && bot != null
+        ? musicBotKey(server, bot)
+        : null;
+  }
+
+  /// Câu báo khi [bot] đang phát ở phòng khác, hoặc null khi gọi được.
+  String? _musicBotBusyNotice(SpyMusicBot bot) {
+    final server = activeServerId;
+    if (server == null) return null;
+    final key = musicBotKey(server, bot.id);
+    final voiceServer = _voiceServerId, voiceChannel = voiceChannelId;
+    final here = voiceServer == null || voiceChannel == null
+        ? null
+        : listeningRoomKey(voiceServer, voiceChannel);
+    final rooms = {
+      for (final peer in _presenceService.onlinePeers)
+        if (peer.botKey == key && peer.roomKey != null) peer.roomKey!,
+    };
+    if (rooms.isEmpty || rooms.contains(here)) return null;
+    final room = spyChannels
+        .where((ch) => rooms.contains(listeningRoomKey(server, ch.id)))
+        .firstOrNull
+        ?.name;
+    return room == null
+        ? tr(
+            '${bot.name} đang phát nhạc ở phòng khác nên chưa dùng được. Hãy gọi bot khác hoặc chờ bot rảnh.',
+            "${bot.name} is playing in another room, so you can't use it yet. Call another bot or wait until it's free.",
+          )
+        : tr(
+            '${bot.name} đang phát nhạc ở phòng "$room" nên chưa dùng được. Hãy gọi bot khác hoặc chờ bot rảnh.',
+            '${bot.name} is playing in "$room", so you can\'t use it yet. Call another bot or wait until it\'s free.',
+          );
   }
 
   void setRadioBotVolume(double v) {
@@ -5725,7 +5982,7 @@ class FerrumController extends ChangeNotifier {
     _botShareIdleTimer = null;
     radioBotScreenSharing = false;
     if (activeRadioStreamUrl == null && activeRadioChannelId == null) return;
-    _clearRadioBotState();
+    _stopRoomBot();
     notifyListeners();
   }
 
@@ -5784,12 +6041,7 @@ class FerrumController extends ChangeNotifier {
     );
   }
 
-  SpyMusicBot get _baseMusicBot => SpyMusicBot(
-    id: SpyMusicBot.baseId,
-    name: customBotName,
-    prefix: customBotPrefix,
-    avatarUrl: customBotAvatarUrl,
-  );
+  SpyMusicBot get _baseMusicBot => musicBotsOf(activeServerId).first;
 
   static List<Map> _savedMusicBots(Map<String, dynamic>? data) {
     final raw = data?['custom_bots'];
@@ -5810,8 +6062,9 @@ class FerrumController extends ChangeNotifier {
         if (SpyMusicBot.extraPrefixes.contains(bot['prefix'])) bot['prefix'],
     };
     final used = <Object?>{};
-    final bots = [_baseMusicBot];
+    final bots = <SpyMusicBot>[];
     for (final bot in saved) {
+      if (bots.length + 1 >= SpyMusicBot.maxPerServer) break;
       var prefix = bot['prefix']?.toString();
       // Bot từ bản cũ chưa có ký tự gọi, nên nhận ký tự còn trống đầu tiên.
       if (!SpyMusicBot.extraPrefixes.contains(prefix) ||
@@ -5833,11 +6086,20 @@ class FerrumController extends ChangeNotifier {
         ),
       );
     }
-    return bots;
+    // Ký tự của bot gốc lưu trên từng máy nên có thể trùng với bot thêm; khi
+    // đó bot gốc quay về dấu /.
+    return [
+      SpyMusicBot(
+        id: SpyMusicBot.baseId,
+        name: customBotName,
+        prefix: used.contains(customBotPrefix) ? '/' : customBotPrefix,
+        avatarUrl: customBotAvatarUrl,
+      ),
+      ...bots,
+    ];
   }
 
-  /// Bot mà tin nhắn đang gọi. Bot thêm thắng khi trùng ký tự với bot gốc,
-  /// vì bot gốc còn gọi được bằng dấu /.
+  /// Bot mà tin nhắn đang gọi. Bot gốc luôn gọi được bằng dấu /.
   SpyMusicBot? musicBotCalledBy(String text) {
     final bots = musicBotsOf(activeServerId);
     for (final bot in bots.skip(1)) {
@@ -5850,7 +6112,7 @@ class FerrumController extends ChangeNotifier {
   /// Các ký tự còn trống cho bot đang chỉnh, hoặc cho bot mới.
   List<String> freeBotPrefixes(String serverId, {String? botId}) {
     final used = {
-      for (final bot in musicBotsOf(serverId).skip(1))
+      for (final bot in musicBotsOf(serverId))
         if (bot.id != botId) bot.prefix,
     };
     return [
@@ -5859,23 +6121,35 @@ class FerrumController extends ChangeNotifier {
     ];
   }
 
-  Future<bool> _changeServerBots(
+  /// Trả về lý do khi không lưu được, null khi đã lưu. [check] chạy trên danh
+  /// sách bot mới nhất.
+  Future<String?> _changeServerBots(
     String serverId,
-    void Function(Map<String, dynamic> data) change,
-  ) async {
+    void Function(Map<String, dynamic> data) change, {
+    String? Function()? check,
+  }) async {
+    final failed = tr(
+      'Chưa lưu được. Kiểm tra mạng và quyền quản lý máy chủ rồi thử lại.',
+      "Couldn't save. Check your connection and that you can manage this server.",
+    );
     if (rustReady) {
       // Lấy bản mới nhất trước, để không ghi đè bot người khác vừa thêm.
       await _loadServerRoleMetadata();
-      if (!await _saveServerToCloud(serverId, change)) return false;
-    } else {
+    }
+    final refused = check?.call();
+    if (refused != null) return refused;
+    if (!rustReady) {
       change(_rawServerDataById.putIfAbsent(serverId, () => {'id': serverId}));
+    } else if (!await _saveServerToCloud(serverId, change)) {
+      return failed;
     }
     notifyListeners();
-    return true;
+    return null;
   }
 
-  /// Thêm bot mới khi [botId] trống, ngược lại sửa bot đó.
-  Future<bool> saveServerMusicBot(
+  /// Thêm bot mới khi [botId] trống, ngược lại sửa bot đó. Trả về lý do khi
+  /// không lưu được.
+  Future<String?> saveServerMusicBot(
     String serverId, {
     String? botId,
     required String name,
@@ -5885,38 +6159,57 @@ class FerrumController extends ChangeNotifier {
     final id =
         botId ?? 'usr_music_bot_${DateTime.now().millisecondsSinceEpoch}';
     final cleanName = name.trim().isEmpty ? 'Music Bot' : name.trim();
-    final ok = await _changeServerBots(serverId, (data) {
-      final raw = data['custom_bots'];
-      final bots = raw is List ? [...raw] : <dynamic>[];
-      final at = bots.indexWhere((bot) => bot is Map && bot['id'] == id);
-      final bot = <String, dynamic>{
-        if (at >= 0)
-          ...Map<String, dynamic>.from(bots[at] as Map)
-        else ...{
-          'id': id,
-          'username': cleanName.toLowerCase().replaceAll(RegExp(r'\s+'), '_'),
-          'role': 'ON-DEMAND',
-          'status': 'online',
-          'isHost': true,
-          'joinedAt': DateTime.now().toUtc().toIso8601String(),
-        },
-        'display_name': cleanName,
-        'avatar': avatarUrl,
-        'prefix': prefix,
-      };
-      at >= 0 ? bots[at] = bot : bots.add(bot);
-      data['custom_bots'] = bots;
-    });
-    if (ok && activeRadioBotId == id) {
+    final error = await _changeServerBots(
+      serverId,
+      (data) {
+        final raw = data['custom_bots'];
+        final bots = raw is List ? [...raw] : <dynamic>[];
+        final at = bots.indexWhere((bot) => bot is Map && bot['id'] == id);
+        final bot = <String, dynamic>{
+          if (at >= 0)
+            ...Map<String, dynamic>.from(bots[at] as Map)
+          else ...{
+            'id': id,
+            'username': cleanName.toLowerCase().replaceAll(RegExp(r'\s+'), '_'),
+            'role': 'ON-DEMAND',
+            'status': 'online',
+            'isHost': true,
+            'joinedAt': DateTime.now().toUtc().toIso8601String(),
+          },
+          'display_name': cleanName,
+          'avatar': avatarUrl,
+          'prefix': prefix,
+        };
+        at >= 0 ? bots[at] = bot : bots.add(bot);
+        data['custom_bots'] = bots;
+      },
+      check: () {
+        if (botId == null &&
+            musicBotsOf(serverId).length >= SpyMusicBot.maxPerServer) {
+          return tr(
+            'Máy chủ đã đủ ${SpyMusicBot.maxPerServer} bot nhạc. Hãy xóa bớt một bot rồi thêm lại.',
+            'This server already has ${SpyMusicBot.maxPerServer} music bots. Delete one, then try again.',
+          );
+        }
+        if (!freeBotPrefixes(serverId, botId: botId).contains(prefix)) {
+          return tr(
+            'Ký tự $prefix đã có bot khác dùng. Hãy chọn ký tự khác.',
+            'Another bot already uses $prefix. Pick a different one.',
+          );
+        }
+        return null;
+      },
+    );
+    if (error == null && activeRadioBotId == id) {
       activeRadioBotName = cleanName;
       activeRadioBotAvatar = avatarUrl;
       notifyListeners();
     }
-    return ok;
+    return error;
   }
 
-  Future<bool> deleteServerMusicBot(String serverId, String botId) async {
-    final ok = await _changeServerBots(serverId, (data) {
+  Future<String?> deleteServerMusicBot(String serverId, String botId) async {
+    final error = await _changeServerBots(serverId, (data) {
       for (final (key, isBot) in [
         ('custom_bots', (dynamic item) => item is Map && item['id'] == botId),
         ('member_ids', (dynamic item) => item == botId),
@@ -5930,8 +6223,8 @@ class FerrumController extends ChangeNotifier {
         }
       }
     });
-    if (ok && activeRadioBotId == botId) stopRadioBot();
-    return ok;
+    if (error == null && activeRadioBotId == botId) stopRadioBot();
+    return error;
   }
 
   void _loadCustomBot() {
@@ -7284,6 +7577,7 @@ class FerrumController extends ChangeNotifier {
       thought: profileThought,
       listening: listening,
       listeningTrack: listeningTrack,
+      botKey: _activeBotKey,
       force: force,
     );
   }
@@ -7841,6 +8135,11 @@ class FerrumController extends ChangeNotifier {
       notifyListeners();
       return;
     }
+    final busy = _musicBotBusyNotice(caller);
+    if (busy != null) {
+      _appendLocalBotMessage(chId, botName, busy);
+      return;
+    }
 
     List<TrackItem> tracks;
     try {
@@ -7922,18 +8221,7 @@ class FerrumController extends ChangeNotifier {
       ..clear()
       ..addAll(tracks);
     radioBotQueueIndex = 0;
-    activeRadioChannelId =
-        activeRadioChannelId ?? activeChannelId ?? 'voice_bot';
-    activeRadioServerId = activeRadioServerId ?? activeServerId;
-    activeRadioBotName = botName;
-    activeRadioBotId = caller.id;
-    activeRadioBotAvatar = caller.avatarUrl;
-    activeRadioStreamTitle = '${album.name} · ${first.title}';
-    activeRadioStreamUrl = url;
-    activeRadioIsStation = false;
-    activeRadioVoiceRoomName = voiceRoomName;
-    activeRadioStartedAt = DateTime.now();
-    radioBotMuted = false;
+    _startRoomBot(caller, title: '${album.name} · ${first.title}', url: url);
     _appendLocalBotMessage(
       chId,
       botName,
@@ -7971,8 +8259,9 @@ class FerrumController extends ChangeNotifier {
       }
       return;
     }
-    radioBotQueueIndex++;
-    final next = radioBotQueue[radioBotQueueIndex];
+    final nextIndex = radioBotQueueIndex + 1;
+    final next = radioBotQueue[nextIndex];
+    final before = _roomBotClock.mark;
     String? url;
     final directVid =
         YoutubeVideoResolver.extractVideoId(next.pathOrUrl) ??
@@ -8018,10 +8307,10 @@ class FerrumController extends ChangeNotifier {
     final title = next.artist.isNotEmpty
         ? '${next.title} · ${next.artist}'
         : next.title;
-    activeRadioStreamTitle = title;
-    activeRadioStreamUrl = url;
-    activeRadioStartedAt = DateTime.now();
-    radioBotMuted = false;
+    // Trong lúc tìm bài, người khác đã chuyển hoặc dừng bot rồi.
+    if (!isRoomBotActive || _roomBotClock.mark != before) return;
+    radioBotQueueIndex = nextIndex;
+    _playRoomBotTrack(title: title, url: url);
     _appendLocalBotMessage(
       chId,
       botName,
@@ -8050,6 +8339,25 @@ class FerrumController extends ChangeNotifier {
     final botName = startsMusic || (activeRadioBotName ?? '').isEmpty
         ? caller.name
         : activeRadioBotName!;
+
+    // Bot đang phát ở phòng khác thì chỉ báo, trừ lệnh cho bot của phòng này.
+    if (inVoiceCall &&
+        (startsMusic ||
+            (!isRadioBotActive &&
+                const [
+                  '/stop',
+                  '/pause',
+                  '/resume',
+                  '/skip',
+                  '/np',
+                  '/share',
+                ].contains(cmd)))) {
+      final busy = _musicBotBusyNotice(caller);
+      if (busy != null) {
+        _appendLocalBotMessage(chId, caller.name, busy);
+        return true;
+      }
+    }
 
     if (cmd == '/pa' || cmd == '/playalbum') {
       if (!inVoiceCall) {
@@ -8175,18 +8483,7 @@ class FerrumController extends ChangeNotifier {
       } else {
         url = arg;
       }
-      activeRadioChannelId =
-          activeRadioChannelId ?? activeChannelId ?? 'voice_bot';
-      activeRadioServerId = activeRadioServerId ?? activeServerId;
-      activeRadioBotName = botName;
-      activeRadioBotId = caller.id;
-      activeRadioBotAvatar = caller.avatarUrl;
-      activeRadioStreamTitle = title;
-      activeRadioStreamUrl = url;
-      activeRadioIsStation = false;
-      activeRadioVoiceRoomName = voiceRoomName;
-      activeRadioStartedAt = DateTime.now();
-      radioBotMuted = false;
+      _startRoomBot(caller, title: title, url: url);
       _appendLocalBotMessage(
         chId,
         botName,
@@ -8200,7 +8497,7 @@ class FerrumController extends ChangeNotifier {
 
     if (cmd == '/stop') {
       if (!inVoiceCall) return false;
-      _clearRadioBotState();
+      _stopRoomBot();
       _appendLocalBotMessage(
         chId,
         botName,
@@ -8214,7 +8511,7 @@ class FerrumController extends ChangeNotifier {
 
     if (cmd == '/pause') {
       if (!inVoiceCall) return false;
-      setRadioBotMuted(true);
+      setRoomBotPaused(true);
       _appendLocalBotMessage(
         chId,
         botName,
@@ -8225,7 +8522,7 @@ class FerrumController extends ChangeNotifier {
 
     if (cmd == '/resume') {
       if (!inVoiceCall) return false;
-      setRadioBotMuted(false);
+      setRoomBotPaused(false);
       _appendLocalBotMessage(
         chId,
         botName,
@@ -8434,9 +8731,9 @@ class FerrumController extends ChangeNotifier {
           }
         });
       }
-      if (activeRadioIsStation) {
-        _clearRadioBotState();
-      }
+      // Người còn trong phòng vẫn giữ bot; vào lại thì nhận từ họ.
+      _clearRadioBotState();
+      _roomBotClock.reset();
       if (rustReady) {
         unawaited(VoiceSoundService.stopRingtone());
         unawaited(VoiceSoundService.playLeave());
@@ -8450,11 +8747,8 @@ class FerrumController extends ChangeNotifier {
           ? channelId ?? _voiceChannelIdFor(roomName)
           : null;
       _voiceServerId = dmUserId == null ? activeServerId : null;
-      if (activeRadioIsStation ||
-          (activeRadioVoiceRoomName != null &&
-              activeRadioVoiceRoomName != roomName)) {
-        _clearRadioBotState();
-      }
+      _clearRadioBotState();
+      _roomBotClock.reset();
       livekitStatus = rustReady
           ? tr('Đang lấy token LiveKit...', 'Getting a LiveKit token...')
           : 'Preview';
@@ -9536,6 +9830,7 @@ class FerrumController extends ChangeNotifier {
 
   @override
   void dispose() {
+    _roomBotStartTimer?.cancel();
     _disposed = true;
     _voiceSettingsSave?.cancel();
     unawaited(_playbackEvents?.cancel());

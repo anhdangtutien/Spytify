@@ -315,9 +315,11 @@ class _ListeningRoomState extends State<_ListeningRoom> {
                 url: c.activeRadioBotAvatar,
                 icon: Icons.graphic_eq_rounded,
                 status: c.radioBotMuted
-                    ? tr('Đã tắt tiếng', 'Muted')
+                    ? tr('Bạn đã tắt tiếng', 'Muted for you')
+                    : c.radioBotPaused
+                    ? tr('Đang tạm dừng', 'Paused')
                     : tr('Bot nhạc', 'Music bot'),
-                ringed: !c.radioBotMuted,
+                ringed: !c.radioBotMuted && !c.radioBotPaused,
               ),
             ),
           ],
@@ -660,6 +662,7 @@ class _RoomQueue extends StatelessWidget {
     final c = controller;
     final p = palette;
     final bot = c.isRadioBotActive;
+    final botPrefix = c.musicBotsOf(c.activeServerId).first.prefix;
     final tracks = bot ? c.radioBotQueue : c.queue;
     final current = bot
         ? c.radioBotQueueIndex
@@ -675,8 +678,8 @@ class _RoomQueue extends StatelessWidget {
                   title: tr('Chưa có bài nào chờ', 'Nothing in the queue'),
                   message: bot
                       ? tr(
-                          'Gõ ${c.customBotPrefix}pa và tên album để bot phát cả album.',
-                          'Type ${c.customBotPrefix}pa and an album name to play a whole album.',
+                          'Gõ ${botPrefix}pa và tên album để bot phát cả album.',
+                          'Type ${botPrefix}pa and an album name to play a whole album.',
                         )
                       : tr(
                           'Thêm bài từ Tìm kiếm hoặc Kho nhạc để nghe tiếp.',

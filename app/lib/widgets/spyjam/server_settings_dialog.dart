@@ -401,9 +401,17 @@ class _ServerSettingsDialogState extends State<_ServerSettingsDialog> {
   }
 
   List<Widget> _buildBots(SpyPalette p) {
+    final bots = _c.musicBotsOf(_id);
+    const most = SpyMusicBot.maxPerServer;
     return [
-      _heading(p, tr('Bot nhạc', 'Music bots')),
-      for (final bot in _c.musicBotsOf(_id))
+      _heading(
+        p,
+        tr(
+          'Bot nhạc (${bots.length}/$most)',
+          'Music bots (${bots.length}/$most)',
+        ),
+      ),
+      for (final bot in bots)
         Padding(
           padding: const EdgeInsets.symmetric(vertical: 6),
           child: Row(
@@ -456,7 +464,7 @@ class _ServerSettingsDialogState extends State<_ServerSettingsDialog> {
             ],
           ),
         ),
-      if (_c.freeBotPrefixes(_id).isNotEmpty) ...[
+      if (bots.length < most) ...[
         const SizedBox(height: 8),
         SpyPillButton(
           palette: p,

@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:material_ui/material_ui.dart';
@@ -37,17 +38,33 @@ class _RadioBotAudioHostState extends State<RadioBotAudioHost> {
   int? _lastVolPct;
   bool? _lastMuted;
 
+  /// Máy phát trễ dần so với phòng khi mạng chậm, nên chỉnh lại định kỳ.
+  late final Timer _syncTimer = Timer.periodic(
+    const Duration(seconds: 10),
+    (_) => _syncPosition(),
+  );
+  bool _loaded = false;
+  DateTime? _endedStart;
+  (DateTime?, bool)? _lastSync;
+
   @override
   void initState() {
     super.initState();
+    _syncTimer;
     widget.controller.addListener(_onControllerChanged);
     if (!kIsWeb && Platform.isWindows) {
       unawaited(_initWebview());
     } else if (voiceRunsInBrowser) {
       voiceTab.addListener(_syncTab);
       widget.controller.voiceRoom.addListener(_syncTab);
+      radioTabEvents.addListener(_onTabEvent);
       _syncTab();
     }
+  }
+
+  void _onTabEvent() {
+    if (radioTabEvents.value?.type == 'radioReady') _onLoaded();
+    if (radioTabEvents.value?.type == 'radioEnded') _onEnded();
   }
 
   /// macOS và Linux phát radio trong tab phòng thoại.
@@ -64,6 +81,7 @@ class _RadioBotAudioHostState extends State<RadioBotAudioHost> {
     final vid = raw == null ? null : YoutubeVideoResolver.extractVideoId(raw);
     if (vid != _activeVideoId) {
       _activeVideoId = vid;
+      _loaded = false;
       final url = vid == null ? null : await _embedUrl(vid);
       if (!mounted || _activeVideoId != vid) return;
       _tabUrl = url;
@@ -76,19 +94,71 @@ class _RadioBotAudioHostState extends State<RadioBotAudioHost> {
             'volume': (c.radioBotVolume.clamp(0.0, 1.0) * 100).round(),
             'muted': c.radioBotMuted,
           });
-    if (audio == _tabAudio) return;
-    _tabAudio = audio;
-    tab.send('setRadio', audio);
+    if (audio != _tabAudio) {
+      _tabAudio = audio;
+      tab.send('setRadio', audio);
+    }
+    _syncIfChanged();
+  }
+
+  void _onLoaded() {
+    _loaded = true;
+    widget.controller.radioBotLoaded();
+    _syncPosition();
+  }
+
+  void _onEnded() {
+    // Bài đã hết thì không tua nữa, kẻo báo hết bài lần nữa.
+    _endedStart = widget.controller.activeRadioStartedAt;
+    widget.controller.radioBotEnded();
+  }
+
+  void _syncIfChanged() {
+    final c = widget.controller;
+    if (!_loaded || !c.isRoomBotActive) return;
+    // Cùng một video được gọi lại thì trang không tải lại.
+    if (c.activeRadioStartedAt == null && !c.radioBotPaused) c.radioBotLoaded();
+    if (_lastSync != (c.activeRadioStartedAt, c.radioBotPaused)) {
+      _syncPosition();
+    }
+  }
+
+  /// Đưa trình phát về đúng chỗ cả phòng đang nghe.
+  void _syncPosition() {
+    final c = widget.controller;
+    if (!_loaded || !c.isRoomBotActive) return;
+    final started = c.activeRadioStartedAt;
+    if (started != null && started == _endedStart) return;
+    _lastSync = (started, c.radioBotPaused);
+    final playing = c.radioBotPlaying;
+    // Trang bỏ qua vị trí 0, nên đầu bài là 10 mili giây.
+    final position = math.max(0.01, c.radioBotPosition.inMilliseconds / 1000);
+    if (voiceRunsInBrowser) {
+      voiceTab.value?.send(
+        'syncRadio',
+        // Có giờ gửi để tab vừa tải lại vẫn nhận, dù vị trí không đổi.
+        jsonEncode({
+          'playing': playing,
+          'position': position,
+          'at': DateTime.now().millisecondsSinceEpoch,
+        }),
+      );
+      return;
+    }
+    unawaited(
+      _webview
+          ?.executeScript(
+            'window.__ferrumSync?.($playing, $position, true); null',
+          )
+          .catchError((_) {}),
+    );
   }
 
   Future<String> _embedUrl(String vid) {
     final c = widget.controller;
-    final startSec = !c.activeRadioIsStation && c.activeRadioStartedAt != null
-        ? DateTime.now()
-              .difference(c.activeRadioStartedAt!)
-              .inSeconds
-              .clamp(0, 86400)
-        : 0;
+    final startSec = c.activeRadioIsStation
+        ? 0
+        : c.radioBotPosition.inSeconds.clamp(0, 86400);
     return YoutubeEmbedServer.instance.embedUrl(
       videoId: vid,
       startSec: startSec,
@@ -117,6 +187,8 @@ class _RadioBotAudioHostState extends State<RadioBotAudioHost> {
         voiceTab.value!.send('setRadio', 'null');
       }
     }
+    _syncTimer.cancel();
+    radioTabEvents.removeListener(_onTabEvent);
     _audioRetryTimer?.cancel();
     _loadingSub?.cancel();
     _webMsgSub?.cancel();
@@ -157,10 +229,8 @@ class _RadioBotAudioHostState extends State<RadioBotAudioHost> {
           } else if (msg is Map) {
             data = Map<String, dynamic>.from(msg);
           }
-          if (data?['type'] == 'ended' &&
-              !widget.controller.activeRadioIsStation) {
-            unawaited(widget.controller.skipRadioBotTrack());
-          }
+          if (data?['type'] == 'ready') _onLoaded();
+          if (data?['type'] == 'ended') _onEnded();
         } catch (_) {}
       });
       setState(() {
@@ -192,8 +262,12 @@ class _RadioBotAudioHostState extends State<RadioBotAudioHost> {
     final vid = rawUrl == null
         ? null
         : YoutubeVideoResolver.extractVideoId(rawUrl);
-    if (vid == _activeVideoId) return;
+    if (vid == _activeVideoId) {
+      _syncIfChanged();
+      return;
+    }
     _activeVideoId = vid;
+    _loaded = false;
 
     if (vid == null || vid.isEmpty) {
       try {

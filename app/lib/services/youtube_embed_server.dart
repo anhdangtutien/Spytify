@@ -846,6 +846,8 @@ $hideVideoControlsCss
     window.addEventListener('message', function(e) {
       if (e.source === window.parent && window.parent !== window && e.data && e.data.type === 'audio') {
         window.__ferrumSetAudio(e.data.volume, e.data.muted);
+      } else if (e.source === window.parent && window.parent !== window && e.data && e.data.type === 'sync') {
+        window.__ferrumSync(e.data.playing, e.data.position, true);
       }
     });
 

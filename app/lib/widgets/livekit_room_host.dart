@@ -17,6 +17,10 @@ import 'package:webview_windows/webview_windows.dart';
 final ValueNotifier<WebviewController?> _roomView = ValueNotifier(null);
 final ValueNotifier<int> _stageCount = ValueNotifier(0);
 
+/// Trình phát của bot trong tab phòng thoại vừa tải xong hoặc hết bài.
+final ValueNotifier<({String type, DateTime at})?> radioTabEvents =
+    ValueNotifier(null);
+
 /// Micro và camera chỉ cấp cho trang thoại chạy trong chính app này.
 WebviewPermissionDecision allowVoiceDevices(
   String url,
@@ -69,6 +73,7 @@ class _LiveKitRoomHostState extends State<LiveKitRoomHost> {
     c.addListener(_sync);
     c.voiceRoom.addListener(_sync);
     if (kIsWeb || !c.rustReady) return;
+    if (Platform.isWindows || _inBrowser) c.sendToRoom = _sendToRoom;
     if (Platform.isWindows) {
       unawaited(_open());
     } else if (_inBrowser) {
@@ -96,6 +101,7 @@ class _LiveKitRoomHostState extends State<LiveKitRoomHost> {
   void dispose() {
     c.removeListener(_sync);
     c.voiceRoom.removeListener(_sync);
+    if (c.sendToRoom == _sendToRoom) c.sendToRoom = null;
     unawaited(_messages?.cancel());
     final view = _webview;
     _webview = null;
@@ -165,8 +171,12 @@ class _LiveKitRoomHostState extends State<LiveKitRoomHost> {
         c.voiceDeviceFailed('${data['kind']}', '${data['message']}');
       case 'shareEnded':
         if (c.screenSharing) c.setScreenSharing(false);
-      case 'radioEnded':
-        if (!c.activeRadioIsStation) unawaited(c.skipRadioBotTrack());
+      case 'radioReady' || 'radioEnded':
+        radioTabEvents.value = (type: '${data['type']}', at: DateTime.now());
+      case 'joined':
+        c.roomBotConnected();
+      case 'room':
+        c.handleRoomMessage('${data['from']}', data['message']);
     }
   }
 
@@ -242,6 +252,16 @@ class _LiveKitRoomHostState extends State<LiveKitRoomHost> {
   void _send(String name, String argument) {
     if (_sent[name] == argument) return;
     _sent[name] = argument;
+    _run(name, argument);
+  }
+
+  void _sendToRoom(Map<String, dynamic> message, {String? to}) {
+    // Lúc trang chưa vào phòng thì thôi: vào xong nó báo 'joined'.
+    if (!c.voiceRoom.value.connected) return;
+    _run('tell', jsonEncode({'message': message, 'to': to}));
+  }
+
+  void _run(String name, String argument) {
     if (_inBrowser) {
       _server.command(name, argument);
       return;
@@ -282,7 +302,7 @@ class VoiceTab {
   /// Mở tab, hoặc mở lại khi lỡ đóng.
   final VoidCallback show;
 
-  /// Gọi một hàm của `spyRoom` trong trang.
+  /// Gọi một hàm của `spyRoom` trong trang, bỏ qua lần gọi giống lần trước.
   final void Function(String name, String argument) send;
 }
 

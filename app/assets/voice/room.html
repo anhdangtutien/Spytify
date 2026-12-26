@@ -215,6 +215,29 @@ function layout() {
   reportState();
 }
 
+// ---- Tin của app gửi cho nhau trong phòng, như bài bot đang phát ----
+const ROOM_TOPIC = 'spytify_room';
+room.registerTextStreamHandler(ROOM_TOPIC, async (reader, { identity }) => {
+  try {
+    if ((reader.info.size ?? 0) > 200_000) return;
+    post({ type: 'room', from: identity, message: JSON.parse(await reader.readAll()) });
+  } catch {
+    // Tin hỏng hoặc người gửi rời phòng giữa chừng.
+  }
+});
+async function tell({ message, to }) {
+  await room.localParticipant.sendText(JSON.stringify(message), {
+    topic: ROOM_TOPIC,
+    ...(to && { destinationIdentities: [to] }),
+  });
+}
+// Báo trạng thái trước, vì app chỉ gửi tin khi đã biết là vào phòng.
+function joined() {
+  lastState = '';
+  reportState();
+  setTimeout(() => post({ type: 'joined' }), 200);
+}
+
 room
   .on(RoomEvent.TrackSubscribed, (track, publication, participant) => {
     if (track.kind === 'video') {
@@ -241,6 +264,8 @@ room
   .on(RoomEvent.LocalTrackUnpublished, (publication, participant) => {
     removeTile(participant.identity + ':' + publication.source);
   })
+  .on(RoomEvent.Connected, joined)
+  .on(RoomEvent.Reconnected, joined)
   .on(RoomEvent.Disconnected, () => {
     [...tiles.keys()].forEach(removeTile);
     reportState();
@@ -337,7 +362,8 @@ function askShare({ fps, height }) {
   };
 }
 function sendRadioAudio() {
-  if (radio) radio.frame.contentWindow?.postMessage({ type: 'audio', volume: radio.volume, muted: radio.muted }, '*');
+  if (!radio) return;
+  radio.frame.contentWindow?.postMessage({ type: 'audio', volume: radio.volume, muted: radio.muted }, '*');
 }
 function setRadio(next) {
   if (radio?.url !== next?.url) {
@@ -391,7 +417,10 @@ if (config.inBrowser) {
   control.onclose = leave;
   addEventListener('message', ({ source, data }) => {
     if (!radio || source !== radio.frame.contentWindow) return;
-    if (data?.type === 'ready') sendRadioAudio();
+    if (data?.type === 'ready') {
+      sendRadioAudio();
+      post({ type: 'radioReady' });
+    }
     if (data?.type === 'ended') post({ type: 'radioEnded' });
   });
 }
@@ -405,6 +434,8 @@ window.spyRoom = {
   setDeafened: (on) => { deafened = on; applyVolumes(); },
   setPeers: (next) => { peers = next; applyVolumes(); },
   setRadio,
+  syncRadio: (state) => radio?.frame.contentWindow?.postMessage({ type: 'sync', ...state }, '*'),
+  tell: (request) => tell(request).catch(() => {}),
   open: (url) => location.replace(url),
 };
 

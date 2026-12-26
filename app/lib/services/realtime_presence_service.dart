@@ -40,11 +40,16 @@ class IncomingVoiceInvite {
 
 /// Mã phòng nghe gửi kèm trạng thái trực tuyến. Trạng thái tới mọi người đã
 /// đăng nhập, nên chỉ ai biết sẵn mã phòng mới nhận ra đó là phòng nào.
-String listeningRoomKey(String serverId, String channelId) => base64UrlEncode(
-  const DartSha256()
-      .hashSync(utf8.encode('spytify_room_v1:$serverId::$channelId'))
-      .bytes,
-);
+String listeningRoomKey(String serverId, String channelId) =>
+    _privateKey('spytify_room_v1:$serverId::$channelId');
+
+/// Mã bot nhạc đang phát trong phòng của một người, cũng chỉ ai biết sẵn bot
+/// mới nhận ra.
+String musicBotKey(String serverId, String botId) =>
+    _privateKey('spytify_bot_v1:$serverId::$botId');
+
+String _privateKey(String label) =>
+    base64UrlEncode(const DartSha256().hashSync(utf8.encode(label)).bytes);
 
 class PeerPresenceState {
   const PeerPresenceState({
@@ -59,6 +64,7 @@ class PeerPresenceState {
     this.bio,
     this.avatarUrl,
     this.roomKey,
+    this.botKey,
   });
 
   final String id;
@@ -75,6 +81,9 @@ class PeerPresenceState {
 
   /// Phòng nghe người này đang ở, xem [listeningRoomKey].
   final String? roomKey;
+
+  /// Bot nhạc đang phát trong phòng đó, xem [musicBotKey].
+  final String? botKey;
   final DateTime lastSeen;
 
   bool get isOnline => status != 'offline' && status != 'invisible';
@@ -102,6 +111,7 @@ class PeerPresenceState {
       bio: bio ?? this.bio,
       avatarUrl: avatarUrl ?? this.avatarUrl,
       roomKey: roomKey,
+      botKey: botKey,
       lastSeen: lastSeen ?? this.lastSeen,
     );
   }
@@ -240,6 +250,7 @@ class RealtimePresenceService {
   Map<String, dynamic>? _listeningTrack;
   String? _roomKey;
   int _lastSentMs = 0;
+  String? _botKey;
 
   VoidCallback? onPresenceChanged;
   ValueChanged<IncomingVoiceInvite>? onVoiceInviteReceived;
@@ -362,9 +373,11 @@ class RealtimePresenceService {
     String? thought,
     String? listening,
     Map<String, dynamic>? listeningTrack,
+    String? botKey,
     bool force = false,
   }) {
     final previousName = (_displayName, _username);
+    _botKey = botKey;
     if (displayName != null && displayName.trim().isNotEmpty) {
       _displayName = displayName.trim();
     }
@@ -580,7 +593,7 @@ class RealtimePresenceService {
     final wireStatus = rawStatus == 'invisible' ? 'offline' : rawStatus;
     final isOffline = wireStatus == 'offline';
     final sig =
-        '$_userId|$_username|$_displayName|$wireStatus|$_bio|$_thought|$_listening|$_roomKey';
+        '$_userId|$_username|$_displayName|$wireStatus|$_bio|$_thought|$_listening|$_roomKey|$_botKey';
     if (!force && sig == _lastBroadcastSignature) return;
     _lastBroadcastSignature = sig;
 
@@ -595,6 +608,7 @@ class RealtimePresenceService {
       'listening': isOffline ? null : _listening,
       'listeningTrack': isOffline ? null : _listeningTrack,
       if (!isOffline && _roomKey != null) 'room': _roomKey,
+      if (!isOffline && _botKey != null) 'bot': _botKey,
     });
     _sendJson({
       'topic': _topic,
@@ -818,6 +832,7 @@ class RealtimePresenceService {
       bio: (rawBio != null && rawBio.isEmpty) ? null : rawBio,
       avatarUrl: nextAvatar,
       roomKey: data['room']?.toString(),
+      botKey: data['bot']?.toString(),
       lastSeen: DateTime.now(),
     );
 

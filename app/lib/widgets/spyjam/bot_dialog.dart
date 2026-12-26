@@ -39,13 +39,19 @@ class _BotDialogState extends State<_BotDialog> {
 
   late final SpyMusicBot? _bot = widget.bot;
   late final bool _isBase = _bot?.isBase ?? false;
-  late final List<String> _prefixes = _isBase
-      ? [
-          '/',
-          for (final item in _c.freeBotPrefixes(widget.serverId))
-            if (item == '!' || item == '.') item,
-        ]
-      : _c.freeBotPrefixes(widget.serverId, botId: _bot?.id);
+
+  /// Chỉ những ký tự chưa bot nào khác trong máy chủ dùng.
+  List<String> get _prefixes {
+    final free = _c.freeBotPrefixes(widget.serverId, botId: _bot?.id);
+    return _isBase
+        ? [
+            '/',
+            for (final item in free)
+              if (item == '!' || item == '.') item,
+          ]
+        : free;
+  }
+
   late final _name = TextEditingController(text: _bot?.name ?? '');
   late String _prefix = _prefixes.contains(_bot?.prefix)
       ? _bot!.prefix
@@ -121,23 +127,22 @@ class _BotDialogState extends State<_BotDialog> {
     await _run(() => _c.deleteServerMusicBot(widget.serverId, bot.id));
   }
 
-  Future<void> _run(Future<bool> Function() change) async {
+  Future<void> _run(Future<String?> Function() change) async {
     setState(() {
       _saving = true;
       _error = null;
     });
-    final ok = await change();
+    final error = await change();
     if (!mounted) return;
-    if (ok) {
+    if (error == null) {
       Navigator.of(context).pop();
       return;
     }
     setState(() {
       _saving = false;
-      _error = tr(
-        'Chưa lưu được. Kiểm tra mạng và quyền quản lý máy chủ rồi thử lại.',
-        "Couldn't save. Check your connection and that you can manage this server.",
-      );
+      _error = error;
+      // Người khác có thể vừa lấy ký tự đang chọn.
+      if (!_prefixes.contains(_prefix)) _prefix = _prefixes.first;
     });
   }
 
@@ -215,8 +220,8 @@ class _BotDialogState extends State<_BotDialog> {
           const SizedBox(height: 10),
           Text(
             tr(
-              'Gõ ${_prefix}p và tên bài trong kênh chat để bot phát nhạc.',
-              'Type ${_prefix}p and a song name in a chat channel to play music.',
+              'Gõ ${_prefix}p và tên bài trong kênh chat để bot phát nhạc. Mỗi bot dùng một ký tự riêng.',
+              'Type ${_prefix}p and a song name in a chat channel to play music. Each bot has its own key.',
             ),
             style: TextStyle(
               fontSize: 14,
