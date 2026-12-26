@@ -632,6 +632,36 @@ pub fn build_google_session_from_user_json(
     Ok(stored.to_dto())
 }
 
+/// Trang đăng nhập đã mở. Trên iPhone, bỏ giá trị này thì trang tự đóng; nơi
+/// khác là một tab trình duyệt mà app không điều khiển được.
+struct OpenedBrowser {
+    #[cfg(target_os = "ios")]
+    page: crate::ios_browser::SignInPage,
+}
+
+impl OpenedBrowser {
+    /// Lý do người dùng không thể đăng nhập tiếp trên trang này nữa.
+    fn close_reason(&self) -> Option<String> {
+        #[cfg(target_os = "ios")]
+        return self.page.close_reason();
+        #[cfg(not(target_os = "ios"))]
+        None
+    }
+}
+
+#[cfg(target_os = "ios")]
+fn open_sign_in_page(url: &str) -> Result<OpenedBrowser, String> {
+    Ok(OpenedBrowser {
+        page: crate::ios_browser::SignInPage::open(url),
+    })
+}
+
+#[cfg(not(target_os = "ios"))]
+fn open_sign_in_page(url: &str) -> Result<OpenedBrowser, String> {
+    open_system_browser(url).map(|()| OpenedBrowser {})
+}
+
+#[cfg(not(target_os = "ios"))]
 fn open_system_browser(url: &str) -> Result<(), String> {
     #[cfg(target_os = "windows")]
     {
@@ -654,11 +684,6 @@ fn open_system_browser(url: &str) -> Result<(), String> {
     {
         crate::android_support::open_url(url)
             .map_err(|e| tr_format!("Không mở được trình duyệt: {e}", "Couldn't open the browser: {e}"))
-    }
-    #[cfg(not(any(target_os = "windows", target_os = "macos", target_os = "linux", target_os = "android")))]
-    {
-        let _ = url;
-        Err(tr("Đăng nhập Google chưa hỗ trợ trên thiết bị này. Hãy đăng nhập bằng email.", "Google sign-in isn't available on this device yet. Sign in with your email.").to_string())
     }
 }
 
@@ -706,7 +731,12 @@ fn read_http_request(stream: &mut impl Read) -> String {
     String::from_utf8_lossy(&data).into_owned()
 }
 
-fn wait_for_oauth_loopback(listener: TcpListener) -> Result<(String, String), String> {
+fn wait_for_oauth_loopback(
+    mut listener: TcpListener,
+    close_reason: impl Fn() -> Option<String>,
+) -> Result<(String, String), String> {
+    let port_error = |e: std::io::Error| tr_format!("Lỗi cổng OAuth cục bộ: {e}", "Google sign-in failed on this device: {e}");
+    let address = listener.local_addr().map_err(port_error)?;
     let html_page = oauth_result_page();
 
     let deadline = Instant::now() + Duration::from_secs(180);
@@ -716,6 +746,9 @@ fn wait_for_oauth_loopback(listener: TcpListener) -> Result<(String, String), St
         }
         match listener.accept() {
             Ok((mut stream, _)) => {
+                // Trên iOS và macOS, kết nối mới thừa hưởng chế độ không chờ của
+                // cổng, làm trang trả về bị cắt giữa chừng.
+                let _ = stream.set_nonblocking(false);
                 let _ = stream.set_read_timeout(Some(Duration::from_secs(5)));
                 let raw_req = read_http_request(&mut stream);
                 if raw_req.is_empty() {
@@ -744,9 +777,20 @@ fn wait_for_oauth_loopback(listener: TcpListener) -> Result<(String, String), St
                 let _ = stream.flush();
             }
             Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {
+                if let Some(reason) = close_reason() {
+                    return Err(reason);
+                }
                 std::thread::sleep(Duration::from_millis(80));
             }
-            Err(e) => return Err(tr_format!("Lỗi cổng OAuth cục bộ: {e}", "Google sign-in failed on this device: {e}")),
+            // iOS thu hồi cổng khi app ngủ, ví dụ lúc người dùng sang app khác
+            // lấy mã xác minh của Google. Mở lại đúng cổng cũ để chờ tiếp.
+            Err(_) if cfg!(target_os = "ios") => {
+                std::thread::sleep(Duration::from_millis(80));
+                drop(listener);
+                listener = TcpListener::bind(address).map_err(port_error)?;
+                listener.set_nonblocking(true).map_err(port_error)?;
+            }
+            Err(e) => return Err(port_error(e)),
         }
     }
 }
@@ -815,10 +859,12 @@ pub async fn sign_in_with_google_oauth() -> Result<AuthSessionDto, String> {
         &supabase_url(),
         &redirect_to,
     );
-    open_system_browser(&oauth_url)?;
+    let browser = open_sign_in_page(&oauth_url)?;
 
     let (access_token, refresh_token) =
-        tokio::task::spawn_blocking(move || wait_for_oauth_loopback(listener))
+        tokio::task::spawn_blocking(move || {
+            wait_for_oauth_loopback(listener, || browser.close_reason())
+        })
             .await
             .map_err(|e| tr_format!("Lỗi tác vụ Google OAuth: {e}", "Google sign-in stopped unexpectedly: {e}"))??;
 
@@ -1378,6 +1424,35 @@ mod tests {
         let head: &[u8] = b"POST /complete HTTP/1.1\r\ncontent-length: 9\r\n\r\n";
         let mut request = head.chain(&b"{\"a\":"[..]).chain(&b"12}"[..]);
         assert!(read_http_request(&mut request).ends_with("{\"a\":12}"));
+    }
+
+    #[test]
+    fn oauth_loopback_serves_the_whole_page_then_returns_tokens() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        listener.set_nonblocking(true).unwrap();
+        let address = listener.local_addr().unwrap();
+        let waiting = std::thread::spawn(move || wait_for_oauth_loopback(listener, || None));
+        let send = |request: &str| {
+            let mut stream = std::net::TcpStream::connect(address).unwrap();
+            // Trình duyệt mở kết nối trước, một lát sau mới gửi yêu cầu.
+            std::thread::sleep(Duration::from_millis(200));
+            stream.write_all(request.as_bytes()).unwrap();
+            let mut reply = String::new();
+            stream.read_to_string(&mut reply).unwrap();
+            reply
+        };
+        assert!(send("GET /oauth/callback HTTP/1.1\r\n\r\n").trim_end().ends_with("</html>"));
+        let body = r#"{"access_token":"a","refresh_token":"b"}"#;
+        send(&format!("POST /complete HTTP/1.1\r\ncontent-length: {}\r\n\r\n{body}", body.len()));
+        assert_eq!(waiting.join().unwrap().unwrap(), ("a".into(), "b".into()));
+    }
+
+    #[test]
+    fn oauth_wait_stops_when_the_page_is_closed() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        listener.set_nonblocking(true).unwrap();
+        let result = wait_for_oauth_loopback(listener, || Some("closed".into()));
+        assert_eq!(result.unwrap_err(), "closed");
     }
 
     #[test]
