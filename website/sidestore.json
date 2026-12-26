@@ -17,12 +17,12 @@
       "category": "entertainment",
       "versions": [
         {
-          "version": "2.0.2",
-          "marketingVersion": "0.0.2 beta",
-          "date": "2026-12-26T12:22:19Z",
-          "localizedDescription": "Spytify 0.0.2 beta. Release notes: https://github.com/anhdangtutien/Spytify/releases",
-          "downloadURL": "https://github.com/anhdangtutien/Spytify/releases/download/v2.0.2/Spytify-iOS-2.0.2%2B5-unsigned.ipa",
-          "size": 14197025,
+          "version": "2.0.3",
+          "marketingVersion": "0.0.3 beta",
+          "date": "2026-12-26T17:09:48Z",
+          "localizedDescription": "Spytify 0.0.3 beta. Release notes: https://github.com/anhdangtutien/Spytify/releases",
+          "downloadURL": "https://github.com/anhdangtutien/Spytify/releases/download/v2.0.3/Spytify-iOS-2.0.3%2B6-unsigned.ipa",
+          "size": 14993499,
           "minOSVersion": "15.0"
         }
       ],
