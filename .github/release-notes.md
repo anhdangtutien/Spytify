@@ -3,7 +3,7 @@ Spytify has been rebuilt from the ground up: a new look, a faster core and, for 
 ### New in this update
 
 - **My Wave.** The home page has a new name and eight background waves that unlock as you listen. Click the wave to switch.
-- **Video.** Full-window theatre with a hidden song list, and a new small video window.
+- **Video.** Full-window theatre with a hidden song list, a new small video window, and a pinned player with pixels in the cover's colors.
 - **Player bar.** Add to album and download sit next to the heart. The queue opens from a button in the left menu.
 - **Albums.** Pick a cover and search for songs while creating an album.
 - **Spytify Artist.** The page has been redesigned.
@@ -43,7 +43,7 @@ Spytify được làm lại từ đầu: giao diện mới, lõi nhanh hơn, và
 **Mới trong bản này**
 
 - **Sóng.** Trang chủ có tên mới và tám kiểu sóng nền mở dần theo giờ nghe. Bấm vào sóng để đổi kiểu.
-- **Video.** Rạp hát chiếm trọn cửa sổ với danh sách bài ẩn sẵn, và cửa sổ video nhỏ kiểu mới.
+- **Video.** Rạp hát chiếm trọn cửa sổ với danh sách bài ẩn sẵn, cửa sổ video nhỏ kiểu mới, và trình phát ghim có hạt pixel theo màu ảnh bìa.
 - **Thanh phát.** Thêm vào album và tải xuống nằm cạnh nút tim. Hàng chờ mở từ nút ở menu trái.
 - **Album.** Chọn ảnh bìa và tìm bài ngay khi tạo album.
 - **Spytify Artist.** Trang được thiết kế lại.

@@ -4,6 +4,7 @@ import 'package:spytify_ferrum/state/ferrum_controller.dart';
 import 'package:spytify_ferrum/theme/ref_art.dart';
 import 'package:spytify_ferrum/theme/spytify_theme.dart';
 import 'package:spytify_ferrum/widgets/cover_image.dart';
+import 'package:spytify_ferrum/widgets/cover_pixels.dart';
 import 'package:spytify_ferrum/widgets/player_bar.dart' show SpySeekBar;
 import 'package:spytify_ferrum/widgets/spy_grain.dart';
 import 'package:spytify_ferrum/widgets/spy_material.dart';
@@ -12,7 +13,7 @@ import 'package:spytify_ferrum/widgets/spy_material.dart';
 /// windows/runner/flutter_window.cpp.
 const Size kMiniPlayerSize = Size(420, 124);
 
-/// Trình phát ghim nổi trên các cửa sổ khác.
+/// Trình phát ghim nổi trên các cửa sổ khác. Hạt pixel mang màu ảnh bìa tan dần từ góc phải trên.
 ///
 /// Không dùng Tooltip ở đây: cửa sổ quá thấp nên nhãn luôn bị cắt.
 class SpyMiniPlayer extends StatelessWidget {
@@ -32,69 +33,88 @@ class SpyMiniPlayer extends StatelessWidget {
       body: GestureDetector(
         behavior: HitTestBehavior.translucent,
         onPanStart: (_) => Win32Bridge.dragWindow(),
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
+        child: Stack(
+          fit: StackFit.expand,
           children: [
-            AspectRatio(
-              aspectRatio: 1,
-              child: ColoredBox(
-                color: p.surfaceElevated,
-                child: playing
-                    ? SpyCoverImage(
-                        url: snap.coverArt,
-                        assetPath: refArtFor(snap.title),
-                        fit: BoxFit.cover,
-                        fallback: _logo(c),
-                      )
-                    : _logo(c),
-              ),
+            CoverCornerPixels(
+              url: playing ? snap.coverArt : null,
+              assetPath: playing ? refArtFor(snap.title) : null,
+              fallback: p.accent,
+              isLight: p.isLight,
             ),
-            Expanded(
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(14, 6, 6, 4),
-                child: Column(
-                  children: [
-                    Expanded(
-                      child: Row(
-                        children: [
-                          Expanded(child: _buildTitle(c, p, playing)),
-                          _button(
-                            p,
-                            label: tr('Mở cửa sổ lớn', 'Open full window'),
-                            icon: Icons.open_in_full_rounded,
-                            size: 18,
-                            onTap: c.toggleFloatingMiniPlayer,
-                          ),
-                          _button(
-                            p,
-                            label: c.minimizeToTray
-                                ? tr('Thu xuống khay', 'Hide to tray')
-                                : tr('Đóng ứng dụng', 'Close app'),
-                            icon: Icons.close_rounded,
-                            size: 20,
-                            onTap: () => c.minimizeToTray
-                                ? Win32Bridge.hideToTray()
-                                : Win32Bridge.closeWindow(),
-                          ),
-                        ],
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Padding(
+                  padding: const EdgeInsets.all(10),
+                  child: AspectRatio(
+                    aspectRatio: 1,
+                    child: ClipRRect(
+                      borderRadius: BorderRadius.circular(10),
+                      child: ColoredBox(
+                        color: p.surfaceElevated,
+                        child: playing
+                            ? SpyCoverImage(
+                                url: snap.coverArt,
+                                assetPath: refArtFor(snap.title),
+                                fit: BoxFit.cover,
+                                fallback: _logo(c),
+                              )
+                            : _logo(c),
                       ),
                     ),
-                    _buildControls(context, c, p, playing),
-                    Padding(
-                      padding: const EdgeInsets.only(right: 10),
-                      child: SpySeekBar(
-                        palette: p,
-                        progress: duration > 0
-                            ? snap.positionSec / duration
-                            : 0,
-                        durationSecs: snap.durationSec.toInt(),
-                        enabled: playing && duration > 0,
-                        onSeek: c.seekTo,
-                      ),
-                    ),
-                  ],
+                  ),
                 ),
-              ),
+                Expanded(
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(4, 6, 6, 4),
+                    child: Column(
+                      children: [
+                        Expanded(
+                          child: Row(
+                            children: [
+                              Expanded(child: _buildTitle(c, p, playing)),
+                              _button(
+                                p,
+                                label: tr('Mở cửa sổ lớn', 'Open full window'),
+                                icon: Icons.open_in_full_rounded,
+                                size: 16,
+                                backed: true,
+                                onTap: c.toggleFloatingMiniPlayer,
+                              ),
+                              _button(
+                                p,
+                                label: c.minimizeToTray
+                                    ? tr('Thu xuống khay', 'Hide to tray')
+                                    : tr('Đóng ứng dụng', 'Close app'),
+                                icon: Icons.close_rounded,
+                                size: 18,
+                                backed: true,
+                                onTap: () => c.minimizeToTray
+                                    ? Win32Bridge.hideToTray()
+                                    : Win32Bridge.closeWindow(),
+                              ),
+                            ],
+                          ),
+                        ),
+                        _buildControls(context, c, p, playing),
+                        Padding(
+                          padding: const EdgeInsets.only(right: 10),
+                          child: SpySeekBar(
+                            palette: p,
+                            progress: duration > 0
+                                ? snap.positionSec / duration
+                                : 0,
+                            durationSecs: snap.durationSec.toInt(),
+                            enabled: playing && duration > 0,
+                            onSeek: c.seekTo,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ],
             ),
           ],
         ),
@@ -103,7 +123,7 @@ class SpyMiniPlayer extends StatelessWidget {
   }
 
   Widget _logo(FerrumController c) =>
-      Center(child: SpyGrainLogo(controller: c, width: 104));
+      Center(child: SpyGrainLogo(controller: c, width: 88));
 
   Widget _buildTitle(FerrumController c, SpyPalette p, bool playing) => Column(
     mainAxisAlignment: MainAxisAlignment.center,
@@ -138,6 +158,7 @@ class SpyMiniPlayer extends StatelessWidget {
   ) {
     final muted = c.snapshot.volume <= 0.01;
     final isPlaying = c.snapshot.isPlaying;
+    final liked = playing && c.favoriteIds.contains(c.snapshot.trackId);
     return Row(
       children: [
         _button(
@@ -177,13 +198,23 @@ class SpyMiniPlayer extends StatelessWidget {
         const Spacer(),
         _button(
           p,
+          label: liked
+              ? tr('Bỏ khỏi yêu thích', 'Remove from liked songs')
+              : tr('Thêm vào yêu thích', 'Add to liked songs'),
+          icon: liked ? Icons.favorite_rounded : Icons.favorite_border_rounded,
+          size: 20,
+          color: liked ? p.accent : null,
+          onTap: playing ? c.toggleCurrentTrackFavorite : null,
+        ),
+        _button(
+          p,
           label: muted ? tr('Bật tiếng', 'Unmute') : tr('Tắt tiếng', 'Mute'),
           icon: muted ? Icons.volume_off_rounded : Icons.volume_up_rounded,
           size: 20,
           onTap: c.toggleMute,
         ),
         SizedBox(
-          width: 88,
+          width: 66,
           child: SliderTheme(
             data: SliderTheme.of(context).copyWith(
               trackHeight: 4,
@@ -213,6 +244,8 @@ class SpyMiniPlayer extends StatelessWidget {
     required IconData icon,
     required VoidCallback? onTap,
     double size = 24,
+    Color? color,
+    bool backed = false,
   }) => Semantics(
     button: true,
     enabled: onTap != null,
@@ -222,10 +255,23 @@ class SpyMiniPlayer extends StatelessWidget {
       radius: 20,
       child: SizedBox.square(
         dimension: 40,
-        child: Icon(
-          icon,
-          size: size,
-          color: onTap == null ? p.textMuted : p.textPrimary,
+        child: Center(
+          // Đệm nền để biểu tượng vẫn rõ khi nằm trên hạt màu.
+          child: Container(
+            width: 30,
+            height: 30,
+            decoration: backed
+                ? BoxDecoration(
+                    shape: BoxShape.circle,
+                    color: p.canvas.withValues(alpha: 0.72),
+                  )
+                : null,
+            child: Icon(
+              icon,
+              size: size,
+              color: onTap == null ? p.textMuted : color ?? p.textPrimary,
+            ),
+          ),
         ),
       ),
     ),
