@@ -21,7 +21,29 @@ class _QrController extends FerrumController {
   }
 }
 
-Future<void> _turnOn(
+/// Máy chủ giả: chỉ mã 123456 là đúng.
+class _EnabledController extends FerrumController {
+  _EnabledController() : super(rustReady: false) {
+    twoFactorEnabled = true;
+  }
+
+  final List<String?> sentCodes = [];
+
+  @override
+  Future<String?> setTwoFactorCloud({
+    required bool enabled,
+    String? secret,
+    String? code,
+  }) async {
+    sentCodes.add(code);
+    if (code != '123456') return 'Mã chưa đúng, thử lại nhé.';
+    twoFactorEnabled = enabled;
+    notifyListeners();
+    return null;
+  }
+}
+
+Future<void> _openSecurity(
   WidgetTester tester,
   FerrumController controller, {
   Size size = const Size(1440, 900),
@@ -43,6 +65,14 @@ Future<void> _turnOn(
         .first,
   );
   await tester.pumpAndSettle();
+}
+
+Future<void> _turnOn(
+  WidgetTester tester,
+  FerrumController controller, {
+  Size size = const Size(1440, 900),
+}) async {
+  await _openSecurity(tester, controller, size: size);
   final button = find.text('Bật xác thực hai lớp');
   await tester.ensureVisible(button);
   await tester.pumpAndSettle();
@@ -75,5 +105,34 @@ void main() {
     expect(find.byType(QrCodeView), findsNothing);
     expect(find.text('Nhập khóa này vào app xác thực'), findsOneWidget);
     expect(find.text(controller.totpSecret!), findsOneWidget);
+  });
+
+  testWidgets('Turning it off asks for the current code', (tester) async {
+    final controller = _EnabledController();
+    await _openSecurity(tester, controller);
+    final off = find.text('Tắt');
+    await tester.ensureVisible(off.last);
+    await tester.pumpAndSettle();
+    await tester.tap(off.last);
+    await tester.pumpAndSettle();
+    expect(controller.sentCodes, isEmpty);
+
+    final field = find.widgetWithText(TextField, 'Mã 6 số');
+    Future<void> submit(String code) async {
+      await tester.enterText(field, code);
+      await tester.tap(find.text('Xác nhận'));
+      await tester.pumpAndSettle();
+    }
+
+    await submit('123');
+    expect(controller.sentCodes, isEmpty);
+    await submit('000000');
+    expect(controller.twoFactorEnabled, isTrue);
+    expect(field, findsOneWidget);
+    await submit('123456');
+    expect(controller.sentCodes, ['000000', '123456']);
+    expect(controller.twoFactorEnabled, isFalse);
+    expect(field, findsNothing);
+    expect(find.text('Bật xác thực hai lớp'), findsOneWidget);
   });
 }

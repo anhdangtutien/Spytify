@@ -5618,6 +5618,19 @@ class FerrumController extends ChangeNotifier {
     }
     if (res['_httpError'] == true || res['ok'] != true) {
       final err = res['error']?.toString().trim();
+      // Máy chủ báo mã sai bằng tiếng Anh, lõi Rust chỉ chuyển lại câu đó.
+      if (err != null && err.contains('authenticator code')) {
+        if (enabled && res['status'] == 403) {
+          twoFactorEnabled = true;
+          _clearTotpSetup();
+          notifyListeners();
+          return tr(
+            'Xác thực hai lớp đang bật sẵn. Muốn đổi khóa thì tắt trước.',
+            'Two-step verification is already on. Turn it off to change the key.',
+          );
+        }
+        return tr('Mã chưa đúng, thử lại nhé.', 'Wrong code. Try again.');
+      }
       return (err != null && err.isNotEmpty)
           ? err
           : tr(

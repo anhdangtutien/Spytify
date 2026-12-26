@@ -1560,6 +1560,8 @@ class _TwoFactorGroup extends StatefulWidget {
 
 class _TwoFactorGroupState extends State<_TwoFactorGroup> {
   final TextEditingController _codeCtrl = TextEditingController();
+  bool _disabling = false;
+  bool _sending = false;
 
   @override
   void dispose() {
@@ -1567,15 +1569,37 @@ class _TwoFactorGroupState extends State<_TwoFactorGroup> {
     super.dispose();
   }
 
+  void _toggleDisabling() {
+    _codeCtrl.clear();
+    setState(() => _disabling = !_disabling);
+  }
+
+  /// Máy chủ đòi mã hiện tại, để phiên bị lộ không tự tắt được lớp bảo vệ này.
   Future<void> _disable() async {
-    final error = await widget.controller.setTwoFactorCloud(enabled: false);
-    if (mounted) {
+    if (_sending) return;
+    final code = _codeCtrl.text.trim();
+    if (code.length != 6) {
       _notify(
         context,
-        error ??
-            tr('Đã tắt xác thực hai lớp.', 'Two-step verification is off.'),
+        tr('Nhập đủ 6 số trong app xác thực.', 'Enter all 6 digits.'),
       );
+      return;
     }
+    setState(() => _sending = true);
+    final error = await widget.controller.setTwoFactorCloud(
+      enabled: false,
+      code: code,
+    );
+    if (!mounted) return;
+    _codeCtrl.clear();
+    setState(() {
+      _sending = false;
+      if (error == null) _disabling = false;
+    });
+    _notify(
+      context,
+      error ?? tr('Đã tắt xác thực hai lớp.', 'Two-step verification is off.'),
+    );
   }
 
   Future<void> _verify() async {
@@ -1589,12 +1613,37 @@ class _TwoFactorGroupState extends State<_TwoFactorGroup> {
       code: code,
     );
     if (mounted) {
+      if (error == null) _codeCtrl.clear();
       _notify(
         context,
         error ?? tr('Đã bật xác thực hai lớp.', 'Two-step verification is on.'),
       );
     }
   }
+
+  Widget _codeRow(SpyPalette p, VoidCallback onSubmit, {bool busy = false}) =>
+      Row(
+        children: [
+          Expanded(
+            child: SpyField(
+              palette: p,
+              controller: _codeCtrl,
+              hint: tr('Mã 6 số', '6-digit code'),
+              maxLength: 6,
+              keyboardType: TextInputType.number,
+              onSubmitted: (_) => onSubmit(),
+            ),
+          ),
+          const SizedBox(width: 10),
+          _button(
+            p,
+            tr('Xác nhận', 'Confirm'),
+            onSubmit,
+            primary: true,
+            busy: busy,
+          ),
+        ],
+      );
 
   @override
   Widget build(BuildContext context) {
@@ -1617,7 +1666,11 @@ class _TwoFactorGroupState extends State<_TwoFactorGroup> {
           ),
           actions: [
             enabled
-                ? _button(p, tr('Tắt', 'Off'), _disable)
+                ? _button(
+                    p,
+                    _disabling ? tr('Hủy', 'Cancel') : tr('Tắt', 'Turn off'),
+                    _sending ? null : _toggleDisabling,
+                  )
                 : _button(
                     p,
                     tr('Bật xác thực hai lớp', 'Turn on two-step verification'),
@@ -1625,6 +1678,23 @@ class _TwoFactorGroupState extends State<_TwoFactorGroup> {
                   ),
           ],
         ),
+        if (enabled && _disabling)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(20, 16, 20, 20),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                SpyFieldLabel(
+                  palette: p,
+                  label: tr(
+                    'Nhập mã 6 số trong app xác thực để tắt',
+                    'Enter the code from your authenticator app to turn it off',
+                  ),
+                ),
+                _codeRow(p, _disable, busy: _sending),
+              ],
+            ),
+          ),
         if (secret != null)
           Padding(
             padding: const EdgeInsets.fromLTRB(20, 16, 20, 20),
@@ -1673,27 +1743,7 @@ class _TwoFactorGroupState extends State<_TwoFactorGroup> {
                   ),
                 ),
                 const SizedBox(height: 16),
-                Row(
-                  children: [
-                    Expanded(
-                      child: SpyField(
-                        palette: p,
-                        controller: _codeCtrl,
-                        hint: tr('Mã 6 số', '6-digit code'),
-                        maxLength: 6,
-                        keyboardType: TextInputType.number,
-                        onSubmitted: (_) => _verify(),
-                      ),
-                    ),
-                    const SizedBox(width: 10),
-                    _button(
-                      p,
-                      tr('Xác nhận', 'Confirm'),
-                      _verify,
-                      primary: true,
-                    ),
-                  ],
-                ),
+                _codeRow(p, _verify),
                 if (c.totpVerified != null) ...[
                   const SizedBox(height: 10),
                   Text(
