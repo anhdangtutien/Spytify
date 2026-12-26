@@ -17,7 +17,17 @@ pub fn default_offline_dir() -> PathBuf {
     target
 }
 
-#[cfg(not(target_os = "ios"))]
+/// `NativeCore.kt` chooses the folder: apps can't write next to HOME.
+#[cfg(target_os = "android")]
+pub fn default_offline_dir() -> PathBuf {
+    let target = std::env::var("SPYTIFY_USER_FILES")
+        .map(PathBuf::from)
+        .unwrap_or_else(|_| std::env::temp_dir().join("Spytify"));
+    let _ = fs::create_dir_all(&target);
+    target
+}
+
+#[cfg(not(any(target_os = "ios", target_os = "android")))]
 pub fn default_offline_dir() -> PathBuf {
     let base = std::env::var("USERPROFILE")
         .or_else(|_| std::env::var("HOME"))

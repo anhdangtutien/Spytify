@@ -135,6 +135,7 @@ mod secret_protect {
 /// iOS keeps every secret in the Keychain; nothing sensitive touches disk.
 #[cfg(target_os = "ios")]
 mod keychain {
+    use crate::tr_format;
     use security_framework::access_control::{ProtectionMode, SecAccessControl};
     use security_framework::passwords::{
         delete_generic_password, get_generic_password, set_generic_password_options,

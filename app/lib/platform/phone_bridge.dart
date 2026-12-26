@@ -5,9 +5,10 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:spytify_ferrum/state/ferrum_controller.dart';
 
-/// Connects the player to the iOS lock screen / Control Center and to audio
-/// interruptions reported by `ios/Runner/AppDelegate.swift`.
-class IosBridge {
+/// Connects the player to the phone's lock screen, notification and audio
+/// interruptions: `ios/Runner/AppDelegate.swift` and, on Android,
+/// `MainActivity.kt` with `PlaybackService.kt`.
+class PhoneBridge {
   static const MethodChannel _channel = MethodChannel('spytify/platform');
 
   static String _pushedKey = '';
@@ -15,7 +16,7 @@ class IosBridge {
   static DateTime _pushedAt = DateTime.fromMillisecondsSinceEpoch(0);
 
   static void attach(FerrumController controller) {
-    if (kIsWeb || !Platform.isIOS) return;
+    if (kIsWeb || !(Platform.isIOS || Platform.isAndroid)) return;
     _channel.setMethodCallHandler((call) async {
       final playing = controller.snapshot.isPlaying;
       switch (call.method) {
@@ -34,10 +35,23 @@ class IosBridge {
           if (seconds is num) await controller.seekTo(seconds.round());
         case 'audioSessionChanged':
           await controller.refreshPlaybackSnapshot();
+        case 'openLink':
+          final link = call.arguments;
+          if (link is String) unawaited(controller.openExternalLink(link));
       }
       return null;
     });
     controller.addListener(() => _pushNowPlaying(controller));
+  }
+
+  /// Link `spytify://` đã mở app. Android chờ gọi hàm này rồi mới gửi link.
+  static Future<String?> takeLaunchLink() async {
+    if (kIsWeb || !Platform.isAndroid) return null;
+    try {
+      return await _channel.invokeMethod<String>('ready');
+    } catch (_) {
+      return null;
+    }
   }
 
   static void _pushNowPlaying(FerrumController controller) {
@@ -50,7 +64,7 @@ class IosBridge {
         ? now.difference(_pushedAt).inMilliseconds / 1000
         : 0.0;
     final drift = (s.positionSec - (_pushedPosition + elapsed)).abs();
-    // iOS advances the position itself; only push real changes and seeks.
+    // The system advances the position itself; only push real changes and seeks.
     if (key == _pushedKey && drift < 2) return;
     _pushedKey = key;
     _pushedPosition = s.positionSec;

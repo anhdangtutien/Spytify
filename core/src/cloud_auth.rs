@@ -643,7 +643,12 @@ fn open_system_browser(url: &str) -> Result<(), String> {
             .map_err(|e| tr_format!("Không mở được trình duyệt: {e}", "Couldn't open the browser: {e}"))?;
         Ok(())
     }
-    #[cfg(not(any(target_os = "windows", target_os = "macos", target_os = "linux")))]
+    #[cfg(target_os = "android")]
+    {
+        crate::android_support::open_url(url)
+            .map_err(|e| tr_format!("Không mở được trình duyệt: {e}", "Couldn't open the browser: {e}"))
+    }
+    #[cfg(not(any(target_os = "windows", target_os = "macos", target_os = "linux", target_os = "android")))]
     {
         let _ = url;
         Err(tr("Đăng nhập Google chưa hỗ trợ trên thiết bị này. Hãy đăng nhập bằng email.", "Google sign-in isn't available on this device yet. Sign in with your email.").to_string())

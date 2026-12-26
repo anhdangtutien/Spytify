@@ -919,7 +919,10 @@ class FerrumController extends ChangeNotifier {
   File? _accountHistoryFile([String? keyOverride]) {
     if (kIsWeb) return null;
     final key = keyOverride ?? _accountHistoryKey();
-    if (Platform.isIOS) return AppPaths.dataFile('account_history_$key.json');
+    if (!Platform.isWindows) {
+      final file = AppPaths.dataFile('account_history_$key.json');
+      if (file != null) return file;
+    }
     final appData = Platform.environment['APPDATA'];
     final baseDir = (appData != null && appData.isNotEmpty)
         ? '$appData\\Spytify Ferrum'

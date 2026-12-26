@@ -26,6 +26,10 @@ uuid = { version = "1.10", features = ["v4"] }
 [target.'cfg(target_os = "ios")'.dependencies]
 security-framework = { version = "3.7", default-features = false }
 
+[target.'cfg(target_os = "android")'.dependencies]
+jni = "0.21"
+ndk-context = "0.1"
+
 [profile.release]
 codegen-units = 1
 lto = true

@@ -517,6 +517,8 @@ dependencies = [
  "base64 0.22.1",
  "flutter_rust_bridge",
  "hmac",
+ "jni",
+ "ndk-context",
  "reqwest",
  "rodio",
  "rusqlite",

@@ -41,8 +41,12 @@ class Win32Bridge {
     }
   }
 
-  static Future<Object?> _invoke(String method, [Object? arguments]) async {
-    if (!_hasRunner) return null;
+  static Future<Object?> _invoke(
+    String method, [
+    Object? arguments,
+    bool onAndroid = false,
+  ]) async {
+    if (!_hasRunner && !(onAndroid && Platform.isAndroid)) return null;
     try {
       return await _channel.invokeMethod<Object?>(method, arguments);
     } on MissingPluginException {
@@ -92,7 +96,7 @@ class Win32Bridge {
   }
 
   static Future<String?> pickAudioFile() async {
-    final result = await _invoke('pickAudioFile', spyLanguage == 'vi');
+    final result = await _invoke('pickAudioFile', spyLanguage == 'vi', true);
     return result is String && result.isNotEmpty ? result : null;
   }
 
@@ -100,12 +104,12 @@ class Win32Bridge {
     // iOS apps only see their own files: use the Documents folder, which the
     // user fills from the Files app or over the cable.
     if (Platform.isIOS) return AppPaths.userFilesDir;
-    final result = await _invoke('pickFolder', spyLanguage == 'vi');
+    final result = await _invoke('pickFolder', spyLanguage == 'vi', true);
     return result is String && result.isNotEmpty ? result : null;
   }
 
   static Future<String?> pickImageFile() async {
-    final result = await _invoke('pickImageFile', spyLanguage == 'vi');
+    final result = await _invoke('pickImageFile', spyLanguage == 'vi', true);
     return result is String && result.isNotEmpty ? result : null;
   }
 
@@ -148,7 +152,7 @@ class Win32Bridge {
           'url.dll,FileProtocolHandler',
           trimmed,
         ], mode: ProcessStartMode.detached);
-      } else if (Platform.isIOS) {
+      } else if (Platform.isIOS || Platform.isAndroid) {
         await _channel.invokeMethod<void>('openUrl', trimmed);
       } else if (Platform.isMacOS) {
         await Process.start('open', [trimmed], mode: ProcessStartMode.detached);

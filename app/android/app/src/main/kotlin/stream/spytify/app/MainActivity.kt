@@ -1,0 +1,170 @@
+package stream.spytify.app
+
+import android.Manifest
+import android.app.Activity
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.net.Uri
+import android.os.Build
+import android.os.Bundle
+import android.os.Environment
+import android.provider.OpenableColumns
+import io.flutter.embedding.android.FlutterActivity
+import io.flutter.embedding.engine.FlutterEngine
+import io.flutter.plugin.common.MethodChannel
+import java.io.File
+import kotlin.concurrent.thread
+
+/** Đầu kia của kênh `spytify/platform`, xem `lib/platform/phone_bridge.dart`. */
+class MainActivity : FlutterActivity() {
+    private var channel: MethodChannel? = null
+    private var pendingLink: String? = null
+    private var dartReady = false
+    private var pickResult: MethodChannel.Result? = null
+    private var folderResult: MethodChannel.Result? = null
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        NativeCore.prepare(this)
+        if (savedInstanceState == null) pendingLink = linkOf(intent)
+        super.onCreate(savedInstanceState)
+    }
+
+    override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
+        super.configureFlutterEngine(flutterEngine)
+        val channel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "spytify/platform")
+        channel.setMethodCallHandler { call, result ->
+            when (call.method) {
+                "nowPlaying" -> {
+                    PlaybackService.update(this, call.arguments as? Map<*, *> ?: emptyMap<Any, Any>())
+                    result.success(null)
+                }
+                "openUrl" -> {
+                    openUrl(call.arguments as? String)
+                    result.success(null)
+                }
+                "ready" -> {
+                    dartReady = true
+                    result.success(pendingLink)
+                    pendingLink = null
+                }
+                "pickImageFile" -> pickFile("image/*", result)
+                "pickAudioFile" -> pickFile("audio/*", result)
+                "pickFolder" -> pickMusicFolder(result)
+                else -> result.notImplemented()
+            }
+        }
+        this.channel = channel
+        PlaybackService.onCommand = { method, argument -> channel.invokeMethod(method, argument) }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        val link = linkOf(intent) ?: return
+        if (dartReady) channel?.invokeMethod("openLink", link) else pendingLink = link
+    }
+
+    /** Nút quay lại ở màn đầu chỉ ẩn app, để nhạc không bị ngắt. */
+    override fun popSystemNavigator(): Boolean {
+        moveTaskToBack(true)
+        return true
+    }
+
+    override fun onDestroy() {
+        PlaybackService.onCommand = null
+        super.onDestroy()
+    }
+
+    private fun linkOf(intent: Intent?): String? =
+        intent?.takeIf { it.action == Intent.ACTION_VIEW }?.dataString
+
+    private fun openUrl(url: String?) {
+        if (url == null) return
+        runCatching { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
+    }
+
+    // MARK: - Chọn file
+
+    private fun pickFile(type: String, result: MethodChannel.Result) {
+        pickResult?.success(null)
+        pickResult = result
+        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT)
+            .addCategory(Intent.CATEGORY_OPENABLE)
+            .setType(type)
+        try {
+            startActivityForResult(intent, PICK_FILE)
+        } catch (_: Exception) {
+            pickResult = null
+            result.success(null)
+        }
+    }
+
+    @Deprecated("Deprecated in Java")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode != PICK_FILE) return
+        val result = pickResult ?: return
+        pickResult = null
+        val uri = data?.data
+        if (resultCode != Activity.RESULT_OK || uri == null) {
+            result.success(null)
+            return
+        }
+        thread {
+            val path = runCatching { copyToApp(uri) }.getOrNull()
+            runOnUiThread { result.success(path) }
+        }
+    }
+
+    /** Lõi Rust chỉ đọc được đường dẫn thật, nên chép file đã chọn vào app. */
+    private fun copyToApp(uri: Uri): String {
+        val name = contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
+            ?.use { if (it.moveToFirst()) it.getString(0) else null }
+            ?.replace(Regex("[\\\\/:*?\"<>|]"), "_")
+            ?.takeIf { it.isNotBlank() && it != "." && it != ".." }
+            ?: "file"
+        val dir = File(filesDir, "picked/${System.currentTimeMillis()}").apply { mkdirs() }
+        val target = File(dir, name)
+        contentResolver.openInputStream(uri)!!.use { input ->
+            target.outputStream().use { input.copyTo(it) }
+        }
+        return target.path
+    }
+
+    /** Thư mục Music của máy, sau khi được cho phép đọc nhạc. */
+    private fun pickMusicFolder(result: MethodChannel.Result) {
+        if (checkSelfPermission(audioPermission) == PackageManager.PERMISSION_GRANTED) {
+            result.success(musicFolder())
+            return
+        }
+        folderResult?.success(null)
+        folderResult = result
+        requestPermissions(arrayOf(audioPermission), READ_AUDIO)
+    }
+
+    override fun onRequestPermissionsResult(
+        requestCode: Int,
+        permissions: Array<out String>,
+        grantResults: IntArray,
+    ) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode != READ_AUDIO) return
+        val granted = grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED
+        folderResult?.success(if (granted) musicFolder() else null)
+        folderResult = null
+    }
+
+    private val audioPermission
+        get() = if (Build.VERSION.SDK_INT >= 33) {
+            Manifest.permission.READ_MEDIA_AUDIO
+        } else {
+            Manifest.permission.READ_EXTERNAL_STORAGE
+        }
+
+    private fun musicFolder(): String =
+        Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_MUSIC).path
+
+    private companion object {
+        const val PICK_FILE = 41
+        const val READ_AUDIO = 42
+    }
+}

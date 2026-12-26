@@ -1741,8 +1741,8 @@ class _SystemPage extends StatelessWidget {
             ),
           ],
         ),
-        // iPhone không có khay hệ thống, khởi động cùng máy hay Discord.
-        if (!Platform.isIOS)
+        // Điện thoại không có khay hệ thống, khởi động cùng máy hay Discord.
+        if (!Platform.isIOS && !Platform.isAndroid)
           _Group(
             palette: p,
             title: tr('Trên máy tính', 'On this computer'),
