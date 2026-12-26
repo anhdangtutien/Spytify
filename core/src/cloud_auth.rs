@@ -93,8 +93,8 @@ pub(crate) fn load_access_token() -> Option<(String, String, String)> {
     Some((parsed.access_token, parsed.user_id, parsed.display_name))
 }
 
-/// Chủ của album tạo lúc này, rỗng khi chưa đăng nhập.
-pub(crate) fn album_owner() -> String {
+/// Chủ của album và bài yêu thích trên máy lúc này, rỗng khi chưa đăng nhập.
+pub(crate) fn library_owner() -> String {
     load_cloud_session_identity()
         .map(|(_, user_id, email, _)| if user_id.is_empty() { email } else { user_id })
         .unwrap_or_default()
@@ -511,7 +511,7 @@ fn persist_supabase_session(val: &Value, fallback_email: &str) -> Result<AuthSes
 pub async fn sync_favorites_to_cloud() -> Result<u32, String> {
     let (token, user_id, _) =
         load_access_token().ok_or_else(|| tr("Chưa đăng nhập tài khoản Spytify Cloud.", "You're not signed in to Spytify.").to_string())?;
-    let favorites = LibraryDb::open_default()?.get_favorites()?;
+    let favorites = LibraryDb::open_default()?.get_favorites(&library_owner())?;
     let payload_rows: Vec<Value> = favorites
         .iter()
         .map(|t| {

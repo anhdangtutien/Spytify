@@ -124,6 +124,10 @@ pub struct StoredAlbum {
 
 /// Mục đã xóa của từng tài khoản, để album bị xóa ở tài khoản này không bị xóa
 /// theo ở tài khoản khác.
+pub(crate) fn removed_favorite_kind(owner: &str) -> String {
+    format!("favorite:{owner}")
+}
+
 fn removed_album_kind(owner: &str) -> String {
     format!("album:{owner}")
 }
@@ -315,6 +319,7 @@ impl LibraryDb {
         let conn = Connection::open(path).map_err(|e| e.to_string())?;
         let db = Self { conn };
         db.init_schema()?;
+        db.add_favorite_owner()?;
         if !db.albums_have_owner()? {
             // Tên và mô tả đã sửa trước đây nằm riêng trong mục này.
             let meta = crate::local_store::load("album_meta")?;
@@ -334,6 +339,7 @@ impl LibraryDb {
         let conn = Connection::open_in_memory().map_err(|e| e.to_string())?;
         let db = Self { conn };
         db.init_schema()?;
+        db.add_favorite_owner()?;
         db.add_album_owner(None)?;
         Ok(db)
     }
@@ -351,6 +357,50 @@ impl LibraryDb {
                 |r| r.get(0),
             )
             .map_err(|e| e.to_string())
+    }
+
+    /// Bảng yêu thích của bản cũ chỉ giữ mỗi bài một lần cho cả máy. Dựng lại để
+    /// mỗi tài khoản có danh sách riêng, bài cũ bắt đầu ở trạng thái chưa có chủ.
+    fn add_favorite_owner(&self) -> Result<(), String> {
+        const HAS_OWNER: &str =
+            "SELECT EXISTS(SELECT 1 FROM pragma_table_info('favorites') WHERE name = 'owner')";
+        let done = || {
+            self.conn
+                .query_row(HAS_OWNER, [], |r| r.get::<_, bool>(0))
+                .map_err(|e| e.to_string())
+        };
+        if done()? {
+            return Ok(());
+        }
+        let tx = self.begin()?;
+        // Một kết nối khác có thể vừa làm xong trong lúc chờ.
+        if done()? {
+            return Ok(());
+        }
+        tx.execute_batch(
+            "CREATE TABLE favorites_new (
+                id TEXT NOT NULL,
+                title TEXT NOT NULL,
+                artist TEXT NOT NULL,
+                album TEXT NOT NULL,
+                duration_secs INTEGER NOT NULL,
+                path_or_url TEXT NOT NULL,
+                cover_art TEXT,
+                source TEXT NOT NULL,
+                file_size_bytes INTEGER,
+                added_at INTEGER NOT NULL,
+                owner TEXT NOT NULL DEFAULT '',
+                PRIMARY KEY (owner, id)
+             );
+             INSERT INTO favorites_new
+                (id, title, artist, album, duration_secs, path_or_url, cover_art, source, file_size_bytes, added_at)
+             SELECT id, title, artist, album, duration_secs, path_or_url, cover_art, source, file_size_bytes, added_at
+             FROM favorites ORDER BY rowid;
+             DROP TABLE favorites;
+             ALTER TABLE favorites_new RENAME TO favorites;",
+        )
+        .map_err(|e| e.to_string())?;
+        tx.commit().map_err(|e| e.to_string())
     }
 
     /// Thêm chủ sở hữu cho album của bản cũ, đúng một lần. Album cũ bắt đầu ở
@@ -493,29 +543,32 @@ impl LibraryDb {
             .map_err(|e| e.to_string())
     }
 
-    pub fn toggle_favorite(&self, track: &TrackItem) -> Result<bool, String> {
-        let exists: i64 = self
-            .conn
-            .query_row(
-                "SELECT COUNT(1) FROM favorites WHERE id = ?1",
-                params![track.id],
-                |r| r.get(0),
+    /// Thích hoặc bỏ thích cho tài khoản `owner`. Bài chưa có chủ cũng được tính,
+    /// vì tài khoản nào cũng đang thấy nó.
+    pub fn toggle_favorite(&self, owner: &str, track: &TrackItem) -> Result<bool, String> {
+        let tx = self.begin()?;
+        let removed = tx
+            .execute(
+                "DELETE FROM favorites WHERE id = ?1 AND owner IN (?2, '')",
+                params![track.id, owner],
             )
             .map_err(|e| e.to_string())?;
-
-        if exists > 0 {
-            self.conn
-                .execute("DELETE FROM favorites WHERE id = ?1", params![track.id])
-                .map_err(|e| e.to_string())?;
-            self.mark_removed("favorite", &track.id)?;
-            return Ok(false);
+        if removed > 0 {
+            self.mark_removed(&removed_favorite_kind(owner), &track.id)?;
+        } else {
+            self.add_favorite(owner, track)?;
+            self.clear_removed(&removed_favorite_kind(owner), &track.id)?;
         }
+        tx.commit().map_err(|e| e.to_string())?;
+        Ok(removed == 0)
+    }
 
+    pub(crate) fn add_favorite(&self, owner: &str, track: &TrackItem) -> Result<(), String> {
         self.conn
             .execute(
-                "INSERT INTO favorites
-                    (id, title, artist, album, duration_secs, path_or_url, cover_art, source, file_size_bytes, added_at)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
+                "INSERT OR IGNORE INTO favorites
+                    (id, title, artist, album, duration_secs, path_or_url, cover_art, source, file_size_bytes, added_at, owner)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
                 params![
                     track.id,
                     track.title,
@@ -527,29 +580,53 @@ impl LibraryDb {
                     track.source.as_str(),
                     track.file_size_bytes.map(|v| v as i64),
                     now_unix_ms(),
+                    owner,
                 ],
             )
-            .map_err(|e| e.to_string())?;
-        self.clear_removed("favorite", &track.id)?;
-        Ok(true)
+            .map(|_| ())
+            .map_err(|e| e.to_string())
     }
 
-    pub fn get_favorites(&self) -> Result<Vec<TrackItem>, String> {
+    /// Bài yêu thích mà tài khoản `owner` được thấy, kể cả bài chưa có chủ.
+    pub fn get_favorites(&self, owner: &str) -> Result<Vec<TrackItem>, String> {
         let mut stmt = self
             .conn
             .prepare(
                 "SELECT id, title, artist, album, duration_secs, path_or_url, cover_art, source, file_size_bytes
-                 FROM favorites ORDER BY added_at DESC",
+                 FROM favorites f
+                 WHERE owner = ?1 OR (owner = '' AND NOT EXISTS (
+                    SELECT 1 FROM favorites mine WHERE mine.id = f.id AND mine.owner = ?1
+                 ))
+                 ORDER BY added_at DESC, rowid DESC",
             )
             .map_err(|e| e.to_string())?;
         let rows = stmt
-            .query_map([], map_track_row)
+            .query_map(params![owner], map_track_row)
             .map_err(|e| e.to_string())?;
-        let mut out = Vec::new();
-        for row in rows {
-            out.push(row.map_err(|e| e.to_string())?);
+        rows.collect::<Result<_, _>>().map_err(|e| e.to_string())
+    }
+
+    /// Giao bài yêu thích chưa có chủ, và những bài đã bỏ thích của bản cũ, cho
+    /// tài khoản vừa đồng bộ.
+    pub(crate) fn claim_favorites(&self, owner: &str) -> Result<(), String> {
+        let tx = self.begin()?;
+        tx.execute("UPDATE OR IGNORE favorites SET owner = ?1 WHERE owner = ''", params![owner])
+            .map_err(|e| e.to_string())?;
+        tx.execute("DELETE FROM favorites WHERE owner = ''", [])
+            .map_err(|e| e.to_string())?;
+        let kind = removed_favorite_kind(owner);
+        for old in ["favorite".to_string(), removed_favorite_kind(NO_OWNER)] {
+            // Tài khoản này đã thích lại thì thôi.
+            tx.execute(
+                "UPDATE OR IGNORE removed_items SET kind = ?1 WHERE kind = ?2
+                 AND id NOT IN (SELECT id FROM favorites WHERE owner = ?3)",
+                params![kind, old, owner],
+            )
+            .map_err(|e| e.to_string())?;
+            tx.execute("DELETE FROM removed_items WHERE kind = ?1", params![old])
+                .map_err(|e| e.to_string())?;
         }
-        Ok(out)
+        tx.commit().map_err(|e| e.to_string())
     }
 
     pub fn record_history(&self, track: &TrackItem) -> Result<(), String> {
@@ -1174,7 +1251,7 @@ mod tests {
 
         let db = LibraryDb::open_in_memory().unwrap();
         db.import_legacy_library(&path).unwrap();
-        let favorites = db.get_favorites().unwrap();
+        let favorites = db.get_favorites("me").unwrap();
         assert_eq!(favorites.len(), 1);
         assert_eq!(favorites[0].source, TrackSource::SoundCloud);
         let ids: Vec<_> = db.get_history(10).unwrap().into_iter().map(|t| t.id).collect();
@@ -1192,9 +1269,9 @@ mod tests {
         assert_eq!(db.get_plays().unwrap()[0].cover_art.as_deref(), Some("c"));
 
         // Bỏ thích rồi mở lại app thì bài không được quay về.
-        db.toggle_favorite(&favorites[0]).unwrap();
+        db.toggle_favorite("me", &favorites[0]).unwrap();
         db.import_legacy_library(&path).unwrap();
-        assert!(db.get_favorites().unwrap().is_empty());
+        assert!(db.get_favorites("me").unwrap().is_empty());
         drop(old);
         let _ = std::fs::remove_dir_all(dir);
     }
@@ -1203,13 +1280,14 @@ mod tests {
     fn removed_items_are_remembered_until_added_again() {
         let db = LibraryDb::open_in_memory().unwrap();
         let t = sample_track("yt_1");
-        db.toggle_favorite(&t).unwrap();
-        db.toggle_favorite(&t).unwrap();
-        assert_eq!(db.removed_items("favorite").unwrap().get("yt_1"), Some(&false));
-        db.mark_removed_sent("favorite", "yt_1").unwrap();
-        assert_eq!(db.removed_items("favorite").unwrap().get("yt_1"), Some(&true));
-        db.toggle_favorite(&t).unwrap();
-        assert!(db.removed_items("favorite").unwrap().is_empty());
+        let kind = &removed_favorite_kind("me");
+        db.toggle_favorite("me", &t).unwrap();
+        db.toggle_favorite("me", &t).unwrap();
+        assert_eq!(db.removed_items(kind).unwrap().get("yt_1"), Some(&false));
+        db.mark_removed_sent(kind, "yt_1").unwrap();
+        assert_eq!(db.removed_items(kind).unwrap().get("yt_1"), Some(&true));
+        db.toggle_favorite("me", &t).unwrap();
+        assert!(db.removed_items(kind).unwrap().is_empty());
 
         let album = db.album_create("me", "Mưa Đêm").unwrap();
         db.album_delete("me", &album.id).unwrap();
@@ -1218,13 +1296,48 @@ mod tests {
     }
 
     #[test]
+    fn each_account_has_its_own_favorites() {
+        let db = LibraryDb { conn: Connection::open_in_memory().unwrap() };
+        db.init_schema().unwrap();
+        db.conn
+            .execute_batch(
+                "INSERT INTO favorites VALUES
+                    ('old', 'T', 'A', '', 9, 'u', 'c', 'youtube', NULL, 5),
+                    ('both', 'T', 'A', '', 9, 'u', NULL, 'youtube', NULL, 6);
+                 INSERT INTO removed_items VALUES ('favorite', 'gone', 1), ('favorite', 'again', 0);",
+            )
+            .unwrap();
+        db.add_favorite_owner().unwrap();
+        db.add_favorite_owner().unwrap();
+        let ids = |owner: &str| -> Vec<String> {
+            db.get_favorites(owner).unwrap().into_iter().map(|t| t.id).collect()
+        };
+        assert_eq!(ids("a"), ["both", "old"]);
+        assert_eq!(ids(NO_OWNER), ["both", "old"]);
+
+        db.add_favorite("a", &sample_track("both")).unwrap();
+        db.toggle_favorite("a", &sample_track("again")).unwrap();
+        assert_eq!(ids("a").len(), 3);
+        db.claim_favorites("a").unwrap();
+        assert_eq!(ids("a").len(), 3);
+        assert!(ids("b").is_empty() && ids(NO_OWNER).is_empty());
+        let removed = db.removed_items(&removed_favorite_kind("a")).unwrap();
+        assert_eq!(removed, HashMap::from([("gone".to_string(), true)]));
+
+        // Cùng một bài, tài khoản này bỏ thích không ảnh hưởng tài khoản kia.
+        assert!(db.toggle_favorite("b", &sample_track("old")).unwrap());
+        assert!(!db.toggle_favorite("b", &sample_track("old")).unwrap());
+        assert!(ids("a").contains(&"old".to_string()) && ids("b").is_empty());
+    }
+
+    #[test]
     fn favorites_toggle_roundtrip() {
         let db = LibraryDb::open_in_memory().unwrap();
         let t = sample_track("yt_1");
-        assert!(db.toggle_favorite(&t).unwrap());
-        assert_eq!(db.get_favorites().unwrap().len(), 1);
-        assert!(!db.toggle_favorite(&t).unwrap());
-        assert!(db.get_favorites().unwrap().is_empty());
+        assert!(db.toggle_favorite("me", &t).unwrap());
+        assert_eq!(db.get_favorites("me").unwrap().len(), 1);
+        assert!(!db.toggle_favorite("me", &t).unwrap());
+        assert!(db.get_favorites("me").unwrap().is_empty());
     }
 
     #[test]

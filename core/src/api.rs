@@ -290,11 +290,11 @@ pub fn library_scan_folder(dir_path: String) -> Result<Vec<TrackItem>, String> {
 }
 
 pub fn library_toggle_favorite(track: TrackItem) -> Result<bool, String> {
-    LibraryDb::open_default()?.toggle_favorite(&track)
+    LibraryDb::open_default()?.toggle_favorite(&crate::cloud_auth::library_owner(), &track)
 }
 
 pub fn library_get_favorites() -> Result<Vec<TrackItem>, String> {
-    LibraryDb::open_default()?.get_favorites()
+    LibraryDb::open_default()?.get_favorites(&crate::cloud_auth::library_owner())
 }
 
 pub fn library_record_history(track: TrackItem) -> Result<(), String> {
@@ -330,11 +330,11 @@ pub fn discord_clear_presence() {
 }
 
 pub fn library_album_create(name: String) -> Result<AlbumSummary, String> {
-    LibraryDb::open_default()?.album_create(&crate::cloud_auth::album_owner(), &name)
+    LibraryDb::open_default()?.album_create(&crate::cloud_auth::library_owner(), &name)
 }
 
 pub fn library_album_delete(album_id: String) -> Result<(), String> {
-  LibraryDb::open_default()?.album_delete(&crate::cloud_auth::album_owner(), &album_id)
+  LibraryDb::open_default()?.album_delete(&crate::cloud_auth::library_owner(), &album_id)
 }
 
 pub fn library_album_set_cover(
@@ -353,7 +353,7 @@ pub fn library_album_update(
 }
 
 pub fn library_album_list() -> Result<Vec<AlbumSummary>, String> {
-    LibraryDb::open_default()?.album_list(&crate::cloud_auth::album_owner())
+    LibraryDb::open_default()?.album_list(&crate::cloud_auth::library_owner())
 }
 
 pub fn library_album_add_track(album_id: String, track: TrackItem) -> Result<(), String> {
