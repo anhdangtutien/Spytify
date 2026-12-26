@@ -1,3 +1,4 @@
+use super::hls::{self, OnlineAudio};
 use crate::i18n::tr;
 use crate::models::{SearchResultItem, TrackSource};
 use crate::sources::SourceList;
@@ -242,7 +243,33 @@ fn build_sc_list(playlist: &Value, details: &[Value], limit: usize) -> SourceLis
     }
 }
 
-pub async fn resolve_soundcloud_stream_url(track_url: &str) -> Result<String, String> {
+/// Các luồng nghe được trọn bài, tốt nhất đứng đầu: link API và có phải HLS không.
+///
+/// SoundCloud đã bỏ file MP3 cho hầu hết các bài, giờ chủ yếu là HLS. Bài của
+/// hãng lớn chỉ còn luồng khóa bản quyền nên không có gì ở đây.
+fn playable_streams(track: &Value) -> Vec<(&str, bool)> {
+    let transcodings = track.pointer("/media/transcodings").and_then(Value::as_array);
+    let mut streams: Vec<(u8, &str, bool)> = transcodings
+        .into_iter()
+        .flatten()
+        // Bài trả phí chỉ cho nghe thử 30 giây.
+        .filter(|t| !t["snipped"].as_bool().unwrap_or(false))
+        .filter_map(|t| {
+            let url = t["url"].as_str()?;
+            let is_mp4 = t.pointer("/format/mime_type")?.as_str()?.starts_with("audio/mp4");
+            let low_quality = u8::from(t["quality"].as_str() == Some("lq"));
+            match t.pointer("/format/protocol")?.as_str()? {
+                "progressive" => Some((0, url, false)),
+                "hls" if is_mp4 => Some((1 + low_quality, url, true)),
+                _ => None,
+            }
+        })
+        .collect();
+    streams.sort_by_key(|(rank, ..)| *rank);
+    streams.into_iter().map(|(_, url, hls)| (url, hls)).collect()
+}
+
+pub async fn resolve_soundcloud_stream(track_url: &str) -> Result<OnlineAudio, String> {
     let client = reqwest::Client::builder()
         .user_agent("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36")
         .redirect(reqwest::redirect::Policy::limited(5))
@@ -252,67 +279,48 @@ pub async fn resolve_soundcloud_stream_url(track_url: &str) -> Result<String, St
 
     let clean = track_url.split('?').next().unwrap_or(track_url).trim();
     if clean.contains("sndcdn.com/") {
-        return Ok(track_url.to_string());
+        return Ok(OnlineAudio::File(track_url.to_string()));
     }
 
     let encoded = urlencoding_simple(clean);
+    let mut last_error = None;
     for cid in get_candidate_client_ids(&client).await {
         let resolve_api =
             format!("https://api-v2.soundcloud.com/resolve?url={encoded}&client_id={cid}");
-        let Ok(res) = client
-            .get(&resolve_api)
-            .header("Accept", "application/json")
-            .header("Origin", "https://soundcloud.com")
-            .header("Referer", "https://soundcloud.com/")
-            .send()
-            .await
-        else {
+        let Some(track) = get_json(&client, &resolve_api).await else {
             continue;
         };
-        if !res.status().is_success() {
+        if track.pointer("/media/transcodings").is_none() {
             continue;
         }
-        let Ok(val) = res.json::<Value>().await else {
-            continue;
-        };
-        let Some(transcodings) = val
-            .pointer("/media/transcodings")
-            .and_then(|v| v.as_array())
-        else {
-            continue;
-        };
-
-        // Prefer progressive MP3 stream for direct rodio decoding.
-        for t in transcodings {
-            // Bài trả phí chỉ cho nghe thử 30 giây. Bỏ qua để tìm bản đủ ở nguồn khác.
-            if t.get("snipped").and_then(Value::as_bool).unwrap_or(false) {
+        let streams = playable_streams(&track);
+        if streams.is_empty() {
+            return Err(hls::locked());
+        }
+        for (api_url, is_hls) in streams {
+            let sep = if api_url.contains('?') { '&' } else { '?' };
+            let media_url = format!("{api_url}{sep}client_id={cid}");
+            let media = get_json(&client, &media_url).await;
+            let Some(stream) = media.as_ref().and_then(|m| m["url"].as_str()).filter(|u| !u.is_empty())
+            else {
                 continue;
+            };
+            if !is_hls {
+                return Ok(OnlineAudio::File(stream.to_string()));
             }
-            let proto = t
-                .pointer("/format/protocol")
-                .and_then(|v| v.as_str())
-                .unwrap_or("");
-            if proto == "progressive" {
-                if let Some(t_url) = t.get("url").and_then(|v| v.as_str()) {
-                    let sep = if t_url.contains('?') { '&' } else { '?' };
-                    let media_url = format!("{t_url}{sep}client_id={cid}");
-                    if let Ok(m_res) = client.get(&media_url).send().await {
-                        if m_res.status().is_success() {
-                            if let Ok(m_val) = m_res.json::<Value>().await {
-                                if let Some(stream) = m_val.get("url").and_then(|v| v.as_str()) {
-                                    if !stream.is_empty() {
-                                        return Ok(stream.to_string());
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
+            match hls::open_playlist(&client, stream).await {
+                Ok(parts) => return Ok(OnlineAudio::Parts(parts)),
+                Err(err) => last_error = Some(err),
             }
         }
     }
-
-    Err(tr("SoundCloud chưa trả về luồng progressive MP3 cho bài này", "SoundCloud has no playable stream for this song").to_string())
+    // Mã truy cập có thể đã hết hạn, lần sau lấy mã mới.
+    if let Ok(mut id) = CACHED_DYNAMIC_CLIENT_ID.lock() {
+        *id = None;
+    }
+    Err(last_error.unwrap_or_else(|| {
+        tr("SoundCloud chưa trả về luồng phát cho bài này", "SoundCloud has no playable stream for this song").to_string()
+    }))
 }
 
 pub async fn search_soundcloud(query: &str) -> Result<Vec<SearchResultItem>, String> {
@@ -708,6 +716,44 @@ fn urldecode_simple(s: &str) -> String {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn picks_full_unprotected_streams_best_first() {
+        let stream = |protocol: &str, mime: &str, quality: &str, snipped: bool| {
+            serde_json::json!({
+                "url": format!("{protocol}/{quality}"), "snipped": snipped, "quality": quality,
+                "format": {"protocol": protocol, "mime_type": mime},
+            })
+        };
+        let aac = "audio/mp4; codecs=\"mp4a.40.2\"";
+        let song = serde_json::json!({"media": {"transcodings": [
+            stream("hls", aac, "lq", false),
+            stream("hls", aac, "sq", false),
+            stream("hls", "audio/mpegurl", "abr", false),
+        ]}});
+        assert_eq!(playable_streams(&song), [("hls/sq", true), ("hls/lq", true)]);
+
+        let locked = serde_json::json!({"media": {"transcodings": [
+            stream("progressive", "audio/mpeg", "sq", true),
+            stream("cbc-encrypted-hls", aac, "sq", false),
+        ]}});
+        assert!(playable_streams(&locked).is_empty());
+    }
+
+    #[tokio::test]
+    #[ignore = "cần mạng"]
+    async fn live_soundcloud_songs_have_a_stream() {
+        for query in ["DAVID Laid OUTSIDE", "Sơn Tùng M-TP"] {
+            for song in search_soundcloud(query).await.unwrap().iter().take(3) {
+                let stream = resolve_soundcloud_stream(&song.url_or_id).await;
+                println!("{} | {:?}", song.title, stream.as_ref().map(|s| match s {
+                    OnlineAudio::File(_) => 1,
+                    OnlineAudio::Parts(parts) => parts.len(),
+                }));
+                assert!(stream.is_ok());
+            }
+        }
+    }
 
     #[test]
     fn reads_the_client_id_from_the_page() {

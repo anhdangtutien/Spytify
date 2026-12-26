@@ -1,7 +1,7 @@
 use crate::i18n::tr;
 use crate::tr_format;
 use crate::models::{TrackItem, TrackSource};
-use crate::sources;
+use crate::sources::{self, hls::{self, OnlineAudio}};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -221,7 +221,7 @@ async fn download_from_source(
     track: &TrackItem,
     target_dir: Option<&str>,
 ) -> Result<TrackItem, String> {
-    let (stream_url, ext, resolved_dur) = match track.source {
+    let (audio, ext, resolved_dur) = match track.source {
         TrackSource::YouTube => {
             let resolved = sources::youtube::resolve_youtube_music_stream(
                 &track.path_or_url,
@@ -237,7 +237,7 @@ async fn download_from_source(
             } else {
                 track.duration_secs
             };
-            (url, "m4a", dur)
+            (OnlineAudio::File(url), "m4a", dur)
         }
         TrackSource::Audius => {
             let url = if !track.path_or_url.starts_with("http") {
@@ -248,11 +248,12 @@ async fn download_from_source(
             } else {
                 track.path_or_url.clone()
             };
-            (url, "mp3", track.duration_secs)
+            (OnlineAudio::File(url), "mp3", track.duration_secs)
         }
         TrackSource::SoundCloud => {
-            let url = sources::soundcloud::resolve_soundcloud_stream_url(&track.path_or_url).await?;
-            (url, "mp3", track.duration_secs)
+            let audio = sources::soundcloud::resolve_soundcloud_stream(&track.path_or_url).await?;
+            let ext = if matches!(audio, OnlineAudio::Parts(_)) { "m4a" } else { "mp3" };
+            (audio, ext, track.duration_secs)
         }
         TrackSource::Catalog => {
             let url = crate::catalog::resolve_catalog_stream_url(
@@ -260,7 +261,7 @@ async fn download_from_source(
                 &track.path_or_url,
             )
             .await?;
-            (url, "mp3", track.duration_secs)
+            (OnlineAudio::File(url), "mp3", track.duration_secs)
         }
         TrackSource::Local => unreachable!(),
     };
@@ -278,9 +279,6 @@ async fn download_from_source(
     let final_path = unique_output_path(&dir, &base_name, ext);
     let tmp_path = final_path.with_extension(format!("{ext}.part"));
 
-    let is_youtube =
-        track.source == TrackSource::YouTube || stream_url.contains("googlevideo.com");
-
     let client = reqwest::Client::builder()
         .user_agent("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36")
         .redirect(reqwest::redirect::Policy::limited(10))
@@ -288,23 +286,35 @@ async fn download_from_source(
         .build()
         .map_err(|e| e.to_string())?;
 
-    let bytes = if is_youtube {
-        download_youtube_bytes(&client, &stream_url).await?
-    } else {
-        let resp = client
-            .get(&stream_url)
-            .send()
-            .await
-            .map_err(|e| tr_format!("Lỗi tải luồng offline: {e}", "Couldn't download the song: {e}"))?;
-
-        if !resp.status().is_success() {
-            return Err(tr_format!("Máy chủ tải trả về HTTP {}", "The download server returned HTTP {}", resp.status()));
+    let bytes = match audio {
+        OnlineAudio::Parts(parts) => {
+            let mut bytes = Vec::new();
+            for part in &parts {
+                bytes.extend(hls::fetch_part(&client, part).await?);
+            }
+            bytes
         }
+        OnlineAudio::File(url)
+            if track.source == TrackSource::YouTube || url.contains("googlevideo.com") =>
+        {
+            download_youtube_bytes(&client, &url).await?
+        }
+        OnlineAudio::File(url) => {
+            let resp = client
+                .get(&url)
+                .send()
+                .await
+                .map_err(|e| tr_format!("Lỗi tải luồng offline: {e}", "Couldn't download the song: {e}"))?;
 
-        resp.bytes()
-            .await
-            .map(|b| b.to_vec())
-            .map_err(|e| tr_format!("Lỗi đọc dữ liệu tải về: {e}", "Couldn't read the download: {e}"))?
+            if !resp.status().is_success() {
+                return Err(tr_format!("Máy chủ tải trả về HTTP {}", "The download server returned HTTP {}", resp.status()));
+            }
+
+            resp.bytes()
+                .await
+                .map(|b| b.to_vec())
+                .map_err(|e| tr_format!("Lỗi đọc dữ liệu tải về: {e}", "Couldn't read the download: {e}"))?
+        }
     };
     if bytes.len() < 1024 {
         return Err(tr("File âm thanh tải về không hợp lệ (quá ngắn)", "The downloaded audio file is too short").to_string());

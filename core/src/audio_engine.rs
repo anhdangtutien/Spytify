@@ -3,6 +3,7 @@ use crate::tr_format;
 use crate::audio_dsp::{EqDspParams, EqSpectrumSource};
 use crate::models::{TrackItem, TrackSource};
 use crate::playback_tracker::PlaybackTracker;
+use crate::sources::hls::{fetch_part, OnlineAudio, Part};
 use crate::sources;
 use rodio::source::SeekError;
 use rodio::{Decoder, OutputStream, OutputStreamHandle, Sink, Source};
@@ -597,19 +598,67 @@ impl ProgressiveStreamReader {
     }
 }
 
+/// Tải lần lượt từng đoạn vào bộ đệm cho tới khi hết bài hoặc bài bị đổi.
+async fn download_parts(
+    client: &reqwest::Client,
+    parts: &[Part],
+    shared: &(Mutex<StreamBuf>, Condvar),
+    cancelled: &AtomicBool,
+) {
+    for part in parts {
+        if cancelled.load(Ordering::Relaxed) {
+            return;
+        }
+        let fetched = fetch_part(client, part).await;
+        let failed = fetched.is_err();
+        if let Ok(mut buf) = shared.0.lock() {
+            match fetched {
+                Ok(bytes) => buf.data.extend_from_slice(&bytes),
+                Err(err) => buf.error = Some(err),
+            }
+        }
+        shared.1.notify_all();
+        if failed {
+            return;
+        }
+    }
+    if let Ok(mut buf) = shared.0.lock() {
+        buf.total_len = Some(buf.data.len() as u64);
+        buf.finished = true;
+    }
+    shared.1.notify_all();
+}
+
 /// MP4 có mục lục nằm trước phần tiếng thì đọc lần lượt từ đầu là phát được.
-fn mp4_index_comes_first(head: &[u8]) -> bool {
+/// Trả về `None` khi phần đã tải còn quá ngắn để biết.
+fn mp4_index_comes_first(head: &[u8]) -> Option<bool> {
     let mut at = 0usize;
-    while let Some(header) = head.get(at..at + 8) {
+    loop {
+        let header = head.get(at..at + 8)?;
         let size = u32::from_be_bytes([header[0], header[1], header[2], header[3]]) as usize;
         match &header[4..8] {
-            b"moov" => return true,
-            b"moof" | b"mdat" => return false,
-            _ if size < 8 => return false,
+            b"moov" => return Some(true),
+            b"moof" | b"mdat" => return Some(false),
+            kind if size < 8 || (at == 0 && kind != b"ftyp") => return Some(false),
             _ => at += size,
         }
     }
-    false
+}
+
+impl ProgressiveStreamReader {
+    /// Chờ đủ phần đầu để biết mục lục MP4 có nằm trước phần tiếng không.
+    fn wait_for_index_order(&self) -> bool {
+        let (lock, cvar) = &*self.shared;
+        let Ok(buf) = lock.lock() else { return false };
+        let undecided = |buf: &mut StreamBuf| {
+            mp4_index_comes_first(&buf.data).is_none()
+                && !buf.finished
+                && buf.error.is_none()
+                && !self.cancelled.load(Ordering::Relaxed)
+        };
+        cvar.wait_timeout_while(buf, Duration::from_secs(20), undecided)
+            .is_ok_and(|(buf, _)| mp4_index_comes_first(&buf.data) == Some(true))
+    }
 }
 
 impl Drop for ProgressiveStreamReader {
@@ -743,11 +792,7 @@ impl SymphoniaStreamSource {
     fn new(reader: ProgressiveStreamReader, ext_hint: Option<&str>) -> Result<Self, String> {
         // Mặc định symphonia quét mọi phần của MP4 trước khi phát, nghĩa là chờ tải xong cả
         // file. Chỉ cho đọc tới lúc mở, sau đó bật lại để tua được.
-        let index_first = reader
-            .shared
-            .0
-            .lock()
-            .is_ok_and(|buf| mp4_index_comes_first(&buf.data));
+        let index_first = reader.wait_for_index_order();
         let forward_only = Arc::clone(&reader.forward_only);
         forward_only.store(index_first, Ordering::Relaxed);
         let health = Arc::clone(&reader.health);
@@ -1047,7 +1092,7 @@ impl AudioEngine {
             .build()
             .map_err(|e| e.to_string())?;
 
-        let (stream_url, resolved_dur) = rt.block_on(async {
+        let (audio, resolved_dur) = rt.block_on(async {
             match track.source {
                 TrackSource::YouTube => {
                     let resolved = sources::youtube::resolve_youtube_music_stream(
@@ -1064,7 +1109,7 @@ impl AudioEngine {
                     } else {
                         track.duration_secs
                     };
-                    Ok((url, dur))
+                    Ok((OnlineAudio::File(url), dur))
                 }
                 TrackSource::Audius => {
                     let url = if !track.path_or_url.starts_with("http") {
@@ -1075,13 +1120,12 @@ impl AudioEngine {
                     } else {
                         track.path_or_url.clone()
                     };
-                    Ok((url, track.duration_secs))
+                    Ok((OnlineAudio::File(url), track.duration_secs))
                 }
                 TrackSource::SoundCloud => {
-                    let url =
-                        sources::soundcloud::resolve_soundcloud_stream_url(&track.path_or_url)
-                            .await?;
-                    Ok((url, track.duration_secs))
+                    let audio =
+                        sources::soundcloud::resolve_soundcloud_stream(&track.path_or_url).await?;
+                    Ok((audio, track.duration_secs))
                 }
                 TrackSource::Catalog => {
                     let url = crate::catalog::resolve_catalog_stream_url(
@@ -1089,7 +1133,7 @@ impl AudioEngine {
                         &track.path_or_url,
                     )
                     .await?;
-                    Ok((url, track.duration_secs))
+                    Ok((OnlineAudio::File(url), track.duration_secs))
                 }
                 TrackSource::Local => Err("Local track uses file reader".to_string()),
             }
@@ -1104,11 +1148,17 @@ impl AudioEngine {
             .build()
             .map_err(|e| e.to_string())?;
 
-        let is_youtube =
-            track.source == TrackSource::YouTube || stream_url.contains("googlevideo.com");
         let cancelled = Arc::new(AtomicBool::new(false));
+        let youtube_url = match &audio {
+            OnlineAudio::File(url)
+                if track.source == TrackSource::YouTube || url.contains("googlevideo.com") =>
+            {
+                Some(url.clone())
+            }
+            _ => None,
+        };
 
-        if is_youtube {
+        if let Some(stream_url) = youtube_url {
             let (first_chunk, total_len) = rt.block_on(async {
                 let mut total = extract_query_u64(&stream_url, "clen");
                 if total.is_none() {
@@ -1250,6 +1300,13 @@ impl AudioEngine {
                 };
 
                 bg_rt.block_on(async move {
+                    let stream_url = match audio {
+                        OnlineAudio::File(url) => url,
+                        OnlineAudio::Parts(parts) => {
+                            download_parts(&client, &parts, &bg_shared, &bg_cancel).await;
+                            return;
+                        }
+                    };
                     let res = client
                         .get(&stream_url)
                         .header("Accept", "*/*")
@@ -2664,7 +2721,7 @@ mod tests {
     fn mp4_stream_opens_before_the_whole_file_arrives_and_still_seeks() {
         let file = include_bytes!("../testdata/fragmented.m4a");
         let head = 12 * 1024;
-        assert!(mp4_index_comes_first(&file[..head]));
+        assert_eq!(mp4_index_comes_first(&file[..head]), Some(true));
         let shared = Arc::new((
             Mutex::new(StreamBuf {
                 data: file[..head].to_vec(),
@@ -2695,6 +2752,66 @@ mod tests {
             source.try_seek(Duration::from_secs(secs)).expect("seek");
             source.by_ref().count() as f64 / 22_050.0
         };
+        assert!((seconds_left_after(10) - 2.0).abs() < 0.3);
+        assert!((seconds_left_after(1) - 11.0).abs() < 0.3);
+    }
+
+    #[test]
+    fn a_song_split_into_parts_plays_and_seeks() {
+        use std::io::Write;
+        // Phần đầu và từng cặp moof + mdat, không có mục lục đoạn như HLS thật.
+        let file = include_bytes!("../testdata/fragmented.m4a");
+        let cuts = [825, 7_294, 13_762, 20_163, 26_577, 32_998, 39_006];
+        let mut bodies = vec![file[..713].to_vec()];
+        bodies.extend(cuts.windows(2).map(|cut| file[cut[0]..cut[1]].to_vec()));
+
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = listener.local_addr().unwrap();
+        thread::spawn(move || {
+            let mut dropped = false;
+            for mut conn in listener.incoming().flatten() {
+                let mut request = [0; 2048];
+                let n = conn.read(&mut request).unwrap_or(0);
+                let request = String::from_utf8_lossy(&request[..n]).to_string();
+                let path = request.split_whitespace().nth(1).unwrap_or("");
+                let body = match path.trim_start_matches('/').parse::<usize>() {
+                    // Một đoạn bị đứt lần đầu thì phải được tải lại.
+                    Ok(3) if !dropped => {
+                        dropped = true;
+                        continue;
+                    }
+                    Ok(index) => bodies[index].clone(),
+                    Err(_) => {
+                        let parts: String = (1..bodies.len()).map(|i| format!("#EXTINF:2,\n{i}\n")).collect();
+                        format!("#EXTM3U\n#EXT-X-MAP:URI=\"0\"\n{parts}#EXT-X-ENDLIST\n").into_bytes()
+                    }
+                };
+                let head = format!("HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", body.len());
+                let _ = conn.write_all(head.as_bytes());
+                let _ = conn.write_all(&body);
+            }
+        });
+
+        let shared = Arc::new((
+            Mutex::new(StreamBuf { data: Vec::new(), total_len: None, finished: false, error: None }),
+            Condvar::new(),
+        ));
+        let reader = ProgressiveStreamReader::new(Arc::clone(&shared), Arc::default());
+        thread::spawn(move || {
+            let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+            rt.block_on(async {
+                let client = reqwest::Client::new();
+                let url = format!("http://{address}/list");
+                let parts = sources::hls::open_playlist(&client, &url).await.unwrap();
+                download_parts(&client, &parts, &shared, &AtomicBool::new(false)).await;
+            });
+        });
+        let mut source = SymphoniaStreamSource::new(reader, None).expect("open");
+        let mut seconds_left_after = |secs: u64| {
+            source.try_seek(Duration::from_secs(secs)).expect("seek");
+            source.by_ref().count() as f64 / 22_050.0
+        };
+        assert!((seconds_left_after(0) - 12.0).abs() < 0.3);
         assert!((seconds_left_after(10) - 2.0).abs() < 0.3);
         assert!((seconds_left_after(1) - 11.0).abs() < 0.3);
     }

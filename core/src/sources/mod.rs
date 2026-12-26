@@ -1,4 +1,5 @@
 pub mod audius;
+pub mod hls;
 pub mod soundcloud;
 pub mod substitute;
 pub mod youtube;
