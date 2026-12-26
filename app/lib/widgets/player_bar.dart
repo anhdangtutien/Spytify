@@ -10,7 +10,6 @@ import 'package:spytify_ferrum/widgets/animated_popover.dart';
 import 'package:spytify_ferrum/widgets/download_options_modal.dart';
 import 'package:spytify_ferrum/widgets/equalizer_modal.dart';
 import 'package:spytify_ferrum/widgets/marquee_text.dart';
-import 'package:spytify_ferrum/widgets/queue_modal.dart';
 import 'package:spytify_ferrum/widgets/shell_metrics.dart';
 import 'package:spytify_ferrum/widgets/spy_glass.dart';
 import 'package:spytify_ferrum/widgets/spy_icon.dart';
@@ -321,7 +320,6 @@ class _PlayerBarState extends State<PlayerBar> {
       'repeat-one' => Icons.repeat_one_rounded,
       'audio-settings' => Icons.tune_rounded,
       'lyrics' => Icons.mic_none_rounded,
-      'queue' => Icons.queue_music_rounded,
       'add' => Icons.add_rounded,
       'download' => Icons.file_download_outlined,
       _ => Icons.circle_outlined,
@@ -598,12 +596,6 @@ class _PlayerBarState extends State<PlayerBar> {
                     Expanded(child: seek(showTotal: roomy)),
                     gap,
                     if (wide) _divider(p),
-                    _playerIconButton(
-                      palette: p,
-                      tooltip: tr('Hàng chờ phát', 'Queue'),
-                      icon: 'queue',
-                      onPressed: () => showQueueModal(context, controller),
-                    ),
                     _playerIconButton(
                       palette: p,
                       tooltip: tr(

@@ -7,6 +7,7 @@ import 'package:spytify_ferrum/state/ferrum_controller.dart';
 import 'package:spytify_ferrum/state/listening_waves.dart';
 import 'package:spytify_ferrum/widgets/mini_theatre_overlay.dart';
 import 'package:spytify_ferrum/widgets/player_bar.dart';
+import 'package:spytify_ferrum/widgets/queue_float_button.dart';
 import 'package:spytify_ferrum/widgets/sidebar.dart';
 import 'package:spytify_ferrum/widgets/splash_screen.dart';
 import 'package:spytify_ferrum/widgets/spy_grain.dart';
@@ -39,6 +40,34 @@ void main() {
     await c.playTrack(songs.first, queue: songs);
     await tester.pumpAndSettle();
   }
+
+  testWidgets('the queue opens from the left menu, not the player bar', (
+    tester,
+  ) async {
+    final c = await open(tester, const Size(1040, 640));
+    final button = find.byType(QueueFloatButton);
+    expect(button, findsNothing);
+
+    await play(tester, c);
+    expect(
+      find.descendant(of: find.byType(SpySidebar), matching: button),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(
+        of: find.byType(PlayerBar),
+        matching: find.byTooltip('Hàng chờ phát'),
+      ),
+      findsNothing,
+    );
+
+    c.toggleSidebar();
+    await tester.pumpAndSettle();
+    expect(button, findsOneWidget);
+    await tester.tap(button);
+    await tester.pumpAndSettle();
+    expect(find.byType(Dialog), findsOneWidget);
+  });
 
   testWidgets('tapping the wave moves to the next unlocked one', (
     tester,
