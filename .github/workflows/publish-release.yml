@@ -66,12 +66,12 @@ jobs:
           version=$(sed -nE 's/^version: *([^+ ]+).*/\1/p' ../source/app/pubspec.yaml)
           label=$(sed -nE "s/.*kSpytifyVersionLabel = '([^']+)'.*/\1/p" ../source/app/lib/app_version.dart)
           test -n "$version" && test -n "$label"
-          # Tag theo số bản mà người dùng thấy, ví dụ "0.0.2 beta" thành v0.0.2.
-          # Số tăng dần cho Android, iPhone và bộ cài vẫn nằm trong tên file.
-          tag="v${label%% *}"
+          # Tag theo số tăng dần của bản build, vì app 1.5.9 và 2.0.0 so số trong tag để biết
+          # có bản mới. Tên người dùng nhìn thấy, như "0.0.2 beta", nằm ở tiêu đề.
+          tag="v$version"
           echo "$tag" | grep -qxE 'v[0-9]+\.[0-9]+\.[0-9]+'
           if gh release view "$tag" >/dev/null 2>&1; then
-            echo "::error::$tag already exists. Change kSpytifyVersionLabel before publishing."
+            echo "::error::$tag already exists. Raise the version in app/pubspec.yaml before publishing."
             exit 1
           fi
           gh release create "$tag" ./* --target "$SHA" --title "Spytify $label" --latest \
