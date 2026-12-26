@@ -17,6 +17,7 @@ import 'package:spytify_ferrum/widgets/spy_icon.dart';
 import 'package:spytify_ferrum/widgets/spy_material.dart';
 import 'package:spytify_ferrum/widgets/theater_modal.dart';
 import 'package:spytify_ferrum/widgets/track_table.dart';
+import 'package:spytify_ferrum/widgets/tour_target.dart';
 
 /// Chừa chỗ cuối trang cho menu và trình phát nổi.
 class SpyMobileShell extends StatelessWidget {
@@ -99,19 +100,25 @@ class SpyMobileShell extends StatelessWidget {
                             overflow: TextOverflow.ellipsis,
                           ),
                         ),
-                        IconButton(
-                          tooltip: 'Remote LAN',
-                          onPressed: () => showRemoteModal(context, c),
-                          color: p.textPrimary,
-                          iconSize: 22,
-                          icon: const Icon(Icons.phonelink_rounded),
+                        TourTarget(
+                          spot: TourSpot.remote,
+                          child: IconButton(
+                            tooltip: 'Remote LAN',
+                            onPressed: () => showRemoteModal(context, c),
+                            color: p.textPrimary,
+                            iconSize: 22,
+                            icon: const Icon(Icons.phonelink_rounded),
+                          ),
                         ),
-                        IconButton(
-                          tooltip: tr('Giao diện', 'Appearance'),
-                          onPressed: () => showAppearanceDialog(context, c),
-                          color: p.textPrimary,
-                          iconSize: 22,
-                          icon: const Icon(Icons.palette_outlined),
+                        TourTarget(
+                          spot: TourSpot.appearance,
+                          child: IconButton(
+                            tooltip: tr('Giao diện', 'Appearance'),
+                            onPressed: () => showAppearanceDialog(context, c),
+                            color: p.textPrimary,
+                            iconSize: 22,
+                            icon: const Icon(Icons.palette_outlined),
+                          ),
                         ),
                         IconButton(
                           tooltip: tr(
@@ -195,27 +202,36 @@ class SpyMobileShell extends StatelessWidget {
               selected: c.section == NavSection.home,
               onTap: () => c.setSection(NavSection.home),
             ),
-            _MobileNavTab(
-              palette: p,
-              label: s.search,
-              icon: Icons.search_rounded,
-              selected: c.section == NavSection.search,
-              onTap: () => c.setSection(NavSection.search),
+            TourTarget(
+              spot: TourSpot.search,
+              child: _MobileNavTab(
+                palette: p,
+                label: s.search,
+                icon: Icons.search_rounded,
+                selected: c.section == NavSection.search,
+                onTap: () => c.setSection(NavSection.search),
+              ),
             ),
-            _MobileNavTab(
-              palette: p,
-              label: s.libraryShort,
-              icon: Icons.library_music_outlined,
-              selected: c.section == NavSection.library,
-              onTap: () => c.setSection(NavSection.library),
+            TourTarget(
+              spot: TourSpot.library,
+              child: _MobileNavTab(
+                palette: p,
+                label: s.libraryShort,
+                icon: Icons.library_music_outlined,
+                selected: c.section == NavSection.library,
+                onTap: () => c.setSection(NavSection.library),
+              ),
             ),
-            _MobileNavTab(
-              palette: p,
-              label: s.spyjam,
-              icon: Icons.forum_outlined,
-              selected: c.section == NavSection.spyjam,
-              live: c.inVoiceCall,
-              onTap: () => c.setSection(NavSection.spyjam),
+            TourTarget(
+              spot: TourSpot.spyJam,
+              child: _MobileNavTab(
+                palette: p,
+                label: s.spyjam,
+                icon: Icons.forum_outlined,
+                selected: c.section == NavSection.spyjam,
+                live: c.inVoiceCall,
+                onTap: () => c.setSection(NavSection.spyjam),
+              ),
             ),
           ],
         ),
@@ -248,60 +264,66 @@ class _MobilePlayer extends StatelessWidget {
           child: Row(
             children: [
               Expanded(
-                child: InkWell(
-                  onTap: () => showTheaterModal(context, c),
-                  child: Row(
-                    children: [
-                      const SizedBox(width: 6),
-                      buildTrackArtwork(
-                        url: snap.coverArt,
-                        palette: p,
-                        size: 42,
-                        radius: 18,
-                        active: snap.isPlaying,
-                      ),
-                      const SizedBox(width: 12),
-                      Expanded(
-                        child: Column(
-                          mainAxisAlignment: MainAxisAlignment.center,
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              snap.title,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(
-                                fontSize: 15,
-                                fontWeight: FontWeight.w600,
-                                color: p.textPrimary,
-                              ),
-                            ),
-                            Text(
-                              c.playbackFailed
-                                  ? tr(
-                                      'Không phát được, bấm phát để thử lại',
-                                      'Could not play, press play to retry',
-                                    )
-                                  : c.nowPlayingCredit,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(
-                                fontSize: 14,
-                                color: p.textSecondary,
-                              ),
-                            ),
-                          ],
+                child: TourTarget(
+                  spot: TourSpot.karaoke,
+                  child: InkWell(
+                    onTap: () => showTheaterModal(context, c),
+                    child: Row(
+                      children: [
+                        const SizedBox(width: 6),
+                        buildTrackArtwork(
+                          url: snap.coverArt,
+                          palette: p,
+                          size: 42,
+                          radius: 18,
+                          active: snap.isPlaying,
                         ),
-                      ),
-                    ],
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: Column(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                snap.title,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  fontSize: 15,
+                                  fontWeight: FontWeight.w600,
+                                  color: p.textPrimary,
+                                ),
+                              ),
+                              Text(
+                                c.playbackFailed
+                                    ? tr(
+                                        'Không phát được, bấm phát để thử lại',
+                                        'Could not play, press play to retry',
+                                      )
+                                    : c.nowPlayingCredit,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  fontSize: 14,
+                                  color: p.textSecondary,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
                   ),
                 ),
               ),
-              IconButton(
-                tooltip: tr('Hàng đợi', 'Queue'),
-                onPressed: () => showQueueModal(context, c),
-                color: p.textPrimary,
-                icon: const Icon(Icons.queue_music_rounded),
+              TourTarget(
+                spot: TourSpot.queue,
+                child: IconButton(
+                  tooltip: tr('Hàng đợi', 'Queue'),
+                  onPressed: () => showQueueModal(context, c),
+                  color: p.textPrimary,
+                  icon: const Icon(Icons.queue_music_rounded),
+                ),
               ),
               IconButton.filled(
                 tooltip: snap.isPlaying

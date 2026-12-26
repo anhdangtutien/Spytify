@@ -509,20 +509,28 @@ class _ChannelList extends StatelessWidget {
           onTap: () => showCreateChannelDialog(context, c, voice: false),
         ),
         const SizedBox(height: 16),
-        Text(
-          tr('Phòng nghe', 'Listening rooms'),
-          style: spyDisplayStyle(p, size: 20),
-        ),
-        const SizedBox(height: 8),
-        for (final ch in c.spyChannels.where((ch) => ch.kind == 'voice'))
-          _VoiceRoomCard(
-            controller: c,
-            palette: p,
-            serverId: server.id,
-            channel: ch,
-            screenSharing: screenSharing,
-            onJoin: onSelectVoiceChannel,
+        TourTarget(
+          spot: TourSpot.rooms,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text(
+                tr('Phòng nghe', 'Listening rooms'),
+                style: spyDisplayStyle(p, size: 20),
+              ),
+              const SizedBox(height: 8),
+              for (final ch in c.spyChannels.where((ch) => ch.kind == 'voice'))
+                _VoiceRoomCard(
+                  controller: c,
+                  palette: p,
+                  serverId: server.id,
+                  channel: ch,
+                  screenSharing: screenSharing,
+                  onJoin: onSelectVoiceChannel,
+                ),
+            ],
           ),
+        ),
         _AddRow(
           palette: p,
           label: tr('Thêm phòng', 'Add room'),

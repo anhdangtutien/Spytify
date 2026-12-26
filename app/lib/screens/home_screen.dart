@@ -16,6 +16,7 @@ import 'package:spytify_ferrum/widgets/spy_glass.dart';
 import 'package:spytify_ferrum/widgets/spy_grain.dart';
 import 'package:spytify_ferrum/widgets/spy_material.dart';
 import 'package:spytify_ferrum/widgets/wave_switch.dart';
+import 'package:spytify_ferrum/widgets/tour_target.dart';
 
 /// Tâm trạng Smart DJ dùng khi chưa có mix riêng của nghệ sĩ.
 const Map<String, String> _kArtistMoods = {
@@ -616,7 +617,7 @@ class _Hero extends StatelessWidget {
       weight: FontWeight.w800,
     ).copyWith(height: 1.06);
 
-    final play = SpyPillButton(
+    final playButton = SpyPillButton(
       palette: p,
       primary: true,
       height: 56,
@@ -627,6 +628,7 @@ class _Hero extends StatelessWidget {
       icon: snap.isPlaying ? Icons.pause_rounded : Icons.play_arrow_rounded,
       onTap: snap.hasTrack ? c.togglePause : onPlay,
     );
+    final play = TourTarget(spot: TourSpot.play, child: playButton);
     final isQuick = _kQuickMoods.any((m) => m.$1 == c.selectedMood);
     final moods = Row(
       mainAxisSize: MainAxisSize.min,
@@ -684,7 +686,10 @@ class _Hero extends StatelessWidget {
                 Center(
                   heightFactor: 1,
                   child: _WaveTapHint(
-                    child: SpyGrainLogo(controller: c, width: 220),
+                    child: TourTarget(
+                      spot: TourSpot.wave,
+                      child: SpyGrainLogo(controller: c, width: 220),
+                    ),
                   ),
                 ),
                 WaveNameTag(controller: c),
@@ -715,7 +720,10 @@ class _Hero extends StatelessWidget {
                 right: 0,
                 top: 0,
                 child: _WaveTapHint(
-                  child: SpyGrainLogo(controller: c, width: logo),
+                  child: TourTarget(
+                    spot: TourSpot.wave,
+                    child: SpyGrainLogo(controller: c, width: logo),
+                  ),
                 ),
               ),
             Positioned(

@@ -339,53 +339,42 @@ class _FerrumShell extends StatelessWidget {
                       children: [
                         Padding(
                           padding: const EdgeInsets.all(ShellMetrics.margin),
-                          child: KeyedSubtree(
-                            key: OnboardingTourTargets.sidebar,
-                            child: SpySidebar(
-                              controller: controller,
-                              onPickFolder: _pickFolder,
-                              onOpenAppearance: () =>
-                                  showAppearanceDialog(context, controller),
-                            ),
+                          child: SpySidebar(
+                            controller: controller,
+                            onPickFolder: _pickFolder,
+                            onOpenAppearance: () =>
+                                showAppearanceDialog(context, controller),
                           ),
                         ),
                         Expanded(
                           child: Column(
                             children: [
-                              KeyedSubtree(
-                                key: OnboardingTourTargets.topBar,
-                                child: SpyTopBar(controller: controller),
-                              ),
+                              SpyTopBar(controller: controller),
                               Expanded(
-                                child: KeyedSubtree(
-                                  key: OnboardingTourTargets.mainContent,
-                                  child: Stack(
-                                    fit: StackFit.expand,
-                                    children: [
-                                      if (controller.section !=
-                                          NavSection.spyjam)
-                                        _buildActiveSection(),
-                                      if (controller.spyJamMounted ||
-                                          controller.section ==
-                                              NavSection.spyjam)
-                                        Offstage(
-                                          offstage:
-                                              controller.section !=
-                                              NavSection.spyjam,
-                                          child: Padding(
-                                            padding: const EdgeInsets.only(
-                                              right: ShellMetrics.margin,
+                                child: Stack(
+                                  fit: StackFit.expand,
+                                  children: [
+                                    if (controller.section != NavSection.spyjam)
+                                      _buildActiveSection(),
+                                    if (controller.spyJamMounted ||
+                                        controller.section == NavSection.spyjam)
+                                      Offstage(
+                                        offstage:
+                                            controller.section !=
+                                            NavSection.spyjam,
+                                        child: Padding(
+                                          padding: const EdgeInsets.only(
+                                            right: ShellMetrics.margin,
+                                          ),
+                                          child: SpyJamScreen(
+                                            key: const ValueKey(
+                                              'spyjam-screen',
                                             ),
-                                            child: SpyJamScreen(
-                                              key: const ValueKey(
-                                                'spyjam-screen',
-                                              ),
-                                              controller: controller,
-                                            ),
+                                            controller: controller,
                                           ),
                                         ),
-                                    ],
-                                  ),
+                                      ),
+                                  ],
                                 ),
                               ),
                               Padding(
@@ -395,49 +384,46 @@ class _FerrumShell extends StatelessWidget {
                                   ShellMetrics.margin,
                                   ShellMetrics.margin,
                                 ),
-                                child: KeyedSubtree(
-                                  key: OnboardingTourTargets.playerBar,
-                                  child: AnimatedSwitcher(
-                                    duration: const Duration(milliseconds: 260),
-                                    switchInCurve: Curves.easeOutCubic,
-                                    switchOutCurve: Curves.easeInCubic,
-                                    transitionBuilder: (child, animation) =>
-                                        SizeTransition(
-                                          sizeFactor: animation,
-                                          alignment: Alignment.topCenter,
-                                          child: SlideTransition(
-                                            position: Tween<Offset>(
-                                              begin: const Offset(0, 1),
-                                              end: Offset.zero,
-                                            ).animate(animation),
-                                            child: FadeTransition(
-                                              opacity: animation,
-                                              child: child,
-                                            ),
+                                child: AnimatedSwitcher(
+                                  duration: const Duration(milliseconds: 260),
+                                  switchInCurve: Curves.easeOutCubic,
+                                  switchOutCurve: Curves.easeInCubic,
+                                  transitionBuilder: (child, animation) =>
+                                      SizeTransition(
+                                        sizeFactor: animation,
+                                        alignment: Alignment.topCenter,
+                                        child: SlideTransition(
+                                          position: Tween<Offset>(
+                                            begin: const Offset(0, 1),
+                                            end: Offset.zero,
+                                          ).animate(animation),
+                                          child: FadeTransition(
+                                            opacity: animation,
+                                            child: child,
                                           ),
                                         ),
-                                    child: showPlayerBar
-                                        ? KeyedSubtree(
-                                            key: const ValueKey(
-                                              'player-bar-open',
-                                            ),
-                                            child: PlayerBar(
-                                              controller: controller,
-                                              onOpenLocalPrompt: () =>
-                                                  _promptLocalFile(context),
-                                            ),
-                                          )
-                                        : playerInPanel
-                                        ? const SizedBox(width: double.infinity)
-                                        : KeyedSubtree(
-                                            key: const ValueKey(
-                                              'player-bar-hidden',
-                                            ),
-                                            child: IdlePlayer(
-                                              controller: controller,
-                                            ),
+                                      ),
+                                  child: showPlayerBar
+                                      ? KeyedSubtree(
+                                          key: const ValueKey(
+                                            'player-bar-open',
                                           ),
-                                  ),
+                                          child: PlayerBar(
+                                            controller: controller,
+                                            onOpenLocalPrompt: () =>
+                                                _promptLocalFile(context),
+                                          ),
+                                        )
+                                      : playerInPanel
+                                      ? const SizedBox(width: double.infinity)
+                                      : KeyedSubtree(
+                                          key: const ValueKey(
+                                            'player-bar-hidden',
+                                          ),
+                                          child: IdlePlayer(
+                                            controller: controller,
+                                          ),
+                                        ),
                                 ),
                               ),
                             ],

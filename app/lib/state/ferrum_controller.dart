@@ -821,6 +821,9 @@ class FerrumController extends ChangeNotifier {
   bool launchAtStartup = false;
   bool showOnboardingOnInstallOrUpdate = true;
   String _lastSeenOnboardingVersion = '';
+
+  /// Các bước hướng dẫn đã làm xong trên máy này.
+  final Set<String> guideDone = {};
   String? lastBackupFilePath;
   bool isAppVisible = true;
   String? statusNotice;
@@ -2193,6 +2196,9 @@ class FerrumController extends ChangeNotifier {
     );
     await toggleFavorite(track);
   }
+
+  bool get isCurrentTrackFavorite =>
+      snapshot.trackId.isNotEmpty && favoriteIds.contains(snapshot.trackId);
 
   File? _localMusicStateFile() {
     return AppPaths.dataFile('local_music_state.json');
@@ -9071,6 +9077,9 @@ class FerrumController extends ChangeNotifier {
           _lastSeenOnboardingVersion = decoded['lastSeenVersion'] as String;
         }
         iconSet = SpyIconSet.fromName(decoded['iconSet']);
+        if (decoded['guideDone'] case final List<dynamic> done) {
+          guideDone.addAll(done.whereType<String>());
+        }
       }
     } catch (_) {}
   }
@@ -9085,9 +9094,22 @@ class FerrumController extends ChangeNotifier {
           'enabled': showOnboardingOnInstallOrUpdate,
           'lastSeenVersion': _lastSeenOnboardingVersion,
           'iconSet': iconSet.name,
+          'guideDone': guideDone.toList(),
         }),
       );
     } catch (_) {}
+  }
+
+  void markGuideStepDone(String id) {
+    if (!guideDone.add(id)) return;
+    _saveOnboardingPrefsSync();
+    notifyListeners();
+  }
+
+  void restartGuide() {
+    guideDone.clear();
+    _saveOnboardingPrefsSync();
+    notifyListeners();
   }
 
   bool shouldShowStartupOnboarding() {

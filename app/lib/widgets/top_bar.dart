@@ -18,6 +18,7 @@ import 'package:spytify_ferrum/widgets/spy_glass.dart';
 import 'package:spytify_ferrum/widgets/spy_icon.dart';
 import 'package:spytify_ferrum/widgets/spy_material.dart';
 import 'package:spytify_ferrum/widgets/window_controls.dart';
+import 'package:spytify_ferrum/widgets/tour_target.dart';
 
 class SpyTopBar extends StatefulWidget {
   const SpyTopBar({super.key, required this.controller});
@@ -573,30 +574,33 @@ class _SpyTopBarState extends State<SpyTopBar> {
                   glowAlpha: c.remoteRunning ? 0.24 : 0.14,
                   glowBlur: 12,
                   borderRadius: BorderRadius.circular(999),
-                  child: InkWell(
-                    onTap: () => showRemoteModal(context, c),
-                    borderRadius: BorderRadius.circular(999),
-                    child: Container(
-                      height: 36,
-                      padding: const EdgeInsets.symmetric(horizontal: 12),
-                      alignment: Alignment.center,
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          _RemoteStatusDot(
-                            online: c.remoteRunning,
-                            offlineColor: p.textMuted,
-                          ),
-                          const SizedBox(width: 6),
-                          Text(
-                            'Remote',
-                            style: TextStyle(
-                              fontSize: 14,
-                              fontWeight: FontWeight.w600,
-                              color: p.textPrimary,
+                  child: TourTarget(
+                    spot: TourSpot.remote,
+                    child: InkWell(
+                      onTap: () => showRemoteModal(context, c),
+                      borderRadius: BorderRadius.circular(999),
+                      child: Container(
+                        height: 36,
+                        padding: const EdgeInsets.symmetric(horizontal: 12),
+                        alignment: Alignment.center,
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            _RemoteStatusDot(
+                              online: c.remoteRunning,
+                              offlineColor: p.textMuted,
                             ),
-                          ),
-                        ],
+                            const SizedBox(width: 6),
+                            Text(
+                              'Remote',
+                              style: TextStyle(
+                                fontSize: 14,
+                                fontWeight: FontWeight.w600,
+                                color: p.textPrimary,
+                              ),
+                            ),
+                          ],
+                        ),
                       ),
                     ),
                   ),
@@ -867,59 +871,62 @@ class _SpyTopBarState extends State<SpyTopBar> {
   }
 
   Widget _buildSearchField(SpyPalette p, AppStrings strings) {
-    return CompositedTransformTarget(
-      link: _searchLayerLink,
-      child: _TopCapsule(
-        key: const ValueKey('topbar-search'),
-        controller: widget.controller,
-        child: GestureDetector(
-          behavior: HitTestBehavior.opaque,
-          onTap: _searchFocus.requestFocus,
-          // Chặn kéo cửa sổ khi người dùng bôi đen chữ trong ô.
-          onPanStart: (_) {},
-          child: Row(
-            children: [
-              const SizedBox(width: 12),
-              SpyIcon('search', size: 17, color: p.textPrimary),
-              const SizedBox(width: 12),
-              Expanded(
-                child: TextField(
-                  controller: _searchCtrl,
-                  focusNode: _searchFocus,
-                  onChanged: _onSearchTextChanged,
-                  onSubmitted: _submitSearch,
-                  style: TextStyle(fontSize: 15, color: p.textPrimary),
-                  decoration: InputDecoration(
-                    hintText: strings.searchHint,
-                    hintStyle: TextStyle(fontSize: 15, color: p.textMuted),
-                    border: InputBorder.none,
-                    isDense: true,
-                    contentPadding: EdgeInsets.zero,
+    return TourTarget(
+      spot: TourSpot.search,
+      child: CompositedTransformTarget(
+        link: _searchLayerLink,
+        child: _TopCapsule(
+          key: const ValueKey('topbar-search'),
+          controller: widget.controller,
+          child: GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTap: _searchFocus.requestFocus,
+            // Chặn kéo cửa sổ khi người dùng bôi đen chữ trong ô.
+            onPanStart: (_) {},
+            child: Row(
+              children: [
+                const SizedBox(width: 12),
+                SpyIcon('search', size: 17, color: p.textPrimary),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: TextField(
+                    controller: _searchCtrl,
+                    focusNode: _searchFocus,
+                    onChanged: _onSearchTextChanged,
+                    onSubmitted: _submitSearch,
+                    style: TextStyle(fontSize: 15, color: p.textPrimary),
+                    decoration: InputDecoration(
+                      hintText: strings.searchHint,
+                      hintStyle: TextStyle(fontSize: 15, color: p.textMuted),
+                      border: InputBorder.none,
+                      isDense: true,
+                      contentPadding: EdgeInsets.zero,
+                    ),
                   ),
                 ),
-              ),
-              ListenableBuilder(
-                listenable: _searchCtrl,
-                builder: (context, _) => _searchCtrl.text.isEmpty
-                    ? Padding(
-                        padding: const EdgeInsets.symmetric(horizontal: 12),
-                        child: Text(
-                          'Ctrl K',
-                          style: TextStyle(
-                            fontSize: 13,
-                            fontWeight: FontWeight.w600,
-                            color: p.textSecondary,
+                ListenableBuilder(
+                  listenable: _searchCtrl,
+                  builder: (context, _) => _searchCtrl.text.isEmpty
+                      ? Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 12),
+                          child: Text(
+                            'Ctrl K',
+                            style: TextStyle(
+                              fontSize: 13,
+                              fontWeight: FontWeight.w600,
+                              color: p.textSecondary,
+                            ),
                           ),
+                        )
+                      : IconButton(
+                          tooltip: tr('Xóa ô tìm kiếm', 'Clear search'),
+                          onPressed: _clearSearch,
+                          padding: EdgeInsets.zero,
+                          icon: SpyIcon('x', size: 16, color: p.textSecondary),
                         ),
-                      )
-                    : IconButton(
-                        tooltip: tr('Xóa ô tìm kiếm', 'Clear search'),
-                        onPressed: _clearSearch,
-                        padding: EdgeInsets.zero,
-                        icon: SpyIcon('x', size: 16, color: p.textSecondary),
-                      ),
-              ),
-            ],
+                ),
+              ],
+            ),
           ),
         ),
       ),

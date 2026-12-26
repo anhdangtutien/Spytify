@@ -42,6 +42,7 @@ import 'package:spytify_ferrum/widgets/spyjam_dialogs.dart';
 import 'package:spytify_ferrum/widgets/spyjam/member_profile_dialog.dart';
 import 'package:spytify_ferrum/widgets/spyjam/profile_editor_dialog.dart';
 import 'package:spytify_ferrum/widgets/track_table.dart';
+import 'package:spytify_ferrum/widgets/tour_target.dart';
 import 'package:webview_windows/webview_windows.dart';
 
 part 'spyjam/spyjam_chat.dart';

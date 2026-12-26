@@ -1941,8 +1941,8 @@ class _HelpPage extends StatelessWidget {
               palette: p,
               title: tr('Làm quen với Spytify', 'Get to know Spytify'),
               note: tr(
-                'Đi qua từng phần: tìm nhạc, album và Spy Jam.',
-                'A tour of search, albums and Spy Jam.',
+                'Bấm thử từng phần ngay trên app. Xem lại chặng nào cũng được.',
+                'Try each part right in the app. Replay any chapter.',
               ),
               actions: [
                 _button(

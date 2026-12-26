@@ -16,6 +16,7 @@ import 'package:spytify_ferrum/widgets/spy_icon.dart';
 import 'package:spytify_ferrum/widgets/spy_grain_reveal.dart';
 import 'package:spytify_ferrum/widgets/spy_material.dart';
 import 'package:spytify_ferrum/widgets/track_table.dart';
+import 'package:spytify_ferrum/widgets/tour_target.dart';
 
 class PlayerBar extends StatefulWidget {
   const PlayerBar({
@@ -354,9 +355,7 @@ class _PlayerBarState extends State<PlayerBar> {
               ? (snap.positionSec / dur).clamp(0.0, 1.0)
               : 0.0);
     final canSeek = !isLive && snap.hasTrack && dur > 0;
-    final isFav =
-        snap.trackId.isNotEmpty &&
-        controller.favoriteIds.contains(snap.trackId);
+    final isFav = controller.isCurrentTrackFavorite;
 
     TrackItem? currentTrackItem() {
       if (!snap.hasTrack) return null;
@@ -586,9 +585,17 @@ class _PlayerBarState extends State<PlayerBar> {
                       child: trackInfo,
                     ),
                     const SizedBox(width: 4),
-                    ?favorite,
-                    ?addToAlbum,
-                    if (roomy) ?download,
+                    TourTarget(
+                      spot: TourSpot.trackActions,
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          ?favorite,
+                          ?addToAlbum,
+                          if (roomy) ?download,
+                        ],
+                      ),
+                    ),
                     if (wide) _divider(p),
                     gap,
                     transport,
@@ -596,15 +603,18 @@ class _PlayerBarState extends State<PlayerBar> {
                     Expanded(child: seek(showTotal: roomy)),
                     gap,
                     if (wide) _divider(p),
-                    _playerIconButton(
-                      palette: p,
-                      tooltip: tr(
-                        'Karaoke & Lời bài hát đồng bộ',
-                        'Karaoke and synced lyrics',
+                    TourTarget(
+                      spot: TourSpot.karaoke,
+                      child: _playerIconButton(
+                        palette: p,
+                        tooltip: tr(
+                          'Karaoke & Lời bài hát đồng bộ',
+                          'Karaoke and synced lyrics',
+                        ),
+                        icon: 'lyrics',
+                        color: controller.karaokeOpen ? p.accent : null,
+                        onPressed: controller.toggleKaraokeOverlay,
                       ),
-                      icon: 'lyrics',
-                      color: controller.karaokeOpen ? p.accent : null,
-                      onPressed: controller.toggleKaraokeOverlay,
                     ),
                     if (showTheatre)
                       _buildTheatreButton(

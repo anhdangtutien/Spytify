@@ -544,7 +544,7 @@ void main() {
   );
 
   testWidgets(
-    'Extra modals: Download Options, Onboarding 12 steps, Bot Customizer, Invite Chat/Voice, Forgot Password',
+    'Extra modals: Download Options, Guide, Bot Customizer, Invite Chat/Voice, Forgot Password',
     (WidgetTester tester) async {
       tester.view.physicalSize = const Size(1440, 900);
       tester.view.devicePixelRatio = 1.0;
@@ -596,14 +596,11 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('Tải xuống ngay'), findsNothing);
 
-      // 2. 12-Step Onboarding modal
+      // 2. Màn chọn chặng của hướng dẫn, các bước có guide_test.dart lo
       showOnboardingModal(rootCtx, controller);
       await tester.pumpAndSettle();
-      expect(find.textContaining('Bước 1/12'), findsOneWidget);
-      await tester.tap(find.text('Tiếp theo'));
-      await tester.pumpAndSettle();
-      expect(find.textContaining('Bước 2/12'), findsOneWidget);
-      await tester.tap(find.text('Bỏ qua'));
+      expect(find.text('Làm quen với Spytify'), findsOneWidget);
+      await tester.tap(find.byTooltip('Đóng'));
       await tester.pumpAndSettle();
 
       // 3. Bot Customizer dialog

@@ -15,6 +15,7 @@ import 'package:spytify_ferrum/widgets/spy_glass.dart';
 import 'package:spytify_ferrum/widgets/spy_icon.dart';
 import 'package:spytify_ferrum/widgets/spy_material.dart';
 import 'package:spytify_ferrum/widgets/track_row.dart';
+import 'package:spytify_ferrum/widgets/tour_target.dart';
 
 /// Các mục của kho nhạc, `tab` khớp với [FerrumController.libraryTab].
 enum _Shelf {
@@ -1198,22 +1199,28 @@ class _AlbumGrid extends StatelessWidget {
           style: TextStyle(fontSize: 16, height: 1.45, color: p.textSecondary),
         ),
         const SizedBox(height: 18),
-        Wrap(
-          spacing: 10,
-          runSpacing: 10,
-          children: [
-            SpyPillButton(
-              palette: p,
-              label: tr('Tạo album mới', 'New album'),
-              icon: Icons.add_rounded,
-              primary: true,
-              onTap: () => _createAlbum(context, c),
+        Align(
+          alignment: Alignment.centerLeft,
+          child: TourTarget(
+            spot: TourSpot.albumActions,
+            child: Wrap(
+              spacing: 10,
+              runSpacing: 10,
+              children: [
+                SpyPillButton(
+                  palette: p,
+                  label: tr('Tạo album mới', 'New album'),
+                  icon: Icons.add_rounded,
+                  primary: true,
+                  onTap: () => _createAlbum(context, c),
+                ),
+                ImportAlbumButton(
+                  palette: p,
+                  onTap: () => _importAlbum(context, c),
+                ),
+              ],
             ),
-            ImportAlbumButton(
-              palette: p,
-              onTap: () => _importAlbum(context, c),
-            ),
-          ],
+          ),
         ),
         const SizedBox(height: 24),
         LayoutBuilder(

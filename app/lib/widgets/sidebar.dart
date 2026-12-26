@@ -9,6 +9,7 @@ import 'package:spytify_ferrum/widgets/shell_metrics.dart';
 import 'package:spytify_ferrum/widgets/spy_glass.dart';
 import 'package:spytify_ferrum/widgets/spy_icon.dart';
 import 'package:spytify_ferrum/widgets/spy_material.dart';
+import 'package:spytify_ferrum/widgets/tour_target.dart';
 
 /// Menu bên trái: một tấm kính nổi, thu gọn thành cột biểu tượng có nhãn hoặc
 /// mở rộng để thấy cả các mục trong kho nhạc.
@@ -110,23 +111,29 @@ class SpySidebar extends StatelessWidget {
                   onTap: () => c.setSection(NavSection.search),
                 ),
                 Builder(
-                  builder: (context) => _RailItem(
-                    palette: p,
-                    icon: 'library',
-                    label: s.libraryShort,
-                    selected:
-                        c.section == NavSection.library ||
-                        c.section == NavSection.catalog,
-                    onTap: () => _openLibraryMenu(context, p),
+                  builder: (context) => TourTarget(
+                    spot: TourSpot.library,
+                    child: _RailItem(
+                      palette: p,
+                      icon: 'library',
+                      label: s.libraryShort,
+                      selected:
+                          c.section == NavSection.library ||
+                          c.section == NavSection.catalog,
+                      onTap: () => _openLibraryMenu(context, p),
+                    ),
                   ),
                 ),
-                _RailItem(
-                  palette: p,
-                  icon: 'spyjam',
-                  label: s.spyjam,
-                  selected: c.section == NavSection.spyjam,
-                  live: c.inVoiceCall,
-                  onTap: () => c.setSection(NavSection.spyjam),
+                TourTarget(
+                  spot: TourSpot.spyJam,
+                  child: _RailItem(
+                    palette: p,
+                    icon: 'spyjam',
+                    label: s.spyjam,
+                    selected: c.section == NavSection.spyjam,
+                    live: c.inVoiceCall,
+                    onTap: () => c.setSection(NavSection.spyjam),
+                  ),
                 ),
               ],
             ),
@@ -135,14 +142,20 @@ class SpySidebar extends StatelessWidget {
         if (c.snapshot.hasTrack)
           Padding(
             padding: const EdgeInsets.symmetric(vertical: 6),
-            child: QueueFloatButton(controller: c),
+            child: TourTarget(
+              spot: TourSpot.queue,
+              child: QueueFloatButton(controller: c),
+            ),
           ),
-        _RailItem(
-          palette: p,
-          icon: 'appearance',
-          label: s.appearance,
-          selected: false,
-          onTap: onOpenAppearance,
+        TourTarget(
+          spot: TourSpot.appearance,
+          child: _RailItem(
+            palette: p,
+            icon: 'appearance',
+            label: s.appearance,
+            selected: false,
+            onTap: onOpenAppearance,
+          ),
         ),
         _RailItem(
           palette: p,
@@ -173,6 +186,15 @@ class SpySidebar extends StatelessWidget {
     );
     if (entry != null) _openEntry(entry);
   }
+
+  Widget _panelEntry(SpyPalette p, _LibraryEntry entry) => _PanelItem(
+    palette: p,
+    icon: entry.icon,
+    label: entry.label,
+    count: entry.count,
+    selected: _isSelected(entry),
+    onTap: () => _openEntry(entry),
+  );
 
   Widget _buildPanel(SpyPalette p) {
     final c = controller;
@@ -224,13 +246,16 @@ class SpySidebar extends StatelessWidget {
                   selected: c.section == NavSection.search,
                   onTap: () => c.setSection(NavSection.search),
                 ),
-                _PanelItem(
-                  palette: p,
-                  icon: 'spyjam',
-                  label: s.spyjam,
-                  selected: c.section == NavSection.spyjam,
-                  live: c.inVoiceCall,
-                  onTap: () => c.setSection(NavSection.spyjam),
+                TourTarget(
+                  spot: TourSpot.spyJam,
+                  child: _PanelItem(
+                    palette: p,
+                    icon: 'spyjam',
+                    label: s.spyjam,
+                    selected: c.section == NavSection.spyjam,
+                    live: c.inVoiceCall,
+                    onTap: () => c.setSection(NavSection.spyjam),
+                  ),
                 ),
                 Padding(
                   padding: const EdgeInsets.only(left: 12, top: 10),
@@ -253,14 +278,12 @@ class SpySidebar extends StatelessWidget {
                   ),
                 ),
                 for (final entry in _libraryEntries)
-                  _PanelItem(
-                    palette: p,
-                    icon: entry.icon,
-                    label: entry.label,
-                    count: entry.count,
-                    selected: _isSelected(entry),
-                    onTap: () => _openEntry(entry),
-                  ),
+                  entry.tab == 3
+                      ? TourTarget(
+                          spot: TourSpot.library,
+                          child: _panelEntry(p, entry),
+                        )
+                      : _panelEntry(p, entry),
               ],
             ),
           ),
@@ -270,7 +293,10 @@ class SpySidebar extends StatelessWidget {
             padding: const EdgeInsets.fromLTRB(14, 6, 14, 6),
             child: Align(
               alignment: Alignment.centerLeft,
-              child: QueueFloatButton(controller: c),
+              child: TourTarget(
+                spot: TourSpot.queue,
+                child: QueueFloatButton(controller: c),
+              ),
             ),
           ),
         Padding(
@@ -278,12 +304,15 @@ class SpySidebar extends StatelessWidget {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              _PanelItem(
-                palette: p,
-                icon: 'appearance',
-                label: s.appearance,
-                selected: false,
-                onTap: onOpenAppearance,
+              TourTarget(
+                spot: TourSpot.appearance,
+                child: _PanelItem(
+                  palette: p,
+                  icon: 'appearance',
+                  label: s.appearance,
+                  selected: false,
+                  onTap: onOpenAppearance,
+                ),
               ),
               _PanelItem(
                 palette: p,
