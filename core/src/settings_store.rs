@@ -1,3 +1,4 @@
+use crate::discord_rpc::{resolve_client_id, DEFAULT_DISCORD_RPC_CLIENT_ID};
 use crate::i18n::set_locale;
 use crate::tr_format;
 use crate::security::snutify_appdata_dir;
@@ -40,7 +41,7 @@ impl Default for AppSettingsDto {
             snow_enabled: true,
             snow_melt_enabled: true,
             discord_rpc_enabled: false,
-            discord_client_id: "1580652090123456789".to_string(),
+            discord_client_id: DEFAULT_DISCORD_RPC_CLIENT_ID.to_string(),
             visualizer_style: "bars".to_string(),
             minimize_to_tray: false,
             launch_at_startup: false,
@@ -57,7 +58,9 @@ pub fn load_settings_from_path(path: &Path) -> AppSettingsDto {
     let Ok(raw) = fs::read_to_string(path) else {
         return AppSettingsDto::default();
     };
-    serde_json::from_str::<AppSettingsDto>(&raw).unwrap_or_default()
+    let mut settings = serde_json::from_str::<AppSettingsDto>(&raw).unwrap_or_default();
+    settings.discord_client_id = resolve_client_id(&settings.discord_client_id).to_string();
+    settings
 }
 
 pub fn save_settings_to_path(path: &Path, settings: &AppSettingsDto) -> Result<(), String> {
@@ -113,6 +116,10 @@ mod tests {
         save_settings_to_path(&path, &custom).unwrap();
         let loaded = load_settings_from_path(&path);
         assert_eq!(loaded, custom);
+
+        fs::write(&path, r#"{"discord_client_id":"1580652090123456789"}"#).unwrap();
+        let repaired = load_settings_from_path(&path);
+        assert_eq!(repaired.discord_client_id, DEFAULT_DISCORD_RPC_CLIENT_ID);
         let _ = fs::remove_dir_all(&dir);
     }
 }

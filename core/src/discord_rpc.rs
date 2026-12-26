@@ -1,4 +1,5 @@
 use crate::i18n::tr;
+use crate::tr_format;
 use serde_json::json;
 use std::io::{Read, Write};
 use std::sync::Mutex;
@@ -11,6 +12,43 @@ use std::os::unix::net::UnixStream;
 use std::fs::{File, OpenOptions};
 
 pub const DEFAULT_DISCORD_RPC_CLIENT_ID: &str = "1580652090181685371";
+
+/// ID giả mà các bản trước đã lưu vào file cài đặt. Discord từ chối chúng.
+const PLACEHOLDER_CLIENT_IDS: [&str; 2] = ["1580652090123456789", "1324567890123456789"];
+
+const OP_HANDSHAKE: u32 = 0;
+const OP_FRAME: u32 = 1;
+const OP_CLOSE: u32 = 2;
+const OP_PING: u32 = 3;
+const OP_PONG: u32 = 4;
+const MAX_FRAME_LEN: usize = 256 * 1024;
+
+/// Trả về ID đã lưu, hoặc ID của Spytify nếu ID đó trống hay là ID giả.
+pub fn resolve_client_id(raw: &str) -> &str {
+    let id = raw.trim();
+    if id.is_empty() || PLACEHOLDER_CLIENT_IDS.contains(&id) {
+        DEFAULT_DISCORD_RPC_CLIENT_ID
+    } else {
+        id
+    }
+}
+
+/// Discord từ chối cả hoạt động khi một dòng chữ ngắn hơn 2 hoặc dài hơn 128 ký tự.
+fn fit_activity_text(raw: &str) -> String {
+    let mut units = 0;
+    let mut text: String = raw
+        .trim()
+        .chars()
+        .take_while(|c| {
+            units += c.len_utf16();
+            units <= 128
+        })
+        .collect();
+    while text.encode_utf16().count() < 2 {
+        text.push('\u{200b}');
+    }
+    text
+}
 
 #[cfg(target_os = "windows")]
 type IpcStream = File;
@@ -42,10 +80,10 @@ pub fn build_activity_payload(
 ) -> serde_json::Value {
     let mut activity = json!({
         "type": 2,
-        "details": details,
-        "state": state,
+        "details": fit_activity_text(details),
+        "state": fit_activity_text(state),
         "assets": {
-            "large_text": large_text,
+            "large_text": fit_activity_text(large_text),
             "small_text": if is_playing { "Playing on Spytify" } else { "Paused" }
         }
     });
@@ -89,8 +127,8 @@ fn open_discord_socket() -> Option<IpcStream> {
         for i in 0..10 {
             let sock_path = format!("{base}/discord-ipc-{i}");
             if let Ok(stream) = UnixStream::connect(&sock_path) {
-                let _ = stream.set_read_timeout(Some(std::time::Duration::from_millis(500)));
-                let _ = stream.set_write_timeout(Some(std::time::Duration::from_millis(500)));
+                let _ = stream.set_read_timeout(Some(std::time::Duration::from_secs(2)));
+                let _ = stream.set_write_timeout(Some(std::time::Duration::from_secs(2)));
                 return Some(stream);
             }
         }
@@ -100,7 +138,7 @@ fn open_discord_socket() -> Option<IpcStream> {
 
 #[cfg(any(target_os = "windows", unix))]
 fn write_frame(
-    stream: &mut IpcStream,
+    stream: &mut impl Write,
     opcode: u32,
     payload: &serde_json::Value,
 ) -> std::io::Result<()> {
@@ -116,43 +154,121 @@ fn write_frame(
 }
 
 #[cfg(any(target_os = "windows", unix))]
-fn read_frame_drain(stream: &mut IpcStream) -> std::io::Result<()> {
+fn read_frame(stream: &mut impl Read) -> std::io::Result<(u32, serde_json::Value)> {
     let mut header = [0u8; 8];
     stream.read_exact(&mut header)?;
-    let len = u32::from_le_bytes([header[4], header[5], header[6], header[7]]) as usize;
-    if len > 0 && len <= 1024 * 256 {
-        let mut buf = vec![0u8; len];
-        stream.read_exact(&mut buf)?;
+    let [o0, o1, o2, o3, l0, l1, l2, l3] = header;
+    let len = u32::from_le_bytes([l0, l1, l2, l3]) as usize;
+    if len > MAX_FRAME_LEN {
+        return Err(std::io::ErrorKind::InvalidData.into());
     }
-    Ok(())
+    let mut body = vec![0u8; len];
+    stream.read_exact(&mut body)?;
+    let payload = serde_json::from_slice(&body).unwrap_or_default();
+    Ok((u32::from_le_bytes([o0, o1, o2, o3]), payload))
 }
 
 #[cfg(any(target_os = "windows", unix))]
-fn ensure_connected<'a>(
-    guard: &'a mut Option<DiscordIpcConnection>,
-    client_id: &str,
-) -> Option<&'a mut DiscordIpcConnection> {
-    let needs_reconnect = match guard {
-        Some(conn) => conn.client_id != client_id,
-        None => true,
-    };
+enum IpcError {
+    /// Mất kết nối, có thể nối lại.
+    Io(std::io::Error),
+    /// Discord đã trả lời và từ chối, gửi lại cũng vô ích.
+    Rejected(String),
+}
 
-    if needs_reconnect {
-        *guard = None;
-        let mut stream = open_discord_socket()?;
-        let handshake = json!({ "v": 1, "client_id": client_id });
-        if write_frame(&mut stream, 0, &handshake).is_err() {
-            return None;
-        }
-        let _ = read_frame_drain(&mut stream);
-        *guard = Some(DiscordIpcConnection {
-            stream,
-            client_id: client_id.to_string(),
-            nonce: 1,
-        });
+#[cfg(any(target_os = "windows", unix))]
+impl From<std::io::Error> for IpcError {
+    fn from(error: std::io::Error) -> Self {
+        Self::Io(error)
     }
+}
 
-    guard.as_mut()
+#[cfg(any(target_os = "windows", unix))]
+fn rejection(payload: &serde_json::Value) -> IpcError {
+    let message = payload["data"]["message"]
+        .as_str()
+        .or_else(|| payload["message"].as_str())
+        .unwrap_or("unknown error");
+    IpcError::Rejected(message.to_string())
+}
+
+/// Đọc đến khi gặp câu trả lời mang `nonce`, hoặc READY của lúc bắt tay khi là `None`.
+#[cfg(any(target_os = "windows", unix))]
+fn read_reply(stream: &mut (impl Read + Write), nonce: Option<&str>) -> Result<(), IpcError> {
+    loop {
+        let (opcode, payload) = read_frame(stream)?;
+        match opcode {
+            OP_CLOSE => return Err(rejection(&payload)),
+            OP_PING => write_frame(stream, OP_PONG, &payload)?,
+            OP_FRAME if payload["nonce"].as_str() == nonce => {
+                return if payload["evt"] == "ERROR" {
+                    Err(rejection(&payload))
+                } else {
+                    Ok(())
+                };
+            }
+            _ => {}
+        }
+    }
+}
+
+#[cfg(any(target_os = "windows", unix))]
+fn handshake(stream: &mut (impl Read + Write), client_id: &str) -> Result<(), IpcError> {
+    write_frame(stream, OP_HANDSHAKE, &json!({ "v": 1, "client_id": client_id }))?;
+    read_reply(stream, None)
+}
+
+#[cfg(any(target_os = "windows", unix))]
+fn set_activity(
+    stream: &mut (impl Read + Write),
+    nonce: u64,
+    activity: Option<&serde_json::Value>,
+) -> Result<(), IpcError> {
+    let nonce = format!("spytify-{nonce}");
+    let mut args = json!({ "pid": std::process::id() });
+    if let Some(activity) = activity {
+        args["activity"] = activity.clone();
+    }
+    let frame = json!({ "cmd": "SET_ACTIVITY", "args": args, "nonce": nonce });
+    write_frame(stream, OP_FRAME, &frame)?;
+    match read_reply(stream, Some(&nonce)) {
+        // Discord trả lời chậm: lệnh đã gửi đi, ngắt kết nối sẽ làm mất trạng thái.
+        Err(IpcError::Io(e))
+            if matches!(
+                e.kind(),
+                std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut
+            ) =>
+        {
+            Ok(())
+        }
+        result => result,
+    }
+}
+
+#[cfg(any(target_os = "windows", unix))]
+fn rejected_message(reason: &str) -> String {
+    tr_format!("Discord từ chối: {reason}", "Discord refused: {reason}")
+}
+
+#[cfg(any(target_os = "windows", unix))]
+fn connect(client_id: &str) -> Result<DiscordIpcConnection, String> {
+    let not_running = || {
+        tr(
+            "Không tìm thấy Discord desktop đang chạy",
+            "The Discord desktop app isn't running",
+        )
+        .to_string()
+    };
+    let mut stream = open_discord_socket().ok_or_else(not_running)?;
+    handshake(&mut stream, client_id).map_err(|error| match error {
+        IpcError::Io(_) => not_running(),
+        IpcError::Rejected(reason) => rejected_message(&reason),
+    })?;
+    Ok(DiscordIpcConnection {
+        stream,
+        client_id: client_id.to_string(),
+        nonce: 0,
+    })
 }
 
 pub fn update_presence_blocking(
@@ -163,12 +279,7 @@ pub fn update_presence_blocking(
     is_playing: bool,
     remaining_secs: Option<u64>,
 ) -> Result<(), String> {
-    let clean_id = client_id.trim();
-    let effective_id = if clean_id.is_empty() || clean_id == "1324567890123456789" {
-        DEFAULT_DISCORD_RPC_CLIENT_ID
-    } else {
-        clean_id
-    };
+    let effective_id = resolve_client_id(client_id);
     if !is_valid_discord_client_id(effective_id) {
         return Err(tr("Discord Client ID không hợp lệ", "Invalid Discord client ID").to_string());
     }
@@ -179,7 +290,6 @@ pub fn update_presence_blocking(
             .lock()
             .map_err(|_| "Discord IPC lock poisoned".to_string())?;
 
-        let pid = std::process::id();
         let now_secs = SystemTime::now()
             .duration_since(UNIX_EPOCH)
             .map(|d| d.as_secs())
@@ -187,27 +297,26 @@ pub fn update_presence_blocking(
         let activity =
             build_activity_payload(details, state, large_text, is_playing, now_secs, remaining_secs);
 
-        for attempt in 0..2 {
-            let Some(conn) = ensure_connected(&mut guard, effective_id) else {
-                return Err(tr("Không tìm thấy Discord desktop đang chạy", "The Discord desktop app isn't running").to_string());
+        // Kết nối cũ có thể đã chết vì Discord khởi động lại, nên thử thêm một lần.
+        for _ in 0..2 {
+            let mut conn = match guard.take() {
+                Some(conn) if conn.client_id == effective_id => conn,
+                _ => connect(effective_id)?,
             };
-            conn.nonce = conn.nonce.wrapping_add(1);
-            let frame = json!({
-                "cmd": "SET_ACTIVITY",
-                "args": { "pid": pid, "activity": activity },
-                "nonce": format!("spytify-{}", conn.nonce),
-            });
-            if write_frame(&mut conn.stream, 1, &frame).is_ok() {
-                let _ = read_frame_drain(&mut conn.stream);
-                return Ok(());
-            }
-            *guard = None;
-            if attempt == 1 {
-                return Err(tr("Gửi cập nhật Discord RPC thất bại", "Couldn't update your Discord status").to_string());
+            conn.nonce += 1;
+            match set_activity(&mut conn.stream, conn.nonce, Some(&activity)) {
+                Ok(()) => {
+                    *guard = Some(conn);
+                    return Ok(());
+                }
+                Err(IpcError::Rejected(reason)) => return Err(rejected_message(&reason)),
+                Err(IpcError::Io(_)) => {}
             }
         }
+        Err(tr("Gửi cập nhật Discord RPC thất bại", "Couldn't update your Discord status").to_string())
     }
 
+    #[cfg(not(any(target_os = "windows", unix)))]
     Ok(())
 }
 
@@ -220,17 +329,9 @@ pub fn clear_presence_blocking() {
         let Some(conn) = guard.as_mut() else {
             return;
         };
-        conn.nonce = conn.nonce.wrapping_add(1);
-        let pid = std::process::id();
-        let frame = json!({
-            "cmd": "SET_ACTIVITY",
-            "args": { "pid": pid },
-            "nonce": format!("spytify-clear-{}", conn.nonce),
-        });
-        if write_frame(&mut conn.stream, 1, &frame).is_err() {
+        conn.nonce += 1;
+        if set_activity(&mut conn.stream, conn.nonce, None).is_err() {
             *guard = None;
-        } else {
-            let _ = read_frame_drain(&mut conn.stream);
         }
     }
 }
@@ -274,5 +375,51 @@ mod tests {
         );
         assert_eq!(paused["assets"]["small_text"], "Paused");
         assert!(paused.get("timestamps").is_none());
+    }
+
+    #[test]
+    fn placeholder_ids_resolve_to_the_real_app() {
+        for raw in ["", " ", "1580652090123456789", "1324567890123456789"] {
+            assert_eq!(resolve_client_id(raw), DEFAULT_DISCORD_RPC_CLIENT_ID);
+        }
+        assert_eq!(resolve_client_id(" 123456789012345678 "), "123456789012345678");
+    }
+
+    #[test]
+    fn activity_text_fits_discord_limits() {
+        assert_eq!(fit_activity_text("7").chars().count(), 2);
+        assert_eq!(fit_activity_text("Nightcall"), "Nightcall");
+        assert_eq!(fit_activity_text(&"ữ".repeat(200)).chars().count(), 128);
+        assert_eq!(fit_activity_text(&"🎵".repeat(200)).encode_utf16().count(), 128);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn handshake_reports_a_rejected_client_id() {
+        let (mut app, mut discord) = UnixStream::pair().unwrap();
+        let reply = json!({ "code": 4000, "message": "Invalid Client ID" });
+        write_frame(&mut discord, OP_CLOSE, &reply).unwrap();
+        let result = handshake(&mut app, "1580652090123456789");
+        assert!(matches!(result, Err(IpcError::Rejected(m)) if m == "Invalid Client ID"));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn set_activity_answers_pings_and_waits_for_its_own_reply() {
+        let (mut app, mut discord) = UnixStream::pair().unwrap();
+        write_frame(&mut discord, OP_PING, &json!({})).unwrap();
+        write_frame(&mut discord, OP_FRAME, &json!({ "nonce": "spytify-6" })).unwrap();
+        write_frame(
+            &mut discord,
+            OP_FRAME,
+            &json!({ "nonce": "spytify-7", "evt": "ERROR", "data": { "message": "bad" } }),
+        )
+        .unwrap();
+        let result = set_activity(&mut app, 7, Some(&json!({ "type": 2 })));
+        assert!(matches!(result, Err(IpcError::Rejected(m)) if m == "bad"));
+
+        let (opcode, sent) = read_frame(&mut discord).unwrap();
+        assert_eq!((opcode, &sent["cmd"]), (OP_FRAME, &json!("SET_ACTIVITY")));
+        assert_eq!(read_frame(&mut discord).unwrap().0, OP_PONG);
     }
 }

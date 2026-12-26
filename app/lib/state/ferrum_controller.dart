@@ -900,10 +900,7 @@ class FerrumController extends ChangeNotifier {
       profileBannerPath = saved.profileBannerPath.trim().isEmpty
           ? null
           : saved.profileBannerPath.trim();
-      if (saved.discordClientId.trim().isNotEmpty &&
-          saved.discordClientId.trim() != '1324567890123456789') {
-        discordClientId = saved.discordClientId.trim();
-      }
+      discordClientId = saved.discordClientId;
       profile = await rust.getPerformanceProfile(mode: saved.performanceMode);
       snapshot = await rust.audioSnapshot();
       _listenToPlayback();
@@ -2035,6 +2032,7 @@ class FerrumController extends ChangeNotifier {
     final clamped = positionSecs < 0 ? 0 : positionSecs;
     if (rustReady) {
       snapshot = await rust.audioSeek(positionSecs: BigInt.from(clamped));
+      unawaited(_syncDiscordRpc());
     } else {
       snapshot = _copySnapshot(positionSec: clamped.toDouble());
     }
@@ -8735,8 +8733,10 @@ class FerrumController extends ChangeNotifier {
     }
     if (rustReady) {
       if (enabled && snapshot.hasTrack) {
-        await _syncDiscordRpc();
+        final error = await _syncDiscordRpc();
+        if (error != null) statusNotice = error;
       } else {
+        _discordRetryTimer?.cancel();
         await rust.discordClearPresence();
       }
     }
@@ -9116,8 +9116,14 @@ class FerrumController extends ChangeNotifier {
     notifyListeners();
   }
 
-  Future<void> _syncDiscordRpc() async {
-    if (!rustReady || !discordRpcEnabled || !snapshot.hasTrack) return;
+  Timer? _discordRetryTimer;
+  bool _disposed = false;
+
+  /// Trả về lý do khi Discord không nhận, và tự thử lại sau 30 giây để bắt kịp
+  /// lúc Discord được mở sau Spytify.
+  Future<String?> _syncDiscordRpc() async {
+    _discordRetryTimer?.cancel();
+    if (!rustReady || !discordRpcEnabled || !snapshot.hasTrack) return null;
     final dur = snapshot.durationSec.toInt();
     final rem = dur > snapshot.positionSec.floor()
         ? BigInt.from((dur - snapshot.positionSec.floor()) / snapshot.speed)
@@ -9131,7 +9137,17 @@ class FerrumController extends ChangeNotifier {
         isPlaying: snapshot.isPlaying,
         remainingSecs: rem,
       );
-    } catch (_) {}
+      return null;
+    } catch (e) {
+      if (!_disposed && discordRpcEnabled) {
+        _discordRetryTimer?.cancel();
+        _discordRetryTimer = Timer(
+          const Duration(seconds: 30),
+          () => unawaited(_syncDiscordRpc()),
+        );
+      }
+      return e.toString();
+    }
   }
 
   /// Re-reads playback state after iOS interrupts or restores the audio session.
@@ -9173,9 +9189,15 @@ class FerrumController extends ChangeNotifier {
     final next = event.snapshot;
     final trackChanged = next.trackId != snapshot.trackId;
     final playingChanged = next.isPlaying != snapshot.isPlaying;
+    final timingChanged =
+        next.isLoading != snapshot.isLoading ||
+        next.durationSec != snapshot.durationSec;
     snapshot = next;
     if (trackChanged) _resetLyricsForTrackChange();
     if (trackChanged || playingChanged) _syncPresenceActivity();
+    if (trackChanged || playingChanged || timingChanged) {
+      unawaited(_syncDiscordRpc());
+    }
     notifyListeners();
   }
 
@@ -9451,6 +9473,7 @@ class FerrumController extends ChangeNotifier {
 
   @override
   void dispose() {
+    _disposed = true;
     _voiceSettingsSave?.cancel();
     unawaited(_playbackEvents?.cancel());
     _spyJamUnmountTimer?.cancel();
@@ -9464,6 +9487,7 @@ class FerrumController extends ChangeNotifier {
       ..dispose();
     voiceRoom.dispose();
     _updateTimer?.cancel();
+    _discordRetryTimer?.cancel();
     if (rustReady) {
       unawaited(VoiceSoundService.stopRingtone());
     }
