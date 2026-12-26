@@ -6,6 +6,7 @@ import 'dart:math' as math;
 import 'package:spytify_ferrum/l10n/tr.dart';
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/services.dart';
+import 'package:spytify_ferrum/platform/external_video.dart';
 import 'package:spytify_ferrum/platform/win32_bridge.dart';
 import 'package:spytify_ferrum/services/realtime_presence_service.dart';
 import 'package:spytify_ferrum/services/youtube_embed_server.dart';

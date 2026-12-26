@@ -4,6 +4,7 @@ import 'dart:io';
 
 import 'package:spytify_ferrum/l10n/tr.dart';
 import 'package:flutter/foundation.dart' show kIsWeb;
+import 'package:spytify_ferrum/platform/win32_bridge.dart';
 import 'package:spytify_ferrum/services/voice_room_server.dart';
 import 'package:spytify_ferrum/src/rust/api.dart' as rust;
 import 'package:spytify_ferrum/state/ferrum_controller.dart';
@@ -52,6 +53,11 @@ class _LiveKitRoomHostState extends State<LiveKitRoomHost> {
   StreamSubscription<dynamic>? _messages;
   String? _token;
 
+  /// Phòng mà tab trình duyệt đang mở.
+  String? _pageToken;
+
+  final bool _inBrowser = voiceRunsInBrowser;
+
   /// Giá trị đã gửi cho trang, để chỉ gửi lại khi đổi.
   final Map<String, String> _sent = {};
 
@@ -65,12 +71,21 @@ class _LiveKitRoomHostState extends State<LiveKitRoomHost> {
     if (kIsWeb || !c.rustReady) return;
     if (Platform.isWindows) {
       unawaited(_open());
-    } else if (Platform.isMacOS || Platform.isLinux) {
+    } else if (_inBrowser) {
+      _server
+        ..onMessage = _onMessage
+        ..onTab = _onTab;
+      scheduleMicrotask(() {
+        if (!mounted) return;
+        voiceTab.value = VoiceTab(open: false, show: _showTab, send: _send);
+        _sync();
+      });
+    } else {
       scheduleMicrotask(
         () => c.voiceRoomFailed(
           tr(
-            'Phòng thoại hiện chỉ có trên bản Windows.',
-            'Voice rooms are only available on Windows for now.',
+            'Phòng thoại chưa có trên điện thoại.',
+            "Voice rooms aren't available on phones yet.",
           ),
         ),
       );
@@ -91,6 +106,7 @@ class _LiveKitRoomHostState extends State<LiveKitRoomHost> {
         unawaited(view.dispose());
       });
     }
+    if (_inBrowser) scheduleMicrotask(() => voiceTab.value = null);
     unawaited(_server.close());
     super.dispose();
   }
@@ -120,6 +136,23 @@ class _LiveKitRoomHostState extends State<LiveKitRoomHost> {
     _sync();
   }
 
+  void _onTab(bool open) {
+    if (!mounted) return;
+    // Tab vừa mở hoặc vừa tải lại chưa biết các nút đang ở trạng thái nào.
+    _sent.clear();
+    if (!open) {
+      c.voiceRoom.value = const VoiceRoomState();
+      if (c.screenSharing) c.setScreenSharing(false);
+    }
+    voiceTab.value = VoiceTab(open: open, show: _showTab, send: _send);
+  }
+
+  void _showTab() {
+    final url = c.livekitServerUrl;
+    final token = c.livekitRoomToken;
+    if (url != null && token != null) unawaited(_load(url, token));
+  }
+
   void _onMessage(dynamic raw) {
     final data = raw is String ? jsonDecode(raw) : raw;
     if (data is! Map) return;
@@ -130,18 +163,26 @@ class _LiveKitRoomHostState extends State<LiveKitRoomHost> {
         );
       case 'error':
         c.voiceDeviceFailed('${data['kind']}', '${data['message']}');
+      case 'shareEnded':
+        if (c.screenSharing) c.setScreenSharing(false);
+      case 'radioEnded':
+        if (!c.activeRadioIsStation) unawaited(c.skipRadioBotTrack());
     }
   }
 
   void _sync() {
-    final view = _webview;
     final url = c.livekitServerUrl;
     final token = c.livekitRoomToken;
-    if (view == null || url == null || token == null || !c.inVoiceCall) return;
+    if ((_webview == null && !_inBrowser) ||
+        url == null ||
+        token == null ||
+        !c.inVoiceCall) {
+      return;
+    }
     if (_token != token) {
       _token = token;
       _sent.clear();
-      unawaited(_load(view, url, token));
+      unawaited(_load(url, token));
       return;
     }
     // Trang chỉ nhận lệnh sau khi đã vào phòng.
@@ -169,7 +210,7 @@ class _LiveKitRoomHostState extends State<LiveKitRoomHost> {
     );
   }
 
-  Future<void> _load(WebviewController view, String url, String token) async {
+  Future<void> _load(String url, String token) async {
     c.voiceRoom.value = const VoiceRoomState();
     final settings = c.voiceSettings.toJson();
     _sent
@@ -185,14 +226,26 @@ class _LiveKitRoomHostState extends State<LiveKitRoomHost> {
       mic: !c.micMuted,
       deafened: c.voiceDeafened,
       settings: settings,
+      inBrowser: _inBrowser,
     );
     if (!mounted || _token != token) return;
-    await view.loadUrl(page);
+    if (!_inBrowser) {
+      await _webview?.loadUrl(page);
+    } else if (_server.tabOpen && _pageToken != token) {
+      _server.command('open', jsonEncode(page));
+    } else {
+      await Win32Bridge.openExternalUrl(page);
+    }
+    _pageToken = token;
   }
 
   void _send(String name, String argument) {
     if (_sent[name] == argument) return;
     _sent[name] = argument;
+    if (_inBrowser) {
+      _server.command(name, argument);
+      return;
+    }
     unawaited(_webview?.executeScript('spyRoom.$name($argument); null'));
   }
 
@@ -218,6 +271,79 @@ class _LiveKitRoomHostState extends State<LiveKitRoomHost> {
       ),
     );
   }
+}
+
+/// Tab trình duyệt đang chạy phòng thoại. `null` khi app có trình duyệt nhúng.
+class VoiceTab {
+  const VoiceTab({required this.open, required this.show, required this.send});
+
+  final bool open;
+
+  /// Mở tab, hoặc mở lại khi lỡ đóng.
+  final VoidCallback show;
+
+  /// Gọi một hàm của `spyRoom` trong trang.
+  final void Function(String name, String argument) send;
+}
+
+final ValueNotifier<VoiceTab?> voiceTab = ValueNotifier(null);
+
+/// macOS và Linux không có trình duyệt nhúng, phòng chạy trong một tab của
+/// trình duyệt mặc định.
+final bool voiceRunsInBrowser =
+    !kIsWeb && (Platform.isMacOS || Platform.isLinux);
+
+/// Thay cho khung hình khi phòng chạy trong tab trình duyệt.
+class _VoiceTabCard extends StatelessWidget {
+  const _VoiceTabCard();
+
+  @override
+  Widget build(BuildContext context) => ValueListenableBuilder(
+    valueListenable: voiceTab,
+    builder: (_, tab, _) => tab == null
+        ? const SizedBox.expand()
+        : Center(
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.all(24),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    tab.open
+                        ? tr(
+                            'Tiếng và hình của phòng ở trong trình duyệt. Cứ để tab đó mở.',
+                            'Voice and video for this room are in your browser. Keep that tab open.',
+                          )
+                        : tr(
+                            'Phòng thoại mở trong trình duyệt. Cho phép dùng micro khi trình duyệt hỏi.',
+                            'The voice room opens in your browser. Allow the microphone when it asks.',
+                          ),
+                    textAlign: TextAlign.center,
+                    style: const TextStyle(
+                      fontSize: 16,
+                      height: 1.5,
+                      color: Colors.white,
+                    ),
+                  ),
+                  const SizedBox(height: 20),
+                  FilledButton(
+                    onPressed: tab.show,
+                    style: FilledButton.styleFrom(
+                      backgroundColor: Colors.white,
+                      foregroundColor: Colors.black,
+                      minimumSize: const Size(0, 48),
+                    ),
+                    child: Text(
+                      tab.open
+                          ? tr('Mở lại tab', 'Open the tab again')
+                          : tr('Mở tab phòng thoại', 'Open the voice tab'),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+  );
 }
 
 /// Camera và màn hình của mọi người trong phòng.
@@ -250,7 +376,7 @@ class _VoiceRoomStageState extends State<VoiceRoomStage> {
         child: ValueListenableBuilder(
           valueListenable: _roomView,
           builder: (_, view, _) => view == null
-              ? const SizedBox.expand()
+              ? const _VoiceTabCard()
               : Webview(view, permissionRequested: allowVoiceDevices),
         ),
       ),

@@ -178,7 +178,11 @@ class _ListeningRoomState extends State<_ListeningRoom> {
         onClose: widget.onToggleWatchParty,
       );
     }
-    if (c.voiceRoom.value.videoCount > 0) return const VoiceRoomStage();
+    final room = c.voiceRoom.value;
+    // Chưa vào được phòng thì cho mở lại tab trình duyệt.
+    final needsTab =
+        voiceRunsInBrowser && c.rustReady && c.inVoiceCall && !room.connected;
+    if (room.videoCount > 0 || needsTab) return const VoiceRoomStage();
     if (c.isRadioBotActive && c.radioBotScreenSharing) {
       return _BotLiveScreenShareView(
         controller: c,

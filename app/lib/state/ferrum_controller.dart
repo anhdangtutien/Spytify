@@ -5580,8 +5580,8 @@ class FerrumController extends ChangeNotifier {
       case 'mic':
         micMuted = true;
         statusNotice = tr(
-          'Không mở được micro. Kiểm tra micro và quyền Windows.',
-          "Couldn't open the microphone. Check it and the Windows permission.",
+          'Không mở được micro. Kiểm tra micro và quyền dùng micro.',
+          "Couldn't open the microphone. Check it and the microphone permission.",
         );
       case 'camera':
         cameraEnabled = false;

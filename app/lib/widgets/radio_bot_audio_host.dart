@@ -7,6 +7,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:spytify_ferrum/services/youtube_embed_server.dart';
 import 'package:spytify_ferrum/services/youtube_video_resolver.dart';
 import 'package:spytify_ferrum/state/ferrum_controller.dart';
+import 'package:spytify_ferrum/widgets/livekit_room_host.dart';
 import 'package:webview_windows/webview_windows.dart';
 
 /// Off-stage WebView audio host for SpyJam Radio 24/24 DJ Bots.
@@ -31,6 +32,8 @@ class _RadioBotAudioHostState extends State<RadioBotAudioHost> {
   bool _webviewReady = false;
   bool _initializing = false;
   String? _activeVideoId;
+  String? _tabUrl;
+  String? _tabAudio;
   int? _lastVolPct;
   bool? _lastMuted;
 
@@ -40,7 +43,58 @@ class _RadioBotAudioHostState extends State<RadioBotAudioHost> {
     widget.controller.addListener(_onControllerChanged);
     if (!kIsWeb && Platform.isWindows) {
       unawaited(_initWebview());
+    } else if (voiceRunsInBrowser) {
+      voiceTab.addListener(_syncTab);
+      widget.controller.voiceRoom.addListener(_syncTab);
+      _syncTab();
     }
+  }
+
+  /// macOS và Linux phát radio trong tab phòng thoại.
+  Future<void> _syncTab() async {
+    final c = widget.controller;
+    final tab = voiceTab.value;
+    if (tab == null || !tab.open || !c.voiceRoom.value.connected) {
+      _activeVideoId = null;
+      _tabUrl = null;
+      _tabAudio = null;
+      return;
+    }
+    final raw = c.activeRadioStreamUrl;
+    final vid = raw == null ? null : YoutubeVideoResolver.extractVideoId(raw);
+    if (vid != _activeVideoId) {
+      _activeVideoId = vid;
+      final url = vid == null ? null : await _embedUrl(vid);
+      if (!mounted || _activeVideoId != vid) return;
+      _tabUrl = url;
+      _tabAudio = null;
+    }
+    final audio = _tabUrl == null
+        ? 'null'
+        : jsonEncode({
+            'url': _tabUrl,
+            'volume': (c.radioBotVolume.clamp(0.0, 1.0) * 100).round(),
+            'muted': c.radioBotMuted,
+          });
+    if (audio == _tabAudio) return;
+    _tabAudio = audio;
+    tab.send('setRadio', audio);
+  }
+
+  Future<String> _embedUrl(String vid) {
+    final c = widget.controller;
+    final startSec = !c.activeRadioIsStation && c.activeRadioStartedAt != null
+        ? DateTime.now()
+              .difference(c.activeRadioStartedAt!)
+              .inSeconds
+              .clamp(0, 86400)
+        : 0;
+    return YoutubeEmbedServer.instance.embedUrl(
+      videoId: vid,
+      startSec: startSec,
+      muted: false,
+      showControls: false,
+    );
   }
 
   @override
@@ -56,6 +110,13 @@ class _RadioBotAudioHostState extends State<RadioBotAudioHost> {
   @override
   void dispose() {
     widget.controller.removeListener(_onControllerChanged);
+    if (voiceRunsInBrowser) {
+      voiceTab.removeListener(_syncTab);
+      widget.controller.voiceRoom.removeListener(_syncTab);
+      if (voiceTab.value?.open ?? false) {
+        voiceTab.value!.send('setRadio', 'null');
+      }
+    }
     _audioRetryTimer?.cancel();
     _loadingSub?.cancel();
     _webMsgSub?.cancel();
@@ -115,6 +176,10 @@ class _RadioBotAudioHostState extends State<RadioBotAudioHost> {
   }
 
   void _onControllerChanged() {
+    if (voiceRunsInBrowser) {
+      unawaited(_syncTab());
+      return;
+    }
     if (!_webviewReady || _webview == null) return;
     unawaited(_syncStream());
     unawaited(_applyAudio());
@@ -140,20 +205,7 @@ class _RadioBotAudioHostState extends State<RadioBotAudioHost> {
     }
 
     try {
-      final c = widget.controller;
-      final startSec =
-          (!c.activeRadioIsStation && c.activeRadioStartedAt != null)
-          ? DateTime.now()
-                .difference(c.activeRadioStartedAt!)
-                .inSeconds
-                .clamp(0, 86400)
-          : 0;
-      final url = await YoutubeEmbedServer.instance.embedUrl(
-        videoId: vid,
-        startSec: startSec,
-        muted: false,
-        showControls: false,
-      );
+      final url = await _embedUrl(vid);
       if (!mounted || _activeVideoId != vid) return;
       await wv.loadUrl(url);
       _lastVolPct = null;

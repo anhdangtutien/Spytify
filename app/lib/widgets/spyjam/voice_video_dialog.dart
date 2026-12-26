@@ -9,11 +9,10 @@ import 'package:spytify_ferrum/state/ferrum_controller.dart';
 import 'package:spytify_ferrum/state/voice_settings.dart';
 import 'package:spytify_ferrum/theme/spytify_theme.dart';
 import 'package:spytify_ferrum/widgets/animated_popover.dart';
-import 'package:spytify_ferrum/widgets/livekit_room_host.dart'
-    show allowVoiceDevices;
 import 'package:spytify_ferrum/widgets/spy_controls.dart';
 import 'package:spytify_ferrum/widgets/spy_dialog.dart';
 import 'package:spytify_ferrum/widgets/spy_material.dart';
+import 'package:spytify_ferrum/widgets/livekit_room_host.dart';
 import 'package:spytify_ferrum/widgets/spyjam/option_card.dart';
 import 'package:spytify_ferrum/widgets/spyjam/screen_share_dialog.dart';
 import 'package:webview_windows/webview_windows.dart';
@@ -158,10 +157,15 @@ class _VoiceVideoDialogState extends State<_VoiceVideoDialog> {
             Padding(
               padding: const EdgeInsets.only(bottom: 20),
               child: Text(
-                tr(
-                  'Chưa đọc được micro, loa và camera trên máy này.',
-                  "Couldn't read this device's microphones, speakers and cameras.",
-                ),
+                voiceRunsInBrowser
+                    ? tr(
+                        'Phòng thoại chạy trong trình duyệt. Bạn chọn micro, loa và camera trong cài đặt của trình duyệt đó.',
+                        "Voice rooms run in your browser. Choose the microphone, speakers and camera in that browser's settings.",
+                      )
+                    : tr(
+                        'Chưa đọc được micro, loa và camera trên máy này.',
+                        "Couldn't read this device's microphones, speakers and cameras.",
+                      ),
                 style: TextStyle(
                   fontSize: 15,
                   height: 1.4,
@@ -327,7 +331,7 @@ class _DevicePicker extends StatelessWidget {
   final bool enabled;
   final ValueChanged<String> onChanged;
 
-  static String get _fallback => tr('Mặc định của Windows', 'Windows default');
+  static String get _fallback => tr('Mặc định của máy', 'System default');
 
   Future<void> _open(BuildContext context, List<String> devices) async {
     final picked = await showSpyAnchoredPopover<String>(

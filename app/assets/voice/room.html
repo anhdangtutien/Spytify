@@ -18,10 +18,24 @@
   #stage.focused .tile:not(.main) { grid-column: 2; }
   #stage.alone { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); }
   #stage.alone .tile { border-radius: 0; }
+  /* Chỉ có khi phòng chạy trong tab trình duyệt (macOS và Linux). */
+  #bar { position: fixed; inset: 0; z-index: 2; display: grid; place-content: center; justify-items: center; gap: 20px;
+    padding: 24px; text-align: center; pointer-events: none; }
+  #bar[hidden] { display: none; }
+  #bar h1 { margin: 0; font-size: 28px; font-weight: 700; }
+  #bar p { margin: 0; max-width: 30em; font-size: 17px; font-weight: 500; line-height: 1.5; color: #c9c9ce; }
+  #bar button { pointer-events: auto; min-height: 48px; padding: 0 24px; border: 0; border-radius: 99px;
+    background: #fff; color: #000; font: inherit; font-size: 16px; cursor: pointer; }
+  #bar button:focus-visible { outline: 3px solid #8ab4ff; outline-offset: 3px; }
+  #bar button[hidden] { display: none; }
+  #bar.over { place-content: end center; }
+  #bar.over h1, #bar.over p { display: none; }
+  #radio { position: fixed; width: 1px; height: 1px; border: 0; opacity: 0; }
 </style>
 </head>
 <body>
 <div id="stage"></div>
+<div id="bar" hidden><h1></h1><p role="status"></p><button id="hear" hidden></button><button id="pick" hidden></button></div>
 <script src="/livekit-client.js"></script>
 <script src="/devices.js"></script>
 <script>
@@ -37,8 +51,17 @@ const micGain = new SpyMicGain(settings.micVolume);
 let focusedKey = null;
 let share = null;
 
+// Trên Windows trang nằm trong trình duyệt nhúng. Trên macOS và Linux trang là
+// một tab trình duyệt, nói chuyện với app qua kết nối này.
+const control = config.inBrowser
+  ? new WebSocket(`ws://${location.host}/control?key=${config.key}`)
+  : null;
+function send(text) {
+  if (!control) window.chrome?.webview?.postMessage(text);
+  else if (control.readyState === WebSocket.OPEN) control.send(text);
+}
 function post(message) {
-  window.chrome?.webview?.postMessage(JSON.stringify(message));
+  send(JSON.stringify(message));
 }
 function fail(kind, error) {
   post({ type: 'error', kind, message: String(error?.message || error) });
@@ -68,7 +91,7 @@ function reportState() {
     });
     if (state === lastState) return;
     lastState = state;
-    window.chrome?.webview?.postMessage(state);
+    send(state);
   }, 120);
 }
 
@@ -212,6 +235,10 @@ for (const event of [
 // ---- Chia sẻ màn hình: app chụp hình, trang này chỉ mã hóa và gửi đi ----
 async function startShare({ fps, height }) {
   await stopShare();
+  if (config.inBrowser) {
+    askShare({ fps, height });
+    return;
+  }
   const generator = new MediaStreamTrackGenerator({ kind: 'video' });
   generator.contentHint = 'detail';
   const writer = generator.writable.getWriter();
@@ -248,11 +275,105 @@ async function startShare({ fps, height }) {
   });
 }
 async function stopShare() {
+  if (config.inBrowser) {
+    pickButton.hidden = true;
+    await room.localParticipant.setScreenShareEnabled(false);
+    return;
+  }
   const current = share;
   if (!current) return;
   share = null;
   current.socket.close();
   await room.localParticipant.unpublishTrack(current.generator, true);
+}
+
+// ---- Giao diện của tab trình duyệt ----
+const bar = document.getElementById('bar');
+const hearButton = document.getElementById('hear');
+const pickButton = document.getElementById('pick');
+let radio = null;
+let left = false;
+
+function status(name) {
+  bar.querySelector('p').textContent = config.text[name];
+}
+function showBar() {
+  bar.classList.toggle('over', tiles.size > 0);
+}
+// Trình duyệt chỉ cho chọn màn hình ngay sau một cú bấm trong trang.
+function askShare({ fps, height }) {
+  pickButton.hidden = false;
+  pickButton.onclick = async () => {
+    pickButton.hidden = true;
+    try {
+      await room.localParticipant.setScreenShareEnabled(
+        true,
+        { audio: true, contentHint: 'detail', resolution: { width: Math.round(height * 16 / 9), height, frameRate: fps } },
+        { simulcast: false, videoEncoding: { maxBitrate: height > 720 ? 5_000_000 : 2_500_000, maxFramerate: fps } },
+      );
+    } catch (error) {
+      post({ type: 'shareEnded' });
+    }
+  };
+}
+function sendRadioAudio() {
+  if (radio) radio.frame.contentWindow?.postMessage({ type: 'audio', volume: radio.volume, muted: radio.muted }, '*');
+}
+function setRadio(next) {
+  if (radio?.url !== next?.url) {
+    radio?.frame.remove();
+    radio = null;
+    if (!next) return;
+    const frame = document.createElement('iframe');
+    frame.id = 'radio';
+    frame.allow = 'autoplay; encrypted-media';
+    frame.src = next.url;
+    document.body.append(frame);
+    radio = { frame };
+  }
+  if (radio) Object.assign(radio, next);
+  sendRadioAudio();
+}
+function leave() {
+  if (left) return;
+  left = true;
+  setRadio(null);
+  room.disconnect();
+  hearButton.hidden = pickButton.hidden = true;
+  status('left');
+  showBar();
+}
+
+if (config.inBrowser) {
+  document.title = config.text.title;
+  bar.hidden = false;
+  bar.querySelector('h1').textContent = config.text.title;
+  hearButton.textContent = config.text.hear;
+  pickButton.textContent = config.text.pick;
+  status('joining');
+  new MutationObserver(showBar).observe(stage, { childList: true });
+  const checkSound = () => { hearButton.hidden = left || room.canPlaybackAudio; };
+  hearButton.onclick = () => room.startAudio().then(() => {
+    // Radio bị chặn tiếng trước cú bấm đầu tiên nên phải tải lại.
+    if (radio) radio.frame.src = radio.url;
+    checkSound();
+  });
+  room
+    .on(RoomEvent.AudioPlaybackStatusChanged, checkSound)
+    .on(RoomEvent.Connected, () => { status('joined'); checkSound(); })
+    .on(RoomEvent.LocalTrackUnpublished, (publication) => {
+      if (publication.source === Track.Source.ScreenShare) post({ type: 'shareEnded' });
+    });
+  control.onmessage = ({ data }) => {
+    const { name, argument } = JSON.parse(data);
+    window.spyRoom[name]?.(argument);
+  };
+  control.onclose = leave;
+  addEventListener('message', ({ source, data }) => {
+    if (!radio || source !== radio.frame.contentWindow) return;
+    if (data?.type === 'ready') sendRadioAudio();
+    if (data?.type === 'ended') post({ type: 'radioEnded' });
+  });
 }
 
 // App gọi các hàm này.
@@ -263,12 +384,21 @@ window.spyRoom = {
   setSettings: applySettings,
   setDeafened: (on) => { deafened = on; applyVolumes(); },
   setPeers: (next) => { peers = next; applyVolumes(); },
+  setRadio,
+  open: (url) => location.replace(url),
 };
 
 (async () => {
   try {
+    if (control) {
+      await new Promise((resolve, reject) => {
+        control.addEventListener('open', resolve, { once: true });
+        control.addEventListener('error', reject, { once: true });
+      });
+    }
     await room.connect(config.url, config.token);
   } catch (error) {
+    if (config.inBrowser && !left) status('failed');
     fail('connect', error);
     return;
   }

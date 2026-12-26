@@ -6,6 +6,7 @@ import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:spytify_ferrum/l10n/tr.dart';
 import 'package:spytify_ferrum/platform/win32_bridge.dart';
+import 'package:spytify_ferrum/platform/external_video.dart';
 import 'package:spytify_ferrum/services/youtube_embed_server.dart';
 import 'package:spytify_ferrum/services/youtube_video_resolver.dart';
 import 'package:spytify_ferrum/state/ferrum_controller.dart';
@@ -55,7 +56,7 @@ class _KaraokeOverlayState extends State<KaraokeOverlay> {
 
   bool get _hasVideo =>
       _currentYouTubeVideoId() != null ||
-      widget.controller.currentLocalVideoPath() != null;
+      (_supportsWebview && widget.controller.currentLocalVideoPath() != null);
 
   @override
   void initState() {
@@ -72,6 +73,15 @@ class _KaraokeOverlayState extends State<KaraokeOverlay> {
   }
 
   void _toggleVideo() {
+    if (!_supportsWebview) {
+      final vid = _currentYouTubeVideoId();
+      if (vid == null) return;
+      final c = widget.controller;
+      unawaited(
+        openVideoInBrowser(c, vid, startSec: c.snapshot.positionSec.floor()),
+      );
+      return;
+    }
     setState(() {
       _videoOn = !_videoOn;
       _webviewFailed = false;
@@ -429,7 +439,12 @@ class _KaraokeOverlayState extends State<KaraokeOverlay> {
                   selected: video,
                   showLabel: !compact,
                   tooltip: _hasVideo
-                      ? null
+                      ? (_supportsWebview
+                            ? null
+                            : tr(
+                                'Xem trong trình duyệt',
+                                'Watch in your browser',
+                              ))
                       : tr('Bài này không có video', 'This song has no video'),
                   onTap: _hasVideo ? _toggleVideo : null,
                 ),

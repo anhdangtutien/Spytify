@@ -158,6 +158,17 @@ Future<void> _toggleScreenShare(
     c.setScreenSharing(false);
     return;
   }
+  if (voiceRunsInBrowser) {
+    if (c.setScreenSharing(true)) {
+      c.voiceRoomFailed(
+        tr(
+          'Sang tab phòng thoại trong trình duyệt để chọn màn hình.',
+          'Go to the voice tab in your browser to choose what to share.',
+        ),
+      );
+    }
+    return;
+  }
   if (await showScreenSharePickerDialog(context, c)) {
     c.setScreenSharing(true);
   }
@@ -252,6 +263,18 @@ class _WatchPartyPlayerCardState extends State<_WatchPartyPlayerCard> {
       _loading = true;
       _statusMsg = null;
     });
+    if (!_supportsWebview) {
+      await openVideoInBrowser(widget.controller, vid);
+      if (!mounted) return;
+      setState(() {
+        _loading = false;
+        _statusMsg = tr(
+          'Đã mở video trong trình duyệt.',
+          'The video opened in your browser.',
+        );
+      });
+      return;
+    }
     final wv = _webview;
     if (wv == null || !_webviewReady) {
       setState(() => _loading = false);

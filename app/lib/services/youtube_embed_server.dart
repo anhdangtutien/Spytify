@@ -720,6 +720,9 @@ $hideVideoControlsCss
       try {
         if (window.chrome && window.chrome.webview) {
           window.chrome.webview.postMessage(JSON.stringify(payload));
+        } else if (window.parent !== window) {
+          // Radio chạy trong tab phòng thoại trên macOS và Linux.
+          window.parent.postMessage(payload, '*');
         }
       } catch (_) {}
     }
@@ -831,6 +834,12 @@ $hideVideoControlsCss
         } catch (_) {}
       }
     };
+
+    window.addEventListener('message', function(e) {
+      if (e.source === window.parent && window.parent !== window && e.data && e.data.type === 'audio') {
+        window.__ferrumSetAudio(e.data.volume, e.data.muted);
+      }
+    });
 
     function loadIframeFallback() {
       if (iframeStarted) return;

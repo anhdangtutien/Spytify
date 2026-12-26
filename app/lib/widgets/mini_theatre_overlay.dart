@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:spytify_ferrum/l10n/tr.dart';
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:spytify_ferrum/platform/win32_bridge.dart';
+import 'package:spytify_ferrum/platform/external_video.dart';
 import 'package:spytify_ferrum/services/youtube_embed_server.dart';
 import 'package:spytify_ferrum/services/youtube_video_resolver.dart';
 import 'package:spytify_ferrum/state/ferrum_controller.dart';
@@ -463,6 +464,13 @@ class _MiniTheatreOverlayState extends State<MiniTheatreOverlay> {
       onHeaderDrag: (delta) => _onDragUpdate(delta, screenSize, width, height),
       onHeaderDragEnd: () => _onDragEndSnapCorner(screenSize, width, height),
       webviewController: _webview,
+      onWatchInBrowser: _supportsWebview || _currentYouTubeVideoId() == null
+          ? null
+          : () => openVideoInBrowser(
+              c,
+              _currentYouTubeVideoId()!,
+              startSec: c.isLiveStream ? 0 : s.positionSec.floor(),
+            ),
       showWebview: _webviewReady && _webview != null && _activeMediaKey != null,
       loadingIframe: _loadingIframe,
       videoStatus: _videoStatus,
@@ -519,6 +527,7 @@ class _TheatreCardContent extends StatefulWidget {
     required this.captionsEnabled,
     required this.onToggleCaptions,
     this.webviewController,
+    this.onWatchInBrowser,
   });
 
   final FerrumController controller;
@@ -533,6 +542,9 @@ class _TheatreCardContent extends StatefulWidget {
   final ValueChanged<Offset> onHeaderDrag;
   final VoidCallback onHeaderDragEnd;
   final WebviewController? webviewController;
+
+  /// Có khi máy không có trình duyệt nhúng và bài này có video.
+  final VoidCallback? onWatchInBrowser;
   final bool showWebview;
   final bool loadingIframe;
   final String videoStatus;
@@ -596,6 +608,25 @@ class _TheatreCardContentState extends State<_TheatreCardContent> {
                     'music',
                     size: fallbackIconSize,
                     color: p.textMuted,
+                  ),
+                ),
+              ),
+            ),
+          if (widget.onWatchInBrowser != null)
+            Positioned(
+              left: 12,
+              right: 12,
+              bottom: 12,
+              child: Center(
+                child: FilledButton(
+                  onPressed: widget.onWatchInBrowser,
+                  style: FilledButton.styleFrom(
+                    backgroundColor: Colors.white,
+                    foregroundColor: Colors.black,
+                    minimumSize: const Size(0, 44),
+                  ),
+                  child: Text(
+                    tr('Xem trong trình duyệt', 'Watch in your browser'),
                   ),
                 ),
               ),

@@ -21,8 +21,21 @@ class VoiceRoomServer {
     (_) => Random.secure().nextInt(1 << 32).toRadixString(36),
   ).join();
   HttpServer? _server;
+  WebSocket? _control;
   int _fps = 30;
   Map<String, Object?> _config = const {};
+
+  /// Tin từ tab trình duyệt, dùng thay cho trình duyệt nhúng của Windows.
+  void Function(String message)? onMessage;
+
+  /// Tab đã mở (`true`) hoặc đã đóng.
+  void Function(bool open)? onTab;
+
+  bool get tabOpen => _control != null;
+
+  /// Gọi `spyRoom.<name>(argument)` trong tab, [argument] là JSON.
+  void command(String name, String argument) =>
+      _control?.add('{"name":"$name","argument":$argument}');
 
   set fps(int value) => _fps = value.clamp(1, 60);
 
@@ -33,6 +46,7 @@ class VoiceRoomServer {
     required bool mic,
     required bool deafened,
     required Map<String, Object> settings,
+    bool inBrowser = false,
   }) async {
     _config = {
       'url': url,
@@ -41,6 +55,7 @@ class VoiceRoomServer {
       'deafened': deafened,
       'settings': settings,
       'key': _key,
+      'inBrowser': inBrowser,
     };
     return 'http://localhost:${await _listen()}/room?key=$_key';
   }
@@ -61,6 +76,11 @@ class VoiceRoomServer {
   Future<void> close() async {
     final server = _server;
     _server = null;
+    onMessage = null;
+    onTab = null;
+    // Tab thấy kết nối đóng thì tự rời phòng và tắt micro.
+    unawaited(_control?.close());
+    _control = null;
     await server?.close(force: true);
   }
 
@@ -87,6 +107,24 @@ class VoiceRoomServer {
             ..._config,
             'you': tr('Bạn', 'You'),
             'sharing': tr('đang chia sẻ màn hình', 'is sharing the screen'),
+            'text': {
+              'title': tr('Phòng thoại Spytify', 'Spytify voice room'),
+              'joining': tr('Đang vào phòng...', 'Joining the room...'),
+              'joined': tr(
+                'Bạn đang trong phòng. Cứ để tab này mở và điều khiển trong app Spytify.',
+                "You're in the room. Keep this tab open and use the controls in Spytify.",
+              ),
+              'left': tr(
+                'Đã rời phòng. Bạn đóng tab này được rồi.',
+                'You left the room. You can close this tab.',
+              ),
+              'failed': tr(
+                'Không vào được phòng. Rời phòng trong app rồi vào lại nhé.',
+                "Couldn't join the room. Leave it in the app and join again.",
+              ),
+              'hear': tr('Bấm để nghe mọi người', 'Click to hear everyone'),
+              'pick': tr('Chọn màn hình để chia sẻ', 'Choose what to share'),
+            },
           }).replaceAll('<', r'\u003c');
           req.response.headers
             ..contentType = ContentType.html
@@ -95,6 +133,9 @@ class VoiceRoomServer {
         case '/screen' when _allowed(req) && _sameOrigin(req):
           await _serveFrames(await WebSocketTransformer.upgrade(req));
           return;
+        case '/control' when _allowed(req) && _sameOrigin(req):
+          _attachTab(await WebSocketTransformer.upgrade(req));
+          return;
         default:
           req.response.statusCode = HttpStatus.notFound;
       }
@@ -102,6 +143,25 @@ class VoiceRoomServer {
     } catch (_) {
       // Trang đóng giữa chừng.
     }
+  }
+
+  void _attachTab(WebSocket socket) {
+    // Mở tab mới thì tab cũ tự rời phòng, không có hai micro cùng lúc.
+    unawaited(_control?.close());
+    _control = socket;
+    socket.pingInterval = const Duration(seconds: 20);
+    onTab?.call(true);
+    socket.listen(
+      (message) {
+        if (_control == socket && message is String) onMessage?.call(message);
+      },
+      onDone: () {
+        if (_control != socket) return;
+        _control = null;
+        onTab?.call(false);
+      },
+      onError: (_) {},
+    );
   }
 
   bool _allowed(HttpRequest req) => req.uri.queryParameters['key'] == _key;
