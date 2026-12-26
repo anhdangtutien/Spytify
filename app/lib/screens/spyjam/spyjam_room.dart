@@ -267,7 +267,9 @@ class _ListeningRoomState extends State<_ListeningRoom> {
             avatarSize: avatarSize,
             name: accountName.isEmpty ? tr('Khách', 'Guest') : accountName,
             url: c.profileAvatarPath,
-            status: widget.deafened
+            status: c.rustReady && !room.connected
+                ? tr('Chưa kết nối', 'Not connected')
+                : widget.deafened
                 ? tr('Đã tắt loa', 'Deafened')
                 : c.micMuted
                 ? tr('Đã tắt mic', 'Mic muted')
@@ -324,10 +326,29 @@ class _ListeningRoomState extends State<_ListeningRoom> {
         ],
       ),
     );
-    return Align(
+    final people = Align(
       alignment: widget.compact ? Alignment.centerLeft : Alignment.center,
       heightFactor: 1,
       child: row,
+    );
+    if (!c.micFailed) return people;
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        people,
+        const SizedBox(height: 8),
+        Semantics(
+          liveRegion: true,
+          child: Text(
+            tr(
+              'Không mở được micro nên chưa ai nghe thấy bạn. Kiểm tra quyền dùng micro và app khác đang giữ micro, rồi bật lại.',
+              "Your microphone didn't open, so nobody can hear you. Check its permission and whether another app is using it, then unmute.",
+            ),
+            textAlign: TextAlign.center,
+            style: TextStyle(fontSize: 14, height: 1.4, color: p.danger),
+          ),
+        ),
+      ],
     );
   }
 

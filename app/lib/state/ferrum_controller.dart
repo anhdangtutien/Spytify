@@ -683,6 +683,9 @@ class FerrumController extends ChangeNotifier {
   final Map<String, String> spyServerNicknames = {};
   bool inVoiceCall = false;
   bool micMuted = false;
+
+  /// Lần bật micro gần nhất không thành.
+  bool micFailed = false;
   String voiceRoomName = '';
   String? livekitServerUrl;
   String? livekitRoomToken;
@@ -5982,6 +5985,7 @@ class FerrumController extends ChangeNotifier {
     switch (kind) {
       case 'mic':
         micMuted = true;
+        micFailed = true;
         statusNotice = tr(
           'Không mở được micro. Kiểm tra micro và quyền dùng micro.',
           "Couldn't open the microphone. Check it and the microphone permission.",
@@ -8364,6 +8368,7 @@ class FerrumController extends ChangeNotifier {
       inVoiceCall = false;
       voiceRoomName = '';
       micMuted = false;
+      micFailed = false;
       cameraEnabled = false;
       screenSharing = false;
       voiceDeafened = false;
@@ -8434,6 +8439,7 @@ class FerrumController extends ChangeNotifier {
 
   void toggleMicMute() {
     micMuted = !micMuted;
+    micFailed = false;
     notifyListeners();
   }
 
