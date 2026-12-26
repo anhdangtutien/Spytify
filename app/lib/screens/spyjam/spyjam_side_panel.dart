@@ -556,6 +556,12 @@ Future<void> _showChannelMenu(
     palette: p,
     alignRight: true,
     items: [
+      if (!text)
+        SpyPopoverItem(
+          value: 'rename',
+          label: tr('Đổi tên phòng', 'Rename room'),
+          icon: Icons.edit_outlined,
+        ),
       if (last)
         SpyPopoverItem.header(
           text
@@ -579,7 +585,11 @@ Future<void> _showChannelMenu(
         ),
     ],
   );
-  if (picked != 'delete' || !anchor.mounted) return;
+  if (picked == null || !anchor.mounted) return;
+  if (picked == 'rename') {
+    await showRenameRoomDialog(anchor, c, channel);
+    return;
+  }
   // Xóa xong thì dòng này biến mất, nên giữ sẵn chỗ hiện thông báo.
   final messenger = ScaffoldMessenger.maybeOf(anchor);
   final sure = await showSpyConfirm(

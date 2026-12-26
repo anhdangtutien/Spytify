@@ -6607,6 +6607,7 @@ class FerrumController extends ChangeNotifier {
         var fetched = await _fetchSpyChannels(serverId);
         if (fetched.isEmpty) fetched = _fallbackChannels(serverId);
         _spyServerChannelsCache[serverId] = fetched;
+        _followVoiceRoomName(serverId, fetched);
         if (activeServerId == serverId) {
           spyChannels = fetched;
           notifyListeners();
@@ -6621,6 +6622,7 @@ class FerrumController extends ChangeNotifier {
       fetchedChannels = _fallbackChannels(serverId);
     }
     _spyServerChannelsCache[serverId] = fetchedChannels;
+    _followVoiceRoomName(serverId, fetchedChannels);
     if (activeServerId != serverId) return;
     spyChannels = fetchedChannels;
     if (spyChannels.isNotEmpty) {
@@ -6740,6 +6742,107 @@ class FerrumController extends ChangeNotifier {
         ch.id != channel.id && (ch.kind == 'text') == (channel.kind == 'text'),
   );
 
+  /// Đổi tên phòng nghe. Mã phòng giữ nguyên nên người đang nghe không bị ngắt
+  /// và đoạn chat của phòng vẫn còn. Trả về lỗi, hoặc `null` khi đã đổi xong.
+  Future<String?> renameVoiceRoom(SpyJamChannelDto channel, String name) async {
+    final clean = name.trim();
+    if (clean.isEmpty) {
+      return tr('Tên phòng không được để trống.', 'Enter a room name.');
+    }
+    final serverId = channel.serverId;
+    // Lấy bản mới nhất trước, để không ghi đè kênh người khác vừa thêm.
+    if (rustReady) await _loadServerRoleMetadata();
+    final saved = _savedChannels(serverId);
+    final current = saved.isNotEmpty
+        ? saved
+        : _spyServerChannelsCache[serverId] ?? spyChannels;
+    if (!current.any((ch) => ch.id == channel.id)) {
+      return tr('Phòng này vừa bị xóa.', 'This room has just been deleted.');
+    }
+    // Vào phòng theo tên, nên hai phòng trùng tên sẽ dẫn nhầm chỗ.
+    final taken = current.any(
+      (ch) =>
+          ch.id != channel.id &&
+          ch.kind != 'text' &&
+          ch.name.toLowerCase() == clean.toLowerCase(),
+    );
+    if (taken) {
+      return tr(
+        'Máy chủ đã có phòng tên "$clean".',
+        'This server already has a room named "$clean".',
+      );
+    }
+
+    if (rustReady) {
+      final ok = await _saveServerToCloud(serverId, (data) {
+        final raw = data['channels'];
+        data['channels'] = [
+          if (saved.isNotEmpty)
+            for (final ch in (raw as List).whereType<Map>())
+              if (ch['id']?.toString().trim() == channel.id)
+                {...ch, 'name': clean}
+              else
+                ch
+          else
+            for (final ch in current)
+              {
+                'id': ch.id,
+                'name': ch.id == channel.id ? clean : ch.name,
+                'type': ch.kind,
+              },
+        ];
+      });
+      if (!ok) {
+        return tr(
+          'Chưa đổi được tên phòng. Kiểm tra mạng và quyền quản lý máy chủ rồi thử lại.',
+          "Couldn't rename the room. Check your connection and that you can manage this server.",
+        );
+      }
+    }
+
+    List<SpyJamChannelDto> renamed(List<SpyJamChannelDto> list) => [
+      for (final ch in list)
+        if (ch.id == channel.id)
+          SpyJamChannelDto(
+            id: ch.id,
+            serverId: ch.serverId,
+            name: clean,
+            kind: ch.kind,
+          )
+        else
+          ch,
+    ];
+    final channels = renamed(current);
+    _spyServerChannelsCache[serverId] = channels;
+    if (activeServerId == serverId) spyChannels = channels;
+    final oldKey = '$serverId::name::${channel.name.trim().toLowerCase()}';
+    final meta = _channelMetaByKey.remove(oldKey);
+    if (meta != null) {
+      _channelMetaByKey['$serverId::name::${clean.toLowerCase()}'] = meta;
+    }
+    if (activeRadioServerId == serverId &&
+        activeRadioVoiceRoomName == channel.name) {
+      activeRadioVoiceRoomName = clean;
+    }
+    _followVoiceRoomName(serverId, channels);
+    notifyListeners();
+    return null;
+  }
+
+  /// Phòng đang nghe được đổi tên thì tên hiện trên máy này đổi theo.
+  void _followVoiceRoomName(String serverId, List<SpyJamChannelDto> channels) {
+    if (!inVoiceCall || _voiceServerId != serverId) return;
+    final name = channels
+        .where((ch) => ch.id == voiceChannelId)
+        .firstOrNull
+        ?.name;
+    if (name == null || name == voiceRoomName) return;
+    if (activeRadioVoiceRoomName == voiceRoomName) {
+      activeRadioVoiceRoomName = name;
+    }
+    voiceRoomName = name;
+  }
+
   /// Xóa hẳn kênh chat hoặc phòng nghe cùng tin nhắn trong đó.
   Future<bool> deleteSpyJamChannel(SpyJamChannelDto channel) async {
     if (isLastChannelOfKind(channel)) return false;
@@ -6837,8 +6940,15 @@ class FerrumController extends ChangeNotifier {
       await selectServer(invite.serverId);
     }
     if (invite.isVoice) {
-      if (!inVoiceCall || voiceRoomName != invite.channelName) {
-        toggleVoiceCall(roomName: invite.channelName);
+      // Phòng có thể đã đổi tên sau khi lời mời được gửi.
+      final name =
+          spyChannels
+              .where((ch) => ch.id == invite.channelId)
+              .firstOrNull
+              ?.name ??
+          invite.channelName;
+      if (!inVoiceCall || voiceRoomName != name) {
+        toggleVoiceCall(roomName: name);
       }
     } else if (invite.channelId.isNotEmpty) {
       await selectChannel(invite.channelId);

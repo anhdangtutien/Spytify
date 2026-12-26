@@ -280,6 +280,62 @@ void main() {
   }
 
   for (final size in const [Size(1440, 900), Size(390, 844)]) {
+    testWidgets('managers can rename a room people are in at $size', (
+      tester,
+    ) async {
+      final controller = await openSpyJam(tester, size);
+      controller.spyChannels = [
+        ...controller.spyChannels,
+        const SpyJamChannelDto(
+          id: 'c3',
+          serverId: 's1',
+          name: 'Phòng khuya',
+          kind: 'voice',
+        ),
+      ];
+      controller.toggleVoiceCall(roomName: 'Hầm Cú', channelId: 'c2');
+      await tester.pumpAndSettle();
+
+      final menu = find.byTooltip('Tùy chọn cho Hầm Cú');
+      await tester.ensureVisible(menu);
+      await tester.pumpAndSettle();
+      await tester.tap(menu);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Đổi tên phòng'));
+      await tester.pumpAndSettle();
+
+      Future<void> save(String name) async {
+        await tester.enterText(
+          find.descendant(
+            of: find.byType(Dialog),
+            matching: find.byType(TextField),
+          ),
+          name,
+        );
+        await tester.pump();
+        await tester.tap(find.text('Lưu tên'));
+        await tester.pumpAndSettle();
+      }
+
+      await save('phòng khuya');
+      expect(find.text('Máy chủ đã có phòng tên "phòng khuya".'), findsOne);
+      expect(controller.spyChannels[1].name, 'Hầm Cú');
+
+      await save('  Tổ Cú  ');
+      expect(find.byType(Dialog), findsNothing);
+      expect(controller.spyChannels.map((ch) => (ch.id, ch.name)), [
+        ('c1', 'sảnh'),
+        ('c2', 'Tổ Cú'),
+        ('c3', 'Phòng khuya'),
+      ]);
+      expect(controller.inVoiceCall, isTrue);
+      expect(controller.voiceChannelId, 'c2');
+      expect(controller.voiceRoomName, 'Tổ Cú');
+      expect(find.byTooltip('Tùy chọn cho Tổ Cú'), findsOneWidget);
+    });
+  }
+
+  for (final size in const [Size(1440, 900), Size(390, 844)]) {
     testWidgets('a server can have several music bots at $size', (
       tester,
     ) async {
