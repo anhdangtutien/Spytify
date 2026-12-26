@@ -33,6 +33,7 @@ import 'package:spytify_ferrum/src/rust/settings_store.dart';
 import 'package:spytify_ferrum/src/rust/sources/youtube_video.dart';
 import 'package:spytify_ferrum/src/rust/spyjam.dart';
 import 'package:spytify_ferrum/src/rust/updater.dart';
+import 'package:spytify_ferrum/state/spy_chat_store.dart';
 import 'package:spytify_ferrum/state/listening_waves.dart';
 import 'package:spytify_ferrum/state/voice_room.dart';
 import 'package:spytify_ferrum/state/voice_settings.dart';
@@ -642,7 +643,14 @@ class FerrumController extends ChangeNotifier {
   bool spyJamLoaded = false;
   bool _spyJamLoadFailed = false;
   bool spyJamMounted = false;
-  final Map<String, List<SpyJamMessageDto>> _spyChannelMessagesCache = {};
+  late final SpyChatStore _chat = SpyChatStore(
+    fetch: (key) => rust.spyjamFetchMessages(channelId: key),
+    onChanged: (key) {
+      if (key != _activeChatKey) return;
+      spyMessages = _chat[key];
+      notifyListeners();
+    },
+  );
   final Map<String, List<SpyJamMember>> _spyServerMembersCache = {};
   final Map<String, List<SpyJamChannelDto>> _spyServerChannelsCache = {};
   List<Map<String, dynamic>>? _cachedRawProfiles;
@@ -657,7 +665,6 @@ class FerrumController extends ChangeNotifier {
   final Map<String, Map<String, List<String>>> _memberTagIdsByServer = {};
   final Map<String, SpyJamChannelMeta> _channelMetaByKey = {};
   final Map<String, Map<String, dynamic>> _rawServerDataById = {};
-  final Set<String> pinnedMessageIds = {};
   bool twoFactorEnabled = false;
   Timer? _spyJamUnmountTimer;
   Timer? _spyJamPollTimer;
@@ -3821,7 +3828,8 @@ class FerrumController extends ChangeNotifier {
     spyMembers = [];
     spyJamLoaded = false;
     spyMessagesLoading = false;
-    _spyChannelMessagesCache.clear();
+    _chat.clear();
+    _failedSpyMessages.clear();
     _spyServerMembersCache.clear();
     _spyServerChannelsCache.clear();
     _cachedRawProfiles = null;
@@ -3831,7 +3839,6 @@ class FerrumController extends ChangeNotifier {
     _memberTagIdsByServer.clear();
     _channelMetaByKey.clear();
     _rawServerDataById.clear();
-    pinnedMessageIds.clear();
     twoFactorEnabled = false;
     history = [];
     favorites = [];
@@ -4704,10 +4711,9 @@ class FerrumController extends ChangeNotifier {
         // Lõi Rust tải tin nhắn theo cả máy chủ, nên các kênh sau lấy từ bộ nhớ.
         for (final channel in channels) {
           final key = '${server.id}::${channel.id}';
-          if (_spyChannelMessagesCache.containsKey(key)) continue;
-          final messages = await rust.spyjamFetchMessages(channelId: key);
+          if (_chat.contains(key)) continue;
+          await _chat.refresh(key);
           if (authSession.userId != userId) return;
-          _spyChannelMessagesCache.putIfAbsent(key, () => messages);
         }
       } catch (_) {
         // Kênh chưa tải sẵn được sẽ tải khi người dùng mở.
@@ -5266,33 +5272,6 @@ class FerrumController extends ChangeNotifier {
       }
       data['channels'] = list;
     });
-  }
-
-  Future<bool> togglePinSpyJamMessage(String messageId) async {
-    final clean = messageId.trim();
-    if (clean.isEmpty) return false;
-    final nextPinned = !pinnedMessageIds.contains(clean);
-    if (nextPinned) {
-      pinnedMessageIds.add(clean);
-    } else {
-      pinnedMessageIds.remove(clean);
-    }
-    notifyListeners();
-    final res = await _postSignedApi('/api/community', {
-      'action': 'pin_message',
-      'messageId': clean,
-      'pinned': nextPinned,
-    });
-    final ok = res != null && res['_httpError'] != true && res['ok'] == true;
-    statusNotice = nextPinned
-        ? (ok
-              ? tr('Đã ghim tin nhắn.', 'Message pinned.')
-              : tr('Đã ghim cục bộ.', 'Pinned on this device.'))
-        : (ok
-              ? tr('Đã bỏ ghim tin nhắn.', 'Message unpinned.')
-              : tr('Đã bỏ ghim cục bộ.', 'Unpinned on this device.'));
-    notifyListeners();
-    return ok;
   }
 
   Future<void> loadCloudFollowGraph() async {
@@ -6573,7 +6552,7 @@ class FerrumController extends ChangeNotifier {
     ];
     final cached = _spyServerChannelsCache[serverId];
     if (cached != null) _spyServerChannelsCache[serverId] = without(cached);
-    _spyChannelMessagesCache.remove('$serverId::${channel.id}');
+    _chat.remove('$serverId::${channel.id}');
     _channelMetaByKey
       ..remove('$serverId::${channel.id}')
       ..remove('$serverId::name::${channel.name.toLowerCase()}');
@@ -7358,100 +7337,153 @@ class FerrumController extends ChangeNotifier {
       }
       final chId = activeChannelId;
       if (chId == null || chId.isEmpty) return;
-      final serverId = activeServerId ?? 'srv_spytify_official';
-      final key = chId.startsWith('dm::') ? chId : '$serverId::$chId';
       try {
-        final fetched = await rust.spyjamFetchMessages(channelId: key);
-        _spyChannelMessagesCache[key] = fetched;
-        if (activeChannelId != chId) return;
-        final changed =
-            fetched.length != spyMessages.length ||
-            (fetched.isNotEmpty &&
-                spyMessages.isNotEmpty &&
-                (fetched.last.id != spyMessages.last.id ||
-                    fetched.last.body != spyMessages.last.body));
-        if (changed) {
-          spyMessages = fetched;
-          notifyListeners();
-        }
+        await _chat.refresh(_activeChatKey);
       } catch (_) {}
     });
   }
 
-  Future<bool> editSpyJamMessage(String messageId, String newBody) async {
-    final clean = newBody.trim();
-    if (clean.isEmpty) return false;
-    final res = await _postSignedApi('/api/community', {
-      'action': 'edit_message',
-      'messageId': messageId,
-      'content': clean,
-    });
-    if (res == null || res['_httpError'] == true || res['ok'] != true) {
-      return false;
-    }
-    spyMessages = spyMessages
-        .map(
-          (m) => m.id == messageId
-              ? SpyJamMessageDto(
-                  id: m.id,
-                  channelId: m.channelId,
-                  senderName: m.senderName,
-                  body: clean,
-                  replyToId: m.replyToId,
-                  replyPreview: m.replyPreview,
-                  reactions: m.reactions,
-                  sharedAlbumTitle: m.sharedAlbumTitle,
-                  sharedAlbumCount: m.sharedAlbumCount,
-                  imageUrl: m.imageUrl,
-                  createdAt: m.createdAt,
-                  senderId: m.senderId,
-                )
-              : m,
-        )
-        .toList();
-    final chId = activeChannelId;
-    if (chId != null) {
-      final serverId = activeServerId ?? 'srv_spytify_official';
-      final key = chId.startsWith('dm::') ? chId : '$serverId::$chId';
-      _spyChannelMessagesCache[key] = spyMessages;
-    }
+  String _chatKeyOf(String channelId) => channelId.startsWith('dm::')
+      ? channelId
+      : '${activeServerId ?? 'srv_spytify_official'}::$channelId';
+
+  String get _activeChatKey =>
+      _chatKeyOf(activeChannelId ?? 'srv_spytify_general');
+
+  /// Đổi tin nhắn của một kênh, rồi hiện ra nếu kênh đó đang mở.
+  void _changeChat(String key, void Function() change) {
+    if (key == _activeChatKey) _chat[key] = spyMessages;
+    change();
+    if (key == _activeChatKey) spyMessages = _chat[key];
     notifyListeners();
-    return true;
   }
 
-  Future<bool> deleteSpyJamMessage(String messageId) async {
-    final res = await _postSignedApi('/api/community', {
-      'action': 'delete_message',
-      'messageId': messageId,
+  /// Việc cần làm để gửi lại, theo id của tin chưa gửi được.
+  final Map<String, Future<void> Function()> _failedSpyMessages = {};
+
+  bool spyMessageFailed(String id) => _failedSpyMessages.containsKey(id);
+
+  Future<void> retrySpyJamMessage(String id) async {
+    final resend = _failedSpyMessages.remove(id);
+    if (resend == null) return;
+    final key = _activeChatKey;
+    _changeChat(key, () => _chat.removeMessage(key, id));
+    await resend();
+  }
+
+  /// Tin mới chỉ có trên máy này: đang gửi, gửi hỏng hoặc do bot trả lời.
+  bool _isLocalSpyMessage(SpyJamMessageDto m) =>
+      m.id.startsWith('opt_') || m.id.startsWith('bot_');
+
+  bool _isMySpyMessage(SpyJamMessageDto m) =>
+      m.senderId != null && m.senderId == authSession.userId.trim();
+
+  /// Chỉ sửa được tin chữ của mình, không sửa được tin chia sẻ nhạc hay tệp.
+  bool canEditSpyMessage(SpyJamMessageDto m) =>
+      _isMySpyMessage(m) &&
+      !_isLocalSpyMessage(m) &&
+      m.sharedAlbumTitle == null &&
+      m.body.trim().isNotEmpty &&
+      !m.body.contains('📎 ') &&
+      !m.body.startsWith('🎵 ');
+
+  /// Tin của mình, hoặc mọi tin khi là chủ hay Mod. Máy chủ cũng kiểm tra lại.
+  bool canDeleteSpyMessage(SpyJamMessageDto m) =>
+      spyMessageFailed(m.id) ||
+      (!_isLocalSpyMessage(m) &&
+          (_isMySpyMessage(m) || canManageServer(activeServerId ?? '')));
+
+  bool canPinSpyMessage(SpyJamMessageDto m) =>
+      !_isLocalSpyMessage(m) && canManageServer(activeServerId ?? '');
+
+  List<SpyJamMessageDto> get pinnedSpyMessages => [
+    for (final m in spyMessages)
+      if (m.pinnedAt != null) m,
+  ];
+
+  /// Hiện [next] ngay, rồi trả lại tin cũ nếu máy chủ không nhận.
+  Future<bool> _replaceSpyMessage(
+    SpyJamMessageDto old,
+    SpyJamMessageDto next,
+    Future<void> Function(String key) save,
+  ) async {
+    final key = _activeChatKey;
+    _changeChat(key, () => _chat.replace(key, old.id, next));
+    if (!rustReady) return true;
+    return _chat.write(key, () async {
+      try {
+        await save(key);
+        return true;
+      } catch (_) {
+        _changeChat(key, () => _chat.replace(key, old.id, old));
+        return false;
+      }
     });
-    if (res == null || res['_httpError'] == true || res['ok'] != true) {
-      return false;
+  }
+
+  Future<bool> editSpyJamMessage(SpyJamMessageDto message, String body) async {
+    final clean = body.trim();
+    if (clean.isEmpty) return false;
+    if (clean == message.body.trim()) return true;
+    final now = DateTime.now().toUtc().toIso8601String();
+    return _replaceSpyMessage(
+      message,
+      copySpyMessage(message, body: clean, editedAt: now),
+      (key) => rust.spyjamEditMessage(
+        channelId: key,
+        messageId: message.id,
+        body: clean,
+        editedAt: now,
+      ),
+    );
+  }
+
+  Future<bool> togglePinSpyJamMessage(SpyJamMessageDto message) {
+    final pin = message.pinnedAt == null;
+    final now = DateTime.now().toUtc().toIso8601String();
+    return _replaceSpyMessage(
+      message,
+      copySpyMessage(message, pinnedAt: () => pin ? now : null),
+      (key) => rust.spyjamPinMessage(
+        channelId: key,
+        messageId: message.id,
+        pinned: pin,
+      ),
+    );
+  }
+
+  Future<bool> deleteSpyJamMessage(SpyJamMessageDto message) async {
+    final key = _activeChatKey;
+    void remove() =>
+        _changeChat(key, () => _chat.removeMessage(key, message.id));
+    if (!rustReady || _failedSpyMessages.remove(message.id) != null) {
+      remove();
+      return true;
     }
-    spyMessages = spyMessages.where((m) => m.id != messageId).toList();
-    final chId = activeChannelId;
-    if (chId != null) {
-      final serverId = activeServerId ?? 'srv_spytify_official';
-      final key = chId.startsWith('dm::') ? chId : '$serverId::$chId';
-      _spyChannelMessagesCache[key] = spyMessages;
-    }
-    notifyListeners();
-    return true;
+    return _chat.write(key, () async {
+      try {
+        await rust.spyjamDeleteMessage(channelId: key, messageId: message.id);
+        remove();
+        return true;
+      } catch (_) {
+        return false;
+      }
+    });
   }
 
   Future<void> selectChannel(String channelId) async {
     final serverId = activeServerId ?? 'srv_spytify_official';
     if (!rustReady && activeChannelId != channelId) {
       // Bản xem trước không có máy chủ, tin nhắn chỉ nằm trong bộ nhớ này.
-      _spyChannelMessagesCache['$serverId::$activeChannelId'] = spyMessages;
-      _spyChannelMessagesCache.putIfAbsent('$serverId::$channelId', () => []);
+      _chat['$serverId::$activeChannelId'] = spyMessages;
+      final next = '$serverId::$channelId';
+      _chat[next] = _chat[next];
     }
     activeChannelId = channelId;
-    final key = channelId.startsWith('dm::')
-        ? channelId
-        : '$serverId::$channelId';
+    final key = _chatKeyOf(channelId);
 
-    if (_spyChannelMessagesCache.containsKey(key)) {
-      spyMessages = _spyChannelMessagesCache[key]!;
+    if (_chat.contains(key)) {
+      spyMessages = _chat[key];
       spyMessagesLoading = false;
       _syncSpyJamPollTimer();
       notifyListeners();
@@ -7463,11 +7495,7 @@ class FerrumController extends ChangeNotifier {
 
     if (rustReady) {
       try {
-        final fetched = await rust.spyjamFetchMessages(channelId: key);
-        _spyChannelMessagesCache[key] = fetched;
-        if (activeChannelId == channelId) {
-          spyMessages = fetched;
-        }
+        await _chat.refresh(key);
       } finally {
         if (activeChannelId == channelId) {
           spyMessagesLoading = false;
@@ -7496,40 +7524,10 @@ class FerrumController extends ChangeNotifier {
     if (clean.isEmpty && !hasAlbum && !hasImage && !hasFile) {
       return;
     }
-    if (!rustReady) {
-      spyMessages = [
-        ...spyMessages,
-        SpyJamMessageDto(
-          id: 'm_${DateTime.now().millisecondsSinceEpoch}',
-          channelId: chId,
-          senderName: authSession.authenticated
-              ? authSession.displayName
-              : tr('Bạn', 'You'),
-          body: clean.isNotEmpty
-              ? clean
-              : (hasFile
-                    ? '📎 ${fileName ?? tr('Tệp', 'File')} — ${fileUrl.trim()}'
-                    : ''),
-          replyToId: replyToId,
-          replyPreview: replyPreview,
-          reactions: const [],
-          sharedAlbumTitle: sharedAlbumTitle,
-          sharedAlbumCount: sharedAlbumCount,
-          imageUrl: hasImage ? imageUrl.trim() : null,
-          createdAt: tr('Vừa xong', 'Just now'),
-        ),
-      ];
-      notifyListeners();
-      if (musicBotCalledBy(clean) != null) {
-        unawaited(_handleSpyJamBotCommand(clean, chId));
-      }
-      return;
-    }
-    final serverId = activeServerId ?? 'srv_spytify_official';
-    final key = chId.startsWith('dm::') ? chId : '$serverId::$chId';
-    final optimisticId = 'opt_${DateTime.now().microsecondsSinceEpoch}';
-    final optimisticMsg = SpyJamMessageDto(
-      id: optimisticId,
+    final key = _chatKeyOf(chId);
+    final now = DateTime.now();
+    final message = SpyJamMessageDto(
+      id: '${rustReady ? 'opt' : 'm'}_${now.microsecondsSinceEpoch}',
       channelId: chId,
       senderName: authSession.authenticated
           ? authSession.displayName
@@ -7545,16 +7543,18 @@ class FerrumController extends ChangeNotifier {
       sharedAlbumTitle: sharedAlbumTitle,
       sharedAlbumCount: sharedAlbumCount,
       imageUrl: hasImage ? imageUrl.trim() : null,
-      createdAt: tr('Vừa xong', 'Just now'),
+      createdAt: now.toUtc().toIso8601String(),
+      senderId: authSession.userId.trim(),
     );
-    spyMessages = [...spyMessages, optimisticMsg];
-    _spyChannelMessagesCache[key] = spyMessages;
-    notifyListeners();
+    _changeChat(key, () => _chat.add(key, message));
     if (musicBotCalledBy(clean) != null) {
       unawaited(_handleSpyJamBotCommand(clean, chId));
     }
-    try {
-      final sent = await rust.spyjamSendMessage(
+    if (!rustReady) return;
+    await _deliverSpyMessage(
+      key,
+      message,
+      () => rust.spyjamSendMessage(
         channelId: key,
         body: clean,
         replyToId: replyToId,
@@ -7564,35 +7564,51 @@ class FerrumController extends ChangeNotifier {
         imageUrl: hasImage ? imageUrl.trim() : null,
         fileName: fileName?.trim().isNotEmpty == true ? fileName!.trim() : null,
         fileUrl: hasFile ? fileUrl.trim() : null,
+      ),
+    );
+  }
+
+  Future<void> _deliverSpyMessage(
+    String key,
+    SpyJamMessageDto message,
+    Future<SpyJamMessageDto> Function() send,
+  ) => _chat.write(key, () async {
+    try {
+      final sent = await send();
+      _changeChat(
+        key,
+        () => _chat.replace(
+          key,
+          message.id,
+          copySpyMessage(sent, createdAt: message.createdAt),
+        ),
       );
-      spyMessages = spyMessages
-          .map((m) => m.id == optimisticId ? sent : m)
-          .toList();
-      _spyChannelMessagesCache[key] = spyMessages;
     } catch (e) {
       statusNotice = tr(
         'Lỗi gửi tin nhắn: $e',
         "Couldn't send the message: $e",
       );
+      _failedSpyMessages[message.id] = () {
+        _changeChat(key, () => _chat.add(key, message));
+        return _deliverSpyMessage(key, message, send);
+      };
+      _changeChat(key, () => _chat.keepLocal(key, message.id));
     }
-    notifyListeners();
-  }
+  });
 
   void _appendLocalBotMessage(String chId, String botName, String text) {
-    final serverId = activeServerId ?? 'srv_spytify_official';
-    final cacheKey = chId.startsWith('dm::') ? chId : '$serverId::$chId';
+    final key = _chatKeyOf(chId);
+    final now = DateTime.now();
     final msg = SpyJamMessageDto(
-      id: 'bot_${DateTime.now().millisecondsSinceEpoch}',
+      id: 'bot_${now.microsecondsSinceEpoch}',
       channelId: chId,
       senderName: botName,
       body: text,
       reactions: const [],
       sharedAlbumCount: 0,
-      createdAt: tr('Vừa xong', 'Just now'),
+      createdAt: now.toUtc().toIso8601String(),
     );
-    spyMessages = [...spyMessages, msg];
-    _spyChannelMessagesCache[cacheKey] = spyMessages;
-    notifyListeners();
+    _changeChat(key, () => _chat.addLocal(key, msg));
   }
 
   Future<void> playAlbumInVoiceBot(

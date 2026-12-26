@@ -39,7 +39,7 @@ flutter_rust_bridge::frb_generated_boilerplate!(
     default_rust_auto_opaque = RustAutoOpaqueMoi,
 );
 pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_VERSION: &str = "2.13.0";
-pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = 832741802;
+pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = -1921061726;
 
 // Section: executor
 
@@ -2923,6 +2923,90 @@ fn wire__crate__api__spyjam_decode_envelope_impl(
         },
     )
 }
+fn wire__crate__api__spyjam_delete_message_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_async::<flutter_rust_bridge::for_generated::SseCodec, _, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "spyjam_delete_message",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_channel_id = <String>::sse_decode(&mut deserializer);
+            let api_message_id = <String>::sse_decode(&mut deserializer);
+            deserializer.end();
+            move |context| async move {
+                transform_result_sse::<_, String>(
+                    (move || async move {
+                        let output_ok =
+                            crate::api::spyjam_delete_message(api_channel_id, api_message_id)
+                                .await?;
+                        std::result::Result::Ok(output_ok)
+                    })()
+                    .await,
+                )
+            }
+        },
+    )
+}
+fn wire__crate__api__spyjam_edit_message_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_async::<flutter_rust_bridge::for_generated::SseCodec, _, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "spyjam_edit_message",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_channel_id = <String>::sse_decode(&mut deserializer);
+            let api_message_id = <String>::sse_decode(&mut deserializer);
+            let api_body = <String>::sse_decode(&mut deserializer);
+            let api_edited_at = <String>::sse_decode(&mut deserializer);
+            deserializer.end();
+            move |context| async move {
+                transform_result_sse::<_, String>(
+                    (move || async move {
+                        let output_ok = crate::api::spyjam_edit_message(
+                            api_channel_id,
+                            api_message_id,
+                            api_body,
+                            api_edited_at,
+                        )
+                        .await?;
+                        std::result::Result::Ok(output_ok)
+                    })()
+                    .await,
+                )
+            }
+        },
+    )
+}
 fn wire__crate__api__spyjam_encode_envelope_impl(
     port_: flutter_rust_bridge::for_generated::MessagePort,
     ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
@@ -3067,6 +3151,49 @@ fn wire__crate__api__spyjam_fetch_servers_impl(
                 transform_result_sse::<_, String>(
                     (move || async move {
                         let output_ok = crate::api::spyjam_fetch_servers().await?;
+                        std::result::Result::Ok(output_ok)
+                    })()
+                    .await,
+                )
+            }
+        },
+    )
+}
+fn wire__crate__api__spyjam_pin_message_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_async::<flutter_rust_bridge::for_generated::SseCodec, _, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "spyjam_pin_message",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_channel_id = <String>::sse_decode(&mut deserializer);
+            let api_message_id = <String>::sse_decode(&mut deserializer);
+            let api_pinned = <bool>::sse_decode(&mut deserializer);
+            deserializer.end();
+            move |context| async move {
+                transform_result_sse::<_, String>(
+                    (move || async move {
+                        let output_ok = crate::api::spyjam_pin_message(
+                            api_channel_id,
+                            api_message_id,
+                            api_pinned,
+                        )
+                        .await?;
                         std::result::Result::Ok(output_ok)
                     })()
                     .await,
@@ -4401,6 +4528,8 @@ impl SseDecode for crate::spyjam::SpyJamMessageDto {
         let mut var_imageUrl = <Option<String>>::sse_decode(deserializer);
         let mut var_createdAt = <String>::sse_decode(deserializer);
         let mut var_senderId = <Option<String>>::sse_decode(deserializer);
+        let mut var_pinnedAt = <Option<String>>::sse_decode(deserializer);
+        let mut var_editedAt = <Option<String>>::sse_decode(deserializer);
         return crate::spyjam::SpyJamMessageDto {
             id: var_id,
             channel_id: var_channelId,
@@ -4414,6 +4543,8 @@ impl SseDecode for crate::spyjam::SpyJamMessageDto {
             image_url: var_imageUrl,
             created_at: var_createdAt,
             sender_id: var_senderId,
+            pinned_at: var_pinnedAt,
+            edited_at: var_editedAt,
         };
     }
 }
@@ -4618,22 +4749,25 @@ fn pde_ffi_dispatcher_primary_impl(
         80 => wire__crate__api__secure_store_set_impl(port, ptr, rust_vec_len, data_len),
         81 => wire__crate__api__sign_client_attestation_impl(port, ptr, rust_vec_len, data_len),
         82 => wire__crate__api__spyjam_decode_envelope_impl(port, ptr, rust_vec_len, data_len),
-        83 => wire__crate__api__spyjam_encode_envelope_impl(port, ptr, rust_vec_len, data_len),
-        84 => wire__crate__api__spyjam_fetch_channels_impl(port, ptr, rust_vec_len, data_len),
-        85 => wire__crate__api__spyjam_fetch_messages_impl(port, ptr, rust_vec_len, data_len),
-        86 => wire__crate__api__spyjam_fetch_servers_impl(port, ptr, rust_vec_len, data_len),
-        87 => wire__crate__api__spyjam_send_message_impl(port, ptr, rust_vec_len, data_len),
-        88 => wire__crate__api__supabase_get_profiles_impl(port, ptr, rust_vec_len, data_len),
-        89 => wire__crate__api__support_submit_ticket_impl(port, ptr, rust_vec_len, data_len),
-        90 => wire__crate__api__totp_generate_secret_impl(port, ptr, rust_vec_len, data_len),
-        91 => wire__crate__api__totp_verify_code_impl(port, ptr, rust_vec_len, data_len),
-        92 => wire__crate__api__updater_check_for_update_impl(port, ptr, rust_vec_len, data_len),
-        93 => wire__crate__api__updater_download_installer_impl(port, ptr, rust_vec_len, data_len),
-        94 => wire__crate__api__updater_repair_app_impl(port, ptr, rust_vec_len, data_len),
-        95 => wire__crate__api__validate_spytify_token_impl(port, ptr, rust_vec_len, data_len),
-        96 => wire__crate__api__youtube_download_mp4_impl(port, ptr, rust_vec_len, data_len),
-        97 => wire__crate__api__youtube_mp4_url_impl(port, ptr, rust_vec_len, data_len),
-        98 => wire__crate__api__youtube_video_streams_impl(port, ptr, rust_vec_len, data_len),
+        83 => wire__crate__api__spyjam_delete_message_impl(port, ptr, rust_vec_len, data_len),
+        84 => wire__crate__api__spyjam_edit_message_impl(port, ptr, rust_vec_len, data_len),
+        85 => wire__crate__api__spyjam_encode_envelope_impl(port, ptr, rust_vec_len, data_len),
+        86 => wire__crate__api__spyjam_fetch_channels_impl(port, ptr, rust_vec_len, data_len),
+        87 => wire__crate__api__spyjam_fetch_messages_impl(port, ptr, rust_vec_len, data_len),
+        88 => wire__crate__api__spyjam_fetch_servers_impl(port, ptr, rust_vec_len, data_len),
+        89 => wire__crate__api__spyjam_pin_message_impl(port, ptr, rust_vec_len, data_len),
+        90 => wire__crate__api__spyjam_send_message_impl(port, ptr, rust_vec_len, data_len),
+        91 => wire__crate__api__supabase_get_profiles_impl(port, ptr, rust_vec_len, data_len),
+        92 => wire__crate__api__support_submit_ticket_impl(port, ptr, rust_vec_len, data_len),
+        93 => wire__crate__api__totp_generate_secret_impl(port, ptr, rust_vec_len, data_len),
+        94 => wire__crate__api__totp_verify_code_impl(port, ptr, rust_vec_len, data_len),
+        95 => wire__crate__api__updater_check_for_update_impl(port, ptr, rust_vec_len, data_len),
+        96 => wire__crate__api__updater_download_installer_impl(port, ptr, rust_vec_len, data_len),
+        97 => wire__crate__api__updater_repair_app_impl(port, ptr, rust_vec_len, data_len),
+        98 => wire__crate__api__validate_spytify_token_impl(port, ptr, rust_vec_len, data_len),
+        99 => wire__crate__api__youtube_download_mp4_impl(port, ptr, rust_vec_len, data_len),
+        100 => wire__crate__api__youtube_mp4_url_impl(port, ptr, rust_vec_len, data_len),
+        101 => wire__crate__api__youtube_video_streams_impl(port, ptr, rust_vec_len, data_len),
         _ => unreachable!(),
     }
 }
@@ -5322,6 +5456,8 @@ impl flutter_rust_bridge::IntoDart for crate::spyjam::SpyJamMessageDto {
             self.image_url.into_into_dart().into_dart(),
             self.created_at.into_into_dart().into_dart(),
             self.sender_id.into_into_dart().into_dart(),
+            self.pinned_at.into_into_dart().into_dart(),
+            self.edited_at.into_into_dart().into_dart(),
         ]
         .into_dart()
     }
@@ -6034,6 +6170,8 @@ impl SseEncode for crate::spyjam::SpyJamMessageDto {
         <Option<String>>::sse_encode(self.image_url, serializer);
         <String>::sse_encode(self.created_at, serializer);
         <Option<String>>::sse_encode(self.sender_id, serializer);
+        <Option<String>>::sse_encode(self.pinned_at, serializer);
+        <Option<String>>::sse_encode(self.edited_at, serializer);
     }
 }
 

@@ -85,7 +85,7 @@ class RustLib extends BaseEntrypoint<RustLibApi, RustLibApiImpl, RustLibWire> {
   String get codegenVersion => '2.13.0';
 
   @override
-  int get rustContentHash => 832741802;
+  int get rustContentHash => -1921061726;
 
   static const kDefaultExternalLibraryLoaderConfig =
       ExternalLibraryLoaderConfig(
@@ -381,6 +381,18 @@ abstract class RustLibApi extends BaseApi {
 
   Future<SpyJamMessageDto> crateApiSpyjamDecodeEnvelope({required String raw});
 
+  Future<void> crateApiSpyjamDeleteMessage({
+    required String channelId,
+    required String messageId,
+  });
+
+  Future<void> crateApiSpyjamEditMessage({
+    required String channelId,
+    required String messageId,
+    required String body,
+    required String editedAt,
+  });
+
   Future<String> crateApiSpyjamEncodeEnvelope({
     required String body,
     String? replyToId,
@@ -399,6 +411,12 @@ abstract class RustLibApi extends BaseApi {
   });
 
   Future<List<SpyJamServerDto>> crateApiSpyjamFetchServers();
+
+  Future<void> crateApiSpyjamPinMessage({
+    required String channelId,
+    required String messageId,
+    required bool pinned,
+  });
 
   Future<SpyJamMessageDto> crateApiSpyjamSendMessage({
     required String channelId,
@@ -3039,6 +3057,79 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       );
 
   @override
+  Future<void> crateApiSpyjamDeleteMessage({
+    required String channelId,
+    required String messageId,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_String(channelId, serializer);
+          sse_encode_String(messageId, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 83,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_unit,
+          decodeErrorData: sse_decode_String,
+        ),
+        constMeta: kCrateApiSpyjamDeleteMessageConstMeta,
+        argValues: [channelId, messageId],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiSpyjamDeleteMessageConstMeta =>
+      const TaskConstMeta(
+        debugName: "spyjam_delete_message",
+        argNames: ["channelId", "messageId"],
+      );
+
+  @override
+  Future<void> crateApiSpyjamEditMessage({
+    required String channelId,
+    required String messageId,
+    required String body,
+    required String editedAt,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_String(channelId, serializer);
+          sse_encode_String(messageId, serializer);
+          sse_encode_String(body, serializer);
+          sse_encode_String(editedAt, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 84,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_unit,
+          decodeErrorData: sse_decode_String,
+        ),
+        constMeta: kCrateApiSpyjamEditMessageConstMeta,
+        argValues: [channelId, messageId, body, editedAt],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiSpyjamEditMessageConstMeta => const TaskConstMeta(
+    debugName: "spyjam_edit_message",
+    argNames: ["channelId", "messageId", "body", "editedAt"],
+  );
+
+  @override
   Future<String> crateApiSpyjamEncodeEnvelope({
     required String body,
     String? replyToId,
@@ -3060,7 +3151,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 83,
+            funcId: 85,
             port: port_,
           );
         },
@@ -3107,7 +3198,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 84,
+            funcId: 86,
             port: port_,
           );
         },
@@ -3140,7 +3231,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 85,
+            funcId: 87,
             port: port_,
           );
         },
@@ -3170,7 +3261,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 86,
+            funcId: 88,
             port: port_,
           );
         },
@@ -3187,6 +3278,42 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
 
   TaskConstMeta get kCrateApiSpyjamFetchServersConstMeta =>
       const TaskConstMeta(debugName: "spyjam_fetch_servers", argNames: []);
+
+  @override
+  Future<void> crateApiSpyjamPinMessage({
+    required String channelId,
+    required String messageId,
+    required bool pinned,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_String(channelId, serializer);
+          sse_encode_String(messageId, serializer);
+          sse_encode_bool(pinned, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 89,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_unit,
+          decodeErrorData: sse_decode_String,
+        ),
+        constMeta: kCrateApiSpyjamPinMessageConstMeta,
+        argValues: [channelId, messageId, pinned],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiSpyjamPinMessageConstMeta => const TaskConstMeta(
+    debugName: "spyjam_pin_message",
+    argNames: ["channelId", "messageId", "pinned"],
+  );
 
   @override
   Future<SpyJamMessageDto> crateApiSpyjamSendMessage({
@@ -3216,7 +3343,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 87,
+            funcId: 90,
             port: port_,
           );
         },
@@ -3266,7 +3393,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 88,
+            funcId: 91,
             port: port_,
           );
         },
@@ -3305,7 +3432,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 89,
+            funcId: 92,
             port: port_,
           );
         },
@@ -3338,7 +3465,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 90,
+            funcId: 93,
             port: port_,
           );
         },
@@ -3372,7 +3499,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 91,
+            funcId: 94,
             port: port_,
           );
         },
@@ -3401,7 +3528,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 92,
+            funcId: 95,
             port: port_,
           );
         },
@@ -3431,7 +3558,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 93,
+            funcId: 96,
             port: port_,
           );
         },
@@ -3461,7 +3588,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 94,
+            funcId: 97,
             port: port_,
           );
         },
@@ -3493,7 +3620,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 95,
+            funcId: 98,
             port: port_,
           );
         },
@@ -3532,7 +3659,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 96,
+            funcId: 99,
             port: port_,
           );
         },
@@ -3566,7 +3693,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 97,
+            funcId: 100,
             port: port_,
           );
         },
@@ -3598,7 +3725,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 98,
+            funcId: 101,
             port: port_,
           );
         },
@@ -4261,8 +4388,8 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   SpyJamMessageDto dco_decode_spy_jam_message_dto(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 12)
-      throw Exception('unexpected arr length: expect 12 but see ${arr.length}');
+    if (arr.length != 14)
+      throw Exception('unexpected arr length: expect 14 but see ${arr.length}');
     return SpyJamMessageDto(
       id: dco_decode_String(arr[0]),
       channelId: dco_decode_String(arr[1]),
@@ -4276,6 +4403,8 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       imageUrl: dco_decode_opt_String(arr[9]),
       createdAt: dco_decode_String(arr[10]),
       senderId: dco_decode_opt_String(arr[11]),
+      pinnedAt: dco_decode_opt_String(arr[12]),
+      editedAt: dco_decode_opt_String(arr[13]),
     );
   }
 
@@ -5231,6 +5360,8 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     var var_imageUrl = sse_decode_opt_String(deserializer);
     var var_createdAt = sse_decode_String(deserializer);
     var var_senderId = sse_decode_opt_String(deserializer);
+    var var_pinnedAt = sse_decode_opt_String(deserializer);
+    var var_editedAt = sse_decode_opt_String(deserializer);
     return SpyJamMessageDto(
       id: var_id,
       channelId: var_channelId,
@@ -5244,6 +5375,8 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       imageUrl: var_imageUrl,
       createdAt: var_createdAt,
       senderId: var_senderId,
+      pinnedAt: var_pinnedAt,
+      editedAt: var_editedAt,
     );
   }
 
@@ -6059,6 +6192,8 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_opt_String(self.imageUrl, serializer);
     sse_encode_String(self.createdAt, serializer);
     sse_encode_opt_String(self.senderId, serializer);
+    sse_encode_opt_String(self.pinnedAt, serializer);
+    sse_encode_opt_String(self.editedAt, serializer);
   }
 
   @protected

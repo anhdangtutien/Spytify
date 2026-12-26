@@ -51,6 +51,12 @@ class SpyJamMessageDto {
   final String createdAt;
   final String? senderId;
 
+  /// Giờ ghim; trống khi tin chưa được ghim.
+  final String? pinnedAt;
+
+  /// Giờ sửa lần cuối; trống khi tin chưa sửa.
+  final String? editedAt;
+
   const SpyJamMessageDto({
     required this.id,
     required this.channelId,
@@ -64,6 +70,8 @@ class SpyJamMessageDto {
     this.imageUrl,
     required this.createdAt,
     this.senderId,
+    this.pinnedAt,
+    this.editedAt,
   });
 
   @override
@@ -79,7 +87,9 @@ class SpyJamMessageDto {
       sharedAlbumCount.hashCode ^
       imageUrl.hashCode ^
       createdAt.hashCode ^
-      senderId.hashCode;
+      senderId.hashCode ^
+      pinnedAt.hashCode ^
+      editedAt.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -97,7 +107,9 @@ class SpyJamMessageDto {
           sharedAlbumCount == other.sharedAlbumCount &&
           imageUrl == other.imageUrl &&
           createdAt == other.createdAt &&
-          senderId == other.senderId;
+          senderId == other.senderId &&
+          pinnedAt == other.pinnedAt &&
+          editedAt == other.editedAt;
 }
 
 class SpyJamServerDto {

@@ -11,6 +11,9 @@ class _ChatPane extends StatefulWidget {
     required this.showMembers,
     required this.onReply,
     required this.onCancelReply,
+    required this.editing,
+    required this.onEdit,
+    required this.onCancelEdit,
     required this.onSend,
     required this.onToggleMembers,
     required this.onUnavailable,
@@ -26,6 +29,11 @@ class _ChatPane extends StatefulWidget {
   final bool showMembers;
   final ValueChanged<SpyJamMessageDto> onReply;
   final VoidCallback onCancelReply;
+
+  /// Tin đang được sửa trong ô nhắn.
+  final SpyJamMessageDto? editing;
+  final ValueChanged<SpyJamMessageDto> onEdit;
+  final VoidCallback onCancelEdit;
   final Future<void> Function() onSend;
   final VoidCallback onToggleMembers;
   final ValueChanged<String> onUnavailable;
@@ -88,7 +96,11 @@ class _ChatPaneState extends State<_ChatPane> {
       _lastMessageCount = msgCount;
       _showJumpToLatest = false;
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted) _restoreOrJumpToBottom(forceBottomIfUnseen: true);
+        if (!mounted) return;
+        _restoreOrJumpToBottom(forceBottomIfUnseen: true);
+        // Đang sửa hay trả lời tin ở kênh cũ thì thôi.
+        if (widget.editing != null) widget.onCancelEdit();
+        if (widget.replyingTo != null) widget.onCancelReply();
       });
     } else if (msgCount != _lastMessageCount) {
       final grew = msgCount > _lastMessageCount;
@@ -113,11 +125,12 @@ class _ChatPaneState extends State<_ChatPane> {
     }
     _scrollCtrl.removeListener(_onScroll);
     _scrollCtrl.dispose();
+    _inputFocus.dispose();
     super.dispose();
   }
 
   _Suggestions? _suggestionsFor(String text) {
-    if (text == _dismissedText) return null;
+    if (text == _dismissedText || widget.editing != null) return null;
     final c = widget.controller;
     final raw = text.trimLeft();
     final bot = c.musicBotCalledBy(raw);
@@ -209,8 +222,20 @@ class _ChatPaneState extends State<_ChatPane> {
     if (!item.needsArg) unawaited(widget.onSend());
   }
 
+  final FocusNode _inputFocus = FocusNode();
+
+  void _edit(SpyJamMessageDto message) {
+    widget.onEdit(message);
+    _inputFocus.requestFocus();
+  }
+
   bool _handleSuggestionKey(KeyEvent event) {
     if (event is KeyUpEvent) return false;
+    if (widget.editing != null &&
+        event.logicalKey == LogicalKeyboardKey.escape) {
+      widget.onCancelEdit();
+      return true;
+    }
     final text = widget.msgCtrl.text;
     final found = _suggestionsFor(text);
     if (found == null) return false;
@@ -395,7 +420,7 @@ class _ChatPaneState extends State<_ChatPane> {
                 const SizedBox(width: 8),
                 _RoundButton(
                   palette: p,
-                  icon: c.pinnedMessageIds.isEmpty
+                  icon: c.pinnedSpyMessages.isEmpty
                       ? Icons.push_pin_outlined
                       : Icons.push_pin_rounded,
                   tooltip: tr('Tin nhắn đã ghim', 'Pinned messages'),
@@ -512,9 +537,9 @@ class _ChatPaneState extends State<_ChatPane> {
                           controller: c,
                           avatarUrl: avatarUrl,
                           roleBadge: matched?.roleLabel,
-                          pinned: c.pinnedMessageIds.contains(m.id),
-                          onTogglePin: () => c.togglePinSpyJamMessage(m.id),
+                          compact: widget.compact,
                           onReply: () => onReply(m),
+                          onEdit: () => _edit(m),
                         );
                       },
                     ),
@@ -537,7 +562,7 @@ class _ChatPaneState extends State<_ChatPane> {
             ],
           ),
         ),
-        if (replyingTo != null)
+        if (replyingTo != null || widget.editing != null)
           Container(
             margin: const EdgeInsets.fromLTRB(20, 0, 8, 6),
             padding: const EdgeInsets.only(left: 14),
@@ -547,14 +572,22 @@ class _ChatPaneState extends State<_ChatPane> {
             ),
             child: Row(
               children: [
-                Icon(Icons.reply_rounded, size: 20, color: p.accent),
+                Icon(
+                  widget.editing != null
+                      ? Icons.edit_outlined
+                      : Icons.reply_rounded,
+                  size: 20,
+                  color: p.accent,
+                ),
                 const SizedBox(width: 6),
                 Expanded(
                   child: Text(
-                    tr(
-                      'Đang trả lời ${replyingTo!.senderName}: ${replyingTo!.body}',
-                      'Replying to ${replyingTo!.senderName}: ${replyingTo!.body}',
-                    ),
+                    widget.editing != null
+                        ? tr('Đang sửa tin nhắn', 'Editing message')
+                        : tr(
+                            'Đang trả lời ${replyingTo!.senderName}: ${replyingTo!.body}',
+                            'Replying to ${replyingTo!.senderName}: ${replyingTo!.body}',
+                          ),
                     style: TextStyle(fontSize: 14, color: p.textSecondary),
                     overflow: TextOverflow.ellipsis,
                   ),
@@ -562,8 +595,12 @@ class _ChatPaneState extends State<_ChatPane> {
                 _RoundButton(
                   palette: p,
                   icon: Icons.close_rounded,
-                  tooltip: tr('Bỏ trả lời', 'Cancel reply'),
-                  onTap: onCancelReply,
+                  tooltip: widget.editing != null
+                      ? tr('Thôi sửa', 'Cancel edit')
+                      : tr('Bỏ trả lời', 'Cancel reply'),
+                  onTap: widget.editing != null
+                      ? widget.onCancelEdit
+                      : onCancelReply,
                   filled: false,
                 ),
               ],
@@ -735,6 +772,7 @@ class _ChatPaneState extends State<_ChatPane> {
                     },
                     child: TextField(
                       controller: msgCtrl,
+                      focusNode: _inputFocus,
                       onSubmitted: (_) => onSend(),
                       style: TextStyle(fontSize: 16, color: p.textPrimary),
                       decoration: _bareInput(
@@ -899,7 +937,8 @@ class _SuggestionList extends StatefulWidget {
 }
 
 class _SuggestionListState extends State<_SuggestionList> {
-  static const double _rowHeight = 46;
+  double get _rowHeight =>
+      widget.suggestions.items.any((item) => item.album != null) ? 58 : 46;
   final ScrollController _scroll = ScrollController();
 
   @override
@@ -982,7 +1021,7 @@ class _SuggestionListState extends State<_SuggestionList> {
               )
             else
               ConstrainedBox(
-                constraints: const BoxConstraints(maxHeight: _rowHeight * 5),
+                constraints: BoxConstraints(maxHeight: _rowHeight * 5),
                 child: ListView.builder(
                   controller: _scroll,
                   shrinkWrap: true,
@@ -1013,42 +1052,77 @@ class _SuggestionListState extends State<_SuggestionList> {
               : Colors.transparent,
           child: Padding(
             padding: const EdgeInsets.symmetric(horizontal: 16),
-            child: Row(
-              children: [
-                Flexible(
-                  child: Text(
-                    item.label,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      fontSize: 15,
-                      fontWeight: FontWeight.w800,
-                      color: item.album == null ? p.accent : p.textPrimary,
-                    ),
-                  ),
-                ),
-                if (item.args.isNotEmpty) ...[
-                  const SizedBox(width: 8),
-                  Text(
-                    item.args,
-                    style: TextStyle(fontSize: 14, color: p.textSecondary),
-                  ),
-                ],
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Text(
-                    item.note,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    textAlign: TextAlign.right,
-                    style: TextStyle(fontSize: 14, color: p.textSecondary),
-                  ),
-                ),
-              ],
-            ),
+            child: item.album == null
+                ? _buildCommand(item)
+                : _buildAlbum(item, item.album!),
           ),
         ),
       ),
+    );
+  }
+
+  Widget _buildCommand(_Suggestion item) {
+    final p = widget.palette;
+    return Row(
+      children: [
+        Text(
+          item.label,
+          style: TextStyle(
+            fontSize: 15,
+            fontWeight: FontWeight.w800,
+            color: p.accent,
+          ),
+        ),
+        if (item.args.isNotEmpty) ...[
+          const SizedBox(width: 8),
+          Text(
+            item.args,
+            style: TextStyle(fontSize: 14, color: p.textSecondary),
+          ),
+        ],
+        const SizedBox(width: 12),
+        Expanded(
+          child: Text(
+            item.note,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            textAlign: TextAlign.right,
+            style: TextStyle(fontSize: 14, color: p.textSecondary),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildAlbum(_Suggestion item, AlbumSummary album) {
+    final p = widget.palette;
+    return Row(
+      children: [
+        SizedBox.square(
+          dimension: 42,
+          child: SpyArt(
+            palette: p,
+            url: album.coverArt,
+            label: album.name,
+            radius: 10,
+          ),
+        ),
+        const SizedBox(width: 12),
+        Expanded(
+          child: Text(
+            item.label,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+              fontSize: 15,
+              fontWeight: FontWeight.w700,
+              color: p.textPrimary,
+            ),
+          ),
+        ),
+        const SizedBox(width: 12),
+        Text(item.note, style: TextStyle(fontSize: 14, color: p.textSecondary)),
+      ],
     );
   }
 }

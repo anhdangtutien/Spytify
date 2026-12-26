@@ -6,6 +6,7 @@ use crate::security::sign_client_attestation_with_secret;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, HashMap};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
@@ -19,10 +20,37 @@ fn room_messages_cache() -> &'static Mutex<HashMap<String, RoomCacheEntry>> {
     CACHE.get_or_init(|| Mutex::new(HashMap::new()))
 }
 
+/// Tăng mỗi khi mình gửi, sửa, xóa hoặc ghim. Lượt tải bắt đầu trước đó mang dữ
+/// liệu cũ nên không được ghi vào bộ nhớ đệm.
+static ROOM_CACHE_VERSION: AtomicU64 = AtomicU64::new(0);
+
 fn invalidate_room_messages_cache(room_id: &str) {
     if let Ok(mut guard) = room_messages_cache().lock() {
+        ROOM_CACHE_VERSION.fetch_add(1, Ordering::SeqCst);
         guard.remove(room_id);
     }
+}
+
+fn cache_room_messages(room_id: &str, version: u64, comm: &[Value], leg: &[Value]) {
+    let Ok(mut guard) = room_messages_cache().lock() else {
+        return;
+    };
+    if ROOM_CACHE_VERSION.load(Ordering::SeqCst) != version {
+        return;
+    }
+    if guard.len() >= ROOM_CACHE_MAX_ENTRIES {
+        if let Some(oldest_key) = guard
+            .iter()
+            .min_by_key(|(_, (ts, _, _))| *ts)
+            .map(|(k, _)| k.clone())
+        {
+            guard.remove(&oldest_key);
+        }
+    }
+    guard.insert(
+        room_id.to_string(),
+        (Instant::now(), comm.to_vec(), leg.to_vec()),
+    );
 }
 
 pub const MESSAGE_ENVELOPE_V2_PREFIX: &str = "\u{001f}spytify-msg-v2:";
@@ -62,6 +90,10 @@ pub struct SpyJamMessageDto {
     /// Giờ gửi dạng ISO 8601; trống khi máy chủ không có.
     pub created_at: String,
     pub sender_id: Option<String>,
+    /// Giờ ghim; trống khi tin chưa được ghim.
+    pub pinned_at: Option<String>,
+    /// Giờ sửa lần cuối; trống khi tin chưa sửa.
+    pub edited_at: Option<String>,
 }
 
 pub fn encode_message_envelope_v2(
@@ -137,6 +169,8 @@ pub fn decode_message_envelope_v2(raw: &str) -> SpyJamMessageDto {
         image_url: None,
         created_at: String::new(),
         sender_id: None,
+        pinned_at: None,
+        edited_at: None,
     };
 
     let Some(json_str) = raw.strip_prefix(MESSAGE_ENVELOPE_V2_PREFIX) else {
@@ -174,7 +208,23 @@ pub fn decode_message_envelope_v2(raw: &str) -> SpyJamMessageDto {
             .unwrap_or(0)
             .min(MAX_SHARED_ALBUM_TRACKS as u32);
     }
+    let text = |key: &str| val.get(key).and_then(|v| v.as_str()).map(str::to_string);
+    if val.get("pinned").and_then(|v| v.as_bool()) == Some(true) {
+        out.pinned_at = Some(text("pinned_at").unwrap_or_default());
+    }
+    out.edited_at = text("edited_at");
     out
+}
+
+/// Thay phần chữ của một tin đã lưu, giữ nguyên trả lời, cảm xúc, album và ghim.
+fn replace_message_text(raw: &str, body: &str, edited_at: &str) -> String {
+    let mut payload = raw
+        .strip_prefix(MESSAGE_ENVELOPE_V2_PREFIX)
+        .and_then(|text| serde_json::from_str::<serde_json::Map<String, Value>>(text).ok())
+        .unwrap_or_default();
+    payload.insert("content".to_string(), json!(body));
+    payload.insert("edited_at".to_string(), json!(edited_at));
+    format!("{MESSAGE_ENVELOPE_V2_PREFIX}{}", Value::Object(payload))
 }
 
 fn parse_server_data_value(row: &Value) -> Option<Value> {
@@ -806,25 +856,97 @@ fn dm_peer<'a>(room_id: &'a str, user_id: &str) -> Option<&'a str> {
         .filter(|peer| !peer.is_empty())
 }
 
-pub async fn fetch_spyjam_messages(channel_id: &str) -> Result<Vec<SpyJamMessageDto>, String> {
-    let is_dm = channel_id.starts_with("dm::");
-    let (room_id, clean_channel) = if is_dm {
-        let dm_room = &channel_id[4..];
-        (dm_room.to_string(), dm_room)
-    } else {
-        let (server_id, ch) = channel_id
-            .split_once("::")
-            .unwrap_or((OFFICIAL_SERVER_ID, channel_id));
-        (format!("spytify_srv_chat_{server_id}"), ch)
+/// Phòng lưu trên máy chủ và tên kênh trong phòng đó.
+fn split_channel_id(channel_id: &str) -> (String, &str) {
+    if let Some(dm_room) = channel_id.strip_prefix("dm::") {
+        return (dm_room.to_string(), dm_room);
+    }
+    let (server_id, channel) = channel_id
+        .split_once("::")
+        .unwrap_or((OFFICIAL_SERVER_ID, channel_id));
+    (format!("spytify_srv_chat_{server_id}"), channel)
+}
+
+async fn post_message_action(room_id: &str, payload: Value) -> Result<(), String> {
+    let text = crate::backend_api::cloud_signed_post(
+        "/api/community".to_string(),
+        payload.to_string(),
+    )
+    .await?;
+    invalidate_room_messages_cache(room_id);
+    let res: Value = serde_json::from_str(&text).unwrap_or(Value::Null);
+    if res.get("ok").and_then(|v| v.as_bool()) == Some(true) {
+        return Ok(());
+    }
+    Err(res
+        .get("error")
+        .and_then(|v| v.as_str())
+        .unwrap_or("Spy Jam")
+        .to_string())
+}
+
+/// Sửa phần chữ của tin mình đã gửi. Máy chủ từ chối tin của người khác.
+pub async fn edit_spyjam_message(
+    channel_id: &str,
+    message_id: &str,
+    body: &str,
+    edited_at: &str,
+) -> Result<(), String> {
+    let (room_id, _) = split_channel_id(channel_id);
+    // Đọc bản mới nhất, để không ghi đè ghim hay cảm xúc vừa được thêm.
+    invalidate_room_messages_cache(&room_id);
+    let Some((comm_rows, leg_rows)) = load_room_rows(&room_id, false).await? else {
+        return Err(tr("Cần đăng nhập để sửa tin nhắn.", "Sign in to edit messages.").to_string());
     };
+    let raw = comm_rows
+        .iter()
+        .chain(&leg_rows)
+        .find(|row| row.get("id").and_then(|v| v.as_str()) == Some(message_id))
+        .and_then(|row| row.get("content"))
+        .and_then(|v| v.as_str())
+        .ok_or_else(|| tr("Tin nhắn này không còn nữa.", "This message is gone.").to_string())?;
+    let content = replace_message_text(raw, body, edited_at);
+    post_message_action(
+        &room_id,
+        json!({ "action": "edit_message", "messageId": message_id, "content": content }),
+    )
+    .await
+}
+
+pub async fn delete_spyjam_message(channel_id: &str, message_id: &str) -> Result<(), String> {
+    let (room_id, _) = split_channel_id(channel_id);
+    post_message_action(
+        &room_id,
+        json!({ "action": "delete_message", "messageId": message_id }),
+    )
+    .await
+}
+
+pub async fn pin_spyjam_message(
+    channel_id: &str,
+    message_id: &str,
+    pinned: bool,
+) -> Result<(), String> {
+    let (room_id, _) = split_channel_id(channel_id);
+    post_message_action(
+        &room_id,
+        json!({ "action": "pin_message", "messageId": message_id, "pinned": pinned }),
+    )
+    .await
+}
+
+type RoomRows = (Vec<Value>, Vec<Value>);
+
+/// Các tin của một phòng. `None` khi chưa đăng nhập.
+async fn load_room_rows(room_id: &str, is_dm: bool) -> Result<Option<RoomRows>, String> {
     let Some((mut token, _, _)) = load_access_token() else {
-        return Ok(Vec::new());
+        return Ok(None);
     };
 
-    let (comm_rows, leg_rows) = {
+    let rows = {
         // Tin nhắn riêng được báo ngay khi có tin mới nên phải luôn tải lại.
         let cached = room_messages_cache().lock().ok().and_then(|guard| {
-            let (ts, comm, leg) = guard.get(&room_id)?;
+            let (ts, comm, leg) = guard.get(room_id)?;
             if !is_dm && ts.elapsed() < ROOM_CACHE_TTL {
                 Some((comm.clone(), leg.clone()))
             } else {
@@ -835,6 +957,7 @@ pub async fn fetch_spyjam_messages(channel_id: &str) -> Result<Vec<SpyJamMessage
         if let Some(hit) = cached {
             hit
         } else {
+            let version = ROOM_CACHE_VERSION.load(Ordering::SeqCst);
             let client = reqwest::Client::builder()
                 .timeout(Duration::from_secs(10))
                 .build()
@@ -898,20 +1021,18 @@ pub async fn fetch_spyjam_messages(channel_id: &str) -> Result<Vec<SpyJamMessage
                 .and_then(|v| v.as_array())
                 .cloned()
                 .unwrap_or_default();
-            if let Ok(mut guard) = room_messages_cache().lock() {
-                if guard.len() >= ROOM_CACHE_MAX_ENTRIES {
-                    if let Some(oldest_key) = guard
-                        .iter()
-                        .min_by_key(|(_, (ts, _, _))| *ts)
-                        .map(|(k, _)| k.clone())
-                    {
-                        guard.remove(&oldest_key);
-                    }
-                }
-                guard.insert(room_id.clone(), (Instant::now(), comm.clone(), leg.clone()));
-            }
+            cache_room_messages(room_id, version, &comm, &leg);
             (comm, leg)
         }
+    };
+    Ok(Some(rows))
+}
+
+pub async fn fetch_spyjam_messages(channel_id: &str) -> Result<Vec<SpyJamMessageDto>, String> {
+    let is_dm = channel_id.starts_with("dm::");
+    let (room_id, clean_channel) = split_channel_id(channel_id);
+    let Some((comm_rows, leg_rows)) = load_room_rows(&room_id, is_dm).await? else {
+        return Ok(Vec::new());
     };
 
     let allow_empty_channel = clean_channel == "ch_official_general"
@@ -1040,22 +1161,14 @@ pub async fn send_spyjam_message(
     file_url: Option<&str>,
 ) -> Result<SpyJamMessageDto, String> {
     let is_dm = channel_id.starts_with("dm::");
-    let (room_id, clean_channel, channel_receiver) = if is_dm {
-        let dm_room = &channel_id[4..];
-        (dm_room.to_string(), dm_room, "")
-    } else {
-        let (server_id, ch) = channel_id
-            .split_once("::")
-            .unwrap_or((OFFICIAL_SERVER_ID, channel_id));
-        (format!("spytify_srv_chat_{server_id}"), ch, ch)
-    };
+    let (room_id, clean_channel) = split_channel_id(channel_id);
     let Some((mut token, user_id, display_name)) = load_access_token() else {
         return Err(tr("Cần đăng nhập tài khoản để gửi tin nhắn Spy Jam.", "Sign in to send Spy Jam messages.").to_string());
     };
     let receiver_id = if is_dm {
         dm_peer(&room_id, &user_id).unwrap_or("")
     } else {
-        channel_receiver
+        clean_channel
     };
 
     let clean_img = image_url
@@ -1163,6 +1276,33 @@ pub async fn send_spyjam_message(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn editing_keeps_the_rest_of_the_message() {
+        let raw = format!(
+            r#"{MESSAGE_ENVELOPE_V2_PREFIX}{{"content":"cũ","reply_to":{{"id":"m1","content_preview":"hi"}},"reactions":{{"👍":["usr_a"]}},"pinned":true,"pinned_by":"usr_a","pinned_at":"T1"}}"#
+        );
+        let edited = replace_message_text(&raw, "mới", "T2");
+        assert!(edited.contains("usr_a"));
+        let msg = decode_message_envelope_v2(&edited);
+        assert_eq!(msg.body, "mới");
+        assert_eq!(msg.reply_to_id.as_deref(), Some("m1"));
+        assert_eq!(msg.pinned_at.as_deref(), Some("T1"));
+        assert_eq!(msg.edited_at.as_deref(), Some("T2"));
+
+        let plain = decode_message_envelope_v2(&replace_message_text("cũ", "mới", "T2"));
+        assert_eq!(plain.body, "mới");
+        assert_eq!(plain.pinned_at, None);
+    }
+
+    #[test]
+    fn a_fetch_started_before_a_send_is_not_cached() {
+        let room = "room_stale_fetch_test";
+        let version = ROOM_CACHE_VERSION.load(Ordering::SeqCst);
+        invalidate_room_messages_cache(room);
+        cache_room_messages(room, version, &[], &[]);
+        assert!(!room_messages_cache().lock().unwrap().contains_key(room));
+    }
 
     #[test]
     fn roundtrips_v2_envelope_with_reply_reactions_and_album() {

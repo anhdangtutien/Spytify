@@ -9,16 +9,14 @@ Future<void> _showPinnedMessagesDialog(
   builder: (_) => ListenableBuilder(
     listenable: controller,
     builder: (_, _) {
-      final pinned = controller.spyMessages
-          .where((m) => controller.pinnedMessageIds.contains(m.id))
-          .toList();
+      final pinned = controller.pinnedSpyMessages;
       return SpyDialog(
         palette: p,
         title: tr('Tin nhắn đã ghim', 'Pinned messages'),
         subtitle: pinned.isEmpty
             ? tr(
-                'Kênh này chưa có tin nào được ghim. Rê chuột vào một tin nhắn và bấm biểu tượng ghim để giữ lại ở đây.',
-                'No pinned messages in this channel yet. Hover over a message and press the pin icon to keep it here.',
+                'Kênh này chưa có tin nào được ghim. Chủ máy chủ và Mod ghim được tin từ nút ba chấm cạnh tin nhắn.',
+                'No pinned messages in this channel yet. The owner and Mods can pin one from the three-dot button next to it.',
               )
             : null,
         body: pinned.isEmpty
@@ -70,14 +68,15 @@ Future<void> _showPinnedMessagesDialog(
                               ),
                             ),
                           ),
-                          IconButton(
-                            tooltip: tr('Bỏ ghim', 'Unpin'),
-                            onPressed: () =>
-                                controller.togglePinSpyJamMessage(m.id),
-                            iconSize: 20,
-                            color: p.textSecondary,
-                            icon: const Icon(Icons.push_pin_rounded),
-                          ),
+                          if (controller.canPinSpyMessage(m))
+                            IconButton(
+                              tooltip: tr('Bỏ ghim', 'Unpin'),
+                              onPressed: () =>
+                                  controller.togglePinSpyJamMessage(m),
+                              iconSize: 20,
+                              color: p.textSecondary,
+                              icon: const Icon(Icons.push_pin_rounded),
+                            ),
                         ],
                       ),
                     ),

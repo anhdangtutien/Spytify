@@ -27,6 +27,9 @@ class _DirectMessages extends ChangeNotifier {
   Timer? _timer;
   bool _refreshing = false;
   bool _refreshAgain = false;
+
+  /// Tăng khi một tin bắt đầu gửi và khi gửi xong, để bỏ lượt tải chồng lên nó.
+  int _sendVersion = 0;
   bool _disposed = false;
 
   @override
@@ -95,8 +98,14 @@ class _DirectMessages extends ChangeNotifier {
     }
     _refreshing = true;
     try {
+      final version = _sendVersion;
       final messages = await controller.fetchDmMessages(target.id);
       if (_disposed || messages == null) return;
+      if (version != _sendVersion) {
+        // Tin vừa gửi chưa có trong lượt này; tải lại khi gửi xong.
+        _refreshAgain = !(threads[friend]?.any((l) => l.sending) ?? false);
+        return;
+      }
       final cutoff = activeFriend == friend ? _cutoff : null;
       var expired = false;
       final lines = <_DmLine>[];
@@ -183,6 +192,7 @@ class _DirectMessages extends ChangeNotifier {
 
   Future<void> _deliver(String friend, _DmLine line) async {
     line.sending = true;
+    _sendVersion++;
     threads.putIfAbsent(friend, () => []).add(line);
     notifyListeners();
     final target = memberFor(friend);
@@ -193,7 +203,9 @@ class _DirectMessages extends ChangeNotifier {
     if (_disposed) return;
     line.sending = false;
     line.failed = !ok;
+    _sendVersion++;
     notifyListeners();
+    if (ok) unawaited(refresh());
   }
 }
 

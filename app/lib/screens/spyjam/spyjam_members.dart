@@ -405,7 +405,6 @@ class _MemberHoverRow extends StatefulWidget {
 }
 
 class _MemberHoverRowState extends State<_MemberHoverRow> {
-  final LayerLink _link = LayerLink();
   OverlayEntry? _entry;
   bool _hovered = false;
   Timer? _showTimer;
@@ -433,7 +432,14 @@ class _MemberHoverRowState extends State<_MemberHoverRow> {
   void _showCard() {
     if (_entry != null) return;
     final overlay = Overlay.maybeOf(context);
-    if (overlay == null) return;
+    final row = context.findRenderObject() as RenderBox?;
+    if (overlay == null || row == null) return;
+    final anchor =
+        row.localToGlobal(
+          Offset.zero,
+          ancestor: overlay.context.findRenderObject(),
+        ) &
+        row.size;
     final p = widget.palette;
     final opaqueSurface = p.dialogSurface;
     final opaqueAvatarBg = p.isLight
@@ -455,15 +461,10 @@ class _MemberHoverRowState extends State<_MemberHoverRow> {
     final cleanBio = widget.bio?.trim();
 
     _entry = OverlayEntry(
-      builder: (_) => Positioned(
-        width: 300,
-        child: CompositedTransformFollower(
-          link: _link,
-          showWhenUnlinked: false,
-          targetAnchor: Alignment.centerLeft,
-          followerAnchor: Alignment.centerRight,
-          offset: const Offset(-10, 0),
-          child: IgnorePointer(
+      builder: (_) => Positioned.fill(
+        child: IgnorePointer(
+          child: CustomSingleChildLayout(
+            delegate: _HoverCardLayout(anchor),
             child: Material(
               color: Colors.transparent,
               child: SpyGrainEntrance(
@@ -774,53 +775,80 @@ class _MemberHoverRowState extends State<_MemberHoverRow> {
   @override
   Widget build(BuildContext context) {
     final p = widget.palette;
-    return CompositedTransformTarget(
-      link: _link,
-      child: MouseRegion(
-        cursor: widget.onTap != null
-            ? SystemMouseCursors.click
-            : SystemMouseCursors.basic,
-        onEnter: (_) {
-          setState(() => _hovered = true);
-          _scheduleShow();
-        },
-        onExit: (_) {
-          _showTimer?.cancel();
-          setState(() => _hovered = false);
-          _removeCard();
-        },
-        child: GestureDetector(
-          behavior: HitTestBehavior.opaque,
-          onSecondaryTapDown: widget.onSecondaryTapDown == null
-              ? null
-              : (d) {
-                  _showTimer?.cancel();
-                  _removeCard();
-                  widget.onSecondaryTapDown!(d);
-                },
-          child: AnimatedContainer(
-            duration: const Duration(milliseconds: 120),
-            decoration: BoxDecoration(
-              color: _hovered
-                  ? (p.isLight
-                        ? const Color(0x0A000000)
-                        : const Color(0x0FFFFFFF))
-                  : Colors.transparent,
-              borderRadius: BorderRadius.circular(8),
-            ),
-            child: widget.onTap == null
-                ? widget.child
-                : InkWell(
-                    onTap: () {
-                      _removeCard();
-                      widget.onTap?.call();
-                    },
-                    borderRadius: BorderRadius.circular(8),
-                    child: widget.child,
-                  ),
+    return MouseRegion(
+      cursor: widget.onTap != null
+          ? SystemMouseCursors.click
+          : SystemMouseCursors.basic,
+      onEnter: (_) {
+        setState(() => _hovered = true);
+        _scheduleShow();
+      },
+      onExit: (_) {
+        _showTimer?.cancel();
+        setState(() => _hovered = false);
+        _removeCard();
+      },
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onSecondaryTapDown: widget.onSecondaryTapDown == null
+            ? null
+            : (d) {
+                _showTimer?.cancel();
+                _removeCard();
+                widget.onSecondaryTapDown!(d);
+              },
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 120),
+          decoration: BoxDecoration(
+            color: _hovered
+                ? (p.isLight
+                      ? const Color(0x0A000000)
+                      : const Color(0x0FFFFFFF))
+                : Colors.transparent,
+            borderRadius: BorderRadius.circular(8),
           ),
+          child: widget.onTap == null
+              ? widget.child
+              : InkWell(
+                  onTap: () {
+                    _removeCard();
+                    widget.onTap?.call();
+                  },
+                  borderRadius: BorderRadius.circular(8),
+                  child: widget.child,
+                ),
         ),
       ),
     );
   }
+}
+
+/// Đặt thẻ hồ sơ bên trái dòng [anchor], luôn nằm gọn trong cửa sổ.
+class _HoverCardLayout extends SingleChildLayoutDelegate {
+  const _HoverCardLayout(this.anchor);
+
+  final Rect anchor;
+
+  static const double _edge = 8;
+
+  @override
+  BoxConstraints getConstraintsForChild(BoxConstraints constraints) =>
+      BoxConstraints(
+        minWidth: 300,
+        maxWidth: 300,
+        maxHeight: constraints.maxHeight - _edge * 2,
+      );
+
+  @override
+  Offset getPositionForChild(Size size, Size child) {
+    double fit(double value, double room) =>
+        value.clamp(_edge, math.max(_edge, room - _edge)).toDouble();
+    return Offset(
+      fit(anchor.left - 10 - child.width, size.width - child.width),
+      fit(anchor.center.dy - child.height / 2, size.height - child.height),
+    );
+  }
+
+  @override
+  bool shouldRelayout(_HoverCardLayout old) => old.anchor != anchor;
 }

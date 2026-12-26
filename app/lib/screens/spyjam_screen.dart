@@ -157,6 +157,10 @@ class _SpyJamLoadingViewState extends State<_SpyJamLoadingView>
 class _SpyJamScreenState extends State<SpyJamScreen> {
   final TextEditingController _msgCtrl = TextEditingController();
   SpyJamMessageDto? _replyingTo;
+  SpyJamMessageDto? _editing;
+
+  /// Chữ đang gõ dở trước khi bấm sửa một tin.
+  String _draft = '';
   bool _showFriends = false;
   bool? _showMembers;
   bool _watchPartyOpen = false;
@@ -191,6 +195,17 @@ class _SpyJamScreenState extends State<SpyJamScreen> {
   Future<void> _send() async {
     final text = _msgCtrl.text.trim();
     if (text.isEmpty) return;
+    if (_editing case final editing?) {
+      _stopEditing();
+      final ok = await widget.controller.editSpyJamMessage(editing, text);
+      if (!ok && mounted) {
+        _notAvailable(
+          context,
+          tr('Chưa sửa được tin nhắn.', "Couldn't edit the message."),
+        );
+      }
+      return;
+    }
     final reply = _replyingTo;
     _msgCtrl.clear();
     setState(() => _replyingTo = null);
@@ -199,6 +214,29 @@ class _SpyJamScreenState extends State<SpyJamScreen> {
       replyToId: reply?.id,
       replyPreview: reply?.body,
     );
+  }
+
+  void _startEditing(SpyJamMessageDto message) {
+    if (_editing == null) _draft = _msgCtrl.text;
+    _msgCtrl.value = TextEditingValue(
+      text: message.body,
+      selection: TextSelection.collapsed(offset: message.body.length),
+    );
+    setState(() {
+      _editing = message;
+      _replyingTo = null;
+    });
+  }
+
+  void _stopEditing() {
+    _msgCtrl.text = _draft;
+    _draft = '';
+    setState(() => _editing = null);
+  }
+
+  void _reply(SpyJamMessageDto message) {
+    if (_editing != null) _stopEditing();
+    setState(() => _replyingTo = message);
   }
 
   void _notAvailable(BuildContext context, String message) {
@@ -528,7 +566,10 @@ class _SpyJamScreenState extends State<SpyJamScreen> {
       msgCtrl: _msgCtrl,
       replyingTo: _replyingTo,
       showMembers: showMembers,
-      onReply: (m) => setState(() => _replyingTo = m),
+      editing: _editing,
+      onReply: _reply,
+      onEdit: _startEditing,
+      onCancelEdit: _stopEditing,
       onCancelReply: () => setState(() => _replyingTo = null),
       onSend: _send,
       onToggleMembers: () => setState(() => _showMembers = !showMembers),

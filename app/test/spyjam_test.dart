@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:ui' show PointerDeviceKind;
 
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -6,6 +7,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:spytify_ferrum/widgets/spyjam/server_settings_dialog.dart';
 import 'package:spytify_ferrum/main.dart';
 import 'package:spytify_ferrum/services/realtime_presence_service.dart';
+import 'package:spytify_ferrum/src/rust/library_db.dart';
 import 'package:spytify_ferrum/src/rust/models.dart';
 import 'package:spytify_ferrum/src/rust/spyjam.dart';
 import 'package:spytify_ferrum/state/ferrum_controller.dart';
@@ -342,6 +344,107 @@ void main() {
       expect(tester.takeException(), isNull);
     });
   }
+
+  for (final size in const [Size(1440, 900), Size(390, 844)]) {
+    testWidgets('messages can be edited, pinned and deleted at $size', (
+      tester,
+    ) async {
+      final controller = await openSpyJam(tester, size);
+      await controller.sendSpyJamMessage('Tin gốc');
+      await tester.pumpAndSettle();
+      Future<void> choose(String text, String item) async {
+        final tile = find.ancestor(
+          of: find.text(text),
+          matching: find.byWidgetPredicate(
+            (widget) => '${widget.runtimeType}' == '_MessageTile',
+          ),
+        );
+        await tester.tap(
+          find.descendant(
+            of: tile,
+            matching: find.byTooltip('Tùy chọn tin nhắn'),
+          ),
+        );
+        await tester.pumpAndSettle();
+        await tester.tap(find.text(item));
+        await tester.pumpAndSettle();
+      }
+
+      final input = find.byWidgetPredicate(
+        (widget) =>
+            widget is TextField &&
+            (widget.decoration?.hintText?.startsWith('Nhắn #') ?? false),
+      );
+      await tester.enterText(input, 'đang gõ dở');
+      await choose('Tin gốc', 'Sửa tin nhắn');
+      expect(find.text('Đang sửa tin nhắn'), findsOneWidget);
+      await tester.enterText(input, 'Tin đã sửa');
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pumpAndSettle();
+      expect(find.text('Tin gốc'), findsNothing);
+      expect(find.text('(đã sửa)'), findsOneWidget);
+      expect(find.text('đang gõ dở'), findsOneWidget);
+
+      await choose('Tin đã sửa', 'Ghim tin nhắn');
+      expect(controller.pinnedSpyMessages.single.body, 'Tin đã sửa');
+      await choose('Tin đã sửa', 'Bỏ ghim tin nhắn');
+      expect(controller.pinnedSpyMessages, isEmpty);
+
+      await choose('Tin đã sửa', 'Xóa tin nhắn');
+      await tester.tap(find.text('Xóa'));
+      await tester.pumpAndSettle();
+      expect(find.text('Tin đã sửa'), findsNothing);
+      expect(controller.spyMessages, hasLength(1));
+    });
+  }
+
+  testWidgets('song counts line up in the album picker', (tester) async {
+    final controller = await openSpyJam(tester, const Size(1440, 900));
+    controller.albums = [
+      for (final (name, count) in const [('Gym', 14), ('Rigaloony Mashups', 6)])
+        AlbumSummary(id: name, name: name, trackCount: count, createdAt: 0),
+    ];
+    await tester.enterText(
+      find.byWidgetPredicate(
+        (widget) =>
+            widget is TextField &&
+            (widget.decoration?.hintText?.startsWith('Nhắn #') ?? false),
+      ),
+      '/pa ',
+    );
+    await tester.pump();
+    expect(
+      tester.getTopRight(find.text('14 bài')).dx,
+      tester.getTopRight(find.text('6 bài')).dx,
+    );
+  });
+
+  testWidgets('the profile card stays inside the window', (tester) async {
+    final controller = await openSpyJam(tester, const Size(1440, 640));
+    controller
+      ..spyMembers = [
+        for (var i = 0; i < 9; i++)
+          SpyJamMember(
+            id: 'm$i',
+            username: 'nguoi$i',
+            displayName: 'Người $i',
+            isOnline: false,
+          ),
+      ]
+      ..setSpyPresenceStatus('idle');
+    await tester.pumpAndSettle();
+    final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+    addTearDown(mouse.removePointer);
+    await mouse.addPointer(location: Offset.zero);
+    final last = [
+      for (var i = 0; i < 9; i++)
+        if (find.text('Người $i').hitTestable().evaluate().isNotEmpty) i,
+    ].last;
+    await mouse.moveTo(tester.getCenter(find.text('Người $last')));
+    await tester.pumpAndSettle();
+    expect(find.text('Bấm để xem'), findsOneWidget);
+    expect(tester.getBottomLeft(find.text('Bấm để xem')).dy, lessThan(632));
+  });
 
   testWidgets('bot commands can be picked with the keyboard', (tester) async {
     await openSpyJam(tester, const Size(1440, 900));

@@ -421,6 +421,36 @@ Future<SpyJamMessageDto> spyjamSendMessage({
   fileUrl: fileUrl,
 );
 
+Future<void> spyjamEditMessage({
+  required String channelId,
+  required String messageId,
+  required String body,
+  required String editedAt,
+}) => RustLib.instance.api.crateApiSpyjamEditMessage(
+  channelId: channelId,
+  messageId: messageId,
+  body: body,
+  editedAt: editedAt,
+);
+
+Future<void> spyjamDeleteMessage({
+  required String channelId,
+  required String messageId,
+}) => RustLib.instance.api.crateApiSpyjamDeleteMessage(
+  channelId: channelId,
+  messageId: messageId,
+);
+
+Future<void> spyjamPinMessage({
+  required String channelId,
+  required String messageId,
+  required bool pinned,
+}) => RustLib.instance.api.crateApiSpyjamPinMessage(
+  channelId: channelId,
+  messageId: messageId,
+  pinned: pinned,
+);
+
 Future<LyricsDataDto> fetchTrackLyrics({
   required String title,
   required String artist,

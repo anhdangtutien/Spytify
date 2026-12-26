@@ -460,6 +460,27 @@ pub async fn spyjam_send_message(
     .await
 }
 
+pub async fn spyjam_edit_message(
+    channel_id: String,
+    message_id: String,
+    body: String,
+    edited_at: String,
+) -> Result<(), String> {
+    spyjam::edit_spyjam_message(&channel_id, &message_id, &body, &edited_at).await
+}
+
+pub async fn spyjam_delete_message(channel_id: String, message_id: String) -> Result<(), String> {
+    spyjam::delete_spyjam_message(&channel_id, &message_id).await
+}
+
+pub async fn spyjam_pin_message(
+    channel_id: String,
+    message_id: String,
+    pinned: bool,
+) -> Result<(), String> {
+    spyjam::pin_spyjam_message(&channel_id, &message_id, pinned).await
+}
+
 pub async fn fetch_track_lyrics(
     title: String,
     artist: String,
