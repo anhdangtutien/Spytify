@@ -4,7 +4,7 @@ Spytify has been rebuilt from the ground up: a new look, a faster core and, for 
 
 - **My Wave.** The home page has a new name and eight background waves that unlock as you listen. Click the wave to switch.
 - **Video.** Full-window theatre with a hidden song list, a new small video window, and a pinned player with pixels in the cover's colors.
-- **Player bar.** Add to album and download sit next to the heart. The queue opens from a button in the left menu.
+- **Player bar.** Add to album and download sit next to the heart. The queue opens from a faint button floating at the middle of the left side.
 - **Albums.** Pick a cover and search for songs while creating an album. Import playlists and albums by link from YouTube Music, SoundCloud, Spotify, Deezer and Audius.
 - **Playback.** Smoother crossfade between songs, and YouTube songs start without waiting for the full download.
 - **Trending.** Each category now shows only songs of that genre.
@@ -50,7 +50,7 @@ Spytify được làm lại từ đầu: giao diện mới, lõi nhanh hơn, và
 
 - **Sóng.** Trang chủ có tên mới và tám kiểu sóng nền mở dần theo giờ nghe. Bấm vào sóng để đổi kiểu.
 - **Video.** Rạp hát chiếm trọn cửa sổ với danh sách bài ẩn sẵn, cửa sổ video nhỏ kiểu mới, và trình phát ghim có hạt pixel theo màu ảnh bìa.
-- **Thanh phát.** Thêm vào album và tải xuống nằm cạnh nút tim. Hàng chờ mở từ nút ở menu trái.
+- **Thanh phát.** Thêm vào album và tải xuống nằm cạnh nút tim. Hàng chờ mở từ nút mờ nổi ở giữa bên trái.
 - **Album.** Chọn ảnh bìa và tìm bài ngay khi tạo album. Nhập playlist và album bằng link từ YouTube Music, SoundCloud, Spotify, Deezer và Audius.
 - **Phát nhạc.** Chuyển bài mượt hơn, bài YouTube phát ngay mà không chờ tải hết.
 - **Đang thịnh hành.** Mỗi mục chỉ hiện bài đúng thể loại.

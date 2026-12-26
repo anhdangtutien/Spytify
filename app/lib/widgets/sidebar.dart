@@ -4,7 +4,6 @@ import 'package:spytify_ferrum/l10n/app_strings.dart';
 import 'package:spytify_ferrum/state/ferrum_controller.dart';
 import 'package:spytify_ferrum/theme/spytify_theme.dart';
 import 'package:spytify_ferrum/widgets/animated_popover.dart';
-import 'package:spytify_ferrum/widgets/queue_float_button.dart';
 import 'package:spytify_ferrum/widgets/shell_metrics.dart';
 import 'package:spytify_ferrum/widgets/spy_glass.dart';
 import 'package:spytify_ferrum/widgets/spy_icon.dart';
@@ -23,6 +22,9 @@ class SpySidebar extends StatelessWidget {
 
   final FerrumController controller;
   final VoidCallback onPickFolder;
+  static const Duration resizeDuration = Duration(milliseconds: 180);
+  static const Curve resizeCurve = Curves.easeOutCubic;
+
   final VoidCallback onOpenAppearance;
 
   @override
@@ -31,8 +33,8 @@ class SpySidebar extends StatelessWidget {
     final p = c.palette;
     final expanded = c.sidebarExpanded;
     return AnimatedContainer(
-      duration: const Duration(milliseconds: 180),
-      curve: Curves.easeOutCubic,
+      duration: resizeDuration,
+      curve: resizeCurve,
       width: expanded ? ShellMetrics.panelWidth : ShellMetrics.railWidth,
       child: SpyGlass(
         palette: p,
@@ -139,14 +141,6 @@ class SpySidebar extends StatelessWidget {
             ),
           ),
         ),
-        if (c.snapshot.hasTrack)
-          Padding(
-            padding: const EdgeInsets.symmetric(vertical: 6),
-            child: TourTarget(
-              spot: TourSpot.queue,
-              child: QueueFloatButton(controller: c),
-            ),
-          ),
         TourTarget(
           spot: TourSpot.appearance,
           child: _RailItem(
@@ -288,17 +282,6 @@ class SpySidebar extends StatelessWidget {
             ),
           ),
         ),
-        if (c.snapshot.hasTrack)
-          Padding(
-            padding: const EdgeInsets.fromLTRB(14, 6, 14, 6),
-            child: Align(
-              alignment: Alignment.centerLeft,
-              child: TourTarget(
-                spot: TourSpot.queue,
-                child: QueueFloatButton(controller: c),
-              ),
-            ),
-          ),
         Padding(
           padding: const EdgeInsets.fromLTRB(8, 8, 8, 0),
           child: Column(

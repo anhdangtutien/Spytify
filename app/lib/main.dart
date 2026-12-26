@@ -30,6 +30,7 @@ import 'package:spytify_ferrum/widgets/mobile_shell.dart';
 import 'package:spytify_ferrum/widgets/update_prompt.dart';
 import 'package:spytify_ferrum/widgets/player_bar.dart';
 import 'package:spytify_ferrum/widgets/shell_metrics.dart';
+import 'package:spytify_ferrum/widgets/queue_float_button.dart';
 import 'package:spytify_ferrum/widgets/radio_bot_audio_host.dart';
 import 'package:spytify_ferrum/widgets/sidebar.dart';
 import 'package:spytify_ferrum/widgets/recap_modal.dart';
@@ -337,101 +338,116 @@ class _FerrumShell extends StatelessWidget {
                   offstage:
                       controller.karaokeOpen || controller.theatreFillsWindow,
                   child: BackdropGroup(
-                    child: Row(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                    child: Stack(
+                      fit: StackFit.expand,
                       children: [
-                        Padding(
-                          padding: const EdgeInsets.all(ShellMetrics.margin),
-                          child: SpySidebar(
-                            controller: controller,
-                            onPickFolder: _pickFolder,
-                            onOpenAppearance: () =>
-                                showAppearanceDialog(context, controller),
-                          ),
-                        ),
-                        Expanded(
-                          child: Column(
-                            children: [
-                              SpyTopBar(controller: controller),
-                              Expanded(
-                                child: Stack(
-                                  fit: StackFit.expand,
-                                  children: [
-                                    if (controller.section != NavSection.spyjam)
-                                      _buildActiveSection(),
-                                    if (controller.spyJamMounted ||
-                                        controller.section == NavSection.spyjam)
-                                      Offstage(
-                                        offstage:
-                                            controller.section !=
-                                            NavSection.spyjam,
-                                        child: Padding(
-                                          padding: const EdgeInsets.only(
-                                            right: ShellMetrics.margin,
-                                          ),
-                                          child: SpyJamScreen(
-                                            key: const ValueKey(
-                                              'spyjam-screen',
+                        Row(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            Padding(
+                              padding: const EdgeInsets.all(
+                                ShellMetrics.margin,
+                              ),
+                              child: SpySidebar(
+                                controller: controller,
+                                onPickFolder: _pickFolder,
+                                onOpenAppearance: () =>
+                                    showAppearanceDialog(context, controller),
+                              ),
+                            ),
+                            Expanded(
+                              child: Column(
+                                children: [
+                                  SpyTopBar(controller: controller),
+                                  Expanded(
+                                    child: Stack(
+                                      fit: StackFit.expand,
+                                      children: [
+                                        if (controller.section !=
+                                            NavSection.spyjam)
+                                          _buildActiveSection(),
+                                        if (controller.spyJamMounted ||
+                                            controller.section ==
+                                                NavSection.spyjam)
+                                          Offstage(
+                                            offstage:
+                                                controller.section !=
+                                                NavSection.spyjam,
+                                            child: Padding(
+                                              padding: const EdgeInsets.only(
+                                                right: ShellMetrics.margin,
+                                              ),
+                                              child: SpyJamScreen(
+                                                key: const ValueKey(
+                                                  'spyjam-screen',
+                                                ),
+                                                controller: controller,
+                                              ),
                                             ),
-                                            controller: controller,
                                           ),
-                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                  Padding(
+                                    padding: EdgeInsets.fromLTRB(
+                                      0,
+                                      playerInPanel ? 0 : 12,
+                                      ShellMetrics.margin,
+                                      ShellMetrics.margin,
+                                    ),
+                                    child: AnimatedSwitcher(
+                                      duration: const Duration(
+                                        milliseconds: 260,
                                       ),
-                                  ],
-                                ),
+                                      switchInCurve: Curves.easeOutCubic,
+                                      switchOutCurve: Curves.easeInCubic,
+                                      transitionBuilder: (child, animation) =>
+                                          SizeTransition(
+                                            sizeFactor: animation,
+                                            alignment: Alignment.topCenter,
+                                            child: SlideTransition(
+                                              position: Tween<Offset>(
+                                                begin: const Offset(0, 1),
+                                                end: Offset.zero,
+                                              ).animate(animation),
+                                              child: FadeTransition(
+                                                opacity: animation,
+                                                child: child,
+                                              ),
+                                            ),
+                                          ),
+                                      child: showPlayerBar
+                                          ? KeyedSubtree(
+                                              key: const ValueKey(
+                                                'player-bar-open',
+                                              ),
+                                              child: PlayerBar(
+                                                controller: controller,
+                                                onOpenLocalPrompt: () =>
+                                                    _promptLocalFile(context),
+                                              ),
+                                            )
+                                          : playerInPanel
+                                          ? const SizedBox(
+                                              width: double.infinity,
+                                            )
+                                          : KeyedSubtree(
+                                              key: const ValueKey(
+                                                'player-bar-hidden',
+                                              ),
+                                              child: IdlePlayer(
+                                                controller: controller,
+                                              ),
+                                            ),
+                                    ),
+                                  ),
+                                ],
                               ),
-                              Padding(
-                                padding: EdgeInsets.fromLTRB(
-                                  0,
-                                  playerInPanel ? 0 : 12,
-                                  ShellMetrics.margin,
-                                  ShellMetrics.margin,
-                                ),
-                                child: AnimatedSwitcher(
-                                  duration: const Duration(milliseconds: 260),
-                                  switchInCurve: Curves.easeOutCubic,
-                                  switchOutCurve: Curves.easeInCubic,
-                                  transitionBuilder: (child, animation) =>
-                                      SizeTransition(
-                                        sizeFactor: animation,
-                                        alignment: Alignment.topCenter,
-                                        child: SlideTransition(
-                                          position: Tween<Offset>(
-                                            begin: const Offset(0, 1),
-                                            end: Offset.zero,
-                                          ).animate(animation),
-                                          child: FadeTransition(
-                                            opacity: animation,
-                                            child: child,
-                                          ),
-                                        ),
-                                      ),
-                                  child: showPlayerBar
-                                      ? KeyedSubtree(
-                                          key: const ValueKey(
-                                            'player-bar-open',
-                                          ),
-                                          child: PlayerBar(
-                                            controller: controller,
-                                            onOpenLocalPrompt: () =>
-                                                _promptLocalFile(context),
-                                          ),
-                                        )
-                                      : playerInPanel
-                                      ? const SizedBox(width: double.infinity)
-                                      : KeyedSubtree(
-                                          key: const ValueKey(
-                                            'player-bar-hidden',
-                                          ),
-                                          child: IdlePlayer(
-                                            controller: controller,
-                                          ),
-                                        ),
-                                ),
-                              ),
-                            ],
-                          ),
+                            ),
+                          ],
                         ),
+                        if (controller.snapshot.hasTrack)
+                          QueueFloatButton(controller: controller),
                       ],
                     ),
                   ),

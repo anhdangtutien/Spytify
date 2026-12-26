@@ -41,7 +41,7 @@ void main() {
     await tester.pumpAndSettle();
   }
 
-  testWidgets('the queue opens from the left menu, not the player bar', (
+  testWidgets('the queue opens from a faint button at the middle left', (
     tester,
   ) async {
     final c = await open(tester, const Size(1040, 640));
@@ -49,10 +49,20 @@ void main() {
     expect(button, findsNothing);
 
     await play(tester, c);
-    expect(
-      find.descendant(of: find.byType(SpySidebar), matching: button),
-      findsOneWidget,
-    );
+    expect(button, findsOneWidget);
+    void expectBesideMenu() {
+      final icon = find.descendant(
+        of: button,
+        matching: find.byType(AnimatedContainer),
+      );
+      final menu = tester.getRect(find.byType(SpySidebar));
+      expect(tester.getCenter(icon).dy, 320);
+      expect(tester.getCenter(icon).dx, menu.right + 8);
+      // Nội dung bắt đầu cách menu 16, nút chỉ được lấn tối đa 8.
+      expect(tester.getRect(icon).right, lessThanOrEqualTo(menu.right + 24));
+    }
+
+    expectBesideMenu();
     expect(
       find.descendant(
         of: find.byType(PlayerBar),
@@ -63,7 +73,7 @@ void main() {
 
     c.toggleSidebar();
     await tester.pumpAndSettle();
-    expect(button, findsOneWidget);
+    expectBesideMenu();
     await tester.tap(button);
     await tester.pumpAndSettle();
     expect(find.byType(Dialog), findsOneWidget);
