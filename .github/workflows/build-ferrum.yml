@@ -287,8 +287,9 @@ jobs:
           flutter build apk --release --target-platform android-x64
           mv build/app/outputs/flutter-apk/app-release.apk "$RUNNER_TEMP/emulator.apk"
 
-      - name: Enable KVM
+      - name: Prepare emulator test
         run: |
+          sudo apt-get update && sudo apt-get install -y imagemagick
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm

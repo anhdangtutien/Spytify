@@ -90,7 +90,12 @@ requestedAbis.forEach { abi ->
         environment("CXX_$key", clangxx)
         environment("AR_$key", ar)
         environment("CARGO_TARGET_${key.uppercase()}_LINKER", clang)
-        commandLine("cargo", "rustc", "--locked", "--release", "--lib", "--crate-type", "cdylib", "--target", abi.target)
+        // Phần phát nhạc (Oboe) viết bằng C++, và Android không có sẵn thư viện C++.
+        // --no-undefined báo lỗi ngay khi build thay vì lúc mở app.
+        commandLine(
+            "cargo", "rustc", "--locked", "--release", "--lib", "--crate-type", "cdylib", "--target", abi.target,
+            "--", "-Clink-arg=-lc++_static", "-Clink-arg=-lc++abi", "-Clink-arg=-Wl,--no-undefined",
+        )
         val output = rustLibs.get().dir(abi.abi).asFile
         doLast {
             output.mkdirs()
