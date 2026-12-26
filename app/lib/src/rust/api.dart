@@ -24,6 +24,7 @@ import 'screen_capture.dart';
 import 'settings_store.dart';
 import 'sources/youtube_video.dart';
 import 'spyjam.dart';
+import 'tray_menu.dart';
 import 'updater.dart';
 
 // These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `clone`, `clone`, `fmt`, `fmt`, `fmt`
@@ -200,6 +201,20 @@ Future<PlaybackSnapshot> audioSnapshot() =>
 /// Báo cho giao diện mỗi khi trạng thái phát thay đổi, kèm nhịp vị trí khi đang phát.
 Stream<PlaybackEventDto> playbackEvents() =>
     RustLib.instance.api.crateApiPlaybackEvents();
+
+/// Có dùng được menu khay hệ thống tự vẽ hay không, không thì dùng menu của Windows.
+Future<bool> trayMenuAvailable() =>
+    RustLib.instance.api.crateApiTrayMenuAvailable();
+
+/// Mở menu khay hệ thống cạnh con trỏ. Luồng sự kiện kết thúc khi menu đóng.
+Stream<TrayEventDto> trayMenuOpen({required TrayMenuStateDto state}) =>
+    RustLib.instance.api.crateApiTrayMenuOpen(state: state);
+
+Future<void> trayMenuUpdate({required TrayMenuStateDto state}) =>
+    RustLib.instance.api.crateApiTrayMenuUpdate(state: state);
+
+Future<void> trayMenuSetCover({TrayCoverDto? cover}) =>
+    RustLib.instance.api.crateApiTrayMenuSetCover(cover: cover);
 
 Future<void> playbackSetVisible({required bool visible}) =>
     RustLib.instance.api.crateApiPlaybackSetVisible(visible: visible);

@@ -35,4 +35,5 @@ pub mod song_match;
 pub mod sources;
 pub mod spyjam;
 pub mod totp;
+pub mod tray_menu;
 pub mod updater;

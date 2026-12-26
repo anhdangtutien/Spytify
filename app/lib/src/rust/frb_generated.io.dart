@@ -30,6 +30,7 @@ import 'screen_capture.dart';
 import 'settings_store.dart';
 import 'sources/youtube_video.dart';
 import 'spyjam.dart';
+import 'tray_menu.dart';
 import 'updater.dart';
 
 abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
@@ -45,6 +46,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   RustStreamSink<PlaybackEventDto> dco_decode_StreamSink_playback_event_dto_Sse(
+    dynamic raw,
+  );
+
+  @protected
+  RustStreamSink<TrayEventDto> dco_decode_StreamSink_tray_event_dto_Sse(
     dynamic raw,
   );
 
@@ -80,6 +86,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   TrackItem dco_decode_box_autoadd_track_item(dynamic raw);
+
+  @protected
+  TrayCoverDto dco_decode_box_autoadd_tray_cover_dto(dynamic raw);
+
+  @protected
+  TrayMenuStateDto dco_decode_box_autoadd_tray_menu_state_dto(dynamic raw);
 
   @protected
   int dco_decode_box_autoadd_u_32(dynamic raw);
@@ -198,6 +210,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   TrackItem? dco_decode_opt_box_autoadd_track_item(dynamic raw);
 
   @protected
+  TrayCoverDto? dco_decode_opt_box_autoadd_tray_cover_dto(dynamic raw);
+
+  @protected
   int? dco_decode_opt_box_autoadd_u_32(dynamic raw);
 
   @protected
@@ -264,6 +279,21 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   TrackSource dco_decode_track_source(dynamic raw);
 
   @protected
+  TrayActionDto dco_decode_tray_action_dto(dynamic raw);
+
+  @protected
+  TrayCoverDto dco_decode_tray_cover_dto(dynamic raw);
+
+  @protected
+  TrayEventDto dco_decode_tray_event_dto(dynamic raw);
+
+  @protected
+  TrayMenuStateDto dco_decode_tray_menu_state_dto(dynamic raw);
+
+  @protected
+  TrayPaletteDto dco_decode_tray_palette_dto(dynamic raw);
+
+  @protected
   int dco_decode_u_16(dynamic raw);
 
   @protected
@@ -286,6 +316,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   RustStreamSink<PlaybackEventDto> sse_decode_StreamSink_playback_event_dto_Sse(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  RustStreamSink<TrayEventDto> sse_decode_StreamSink_tray_event_dto_Sse(
     SseDeserializer deserializer,
   );
 
@@ -329,6 +364,16 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   TrackItem sse_decode_box_autoadd_track_item(SseDeserializer deserializer);
+
+  @protected
+  TrayCoverDto sse_decode_box_autoadd_tray_cover_dto(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  TrayMenuStateDto sse_decode_box_autoadd_tray_menu_state_dto(
+    SseDeserializer deserializer,
+  );
 
   @protected
   int sse_decode_box_autoadd_u_32(SseDeserializer deserializer);
@@ -481,6 +526,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  TrayCoverDto? sse_decode_opt_box_autoadd_tray_cover_dto(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   int? sse_decode_opt_box_autoadd_u_32(SseDeserializer deserializer);
 
   @protected
@@ -559,6 +609,21 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   TrackSource sse_decode_track_source(SseDeserializer deserializer);
 
   @protected
+  TrayActionDto sse_decode_tray_action_dto(SseDeserializer deserializer);
+
+  @protected
+  TrayCoverDto sse_decode_tray_cover_dto(SseDeserializer deserializer);
+
+  @protected
+  TrayEventDto sse_decode_tray_event_dto(SseDeserializer deserializer);
+
+  @protected
+  TrayMenuStateDto sse_decode_tray_menu_state_dto(SseDeserializer deserializer);
+
+  @protected
+  TrayPaletteDto sse_decode_tray_palette_dto(SseDeserializer deserializer);
+
+  @protected
   int sse_decode_u_16(SseDeserializer deserializer);
 
   @protected
@@ -587,6 +652,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_StreamSink_playback_event_dto_Sse(
     RustStreamSink<PlaybackEventDto> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_StreamSink_tray_event_dto_Sse(
+    RustStreamSink<TrayEventDto> self,
     SseSerializer serializer,
   );
 
@@ -644,6 +715,18 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_box_autoadd_track_item(
     TrackItem self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_box_autoadd_tray_cover_dto(
+    TrayCoverDto self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_box_autoadd_tray_menu_state_dto(
+    TrayMenuStateDto self,
     SseSerializer serializer,
   );
 
@@ -840,6 +923,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_opt_box_autoadd_tray_cover_dto(
+    TrayCoverDto? self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_opt_box_autoadd_u_32(int? self, SseSerializer serializer);
 
   @protected
@@ -949,6 +1038,27 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_track_source(TrackSource self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_tray_action_dto(TrayActionDto self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_tray_cover_dto(TrayCoverDto self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_tray_event_dto(TrayEventDto self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_tray_menu_state_dto(
+    TrayMenuStateDto self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_tray_palette_dto(
+    TrayPaletteDto self,
+    SseSerializer serializer,
+  );
 
   @protected
   void sse_encode_u_16(int self, SseSerializer serializer);

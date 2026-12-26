@@ -20,8 +20,11 @@ class Win32Bridge {
       Platform.isWindows || Platform.isMacOS || Platform.isLinux;
 
   /// [onOpenLink] nhận link `spytify://` được mở khi app đang chạy.
+  /// [onTrayMenu] mở menu của app ở khay hệ thống, trả về `false` thì Windows
+  /// hiện menu có sẵn thay thế.
   static void setTrayActionHandler(
     void Function(String action)? handler, {
+    Future<bool> Function()? onTrayMenu,
     void Function(String link)? onOpenLink,
   }) {
     if (!_hasRunner) return;
@@ -30,6 +33,8 @@ class Win32Bridge {
         handler?.call(call.arguments as String);
       } else if (call.method == 'openLink' && call.arguments is String) {
         onOpenLink?.call(call.arguments as String);
+      } else if (call.method == 'trayMenu') {
+        return await onTrayMenu?.call() ?? false;
       }
       return null;
     });
@@ -79,6 +84,16 @@ class Win32Bridge {
 
   static Future<void> hideToTray() async {
     await _invoke('windowHideToTray');
+  }
+
+  /// Hiện lại cửa sổ đang ẩn hoặc thu nhỏ, đưa lên trước.
+  static Future<void> showWindow() async {
+    await _invoke('windowShow');
+  }
+
+  /// Thoát hẳn app, kể cả khi đang chọn ẩn xuống khay lúc đóng cửa sổ.
+  static Future<void> quit() async {
+    await _invoke('windowQuit');
   }
 
   static Future<bool> toggleMaximizeWindow() async {
