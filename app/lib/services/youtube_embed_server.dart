@@ -250,7 +250,7 @@ class YoutubeEmbedServer {
       req.response
         ..statusCode = HttpStatus.ok
         ..headers.contentType = ContentType.text
-        ..write('Spytify Ferrum YouTube Bridge');
+        ..write('Spytify YouTube Bridge');
       await req.response.close();
     } catch (_) {
       try {

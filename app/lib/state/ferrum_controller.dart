@@ -8785,7 +8785,7 @@ class FerrumController extends ChangeNotifier {
         clientId: discordClientId,
         details: snapshot.title,
         state: 'by ${snapshot.artist}',
-        largeText: 'Spytify Ferrum',
+        largeText: 'Spytify',
         isPlaying: snapshot.isPlaying,
         remainingSecs: rem,
       );

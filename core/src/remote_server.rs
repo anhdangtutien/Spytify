@@ -9,6 +9,8 @@ use std::time::{Duration, Instant};
 use uuid::Uuid;
 
 use crate::audio_engine::{global_audio, PlaybackSnapshot};
+use crate::i18n::tr;
+use crate::tr_format;
 
 const PAIRING_ALPHABET: &[u8] = b"ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 const MAX_FAILED_ATTEMPTS: u32 = 5;
@@ -153,14 +155,14 @@ pub fn start_remote_server(code: String) -> Result<RemoteServerInfoDto, String> 
 
     let listener = TcpListener::bind("0.0.0.0:17890")
         .or_else(|_| TcpListener::bind("0.0.0.0:0"))
-        .map_err(|e| format!("Không mở được cổng LAN Remote: {e}"))?;
+        .map_err(|e| tr_format!("Không mở được cổng LAN Remote: {e}", "Could not open the remote port: {e}"))?;
     let port = listener
         .local_addr()
-        .map_err(|e| format!("Lỗi đọc địa chỉ cổng: {e}"))?
+        .map_err(|e| tr_format!("Lỗi đọc địa chỉ cổng: {e}", "Could not read the remote port: {e}"))?
         .port();
     listener
         .set_nonblocking(true)
-        .map_err(|e| format!("Lỗi cấu hình socket: {e}"))?;
+        .map_err(|e| tr_format!("Lỗi cấu hình socket: {e}", "Could not set up the remote connection: {e}"))?;
 
     let stop = Arc::new(AtomicBool::new(false));
     let shared_code = Arc::new(Mutex::new(clean_code.clone()));
@@ -430,7 +432,7 @@ fn build_remote_html(code_hint: &str) -> String {
         .replace('"', "&quot;");
     format!(
         r#"<!doctype html>
-<html lang="vi">
+<html lang="{lang}">
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width,initial-scale=1" />
@@ -449,13 +451,13 @@ input[type=range]{{width:100%}}
 <body>
 <div class="card">
   <h1 class="title" id="track">Spytify Desktop Remote</h1>
-  <p class="sub" id="artist">Chờ phát nhạc · Code: {escaped}</p>
+  <p class="sub" id="artist">{wait} · Code: {escaped}</p>
   <div class="row">
-    <button onclick="cmd('prev')">⏮ Trước</button>
-    <button class="primary" onclick="cmd('toggle')" id="playBtn">⏯ Phát / Dừng</button>
-    <button onclick="cmd('next')">Tiếp ⏭</button>
+    <button onclick="cmd('prev')">{prev}</button>
+    <button class="primary" onclick="cmd('toggle')" id="playBtn">{toggle}</button>
+    <button onclick="cmd('next')">{next}</button>
   </div>
-  <label class="sub">Âm lượng: <span id="volLabel">80%</span></label>
+  <label class="sub">{volume}: <span id="volLabel">80%</span></label>
   <input type="range" min="0" max="100" value="80" id="vol" onchange="setVol(this.value)" />
 </div>
 <script>
@@ -465,9 +467,9 @@ async function refresh() {{
   const r = await fetch('/api/status?code=' + encodeURIComponent(code));
   if (!r.ok) return;
   const s = await r.json();
-  document.getElementById('track').textContent = s.has_track ? s.title : 'Chưa phát bài hát';
-  document.getElementById('artist').textContent = s.has_track ? (s.artist + ' · ' + s.source) : 'Đang kết nối Ferrum LAN';
-  document.getElementById('playBtn').textContent = s.is_playing ? '⏸ Tạm dừng' : '▶ Phát';
+  document.getElementById('track').textContent = s.has_track ? s.title : '{empty}';
+  document.getElementById('artist').textContent = s.has_track ? (s.artist + ' · ' + s.source) : '{connected}';
+  document.getElementById('playBtn').textContent = s.is_playing ? '{pause}' : '{play}';
   const pct = Math.round((s.volume || 0) * 100);
   document.getElementById('vol').value = pct;
   document.getElementById('volLabel').textContent = pct + '%';
@@ -484,7 +486,17 @@ refresh();
 setInterval(refresh, 1500);
 </script>
 </body>
-</html>"#
+</html>"#,
+        lang = tr("vi", "en"),
+        wait = tr("Chờ phát nhạc", "Waiting for music"),
+        prev = tr("⏮ Trước", "⏮ Previous"),
+        toggle = tr("⏯ Phát / Dừng", "⏯ Play / Pause"),
+        next = tr("Tiếp ⏭", "Next ⏭"),
+        volume = tr("Âm lượng", "Volume"),
+        empty = tr("Chưa phát bài hát", "Nothing playing"),
+        connected = tr("Đã kết nối với Spytify trên máy tính", "Connected to Spytify on your computer"),
+        pause = tr("⏸ Tạm dừng", "⏸ Pause"),
+        play = tr("▶ Phát", "▶ Play"),
     )
 }
 
