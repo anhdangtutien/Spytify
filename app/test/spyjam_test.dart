@@ -165,6 +165,15 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('Đã tắt mic'), findsOneWidget);
 
+      await tester.tap(find.byTooltip('Bật mic'));
+      controller.voiceDeviceFailed('mic', 'NotAllowedError');
+      await tester.pumpAndSettle();
+      expect(find.text('Đã tắt mic'), findsOneWidget);
+      expect(find.textContaining('chưa ai nghe thấy bạn'), findsOneWidget);
+      await tester.tap(find.byTooltip('Bật mic'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('chưa ai nghe thấy bạn'), findsNothing);
+
       await tester.tap(find.byTooltip('Xem YouTube cùng nhau'));
       await tester.pumpAndSettle();
       expect(find.text('Dán link YouTube để xem'), findsOneWidget);
