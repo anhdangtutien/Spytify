@@ -41,7 +41,7 @@ cat > "$FRAMEWORK/Info.plist" <<PLIST
 <plist version="1.0">
 <dict>
 	<key>CFBundleExecutable</key><string>ferrum_core</string>
-	<key>CFBundleIdentifier</key><string>stream.spytify.ferrum.core</string>
+	<key>CFBundleIdentifier</key><string>stream.spytify.app.core</string>
 	<key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
 	<key>CFBundleName</key><string>ferrum_core</string>
 	<key>CFBundlePackageType</key><string>FMWK</string>

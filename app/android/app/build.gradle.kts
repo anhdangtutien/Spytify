@@ -33,7 +33,7 @@ android {
             create("release") {
                 storeFile = file(releaseKeystore)
                 storePassword = System.getenv("SPYTIFY_KEYSTORE_PASSWORD")
-                keyAlias = System.getenv("SPYTIFY_KEY_ALIAS")
+                keyAlias = "spytify"
                 keyPassword = System.getenv("SPYTIFY_KEYSTORE_PASSWORD")
             }
         }
