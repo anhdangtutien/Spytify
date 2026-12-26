@@ -55,7 +55,7 @@ pub fn compare_semver(a: &str, b: &str) -> Ordering {
 
 /// Số bản build lấy từ tên file phát hành, như `Spytify_2.0.1_x64-setup.exe`.
 ///
-/// Tag chỉ mang tên người dùng nhìn thấy (`v0.0.1-beta`), nhỏ hơn các bản 1.x,
+/// Tag chỉ mang tên người dùng nhìn thấy (`v0.0.2`), nhỏ hơn các bản 1.x,
 /// nên không dùng để biết bản nào mới hơn được.
 fn build_version(release: &Value) -> Option<String> {
     release["assets"].as_array()?.iter().find_map(|asset| {

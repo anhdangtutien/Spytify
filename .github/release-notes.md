@@ -1,5 +1,7 @@
 Spytify has been rebuilt from the ground up: a new look, a faster core and, for the first time, versions for Android and iPhone.
 
+> **Already using Spytify?** The app will not tell you about this version. Download it below and install it over the one you have.
+
 ### New in this update
 
 - **My Wave.** The home page has a new name and eight background waves that unlock as you listen. Click the wave to switch.
@@ -42,6 +44,8 @@ The phone versions have not been tested on real phones yet, and voice rooms are 
 ### Tiếng Việt
 
 Spytify được làm lại từ đầu: giao diện mới, lõi nhanh hơn, và lần đầu có bản cho Android và iPhone.
+
+> **Đang dùng Spytify?** App sẽ không tự báo có bản này. Bạn tải ở bên dưới rồi cài đè lên bản đang có.
 
 **Mới trong bản này**
 

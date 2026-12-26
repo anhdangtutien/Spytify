@@ -1,5 +1,5 @@
 /// Tên phiên bản người dùng nhìn thấy ở mọi nơi trong app.
-const String kSpytifyVersionLabel = '0.0.1 beta';
+const String kSpytifyVersionLabel = '0.0.2 beta';
 
 /// Số tăng dần của bản build, không hiện ra ngoài.
 ///
@@ -7,4 +7,4 @@ const String kSpytifyVersionLabel = '0.0.1 beta';
 /// theo [kSpytifyVersionLabel]. Android, iPhone và bộ cài Windows không nhận số
 /// thấp hơn bản trước, nên số này chỉ được tăng. Luôn trùng với `pubspec.yaml`
 /// và `core/Cargo.toml`.
-const String kSpytifyBuildVersion = '2.0.1';
+const String kSpytifyBuildVersion = '2.0.2';

@@ -12,7 +12,7 @@ Nhạc trên máy, YouTube, SoundCloud và Audius nằm chung một hàng chờ.
 
 </div>
 
-> **Tình trạng:** `main` là bản mới 0.0.1 beta, viết bằng Flutter và Rust, đang hoàn thiện và chưa phát hành. Bản tải được ở trang Releases hiện là 1.5.9, giao diện khác với ảnh bên dưới.
+> **Tình trạng:** Spytify đang ở bản beta, viết bằng Flutter và Rust. Bản mới nhất nằm ở trang Releases.
 
 Ảnh trong trang này là giao diện thật của app bản mới, hiển thị với dữ liệu mẫu.
 
@@ -73,12 +73,12 @@ Máy chủ có kênh chat và phòng nghe. Trong phòng, cả nhóm nghe cùng b
 
 ## Tải về
 
-| Máy | Bản 1.5.9 | Bản mới 0.0.1 beta |
-| --- | --- | --- |
-| Windows | [Có](https://github.com/anhdangtutien/Spytify/releases/latest) | Đang build thử |
-| macOS, Linux | [Có](https://github.com/anhdangtutien/Spytify/releases/latest) | Chưa có |
-| iPhone | Không | Đang thử file IPA chưa ký |
-| Android | Không | Chưa có |
+| Máy | Bản beta |
+| --- | --- |
+| Windows | [Tải về](https://github.com/anhdangtutien/Spytify/releases/latest) |
+| macOS, Linux | [Tải về](https://github.com/anhdangtutien/Spytify/releases/latest) |
+| iPhone | [Bản thử nghiệm, file IPA chưa ký](https://www.spytify.stream/#cai-dien-thoai) |
+| Android | [Bản thử nghiệm, file APK](https://www.spytify.stream/#cai-dien-thoai) |
 
 ## Cấu trúc thư mục
 

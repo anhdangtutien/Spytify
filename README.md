@@ -12,7 +12,7 @@ Local files, YouTube, SoundCloud and Audius share a single queue. Open Spy Jam w
 
 </div>
 
-> **Status:** `main` holds the new 0.0.1 beta, written in Flutter and Rust. It is still in progress and not released yet. The version on the Releases page is 1.5.9, which looks different from the screenshots below.
+> **Status:** Spytify is in beta. The app is written in Flutter and Rust, and the newest version is on the Releases page.
 
 Screenshots show the new app's real interface with sample data. The app is available in English and Vietnamese.
 
@@ -73,12 +73,12 @@ Servers have chat channels and listening rooms. In a room, everyone hears the sa
 
 ## Download
 
-| Device | Version 1.5.9 | New 0.0.1 beta |
-| --- | --- | --- |
-| Windows | [Yes](https://github.com/anhdangtutien/Spytify/releases/latest) | Test builds only |
-| macOS, Linux | [Yes](https://github.com/anhdangtutien/Spytify/releases/latest) | Not yet |
-| iPhone | No | Testing an unsigned IPA |
-| Android | No | Not yet |
+| Device | Beta |
+| --- | --- |
+| Windows | [Download](https://github.com/anhdangtutien/Spytify/releases/latest) |
+| macOS, Linux | [Download](https://github.com/anhdangtutien/Spytify/releases/latest) |
+| iPhone | [Test version, unsigned IPA](https://www.spytify.stream/#cai-dien-thoai) |
+| Android | [Test version, APK](https://www.spytify.stream/#cai-dien-thoai) |
 
 ## Folders
 
