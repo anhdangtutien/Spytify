@@ -16,6 +16,16 @@ class VoicePerson {
   final bool speaking;
 }
 
+/// Một người đang ở trong phòng nghe, để hiện ảnh đại diện cạnh tên phòng.
+@immutable
+class RoomListener {
+  const RoomListener({required this.id, required this.name, this.avatarUrl});
+
+  final String id;
+  final String name;
+  final String? avatarUrl;
+}
+
 /// Những gì trang thoại báo về. Tách khỏi controller chính vì người nói đổi
 /// liên tục, chỉ phòng nghe cần vẽ lại.
 @immutable

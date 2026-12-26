@@ -877,6 +877,18 @@ class _VoiceRoomCard extends StatelessWidget {
                         ),
                     ],
                   ),
+                  _RoomListeners(
+                    controller: c,
+                    palette: p,
+                    serverId: serverId,
+                    channelId: channel.id,
+                    padding: EdgeInsets.fromLTRB(
+                      playing ? 0 : 8,
+                      8,
+                      0,
+                      playing ? 0 : 4,
+                    ),
+                  ),
                   if (playing) ...[
                     const SizedBox(height: 10),
                     Row(
@@ -919,6 +931,71 @@ class _VoiceRoomCard extends StatelessWidget {
       ),
     );
   }
+}
+
+/// Ảnh đại diện những người đang ở trong phòng. Phòng trống thì không hiện gì.
+class _RoomListeners extends StatelessWidget {
+  const _RoomListeners({
+    required this.controller,
+    required this.palette,
+    required this.serverId,
+    required this.channelId,
+    required this.padding,
+    this.shown = 5,
+  });
+
+  final FerrumController controller;
+  final SpyPalette palette;
+  final String serverId;
+  final String channelId;
+  final EdgeInsets padding;
+
+  /// Số ảnh hiện ra, còn lại gộp thành "+N".
+  final int shown;
+
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: controller.voiceRoom,
+    builder: (_, _) {
+      final people = controller.listenersIn(serverId, channelId);
+      if (people.isEmpty) return const SizedBox.shrink();
+      final rest = people.length - shown;
+      return Padding(
+        padding: padding,
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            for (final person in people.take(shown))
+              Padding(
+                padding: const EdgeInsets.only(right: 4),
+                child: Tooltip(
+                  message: person.name,
+                  child: _SpyAvatar(
+                    palette: palette,
+                    name: person.name,
+                    url: person.avatarUrl,
+                    size: 28,
+                  ),
+                ),
+              ),
+            if (rest > 0)
+              Tooltip(
+                message: [for (final person in people.skip(shown)) person.name]
+                    .join(', '),
+                child: Text(
+                  '+$rest',
+                  style: TextStyle(
+                    fontSize: 14,
+                    fontWeight: FontWeight.w600,
+                    color: palette.textSecondary,
+                  ),
+                ),
+              ),
+          ],
+        ),
+      );
+    },
+  );
 }
 
 class _VoiceProfileCard extends StatefulWidget {
@@ -1741,6 +1818,14 @@ class _CompactServerHeader extends StatelessWidget {
                     }
                     onSelectVoiceChannel(ch.name);
                   },
+                ),
+                _RoomListeners(
+                  controller: c,
+                  palette: p,
+                  serverId: server.id,
+                  channelId: ch.id,
+                  padding: EdgeInsets.zero,
+                  shown: 3,
                 ),
                 if (manager) menuFor(ch),
               ],

@@ -5605,6 +5605,7 @@ class FerrumController extends ChangeNotifier {
         unawaited(VoiceSoundService.playJoin());
         _connectVoiceRoom('spytify_srv_${ch.serverId}_${ch.id}', ch.serverId);
       }
+      _syncPresenceRoom();
       _syncRoomChat();
     }
     final meta = channelMetaFor(ch.serverId, ch);
@@ -7160,6 +7161,57 @@ class FerrumController extends ChangeNotifier {
 
   List<PeerPresenceState> get onlinePeers => _presenceService.onlinePeers;
 
+  /// Người đang ở trong một phòng nghe, mình đứng đầu nếu cũng ở đó.
+  List<RoomListener> listenersIn(String serverId, String channelId) {
+    final here =
+        inVoiceCall &&
+        _voiceServerId == serverId &&
+        voiceChannelId == channelId;
+    final selfId = effectivePresenceUserId;
+    final name = authSession.authenticated
+        ? authSession.displayName.trim()
+        : '';
+    final key = listeningRoomKey(serverId, channelId);
+    return [
+      if (here)
+        RoomListener(
+          id: selfId,
+          name: name.isEmpty ? tr('Khách', 'Guest') : name,
+          avatarUrl: profileAvatarPath,
+        ),
+      // Đã vào phòng thì phòng thoại biết chính xác ai còn ở đó.
+      if (here && voiceRoom.value.connected)
+        for (final person in voiceRoom.value.people)
+          RoomListener(
+            id: person.id,
+            name: person.name,
+            avatarUrl:
+                spyMembers
+                    .where((m) => m.id == person.id)
+                    .firstOrNull
+                    ?.avatarUrl ??
+                peerPresenceFor(person.id)?.avatarUrl,
+          )
+      else
+        for (final peer in onlinePeers)
+          if (peer.roomKey == key)
+            RoomListener(
+              id: peer.id,
+              name: peer.displayName,
+              avatarUrl: peer.avatarUrl,
+            ),
+    ];
+  }
+
+  void _syncPresenceRoom() {
+    final serverId = _voiceServerId, channelId = voiceChannelId;
+    _presenceService.updateRoom(
+      inVoiceCall && serverId != null && channelId != null
+          ? listeningRoomKey(serverId, channelId)
+          : null,
+    );
+  }
+
   /// Bạn bè đang trực tuyến và đang phát nhạc.
   List<PeerPresenceState> get listeningFriends => [
     for (final peer in onlinePeers)
@@ -8428,6 +8480,7 @@ class FerrumController extends ChangeNotifier {
         }
       }
     }
+    _syncPresenceRoom();
     _syncRoomChat();
     notifyListeners();
   }

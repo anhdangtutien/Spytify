@@ -35,7 +35,7 @@ class _FakeSigner extends PresenceSigner {
         );
 }
 
-String _state({String signature = 'usr_an', int offsetMs = 0}) =>
+String _state({String signature = 'usr_an', int offsetMs = 0, String? room}) =>
     _frame('chung', 'user_presence', {
       'certificate': 'usr_an',
       'signature': signature,
@@ -44,6 +44,7 @@ String _state({String signature = 'usr_an', int offsetMs = 0}) =>
         'display_name': 'Tên giả',
         'status': 'online',
         'ts': DateTime.now().millisecondsSinceEpoch + offsetMs,
+        'room': ?room,
       }),
     });
 
@@ -116,6 +117,20 @@ void main() {
       ..handleRawMessage(state)
       ..handleRawMessage(state);
     expect(changes, 1);
+  });
+
+  test('biết người khác vào và rời phòng nghe nào', () {
+    final room = listeningRoomKey('s1', 'c2');
+    expect(room, isNot(contains('s1')));
+    expect(room, isNot(listeningRoomKey('s1', 'c3')));
+    var changes = 0;
+    service
+      ..onPresenceChanged = (() => changes++)
+      ..handleRawMessage(_state(room: room));
+    expect(service.onlinePeers.single.roomKey, room);
+    service.handleRawMessage(_state(offsetMs: 1000));
+    expect(service.onlinePeers.single.roomKey, isNull);
+    expect(changes, 2);
   });
 
   test('thiếu tên kênh thì không kết nối', () {
