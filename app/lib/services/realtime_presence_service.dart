@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
 
+import 'package:cryptography/dart.dart';
 import 'package:spytify_ferrum/l10n/tr.dart';
 import 'package:spytify_ferrum/src/rust/api.dart' as rust;
 import 'package:spytify_ferrum/src/rust/presence_identity.dart';
@@ -37,6 +38,14 @@ class IncomingVoiceInvite {
   final DateTime receivedAt;
 }
 
+/// Mã phòng nghe gửi kèm trạng thái trực tuyến. Trạng thái tới mọi người đã
+/// đăng nhập, nên chỉ ai biết sẵn mã phòng mới nhận ra đó là phòng nào.
+String listeningRoomKey(String serverId, String channelId) => base64UrlEncode(
+  const DartSha256()
+      .hashSync(utf8.encode('spytify_room_v1:$serverId::$channelId'))
+      .bytes,
+);
+
 class PeerPresenceState {
   const PeerPresenceState({
     required this.id,
@@ -49,6 +58,7 @@ class PeerPresenceState {
     this.thought,
     this.bio,
     this.avatarUrl,
+    this.roomKey,
   });
 
   final String id;
@@ -62,6 +72,9 @@ class PeerPresenceState {
   final String? thought;
   final String? bio;
   final String? avatarUrl;
+
+  /// Phòng nghe người này đang ở, xem [listeningRoomKey].
+  final String? roomKey;
   final DateTime lastSeen;
 
   bool get isOnline => status != 'offline' && status != 'invisible';
@@ -88,6 +101,7 @@ class PeerPresenceState {
       thought: thought ?? this.thought,
       bio: bio ?? this.bio,
       avatarUrl: avatarUrl ?? this.avatarUrl,
+      roomKey: roomKey,
       lastSeen: lastSeen ?? this.lastSeen,
     );
   }
@@ -224,6 +238,8 @@ class RealtimePresenceService {
   String? _thought;
   String? _listening;
   Map<String, dynamic>? _listeningTrack;
+  String? _roomKey;
+  int _lastSentMs = 0;
 
   VoidCallback? onPresenceChanged;
   ValueChanged<IncomingVoiceInvite>? onVoiceInviteReceived;
@@ -327,6 +343,15 @@ class RealtimePresenceService {
         _socket!.readyState == WebSocket.open) {
       // Broadcast offline immediately when switching to invisible so Main updates too.
       _sendUserPresence(force: true);
+    }
+  }
+
+  /// Báo phòng nghe đang ở, `null` khi đã rời phòng.
+  void updateRoom(String? roomKey) {
+    if (_roomKey == roomKey) return;
+    _roomKey = roomKey;
+    if (_active && _joined && _status != 'invisible' && _status != 'offline') {
+      _sendUserPresence();
     }
   }
 
@@ -555,18 +580,21 @@ class RealtimePresenceService {
     final wireStatus = rawStatus == 'invisible' ? 'offline' : rawStatus;
     final isOffline = wireStatus == 'offline';
     final sig =
-        '$_userId|$_username|$_displayName|$wireStatus|$_bio|$_thought|$_listening';
+        '$_userId|$_username|$_displayName|$wireStatus|$_bio|$_thought|$_listening|$_roomKey';
     if (!force && sig == _lastBroadcastSignature) return;
     _lastBroadcastSignature = sig;
 
+    // Bên nhận bỏ trạng thái trùng giờ, mà đổi phòng thì gửi hai lần liền nhau.
+    _lastSentMs = max(topics.nowMs, _lastSentMs + 1);
     final body = jsonEncode({
-      'ts': topics.nowMs,
+      'ts': _lastSentMs,
       'avatar': _avatarUrl,
       'status': wireStatus,
       if (_bio != null) 'bio': _bio,
       if (_thought != null) 'thought': _thought,
       'listening': isOffline ? null : _listening,
       'listeningTrack': isOffline ? null : _listeningTrack,
+      if (!isOffline && _roomKey != null) 'room': _roomKey,
     });
     _sendJson({
       'topic': _topic,
@@ -789,6 +817,7 @@ class RealtimePresenceService {
       thought: (rawThought != null && rawThought.isEmpty) ? null : rawThought,
       bio: (rawBio != null && rawBio.isEmpty) ? null : rawBio,
       avatarUrl: nextAvatar,
+      roomKey: data['room']?.toString(),
       lastSeen: DateTime.now(),
     );
 
@@ -800,6 +829,7 @@ class RealtimePresenceService {
     if (prev == null) return true;
     return prev.status != next.status ||
         prev.listening != next.listening ||
+        prev.roomKey != next.roomKey ||
         prev.thought != next.thought ||
         prev.displayName != next.displayName;
   }

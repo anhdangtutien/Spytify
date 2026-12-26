@@ -11,11 +11,17 @@ import 'package:spytify_ferrum/src/rust/library_db.dart';
 import 'package:spytify_ferrum/src/rust/models.dart';
 import 'package:spytify_ferrum/src/rust/spyjam.dart';
 import 'package:spytify_ferrum/state/ferrum_controller.dart';
+import 'package:spytify_ferrum/state/voice_room.dart';
 
 class _JamController extends FerrumController {
   _JamController() : super(rustReady: false) {
     locale = 'vi';
   }
+
+  List<PeerPresenceState> peers = const [];
+
+  @override
+  List<PeerPresenceState> get onlinePeers => peers;
 
   @override
   List<PeerPresenceState> get listeningFriends => [
@@ -332,6 +338,55 @@ void main() {
       expect(controller.voiceChannelId, 'c2');
       expect(controller.voiceRoomName, 'Tổ Cú');
       expect(find.byTooltip('Tùy chọn cho Tổ Cú'), findsOneWidget);
+    });
+  }
+
+  for (final size in const [Size(1440, 900), Size(390, 844)]) {
+    testWidgets('rooms show who is in them at $size', (tester) async {
+      final controller = await openSpyJam(tester, size);
+      controller.peers = [
+        for (final (id, name, room) in const [
+          ('u1', 'Cáo Đêm', 'c2'),
+          ('u2', 'Mèo Mun', 'c2'),
+          ('u3', 'Sao Hôm', 'khác'),
+        ])
+          PeerPresenceState(
+            id: id,
+            username: id,
+            displayName: name,
+            status: 'online',
+            lastSeen: DateTime(2026),
+            roomKey: listeningRoomKey('s1', room),
+          ),
+      ];
+      controller.setSpyPresenceStatus('dnd');
+      await tester.pumpAndSettle();
+      expect(find.byTooltip('Cáo Đêm'), findsOneWidget);
+      expect(find.byTooltip('Mèo Mun'), findsOneWidget);
+      expect(find.byTooltip('Sao Hôm'), findsNothing);
+
+      controller.toggleVoiceCall(roomName: 'Hầm Cú', channelId: 'c2');
+      await tester.pumpAndSettle();
+      expect(find.byTooltip('Khách'), findsOneWidget);
+
+      // Đã nối thoại thì theo danh sách của phòng, không theo trạng thái cũ.
+      controller.voiceRoom.value = const VoiceRoomState(
+        connected: true,
+        people: [
+          VoicePerson(id: 'u2', name: 'Mèo Mun', micOn: true, speaking: false),
+        ],
+      );
+      await tester.pumpAndSettle();
+      expect(find.byTooltip('Cáo Đêm'), findsNothing);
+      expect(find.byTooltip('Mèo Mun'), findsOneWidget);
+
+      controller.toggleVoiceCall();
+      controller.peers = const [];
+      controller.setSpyPresenceStatus('idle');
+      await tester.pumpAndSettle();
+      expect(find.byTooltip('Mèo Mun'), findsNothing);
+      expect(find.byTooltip('Khách'), findsNothing);
+      expect(tester.takeException(), isNull);
     });
   }
 
