@@ -286,20 +286,85 @@ pub fn is_single_song(track: &TrackItem) -> bool {
     track.duration_secs <= MAX_SONG_SECS && !is_compilation(&track.title)
 }
 
-/// Nối hai danh sách, bỏ bài trùng.
+/// Kiểm tra bài hát có gắn mác bản không lời / instrumental / karaoke hay không.
+pub fn is_instrumental_track(track: &TrackItem) -> bool {
+    let title = track.title.to_lowercase();
+    if is_karaoke_title(&title) || words(&title).iter().any(|w| w == "inst") {
+        return true;
+    }
+    let album = track.album.to_lowercase();
+    is_karaoke_title(&album)
+}
+
+/// Khóa bài gốc đã lược bỏ mác instrumental/karaoke để không trộn bản không lời trùng với bản có lời.
+fn base_song_key(track: &TrackItem) -> String {
+    let mut cleaned = remove_brackets(&track.title.to_lowercase(), |_| true);
+    for phrase in ["backing track", "off vocal", "không lời", "khong loi"] {
+        cleaned = cleaned.replace(phrase, " ");
+    }
+    let filtered_words: Vec<&str> = cleaned
+        .split(|c: char| !(c.is_alphanumeric() || c == '\''))
+        .filter(|w| {
+            !w.is_empty()
+                && !matches!(
+                    *w,
+                    "instrumental" | "karaoke" | "inst" | "beat" | "version" | "ver" | "official" | "audio" | "video" | "mv" | "lyric" | "lyrics"
+                )
+        })
+        .collect();
+    let stripped = filtered_words.join(" ");
+    let key = song_key(&stripped, &track.artist);
+    if !key.is_empty() {
+        return key;
+    }
+    let fallback = latin_key(&stripped);
+    if !fallback.is_empty() {
+        fallback
+    } else {
+        stripped
+    }
+}
+
+/// Nối danh sách, bỏ bài trùng và không trộn bản instrumental trùng với bản có lời (ưu tiên bản có lời).
 pub fn merge_unique(
     tracks: impl IntoIterator<Item = TrackItem>,
     limit: usize,
 ) -> Vec<TrackItem> {
     let mut ids = HashSet::new();
     let mut titles = HashSet::new();
+    // base_key -> (vị trí trong `out`, có phải bản instrumental không)
+    let mut base_slots: std::collections::HashMap<String, (usize, bool)> =
+        std::collections::HashMap::new();
     let mut out = Vec::new();
     for track in tracks {
-        if out.len() == limit {
-            break;
-        }
         let title = title_key(&track.title);
-        if ids.contains(&track.id) || titles.contains(&title) {
+        if (!track.id.is_empty() && ids.contains(&track.id))
+            || (!title.is_empty() && titles.contains(&title))
+        {
+            continue;
+        }
+        let is_inst = is_instrumental_track(&track);
+        let base = base_song_key(&track);
+        if !base.is_empty() {
+            if let Some(&(idx, existing_inst)) = base_slots.get(&base) {
+                if !is_inst && existing_inst {
+                    // Bản có lời xuất hiện sau -> thay thế bản instrumental để ưu tiên bản có lời.
+                    if !track.id.is_empty() {
+                        ids.insert(track.id.clone());
+                    }
+                    if !title.is_empty() {
+                        titles.insert(title);
+                    }
+                    out[idx] = track;
+                    base_slots.insert(base, (idx, false));
+                } else if is_inst || existing_inst {
+                    // Đã có bản có lời hoặc đã có bản instrumental cùng bài -> bỏ qua.
+                    continue;
+                }
+                continue;
+            }
+        }
+        if out.len() == limit {
             continue;
         }
         if !track.id.is_empty() {
@@ -307,6 +372,10 @@ pub fn merge_unique(
         }
         if !title.is_empty() {
             titles.insert(title);
+        }
+        let idx = out.len();
+        if !base.is_empty() {
+            base_slots.insert(base, (idx, is_inst));
         }
         out.push(track);
     }
@@ -487,5 +556,41 @@ mod tests {
         let title = "Arctic Monkeys - Do I Wanna Know? (Live)";
         assert!(pick_instrumental(&candidates, title, "Official Arctic Monkeys", 263).is_none());
         assert!(pick_instrumental(&candidates, title, "Arctic Monkeys", 0).is_none());
+    }
+
+    #[test]
+    fn merge_unique_never_mixes_instrumental_with_lyric_version() {
+        let lyric_first = merge_unique(
+            [
+                track("505", "Arctic Monkeys"),
+                track("505 (Instrumental)", "Arctic Monkeys"),
+                track("R U Mine?", "Arctic Monkeys"),
+            ],
+            10,
+        );
+        let titles_a: Vec<_> = lyric_first.iter().map(|t| t.title.as_str()).collect();
+        assert_eq!(titles_a, ["505", "R U Mine?"]);
+
+        let inst_first = merge_unique(
+            [
+                track("505 (Instrumental)", "Arctic Monkeys"),
+                track("R U Mine?", "Arctic Monkeys"),
+                track("505", "Arctic Monkeys"),
+            ],
+            10,
+        );
+        let titles_b: Vec<_> = inst_first.iter().map(|t| t.title.as_str()).collect();
+        assert_eq!(titles_b, ["505", "R U Mine?"]);
+
+        // Bài instrumental không trùng bài có lời nào vẫn giữ nguyên.
+        let distinct = merge_unique(
+            [
+                track("505 (Instrumental)", "Arctic Monkeys"),
+                track("Do I Wanna Know?", "Arctic Monkeys"),
+            ],
+            10,
+        );
+        let titles_c: Vec<_> = distinct.iter().map(|t| t.title.as_str()).collect();
+        assert_eq!(titles_c, ["505 (Instrumental)", "Do I Wanna Know?"]);
     }
 }

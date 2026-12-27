@@ -551,16 +551,49 @@ class _SpyJamScreenState extends State<SpyJamScreen> {
             onSelectVoiceChannel: _openVoiceRoom,
             onShowMembers: () => showModalBottomSheet<void>(
               context: context,
-              backgroundColor: p.dialogSurface,
-              showDragHandle: true,
+              backgroundColor: p.isLiquidGlass
+                  ? Colors.transparent
+                  : p.dialogSurface,
+              showDragHandle: !p.isLiquidGlass,
               builder: (sheet) => ListenableBuilder(
                 listenable: c,
-                builder: (_, _) => _buildMembers(
-                  c,
-                  p,
-                  fullWidth: true,
-                  beforeMessage: () => Navigator.pop(sheet),
-                ),
+                builder: (_, _) {
+                  final sp = c.palette;
+                  final body = _buildMembers(
+                    c,
+                    sp,
+                    fullWidth: true,
+                    beforeMessage: () => Navigator.pop(sheet),
+                  );
+                  if (!sp.isLiquidGlass) return body;
+                  return Padding(
+                    padding: const EdgeInsets.fromLTRB(8, 0, 8, 8),
+                    child: SpyGlass(
+                      palette: sp,
+                      blurEnabled: !c.profile.lowPowerEffects,
+                      radius: 28,
+                      rim: 6,
+                      child: Material(
+                        type: MaterialType.transparency,
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Container(
+                              width: 38,
+                              height: 4,
+                              margin: const EdgeInsets.only(top: 10, bottom: 4),
+                              decoration: BoxDecoration(
+                                color: sp.borderStrong,
+                                borderRadius: BorderRadius.circular(999),
+                              ),
+                            ),
+                            Expanded(child: body),
+                          ],
+                        ),
+                      ),
+                    ),
+                  );
+                },
               ),
             ),
           ),

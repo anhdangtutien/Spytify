@@ -618,6 +618,16 @@ impl LibraryDb {
         Ok(removed == 0)
     }
 
+    pub(crate) fn remove_favorite_synced(&self, owner: &str, track_id: &str) -> Result<(), String> {
+        self.conn
+            .execute(
+                "DELETE FROM favorites WHERE id = ?1 AND owner IN (?2, '')",
+                params![track_id, owner],
+            )
+            .map(|_| ())
+            .map_err(|e| e.to_string())
+    }
+
     pub(crate) fn add_favorite(&self, owner: &str, track: &TrackItem) -> Result<(), String> {
         self.conn
             .execute(

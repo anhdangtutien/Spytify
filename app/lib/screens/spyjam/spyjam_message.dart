@@ -149,6 +149,35 @@ class _MessageTileState extends State<_MessageTile> {
     ),
   );
 
+  void _openSenderProfile() {
+    final c = widget.controller;
+    final cleanName = widget.message.senderName.trim();
+    if (cleanName.isEmpty) return;
+    final lowerName = cleanName.toLowerCase();
+    final matched = c.spyMembers
+        .where(
+          (m) =>
+              m.displayName.trim().toLowerCase() == lowerName ||
+              m.username.trim().toLowerCase() == lowerName,
+        )
+        .firstOrNull;
+    final handle = matched != null && matched.username.trim().isNotEmpty
+        ? matched.username.trim()
+        : cleanName.toLowerCase().replaceAll(RegExp(r'\s+'), '');
+    final role = widget.roleBadge?.trim().isNotEmpty == true
+        ? trRole(widget.roleBadge!.trim())
+        : tr('Thành viên', 'Member');
+    showMemberProfileDialog(
+      context,
+      c,
+      name: matched?.displayName.trim().isNotEmpty == true
+          ? matched!.displayName.trim()
+          : cleanName,
+      handle: handle,
+      role: role,
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final message = widget.message;
@@ -175,17 +204,24 @@ class _MessageTileState extends State<_MessageTile> {
         child: Row(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            spyJamGlassTooltip(
-              palette: p,
-              message: message.senderName,
-              hint: tr(
-                '@$handle • Thành viên SpyJam',
-                '@$handle • Spy Jam member',
-              ),
-              child: _SpyAvatar(
-                palette: p,
-                name: message.senderName,
-                url: widget.avatarUrl,
+            MouseRegion(
+              cursor: SystemMouseCursors.click,
+              child: GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onTap: _openSenderProfile,
+                child: spyJamGlassTooltip(
+                  palette: p,
+                  message: message.senderName,
+                  hint: tr(
+                    '@$handle • Nhấn để xem hồ sơ',
+                    '@$handle • Tap to view profile',
+                  ),
+                  child: _SpyAvatar(
+                    palette: p,
+                    name: message.senderName,
+                    url: widget.avatarUrl,
+                  ),
+                ),
               ),
             ),
             const SizedBox(width: 12),
@@ -199,21 +235,28 @@ class _MessageTileState extends State<_MessageTile> {
                         child: Row(
                           children: [
                             Flexible(
-                              child: spyJamGlassTooltip(
-                                palette: p,
-                                message: message.senderName,
-                                hint: tr(
-                                  '@$handle • Thành viên SpyJam',
-                                  '@$handle • Spy Jam member',
-                                ),
-                                child: Text(
-                                  message.senderName,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: TextStyle(
-                                    fontSize: 16,
-                                    fontWeight: FontWeight.w700,
-                                    color: p.textPrimary,
+                              child: MouseRegion(
+                                cursor: SystemMouseCursors.click,
+                                child: GestureDetector(
+                                  behavior: HitTestBehavior.opaque,
+                                  onTap: _openSenderProfile,
+                                  child: spyJamGlassTooltip(
+                                    palette: p,
+                                    message: message.senderName,
+                                    hint: tr(
+                                      '@$handle • Nhấn để xem hồ sơ',
+                                      '@$handle • Tap to view profile',
+                                    ),
+                                    child: Text(
+                                      message.senderName,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: TextStyle(
+                                        fontSize: 16,
+                                        fontWeight: FontWeight.w700,
+                                        color: p.textPrimary,
+                                      ),
+                                    ),
                                   ),
                                 ),
                               ),

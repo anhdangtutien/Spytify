@@ -79,7 +79,7 @@ class SpyMobileShell extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
-    listenable: controller.downloads,
+    listenable: Listenable.merge([controller, controller.downloads]),
     builder: (context, _) => _layout(context),
   );
 
@@ -147,6 +147,14 @@ class SpyMobileShell extends StatelessWidget {
                             overflow: TextOverflow.ellipsis,
                           ),
                         ),
+                        if (snap.hasTrack)
+                          IconButton(
+                            tooltip: tr('Màn hình chờ', 'Standby mode'),
+                            onPressed: c.openStandby,
+                            color: p.textPrimary,
+                            iconSize: 21,
+                            icon: const Icon(Icons.nights_stay_outlined),
+                          ),
                         TourTarget(
                           spot: TourSpot.remote,
                           child: IconButton(

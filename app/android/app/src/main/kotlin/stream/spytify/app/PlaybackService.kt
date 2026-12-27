@@ -12,7 +12,12 @@ import android.content.IntentFilter
 import android.content.pm.ServiceInfo
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.Canvas
+import android.graphics.LinearGradient
+import android.graphics.Paint
+import android.graphics.Shader
 import android.graphics.drawable.Icon
+import android.util.Base64
 import android.media.AudioAttributes
 import android.media.AudioFocusRequest
 import android.media.AudioManager
@@ -140,12 +145,17 @@ class PlaybackService : Service() {
             wakeLock.release()
         }
         loadArtwork(now.artwork)
+        val artBitmap = artwork ?: fallbackArtwork()
         session.setMetadata(
             MediaMetadata.Builder()
                 .putString(MediaMetadata.METADATA_KEY_TITLE, now.title)
                 .putString(MediaMetadata.METADATA_KEY_ARTIST, now.artist)
+                .putString(
+                    MediaMetadata.METADATA_KEY_ALBUM,
+                    now.album.ifBlank { "Spytify" },
+                )
                 .putLong(MediaMetadata.METADATA_KEY_DURATION, now.durationMs)
-                .apply { artwork?.let { putBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART, it) } }
+                .putBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART, artBitmap)
                 .build(),
         )
         session.setPlaybackState(
@@ -180,7 +190,10 @@ class PlaybackService : Service() {
             .setSmallIcon(R.drawable.ic_notification)
             .setContentTitle(now.title)
             .setContentText(now.artist)
-            .setLargeIcon(artwork)
+            .setSubText(now.album.ifBlank { "Spytify" })
+            .setLargeIcon(artwork ?: fallbackArtwork())
+            .setColor(0xFFFF4163.toInt())
+            .setColorized(true)
             .setContentIntent(open)
             .setVisibility(Notification.VISIBILITY_PUBLIC)
             .setOngoing(now.playing)
@@ -210,24 +223,59 @@ class PlaybackService : Service() {
         return Notification.Action.Builder(Icon.createWithResource(this, icon), title, intent).build()
     }
 
+    private fun fallbackArtwork(): Bitmap {
+        val size = 512
+        val bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(bmp)
+        val bg = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            shader = LinearGradient(
+                0f, 0f, size.toFloat(), size.toFloat(),
+                0xFF0F121C.toInt(), 0xFF24101F.toInt(),
+                Shader.TileMode.CLAMP,
+            )
+        }
+        canvas.drawRect(0f, 0f, size.toFloat(), size.toFloat(), bg)
+        val glow = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0x2EFF4163 }
+        canvas.drawCircle(size / 2f, size / 2f - 18f, 130f, glow)
+        val text = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = 0xE6FFFFFF.toInt()
+            textSize = 46f
+            textAlign = Paint.Align.CENTER
+            isFakeBoldText = true
+            letterSpacing = 0.14f
+        }
+        canvas.drawText("SPYTIFY", size / 2f, size - 78f, text)
+        return bmp
+    }
+
     private fun loadArtwork(source: String) {
         if (source == artworkSource) return
         artworkSource = source
         artwork = null
-        if (!source.startsWith("https://") && !source.startsWith("/")) return
+        if (!source.startsWith("https://") &&
+            !source.startsWith("http://") &&
+            !source.startsWith("/") &&
+            !source.startsWith("data:image/")
+        ) {
+            return
+        }
         thread {
             val image = runCatching {
-                val bytes = if (source.startsWith("/")) {
-                    java.io.File(source).readBytes()
-                } else {
-                    URL(source).openConnection().apply {
+                val bytes = when {
+                    source.startsWith("data:image/") -> {
+                        val comma = source.indexOf(',')
+                        if (comma <= 0) return@runCatching null
+                        Base64.decode(source.substring(comma + 1), Base64.DEFAULT)
+                    }
+                    source.startsWith("/") -> java.io.File(source).readBytes()
+                    else -> URL(source).openConnection().apply {
                         connectTimeout = 8000
                         readTimeout = 8000
                     }.getInputStream().use { it.readBytes() }
                 }
                 val size = BitmapFactory.Options().apply { inJustDecodeBounds = true }
                 BitmapFactory.decodeByteArray(bytes, 0, bytes.size, size)
-                val scale = maxOf(1, minOf(size.outWidth, size.outHeight) / 512)
+                val scale = maxOf(1, minOf(size.outWidth, size.outHeight) / 768)
                 BitmapFactory.decodeByteArray(
                     bytes, 0, bytes.size,
                     BitmapFactory.Options().apply { inSampleSize = scale },
@@ -244,6 +292,7 @@ class PlaybackService : Service() {
     private class State(
         val title: String = "",
         val artist: String = "",
+        val album: String = "",
         val artwork: String = "",
         val durationMs: Long = 0,
         val positionMs: Long = 0,
@@ -274,6 +323,7 @@ class PlaybackService : Service() {
             state = State(
                 title = args["title"] as? String ?: "",
                 artist = args["artist"] as? String ?: "",
+                album = args["album"] as? String ?: "",
                 artwork = args["artwork"] as? String ?: "",
                 durationMs = ms("duration"),
                 positionMs = ms("position"),

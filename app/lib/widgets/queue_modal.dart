@@ -2,6 +2,7 @@ import 'package:spytify_ferrum/l10n/tr.dart';
 import 'package:spytify_ferrum/src/rust/models.dart';
 import 'package:spytify_ferrum/state/ferrum_controller.dart';
 import 'package:spytify_ferrum/theme/spytify_theme.dart';
+import 'package:spytify_ferrum/widgets/spy_glass.dart';
 import 'package:spytify_ferrum/widgets/spy_material.dart';
 import 'package:spytify_ferrum/widgets/track_table.dart';
 
@@ -559,36 +560,26 @@ class _QueueDialogState extends State<_QueueDialog> {
         final heroTrack = nextEntry?.track ?? nowTrack;
         final heroIsNext = nextEntry != null;
 
-        return Dialog(
-          alignment: isMobile ? Alignment.bottomCenter : Alignment.center,
-          insetPadding: isMobile
-              ? EdgeInsets.zero
-              : const EdgeInsets.symmetric(horizontal: 24, vertical: 24),
-          backgroundColor: p.dialogSurface,
-          shape: RoundedRectangleBorder(
-            borderRadius: isMobile
-                ? const BorderRadius.vertical(top: Radius.circular(30))
-                : BorderRadius.circular(28),
-            side: BorderSide(color: p.border),
-          ),
-          child: SizedBox(
-            width: modalWidth,
-            height: modalHeight,
-            child: isWideDesktop
-                ? Row(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      // Left column: Next Up cover art & metadata
-                      Container(
-                        width: 286,
-                        padding: const EdgeInsets.fromLTRB(22, 22, 22, 18),
-                        decoration: BoxDecoration(
-                          color: p.surfaceElevated.withValues(alpha: 0.42),
-                          borderRadius: const BorderRadius.horizontal(
-                            left: Radius.circular(28),
-                          ),
-                          border: Border(right: BorderSide(color: p.border)),
+        final modalBody = SizedBox(
+          width: modalWidth,
+          height: modalHeight,
+          child: isWideDesktop
+              ? Row(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    // Left column: Next Up cover art & metadata
+                    Container(
+                      width: 286,
+                      padding: const EdgeInsets.fromLTRB(22, 22, 22, 18),
+                      decoration: BoxDecoration(
+                        color: p.isLiquidGlass
+                            ? p.textPrimary.withValues(alpha: 0.03)
+                            : p.surfaceElevated.withValues(alpha: 0.42),
+                        borderRadius: const BorderRadius.horizontal(
+                          left: Radius.circular(28),
                         ),
+                        border: Border(right: BorderSide(color: p.border)),
+                      ),
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
@@ -739,7 +730,38 @@ class _QueueDialogState extends State<_QueueDialog> {
                     ],
                   )
                 : queueListColumn,
+        );
+
+        if (p.isLiquidGlass) {
+          return Dialog(
+            alignment: isMobile ? Alignment.bottomCenter : Alignment.center,
+            insetPadding: isMobile
+                ? EdgeInsets.zero
+                : const EdgeInsets.symmetric(horizontal: 24, vertical: 24),
+            backgroundColor: Colors.transparent,
+            child: SpyGlass(
+              palette: p,
+              blurEnabled: !c.profile.lowPowerEffects,
+              radius: isMobile ? 30 : 28,
+              rim: 6,
+              child: Material(type: MaterialType.transparency, child: modalBody),
+            ),
+          );
+        }
+
+        return Dialog(
+          alignment: isMobile ? Alignment.bottomCenter : Alignment.center,
+          insetPadding: isMobile
+              ? EdgeInsets.zero
+              : const EdgeInsets.symmetric(horizontal: 24, vertical: 24),
+          backgroundColor: p.dialogSurface,
+          shape: RoundedRectangleBorder(
+            borderRadius: isMobile
+                ? const BorderRadius.vertical(top: Radius.circular(30))
+                : BorderRadius.circular(28),
+            side: BorderSide(color: p.border),
           ),
+          child: modalBody,
         );
       },
     );

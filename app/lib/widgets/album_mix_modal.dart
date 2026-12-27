@@ -5,6 +5,7 @@ import 'package:spytify_ferrum/src/rust/models.dart';
 import 'package:spytify_ferrum/state/ferrum_controller.dart';
 import 'package:spytify_ferrum/theme/ref_art.dart';
 import 'package:spytify_ferrum/widgets/cover_image.dart';
+import 'package:spytify_ferrum/widgets/spy_glass.dart';
 import 'package:spytify_ferrum/widgets/spy_icon.dart';
 import 'package:spytify_ferrum/widgets/spy_material.dart';
 import 'package:spytify_ferrum/widgets/track_table.dart';
@@ -157,15 +158,9 @@ class _AlbumMixDialogState extends State<_AlbumMixDialog> {
         final activeId = c.snapshot.trackId;
         final tracks = _tracks;
 
-        return Dialog(
-          backgroundColor: p.dialogSurface,
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(28),
-            side: BorderSide(color: p.borderStrong),
-          ),
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 780, maxHeight: 700),
-            child: Column(
+        final modalBody = ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 780, maxHeight: 700),
+          child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 Padding(
@@ -629,7 +624,28 @@ class _AlbumMixDialogState extends State<_AlbumMixDialog> {
                 ),
               ],
             ),
+        );
+
+        if (p.isLiquidGlass) {
+          return Dialog(
+            backgroundColor: Colors.transparent,
+            child: SpyGlass(
+              palette: p,
+              blurEnabled: !c.profile.lowPowerEffects,
+              radius: 28,
+              rim: 6,
+              child: Material(type: MaterialType.transparency, child: modalBody),
+            ),
+          );
+        }
+
+        return Dialog(
+          backgroundColor: p.dialogSurface,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(28),
+            side: BorderSide(color: p.borderStrong),
           ),
+          child: modalBody,
         );
       },
     );

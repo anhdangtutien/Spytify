@@ -827,8 +827,15 @@ class FerrumController extends ChangeNotifier {
           }
         } catch (_) {}
       }();
+      if (spyMembers.isEmpty || spyJamShowFriends) {
+        await loadSpyJamMembers(
+          serverId: 'srv_spytify_official',
+        ).timeout(
+          const Duration(seconds: 6),
+          onTimeout: () {},
+        );
+      }
       await Future.wait([
-        if (spyMembers.isEmpty) loadSpyJamMembers(),
         loadCloudFollowGraph(),
         loadCommunities(),
         loadJoinRequests(),
@@ -864,7 +871,9 @@ class FerrumController extends ChangeNotifier {
     } catch (_) {
     } finally {
       spyFriendsLoading = false;
-      spyFriendsLoaded = true;
+      // Chỉ đánh dấu đã tải xong khi thực sự lấy được follow graph và danh sách hồ sơ,
+      // tránh kẹt "Tất cả 0" mãi mãi nếu lần gọi đầu lúc mở app bị timeout/lỗi mạng.
+      spyFriendsLoaded = _hasCachedFollowGraph && spyMembers.isNotEmpty;
       notifyListeners();
     }
   }
@@ -875,6 +884,19 @@ class FerrumController extends ChangeNotifier {
     if (show) {
       _listeningRoomOpen = false;
       _syncRoomChat();
+      if (rustReady && authSession.authenticated) {
+        if (!spyFriendsLoaded) {
+          unawaited(ensureSpyFriendsLoaded());
+        } else {
+          unawaited(
+            loadSpyJamMembers(serverId: 'srv_spytify_official').then((_) {
+              _applyFollowGraphToMembers();
+              notifyListeners();
+            }),
+          );
+          unawaited(loadCloudFollowGraph());
+        }
+      }
     } else if (activeServerId != null && activeServerId!.isNotEmpty) {
       unreadCountByServerId.remove(activeServerId);
     }
@@ -1031,6 +1053,7 @@ class FerrumController extends ChangeNotifier {
   bool spyJamKeepPlayerBarOpen = false;
   bool _playerBarHiddenOutsideSpyJam = false;
   bool karaokeOpen = false;
+  bool standbyOpen = false;
   bool miniTheatreOpen = false;
   bool isLiveStream = false;
   MiniTheatreSize miniTheatreSize = MiniTheatreSize.small;
@@ -1309,6 +1332,67 @@ class FerrumController extends ChangeNotifier {
       (now ?? DateTime.now()).millisecondsSinceEpoch ~/
       (Duration.millisecondsPerHour * 6);
 
+  static final RegExp _waveBracketRe = RegExp(r'[\(\[\{][^\)\]\}]*[\)\]\}]');
+  static final RegExp _waveInstMarkerRe = RegExp(
+    r'\b(instrumental|karaoke|inst|beat|off\s*vocal|backing\s*track)\b|không\s*lời|khong\s*loi',
+    caseSensitive: false,
+  );
+  static final RegExp _waveNoiseRe = RegExp(
+    r'\b(instrumental|karaoke|inst|beat|off\s*vocal|backing\s*track|official|audio|video|mv|lyric|lyrics|version|ver|hd|hq|4k)\b|không\s*lời|khong\s*loi',
+    caseSensitive: false,
+  );
+
+  static bool isInstrumentalTrack(TrackItem t) =>
+      _waveInstMarkerRe.hasMatch(t.title) ||
+      _waveInstMarkerRe.hasMatch(t.album);
+
+  static String _waveBaseSongKey(TrackItem t) {
+    final cleaned = t.title
+        .toLowerCase()
+        .replaceAll(_waveBracketRe, ' ')
+        .replaceAll(_waveNoiseRe, ' ')
+        .replaceAll(RegExp(r'[^a-z0-9\u00c0-\u1ef9]+'), ' ')
+        .trim();
+    return cleaned.isNotEmpty ? cleaned : t.title.trim().toLowerCase();
+  }
+
+  /// Loại bỏ bài trùng và không trộn bản instrumental trùng với bản có lời trong một mix đề xuất ở Sóng.
+  static List<TrackItem> dedupeWaveMixTracks(
+    Iterable<TrackItem> tracks, {
+    int? limit,
+  }) {
+    final seenIds = <String>{};
+    final baseSlots = <String, ({int index, bool isInst})>{};
+    final out = <TrackItem>[];
+    for (final t in tracks) {
+      if (t.id.isNotEmpty && seenIds.contains(t.id)) continue;
+      if (t.source == TrackSource.local &&
+          (t.pathOrUrl.contains('/') || t.pathOrUrl.contains('\\')) &&
+          !File(t.pathOrUrl).existsSync()) {
+        continue;
+      }
+      final isInst = isInstrumentalTrack(t);
+      final base = _waveBaseSongKey(t);
+      final existing = base.isNotEmpty ? baseSlots[base] : null;
+      if (existing != null) {
+        if (!isInst && existing.isInst) {
+          if (t.id.isNotEmpty) seenIds.add(t.id);
+          out[existing.index] = t;
+          baseSlots[base] = (index: existing.index, isInst: false);
+        }
+        continue;
+      }
+      if (limit != null && out.length >= limit) continue;
+      if (t.id.isNotEmpty) seenIds.add(t.id);
+      final idx = out.length;
+      if (base.isNotEmpty) {
+        baseSlots[base] = (index: idx, isInst: isInst);
+      }
+      out.add(t);
+    }
+    return out;
+  }
+
   /// Giữ cố định các mix trong "Hồ sơ nhạc hôm nay" suốt 6 tiếng mỗi đợt,
   /// kể cả khi nghe thêm bài mới hoặc tắt mở lại app.
   List<List<TrackItem>> dailyMixGroupsForHome(
@@ -1328,10 +1412,10 @@ class FerrumController extends ChangeNotifier {
       final restored = <List<TrackItem>>[];
       for (final rawGroup in saved['groups'] as List) {
         if (rawGroup is List) {
-          final tracks = rawGroup
-              .map(_trackFromJson)
-              .whereType<TrackItem>()
-              .toList();
+          final tracks = dedupeWaveMixTracks(
+            rawGroup.map(_trackFromJson).whereType<TrackItem>(),
+            limit: 12,
+          );
           if (tracks.isNotEmpty) restored.add(tracks);
         }
       }
@@ -1343,7 +1427,10 @@ class FerrumController extends ChangeNotifier {
       }
     }
 
-    final fresh = compute().where((g) => g.isNotEmpty).toList();
+    final fresh = compute()
+        .map((g) => dedupeWaveMixTracks(g, limit: 12))
+        .where((g) => g.isNotEmpty)
+        .toList();
     if (fresh.isNotEmpty) {
       _cachedDailyMixGroups = fresh;
       _cachedDailyMixSlot = slot;
@@ -1445,7 +1532,13 @@ class FerrumController extends ChangeNotifier {
           playerBarHidden = false;
         }
       }
-      if (!spyJamLoaded || _spyJamLoadFailed || spyServers.isEmpty) {
+      if (!spyJamLoaded ||
+          _spyJamLoadFailed ||
+          spyServers.isEmpty ||
+          (rustReady &&
+              authSession.authenticated &&
+              spyServers.length <= 1 &&
+              spyServers.first.id == 'srv_spytify_official')) {
         if (!spyJamLoading) loadSpyJam();
       } else if (activeChannelId case final channelId?
           when prev != NavSection.spyjam) {
@@ -1722,7 +1815,17 @@ class FerrumController extends ChangeNotifier {
 
   void setAppVisible(bool visible) {
     _ensurePrivacyPrefsLoaded();
+    final justReturned = visible && !_rawAppVisible;
     _rawAppVisible = visible;
+    if (justReturned && rustReady && authSession.authenticated) {
+      final now = DateTime.now();
+      if (_lastFavoritesResumeSyncAt == null ||
+          now.difference(_lastFavoritesResumeSyncAt!) >=
+              const Duration(seconds: 30)) {
+        _lastFavoritesResumeSyncAt = now;
+        unawaited(_syncFavoritesQuietly());
+      }
+    }
     final effective = pauseInBackground ? visible : true;
     if (isAppVisible == effective) return;
     isAppVisible = effective;
@@ -2123,13 +2226,47 @@ class FerrumController extends ChangeNotifier {
     var resolvedQueue = List<TrackItem>.from(playQueue);
     var resolvedTrack = track;
 
-    if (rustReady &&
-        (track.pathOrUrl.startsWith('mock_') ||
-            track.pathOrUrl.startsWith('am_resolve:'))) {
+    final missingLocalFile =
+        track.source == TrackSource.local &&
+        track.pathOrUrl.isNotEmpty &&
+        !track.pathOrUrl.startsWith('http://') &&
+        !track.pathOrUrl.startsWith('https://') &&
+        !track.pathOrUrl.startsWith('mock_') &&
+        (track.pathOrUrl.contains('/') || track.pathOrUrl.contains('\\')) &&
+        !File(track.pathOrUrl).existsSync();
+
+    if (rustReady && missingLocalFile) {
+      final savedUrl = downloadedSourceUrls[track.id]?.trim() ?? '';
+      if (savedUrl.startsWith('http://') || savedUrl.startsWith('https://')) {
+        final fallbackSource = savedUrl.contains('soundcloud.com')
+            ? TrackSource.soundCloud
+            : savedUrl.contains('audius.co')
+            ? TrackSource.audius
+            : TrackSource.youTube;
+        resolvedTrack = TrackItem(
+          id: track.id,
+          title: track.title,
+          artist: track.artist,
+          album: track.album,
+          durationSecs: track.durationSecs,
+          pathOrUrl: savedUrl,
+          coverArt: track.coverArt,
+          source: fallbackSource,
+        );
+        resolvedQueue[startIdx] = resolvedTrack;
+      }
+    }
+
+    final needsOnlineResolve =
+        resolvedTrack.pathOrUrl.startsWith('mock_') ||
+        resolvedTrack.pathOrUrl.startsWith('am_resolve:') ||
+        (missingLocalFile && resolvedTrack.source == TrackSource.local);
+
+    if (rustReady && needsOnlineResolve) {
       _showLoadingTrack(track, resolvedQueue, startIdx);
       _resolvingTrack = true;
-      final isAppleChart = track.pathOrUrl.startsWith('am_resolve:');
-      final filter = isAppleChart
+      final isAppleChart = resolvedTrack.pathOrUrl.startsWith('am_resolve:');
+      final filter = (isAppleChart || missingLocalFile)
           ? 'youtube'
           : switch (track.source) {
               TrackSource.youTube => 'youtube',
@@ -2146,7 +2283,11 @@ class FerrumController extends ChangeNotifier {
         );
         if (found.isNotEmpty) {
           final matched = searchResultToTrackItem(found.first);
-          resolvedTrack = isAppleChart
+          final cover =
+              (track.coverArt != null && track.coverArt!.trim().isNotEmpty)
+              ? track.coverArt
+              : matched.coverArt;
+          resolvedTrack = (isAppleChart || missingLocalFile)
               ? TrackItem(
                   id: matched.id,
                   title: track.title,
@@ -2154,10 +2295,13 @@ class FerrumController extends ChangeNotifier {
                   album: track.album,
                   durationSecs: matched.durationSecs,
                   pathOrUrl: matched.pathOrUrl,
-                  coverArt: track.coverArt ?? matched.coverArt,
+                  coverArt: cover,
                   source: matched.source,
                 )
               : matched;
+          if (missingLocalFile && matched.pathOrUrl.startsWith('http')) {
+            downloadedSourceUrls[track.id] = matched.pathOrUrl;
+          }
           resolvedQueue[startIdx] = resolvedTrack;
         }
       } catch (_) {
@@ -2243,6 +2387,9 @@ class FerrumController extends ChangeNotifier {
       statusNotice = snapErr.isNotEmpty ? snapErr : null;
       _syncPresenceActivity();
       notifyListeners();
+      if (karaokeOpen && _vocalsRemoved && snapErr.isEmpty) {
+        unawaited(setVocalsRemoved(true));
+      }
       // Refresh queue, library stats, Discord RPC, and persisted settings in
       // the background so track start/UI transition is never blocked.
       unawaited(
@@ -2386,6 +2533,7 @@ class FerrumController extends ChangeNotifier {
     try {
       final seq = ++_playSeq;
       _resolvingTrack = false;
+      isLiveStream = false;
       final next = await rust.audioNextTrack();
       if (seq != _playSeq) return;
       snapshot = next;
@@ -2404,6 +2552,7 @@ class FerrumController extends ChangeNotifier {
     try {
       final seq = ++_playSeq;
       _resolvingTrack = false;
+      isLiveStream = false;
       final next = await rust.audioPrevTrack();
       if (seq != _playSeq) return;
       snapshot = next;
@@ -3472,6 +3621,7 @@ class FerrumController extends ChangeNotifier {
 
   /// Hiện album và bài yêu thích của tài khoản vừa đăng nhập, hoặc của khách khi
   Timer? _favoritesSyncTimer;
+  DateTime? _lastFavoritesResumeSyncAt;
 
   Future<void> _syncFavoritesQuietly() async {
     _favoritesSyncTimer?.cancel();
@@ -3492,7 +3642,7 @@ class FerrumController extends ChangeNotifier {
     if (!rustReady || !authSession.authenticated) return;
     _favoritesSyncTimer?.cancel();
     _favoritesSyncTimer = Timer(
-      const Duration(seconds: 2),
+      const Duration(milliseconds: 600),
       _syncFavoritesQuietly,
     );
   }
@@ -6143,8 +6293,33 @@ class FerrumController extends ChangeNotifier {
     });
   }
 
+  Set<String> _cachedFollowingIds = {};
+  Set<String> _cachedFollowerIds = {};
+  Set<String> _cachedDeclinedIds = {};
+  bool _hasCachedFollowGraph = false;
+
+  void _applyFollowGraphToMembers() {
+    if (!_hasCachedFollowGraph || spyMembers.isEmpty) return;
+    for (final m in spyMembers) {
+      final handle = m.username.toLowerCase();
+      final iFollow = _cachedFollowingIds.contains(m.id);
+      final followsMe = _cachedFollowerIds.contains(m.id);
+      void mark(Set<String> set, bool on) =>
+          on ? set.add(handle) : set.remove(handle);
+      mark(spyFriendUsernames, iFollow && followsMe);
+      mark(spySentRequestUsernames, iFollow && !followsMe);
+      mark(
+        spyPendingRequestUsernames,
+        followsMe && !iFollow && !_cachedDeclinedIds.contains(m.id),
+      );
+    }
+  }
+
   Future<void> loadCloudFollowGraph() async {
     if (!rustReady || !authSession.authenticated) return;
+    if (spyMembers.isEmpty) {
+      await loadSpyJamMembers(serverId: 'srv_spytify_official');
+    }
     final res = await _postSignedApi('/api/community', {
       'action': 'fetch_follow_graph',
     });
@@ -6163,19 +6338,11 @@ class FerrumController extends ChangeNotifier {
             .where((e) => e.isNotEmpty),
     };
     final declined = await _loadDeclinedRequests();
-    for (final m in spyMembers) {
-      final handle = m.username.toLowerCase();
-      final iFollow = followingIds.contains(m.id);
-      final followsMe = followerIds.contains(m.id);
-      void mark(Set<String> set, bool on) =>
-          on ? set.add(handle) : set.remove(handle);
-      mark(spyFriendUsernames, iFollow && followsMe);
-      mark(spySentRequestUsernames, iFollow && !followsMe);
-      mark(
-        spyPendingRequestUsernames,
-        followsMe && !iFollow && !declined.contains(m.id),
-      );
-    }
+    _cachedFollowingIds = followingIds;
+    _cachedFollowerIds = followerIds;
+    _cachedDeclinedIds = declined;
+    _hasCachedFollowGraph = true;
+    _applyFollowGraphToMembers();
     notifyListeners();
   }
 
@@ -7527,7 +7694,9 @@ class FerrumController extends ChangeNotifier {
     bool forceRefresh = false,
   }) async {
     if (!rustReady) return;
-    final activeSrv = serverId ?? activeServerId;
+    final activeSrv =
+        serverId ??
+        (spyJamShowFriends ? 'srv_spytify_official' : activeServerId);
     final cacheFresh =
         _cachedRawProfiles != null &&
         _cachedRawProfilesAt != null &&
@@ -7721,6 +7890,7 @@ class FerrumController extends ChangeNotifier {
       }
       if (activeSrv == null || activeServerId == activeSrv) {
         spyMembers = parsed;
+        _applyFollowGraphToMembers();
         notifyListeners();
       }
     } catch (_) {}
@@ -10102,14 +10272,14 @@ class FerrumController extends ChangeNotifier {
     List<TrackItem> seedTracks = const [],
   }) => rustReady
       ? rust.cachedArtistMix(artist: artistName, seeds: seedTracks)
-      : List.of(seedTracks);
+      : dedupeWaveMixTracks(seedTracks, limit: 15);
 
   Future<List<TrackItem>> fetchArtistMix(
     String artistName, {
     List<TrackItem> seedTracks = const [],
   }) async => rustReady
       ? rust.artistMix(artist: artistName, seeds: seedTracks)
-      : List.of(seedTracks);
+      : dedupeWaveMixTracks(seedTracks, limit: 15);
 
   Future<void> prefetchTopArtistMixes() async {
     if (!rustReady) return;
@@ -10397,6 +10567,30 @@ class FerrumController extends ChangeNotifier {
     await Win32Bridge.setFloatingMiniPlayer(floatingMiniPlayer);
   }
 
+  void openStandby() {
+    if (standbyOpen) return;
+    standbyOpen = true;
+    if (snapshot.hasTrack &&
+        (currentLyrics == null || _lyricsTrackId != snapshot.trackId)) {
+      unawaited(loadLyricsForCurrentTrack());
+    }
+    notifyListeners();
+  }
+
+  void closeStandby() {
+    if (!standbyOpen) return;
+    standbyOpen = false;
+    notifyListeners();
+  }
+
+  void toggleStandby() {
+    if (standbyOpen) {
+      closeStandby();
+    } else {
+      openStandby();
+    }
+  }
+
   void openKaraokeOverlay() {
     miniTheatreOpen = false;
     karaokeOpen = true;
@@ -10409,6 +10603,7 @@ class FerrumController extends ChangeNotifier {
   void closeKaraokeOverlay() {
     if (!karaokeOpen) return;
     karaokeOpen = false;
+    _vocalsRemoved = false;
     notifyListeners();
   }
 
@@ -10426,6 +10621,7 @@ class FerrumController extends ChangeNotifier {
 
   void openMiniTheatre() {
     karaokeOpen = false;
+    _vocalsRemoved = false;
     miniTheatreOpen = true;
     loadLyricsForCurrentTrack();
     notifyListeners();

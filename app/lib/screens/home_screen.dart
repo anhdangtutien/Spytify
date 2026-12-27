@@ -319,9 +319,10 @@ class _HomeScreenState extends State<HomeScreen> {
       final count = math.min(6, groups.length);
       return [
         for (var i = 0; i < count; i++)
-          [
-            for (var g = i; g < groups.length; g += count) ...groups[g],
-          ].take(12).toList(),
+          FerrumController.dedupeWaveMixTracks(
+            [for (var g = i; g < groups.length; g += count) ...groups[g]],
+            limit: 12,
+          ),
       ];
     });
     return [

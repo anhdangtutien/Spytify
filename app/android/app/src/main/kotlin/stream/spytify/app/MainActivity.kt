@@ -8,6 +8,7 @@ import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.Environment
+import android.provider.DocumentsContract
 import android.provider.OpenableColumns
 import android.provider.Settings
 import androidx.core.content.FileProvider
@@ -160,6 +161,18 @@ class MainActivity : FlutterActivity() {
     @Deprecated("Deprecated in Java")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == PICK_FOLDER) {
+            val result = folderResult ?: return
+            folderResult = null
+            val treeUri = data?.data
+            if (resultCode != Activity.RESULT_OK || treeUri == null) {
+                result.success(null)
+                return
+            }
+            val resolved = resolveTreePath(treeUri) ?: musicFolder()
+            result.success(resolved)
+            return
+        }
         if (requestCode != PICK_FILE) return
         val result = pickResult ?: return
         pickResult = null
@@ -189,15 +202,41 @@ class MainActivity : FlutterActivity() {
         return target.path
     }
 
-    /** Thư mục Music của máy, sau khi được cho phép đọc nhạc. */
+    /** Mở trình chọn thư mục trên Android sau khi được cấp quyền đọc nhạc. */
     private fun pickMusicFolder(result: MethodChannel.Result) {
-        if (checkSelfPermission(audioPermission) == PackageManager.PERMISSION_GRANTED) {
-            result.success(musicFolder())
-            return
-        }
         folderResult?.success(null)
         folderResult = result
+        if (checkSelfPermission(audioPermission) == PackageManager.PERMISSION_GRANTED) {
+            openFolderPicker()
+            return
+        }
         requestPermissions(arrayOf(audioPermission), READ_AUDIO)
+    }
+
+    private fun openFolderPicker() {
+        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT_TREE)
+        try {
+            startActivityForResult(intent, PICK_FOLDER)
+        } catch (_: Exception) {
+            folderResult?.success(musicFolder())
+            folderResult = null
+        }
+    }
+
+    private fun resolveTreePath(treeUri: Uri): String? {
+        val docId = runCatching { DocumentsContract.getTreeDocumentId(treeUri) }.getOrNull()
+            ?: return null
+        val parts = docId.split(":", limit = 2)
+        if (parts.isEmpty()) return null
+        val root = parts[0]
+        val rel = if (parts.size > 1) parts[1].trimStart('/') else ""
+        val base = if (root.equals("primary", ignoreCase = true)) {
+            Environment.getExternalStorageDirectory().path
+        } else {
+            "/storage/$root"
+        }
+        val candidate = if (rel.isEmpty()) base else "$base/$rel"
+        return if (File(candidate).exists()) candidate else null
     }
 
     override fun onRequestPermissionsResult(
@@ -208,8 +247,12 @@ class MainActivity : FlutterActivity() {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
         if (requestCode != READ_AUDIO) return
         val granted = grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED
-        folderResult?.success(if (granted) musicFolder() else null)
-        folderResult = null
+        if (granted) {
+            openFolderPicker()
+        } else {
+            folderResult?.success(null)
+            folderResult = null
+        }
     }
 
     private val audioPermission
@@ -225,5 +268,6 @@ class MainActivity : FlutterActivity() {
     private companion object {
         const val PICK_FILE = 41
         const val READ_AUDIO = 42
+        const val PICK_FOLDER = 43
     }
 }

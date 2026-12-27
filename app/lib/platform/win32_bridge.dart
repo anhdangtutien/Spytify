@@ -116,7 +116,12 @@ class Win32Bridge {
   }
 
   static Future<String?> pickAudioFile() async {
-    final result = await _invoke('pickAudioFile', spyLanguage == 'vi', true);
+    final result = await _invoke(
+      'pickAudioFile',
+      spyLanguage == 'vi',
+      true,
+      true,
+    );
     return result is String && result.isNotEmpty ? result : null;
   }
 

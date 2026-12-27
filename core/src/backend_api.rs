@@ -229,6 +229,22 @@ pub(crate) fn track_from_library_json(raw: &Value) -> Option<TrackItem> {
 /// Số bài yêu thích mỗi lần gửi. Máy chủ bỏ phần vượt quá 500 bài hoặc 1 MiB.
 const FAVORITES_PER_PUSH: usize = 200;
 
+fn synced_favorites_doc(owner: &str) -> String {
+    format!("favorites_synced_{owner}")
+}
+
+fn load_last_synced_favorites(owner: &str) -> Option<HashSet<String>> {
+    let raw = crate::local_store::load(&synced_favorites_doc(owner)).ok().flatten()?;
+    serde_json::from_str::<Vec<String>>(&raw).ok().map(|v| v.into_iter().collect())
+}
+
+fn save_last_synced_favorites(owner: &str, ids: &HashSet<String>) {
+    let list: Vec<&String> = ids.iter().collect();
+    if let Ok(json) = serde_json::to_string(&list) {
+        let _ = crate::local_store::save(&synced_favorites_doc(owner), &json);
+    }
+}
+
 /// Đưa bài yêu thích của đám mây về máy. Trả về số bài mới và những bài đã bỏ
 /// thích trên máy mà đám mây còn giữ.
 fn merge_cloud_favorites(
@@ -259,17 +275,77 @@ fn merge_cloud_favorites(
     Ok((pulled, unsent))
 }
 
+/// Xóa ở máy những bài đã từng đồng bộ với đám mây nhưng hiện không còn trên đám mây
+/// (tức người dùng đã bỏ yêu thích trên thiết bị khác), trả về danh sách bài mới ở máy cần đẩy lên.
+fn reconcile_local_favorites_with_cloud(
+    db: &LibraryDb,
+    owner: &str,
+    cloud_rows: &[Value],
+    last_synced: Option<&HashSet<String>>,
+) -> Result<Vec<TrackItem>, String> {
+    let cloud_ids: HashSet<String> = cloud_rows
+        .iter()
+        .filter_map(|row| track_from_library_json(row.get("track_json").unwrap_or(row)))
+        .map(|t| t.id)
+        .collect();
+    let local = db.get_favorites(owner)?;
+    let mut to_push = Vec::new();
+    for track in local {
+        if cloud_ids.contains(&track.id) {
+            continue;
+        }
+        if let Some(prev) = last_synced {
+            if prev.contains(&track.id) {
+                // Bài này đã từng đồng bộ nhưng bị gỡ ở thiết bị khác -> gỡ luôn trên máy này.
+                db.remove_favorite_synced(owner, &track.id)?;
+                continue;
+            }
+        }
+        to_push.push(track);
+    }
+    Ok(to_push)
+}
+
 pub async fn sync_library_with_cloud() -> Result<CloudLibrarySyncDto, String> {
     let owner = library_owner();
     // Album không phụ thuộc phần yêu thích, nên lỗi bên này không chặn bên kia.
     let albums = crate::album_sync::sync_albums().await;
 
-    let (favorites, history) = {
+    // 1. Gửi trước các bài đã bỏ thích trên máy lên đám mây để không bị thiết bị khác kéo lại.
+    let pending_removals: Vec<String> = {
         let db = LibraryDb::open_default()?;
-        (db.get_favorites(&owner)?, db.get_history(30)?)
+        db.removed_items(&removed_favorite_kind(&owner))?
+            .into_iter()
+            .filter_map(|(id, sent)| (!sent).then_some(id))
+            .collect()
     };
-    let favorites: Vec<Value> = favorites.iter().map(track_to_library_json).collect();
-    for chunk in favorites.chunks(FAVORITES_PER_PUSH) {
+    if !pending_removals.is_empty() {
+        let body = json!({ "action": "delete_favorites", "trackIds": pending_removals });
+        if matches!(call_library(&owner, &body).await, Ok((200, _))) {
+            let db = LibraryDb::open_default()?;
+            for id in &pending_removals {
+                db.mark_removed_sent(&removed_favorite_kind(&owner), id)?;
+            }
+        }
+    }
+
+    // 2. Kéo danh sách yêu thích hiện tại từ đám mây về trước khi đẩy, tránh hồi sinh bài đã bỏ thích ở máy khác.
+    let (status, pulled) = call_library(&owner, &json!({ "action": "pull_library" })).await?;
+    if status != 200 {
+        let msg = pulled["error"].as_str().unwrap_or(tr("pull_library lỗi", "Couldn't load your library"));
+        return Err(format!("Library HTTP {status}: {msg}"));
+    }
+    let rows = pulled["favorites"].as_array().map(Vec::as_slice).unwrap_or_default();
+    let last_synced = load_last_synced_favorites(&owner);
+
+    let to_push_tracks = {
+        let db = LibraryDb::open_default()?;
+        reconcile_local_favorites_with_cloud(&db, &owner, rows, last_synced.as_ref())?
+    };
+
+    // 3. Chỉ đẩy những bài mới thêm ở máy (tiết kiệm băng thông và không hồi sinh bài đã xóa).
+    let favorites_to_push: Vec<Value> = to_push_tracks.iter().map(track_to_library_json).collect();
+    for chunk in favorites_to_push.chunks(FAVORITES_PER_PUSH) {
         let body = json!({ "action": "sync_favorites", "favorites": chunk });
         let (status, _) = call_library(&owner, &body).await?;
         if status != 200 {
@@ -278,6 +354,32 @@ pub async fn sync_library_with_cloud() -> Result<CloudLibrarySyncDto, String> {
     }
     LibraryDb::open_default()?.claim_favorites(&owner)?;
 
+    // 4. Hợp nhất các bài mới từ đám mây về máy.
+    let (pulled_favorites, unsent) =
+        merge_cloud_favorites(&LibraryDb::open_default()?, &owner, rows)?;
+
+    if !unsent.is_empty() {
+        let body = json!({ "action": "delete_favorites", "trackIds": unsent });
+        if matches!(call_library(&owner, &body).await, Ok((200, _))) {
+            let db = LibraryDb::open_default()?;
+            for id in &unsent {
+                db.mark_removed_sent(&removed_favorite_kind(&owner), id)?;
+            }
+        }
+    }
+
+    // Lưu mốc đã đồng bộ để các lần sau nhận diện chính xác bài bị bỏ yêu thích trên thiết bị khác.
+    if let Ok(db) = LibraryDb::open_default() {
+        if let Ok(final_favs) = db.get_favorites(&owner) {
+            let final_ids: HashSet<String> = final_favs.into_iter().map(|t| t.id).collect();
+            save_last_synced_favorites(&owner, &final_ids);
+        }
+    }
+
+    let history = {
+        let db = LibraryDb::open_default()?;
+        db.get_history(30)?
+    };
     let history: Vec<Value> = history
         .iter()
         .map(|h| {
@@ -297,30 +399,10 @@ pub async fn sync_library_with_cloud() -> Result<CloudLibrarySyncDto, String> {
         let _ = call_library(&owner, &json!({ "action": "sync_history", "history": history })).await;
     }
 
-    let (status, pulled) = call_library(&owner, &json!({ "action": "pull_library" })).await?;
-    if status != 200 {
-        let msg = pulled["error"].as_str().unwrap_or(tr("pull_library lỗi", "Couldn't load your library"));
-        return Err(format!("Library HTTP {status}: {msg}"));
-    }
-    let rows = pulled["favorites"].as_array().map(Vec::as_slice).unwrap_or_default();
-    let (pulled_favorites, unsent) =
-        merge_cloud_favorites(&LibraryDb::open_default()?, &owner, rows)?;
-
-    // Lỗi ở bước này không làm hỏng lần đồng bộ: mục đã xóa vẫn được nhớ và
-    // lần sau gửi lại.
-    if !unsent.is_empty() {
-        let body = json!({ "action": "delete_favorites", "trackIds": unsent });
-        if matches!(call_library(&owner, &body).await, Ok((200, _))) {
-            let db = LibraryDb::open_default()?;
-            for id in &unsent {
-                db.mark_removed_sent(&removed_favorite_kind(&owner), id)?;
-            }
-        }
-    }
     let albums = albums?;
 
     Ok(CloudLibrarySyncDto {
-        pushed_favorites: favorites.len() as u32,
+        pushed_favorites: favorites_to_push.len() as u32,
         pushed_albums: albums.pushed,
         pushed_history: history.len() as u32,
         pulled_favorites,
@@ -523,6 +605,31 @@ mod tests {
         assert_eq!(db.get_favorites("a").unwrap()[0].id, "1");
         assert_eq!(merge_cloud_favorites(&db, "a", &rows).unwrap().0, 0);
         assert_eq!(db.get_favorites("b").unwrap().len(), 1);
+    }
+
+    #[test]
+    fn unfavoriting_on_another_device_removes_locally_instead_of_resurrecting() {
+        let db = LibraryDb::open_in_memory().unwrap();
+        let track = |id: &str| track_from_library_json(&json!({ "id": id })).unwrap();
+        db.add_favorite("u1", &track("kept")).unwrap();
+        db.add_favorite("u1", &track("unliked_on_phone")).unwrap();
+        db.add_favorite("u1", &track("new_on_pc")).unwrap();
+        let last_synced: HashSet<String> =
+            ["kept".to_string(), "unliked_on_phone".to_string()].into_iter().collect();
+        // Trên đám mây chỉ còn "kept" vì điện thoại đã bỏ yêu thích "unliked_on_phone".
+        let cloud_rows = [json!({ "track_json": { "id": "kept" } })];
+
+        let to_push =
+            reconcile_local_favorites_with_cloud(&db, "u1", &cloud_rows, Some(&last_synced))
+                .unwrap();
+        let push_ids: Vec<_> = to_push.iter().map(|t| t.id.as_str()).collect();
+        assert_eq!(push_ids, ["new_on_pc"]);
+
+        let remaining: HashSet<String> =
+            db.get_favorites("u1").unwrap().into_iter().map(|t| t.id).collect();
+        assert!(remaining.contains("kept"));
+        assert!(remaining.contains("new_on_pc"));
+        assert!(!remaining.contains("unliked_on_phone"));
     }
 
     #[test]

@@ -3,13 +3,15 @@ import Flutter
 import MediaPlayer
 import PhotosUI
 import UIKit
+import UniformTypeIdentifiers
 
 @main
-@objc class AppDelegate: FlutterAppDelegate, FlutterImplicitEngineDelegate, PHPickerViewControllerDelegate {
+@objc class AppDelegate: FlutterAppDelegate, FlutterImplicitEngineDelegate, PHPickerViewControllerDelegate, UIDocumentPickerDelegate {
   private var channel: FlutterMethodChannel?
   private var artworkSource = ""
   private var artwork: MPMediaItemArtwork?
   private var pendingImageResult: FlutterResult?
+  private var pendingAudioResult: FlutterResult?
 
   override func application(
     _ application: UIApplication,
@@ -43,6 +45,8 @@ import UIKit
         result(nil)
       case "pickImageFile":
         self?.pickImageFile(result: result)
+      case "pickAudioFile":
+        self?.pickAudioFile(result: result)
       default:
         result(FlutterMethodNotImplemented)
       }
@@ -172,6 +176,54 @@ import UIKit
     }
   }
 
+  // MARK: - Audio File Picker (Local Music on iOS)
+
+  private func pickAudioFile(result: @escaping FlutterResult) {
+    pendingAudioResult?(nil)
+    pendingAudioResult = result
+    let picker = UIDocumentPickerViewController(forOpeningContentTypes: [.audio], asCopy: true)
+    picker.delegate = self
+    picker.allowsMultipleSelection = false
+    DispatchQueue.main.async {
+      guard let root = self.topViewController() else {
+        self.pendingAudioResult?(nil)
+        self.pendingAudioResult = nil
+        return
+      }
+      root.present(picker, animated: true)
+    }
+  }
+
+  func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) {
+    let callback = pendingAudioResult
+    pendingAudioResult = nil
+    guard let picked = urls.first else {
+      callback?(nil)
+      return
+    }
+    let docs = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first
+    guard let docs else {
+      callback?(picked.path)
+      return
+    }
+    let target = docs.appendingPathComponent(picked.lastPathComponent)
+    do {
+      if FileManager.default.fileExists(atPath: target.path) {
+        try FileManager.default.removeItem(at: target)
+      }
+      try FileManager.default.copyItem(at: picked, to: target)
+      callback?(target.path)
+    } catch {
+      callback?(picked.path)
+    }
+  }
+
+  func documentPickerWasCancelled(_ controller: UIDocumentPickerViewController) {
+    let callback = pendingAudioResult
+    pendingAudioResult = nil
+    callback?(nil)
+  }
+
   // MARK: - Lock screen and Control Center
 
   private func registerRemoteCommands() {
@@ -184,12 +236,14 @@ import UIKit
       (commands.previousTrackCommand, "prev"),
     ]
     for (command, method) in bindings {
+      command.isEnabled = true
       command.addTarget { [weak self] _ in
         self?.activateAudioSession()
         self?.send(method)
         return .success
       }
     }
+    commands.changePlaybackPositionCommand.isEnabled = true
     commands.changePlaybackPositionCommand.addTarget { [weak self] event in
       guard let event = event as? MPChangePlaybackPositionCommandEvent else {
         return .commandFailed
@@ -206,11 +260,17 @@ import UIKit
       return
     }
     let isPlaying = args["isPlaying"] as? Bool ?? false
+    let title = args["title"] as? String ?? ""
+    let artist = args["artist"] as? String ?? ""
+    let album = (args["album"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
     var info: [String: Any] = [
-      MPMediaItemPropertyTitle: args["title"] as? String ?? "",
-      MPMediaItemPropertyArtist: args["artist"] as? String ?? "",
+      MPMediaItemPropertyTitle: title,
+      MPMediaItemPropertyArtist: artist,
+      MPMediaItemPropertyAlbumTitle: (album?.isEmpty == false) ? album! : "Spytify",
       MPNowPlayingInfoPropertyElapsedPlaybackTime: args["position"] as? Double ?? 0,
       MPNowPlayingInfoPropertyPlaybackRate: isPlaying ? (args["speed"] as? Double ?? 1.0) : 0.0,
+      MPNowPlayingInfoPropertyDefaultPlaybackRate: 1.0,
+      MPNowPlayingInfoPropertyMediaType: MPNowPlayingInfoMediaType.audio.rawValue,
     ]
     if let duration = args["duration"] as? Double, duration > 0 {
       info[MPMediaItemPropertyPlaybackDuration] = duration
@@ -221,8 +281,66 @@ import UIKit
       artwork = nil
       loadArtwork(source)
     }
-    if let artwork { info[MPMediaItemPropertyArtwork] = artwork }
+    if let artwork {
+      info[MPMediaItemPropertyArtwork] = artwork
+    } else {
+      let fallbackImg = renderBrandedFallbackArtwork(title: title)
+      info[MPMediaItemPropertyArtwork] = MPMediaItemArtwork(boundsSize: fallbackImg.size) { _ in
+        fallbackImg
+      }
+    }
     center.nowPlayingInfo = info
+  }
+
+  /// Generates a clean Spytify-branded lock-screen cover when a track has no artwork.
+  private func renderBrandedFallbackArtwork(title: String) -> UIImage {
+    let size = CGSize(width: 512, height: 512)
+    let renderer = UIGraphicsImageRenderer(size: size)
+    return renderer.image { ctx in
+      let cg = ctx.cgContext
+      let colors = [
+        UIColor(red: 0.06, green: 0.07, blue: 0.11, alpha: 1).cgColor,
+        UIColor(red: 0.14, green: 0.06, blue: 0.12, alpha: 1).cgColor,
+      ]
+      if let gradient = CGGradient(
+        colorsSpace: CGColorSpaceCreateDeviceRGB(),
+        colors: colors as CFArray,
+        locations: [0, 1]
+      ) {
+        cg.drawLinearGradient(
+          gradient,
+          start: CGPoint(x: 0, y: 0),
+          end: CGPoint(x: size.width, y: size.height),
+          options: []
+        )
+      }
+      // Subtle Spytify accent glow ring.
+      UIColor(red: 1.0, green: 0.255, blue: 0.388, alpha: 0.18).setFill()
+      cg.fillEllipse(in: CGRect(x: 116, y: 116, width: 280, height: 280))
+      let symbolConfig = UIImage.SymbolConfiguration(pointSize: 120, weight: .semibold)
+      if let note = UIImage(systemName: "waveform", withConfiguration: symbolConfig)?
+        .withTintColor(UIColor(red: 1.0, green: 0.255, blue: 0.388, alpha: 1), renderingMode: .alwaysOriginal)
+      {
+        let rect = CGRect(
+          x: (size.width - note.size.width) / 2,
+          y: (size.height - note.size.height) / 2 - 20,
+          width: note.size.width,
+          height: note.size.height
+        )
+        note.draw(in: rect)
+      }
+      let badge = "SPYTIFY" as NSString
+      let attrs: [NSAttributedString.Key: Any] = [
+        .font: UIFont.systemFont(ofSize: 34, weight: .black),
+        .foregroundColor: UIColor.white.withAlphaComponent(0.9),
+        .kern: 4.0,
+      ]
+      let textSize = badge.size(withAttributes: attrs)
+      badge.draw(
+        at: CGPoint(x: (size.width - textSize.width) / 2, y: size.height - 96),
+        withAttributes: attrs
+      )
+    }
   }
 
   private func loadArtwork(_ source: String) {

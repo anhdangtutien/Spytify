@@ -81,6 +81,7 @@ class PhoneBridge {
             'hasTrack': s.hasTrack,
             'title': s.title,
             'artist': s.artist,
+            'album': s.source.isNotEmpty ? 'Spytify · ${s.source}' : 'Spytify',
             'duration': s.durationSec.toDouble(),
             'position': s.positionSec,
             'isPlaying': s.isPlaying,

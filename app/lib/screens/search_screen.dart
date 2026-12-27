@@ -3,6 +3,8 @@ import 'package:spytify_ferrum/src/rust/models.dart';
 import 'package:spytify_ferrum/state/ferrum_controller.dart';
 import 'package:spytify_ferrum/theme/ref_art.dart';
 import 'package:spytify_ferrum/theme/spytify_theme.dart';
+import 'package:spytify_ferrum/widgets/album_mix_modal.dart';
+import 'package:spytify_ferrum/widgets/cover_image.dart';
 import 'package:spytify_ferrum/widgets/spy_controls.dart';
 import 'package:spytify_ferrum/widgets/spy_glass.dart';
 import 'package:spytify_ferrum/widgets/spy_material.dart';
@@ -210,6 +212,16 @@ class SearchScreen extends StatelessWidget {
       );
     }
 
+    final artists = _extractSearchArtists(c.searchQuery, results);
+    final artistStrip = artists.isEmpty
+        ? null
+        : _SearchArtistsStrip(
+            controller: c,
+            artists: artists,
+            compact: compact,
+            onOpenArtist: (artist) => _openArtistSongs(context, artist),
+          );
+
     final others = results.sublist(1);
     return LayoutBuilder(
       builder: (context, box) {
@@ -217,11 +229,20 @@ class SearchScreen extends StatelessWidget {
           return _buildList(
             context,
             others,
-            header: _TopResult(
-              controller: c,
-              track: results.first,
-              coverSize: compact ? 132 : 168,
-              onPlay: () => _play(results.first),
+            header: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                if (artistStrip != null) ...[
+                  artistStrip,
+                  const SizedBox(height: 18),
+                ],
+                _TopResult(
+                  controller: c,
+                  track: results.first,
+                  coverSize: compact ? 132 : 168,
+                  onPlay: () => _play(results.first),
+                ),
+              ],
             ),
           );
         }
@@ -244,10 +265,41 @@ class SearchScreen extends StatelessWidget {
               ),
             ),
             const SizedBox(width: 40),
-            Expanded(child: _buildList(context, others)),
+            Expanded(
+              child: _buildList(
+                context,
+                others,
+                header: artistStrip,
+              ),
+            ),
           ],
         );
       },
+    );
+  }
+
+  void _openArtistSongs(BuildContext context, _SearchArtist artist) {
+    final c = controller;
+    final lower = artist.name.toLowerCase();
+    final extraSeeds = [
+      ...artist.tracks,
+      for (final t in [...c.favorites, ...c.realArtistHistory, ...c.localTracks])
+        if (t.artist.toLowerCase().contains(lower)) t,
+    ];
+    final seeds = FerrumController.dedupeWaveMixTracks(extraSeeds, limit: 15);
+    showAlbumMixModal(
+      context,
+      c,
+      badgeLabel: tr('NGHỆ SĨ', 'ARTIST'),
+      title: artist.name,
+      subtitle: tr(
+        'Tổng hợp các bài hát của ${artist.name}',
+        'Songs by ${artist.name}',
+      ),
+      artistName: artist.name,
+      accent: c.palette.accent,
+      coverUrl: artist.coverUrl,
+      tracks: seeds,
     );
   }
 
@@ -674,6 +726,272 @@ class _Message extends StatelessWidget {
           ),
         ),
       ),
+    );
+  }
+}
+
+class _SearchArtist {
+  const _SearchArtist({
+    required this.name,
+    required this.tracks,
+    required this.coverUrl,
+    required this.score,
+  });
+
+  final String name;
+  final List<TrackItem> tracks;
+  final String? coverUrl;
+  final int score;
+}
+
+final RegExp _kArtistSuffixRe = RegExp(
+  r'\s*(?:-\s*topic|official(?:\s+channel|\s+music|\s+video)?|vevo|records|entertainment|music)\s*$',
+  caseSensitive: false,
+);
+final RegExp _kArtistSplitRe = RegExp(
+  r'\s*(?:,|&|•|·|\bfeat\.?\b|\bft\.?\b|\bx\b)\s*',
+  caseSensitive: false,
+);
+
+String _cleanSearchArtistName(String raw) {
+  var name = raw.trim();
+  while (_kArtistSuffixRe.hasMatch(name)) {
+    final next = name.replaceAll(_kArtistSuffixRe, '').trim();
+    if (next.isEmpty || next == name) break;
+    name = next;
+  }
+  return name.trim();
+}
+
+final RegExp _kObscureChannelRe = RegExp(
+  r'\b(lyrics?|vietsub|sub|reverb|slowed|sped\s*up|nightcore|karaoke|instrumental|8d|mashup|edit|fan|reupload|playlist|mixes?)\b',
+  caseSensitive: false,
+);
+
+List<_SearchArtist> _extractSearchArtists(
+  String query,
+  List<TrackItem> results,
+) {
+  final q = query.trim().toLowerCase();
+  if (q.isEmpty || results.isEmpty) return const [];
+
+  final byKey =
+      <
+        String,
+        ({
+          String display,
+          List<TrackItem> tracks,
+          String? cover,
+          int firstRank,
+        })
+      >{};
+  for (var i = 0; i < results.length; i++) {
+    final track = results[i];
+    final rawArtist = track.artist.trim();
+    if (rawArtist.isEmpty) continue;
+    final parts = rawArtist
+        .split(_kArtistSplitRe)
+        .map(_cleanSearchArtistName)
+        .where((s) => s.length >= 2)
+        .toList();
+    if (parts.isEmpty) continue;
+    final picked = <String>[parts.first];
+    for (final p in parts.skip(1)) {
+      final low = p.toLowerCase();
+      if (low.contains(q) || q.contains(low)) {
+        picked.add(p);
+      }
+    }
+    for (final name in picked) {
+      final key = name.toLowerCase();
+      if (key == 'unknown' ||
+          key == 'unknown artist' ||
+          key == 'various artists' ||
+          _kObscureChannelRe.hasMatch(key)) {
+        continue;
+      }
+      final existing = byKey[key];
+      final cover =
+          (track.coverArt != null && track.coverArt!.trim().isNotEmpty)
+          ? track.coverArt
+          : null;
+      if (existing == null) {
+        byKey[key] = (
+          display: name,
+          tracks: [track],
+          cover: cover,
+          firstRank: i,
+        );
+      } else {
+        if (!existing.tracks.any((t) => t.id == track.id)) {
+          existing.tracks.add(track);
+        }
+        if (existing.cover == null && cover != null) {
+          byKey[key] = (
+            display: existing.display,
+            tracks: existing.tracks,
+            cover: cover,
+            firstRank: existing.firstRank,
+          );
+        }
+      }
+    }
+  }
+
+  bool matchesQuery(String key) =>
+      key == q || key.contains(q) || q.contains(key);
+
+  final hasStrong = byKey.entries.any(
+    (e) => matchesQuery(e.key) || e.value.tracks.length >= 2,
+  );
+
+  final out = <_SearchArtist>[];
+  for (final entry in byKey.entries) {
+    final key = entry.key;
+    final info = entry.value;
+    final matched = matchesQuery(key);
+    // Khi đã có nghệ sĩ nổi bật/khớp từ khóa, lọc bỏ các kênh lẻ 1 bài không liên quan.
+    if (hasStrong && !matched && info.tracks.length < 2) continue;
+
+    var score = info.tracks.length * 16;
+    if (key == q) {
+      score += 220;
+    } else if (key.startsWith(q) || q.startsWith(key)) {
+      score += 120;
+    } else if (matched) {
+      score += 75;
+    }
+    score += (24 - info.firstRank).clamp(0, 24);
+    if (info.cover != null) score += 14;
+
+    out.add(
+      _SearchArtist(
+        name: info.display,
+        tracks: info.tracks,
+        coverUrl: info.cover,
+        score: score,
+      ),
+    );
+  }
+  out.sort((a, b) => b.score.compareTo(a.score));
+  return out.take(6).toList();
+}
+
+class _SearchArtistsStrip extends StatelessWidget {
+  const _SearchArtistsStrip({
+    required this.controller,
+    required this.artists,
+    required this.compact,
+    required this.onOpenArtist,
+  });
+
+  final FerrumController controller;
+  final List<_SearchArtist> artists;
+  final bool compact;
+  final ValueChanged<_SearchArtist> onOpenArtist;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = controller.palette;
+    final avatarSize = compact ? 92.0 : 108.0;
+    final itemWidth = compact ? 104.0 : 122.0;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          tr('Nghệ sĩ', 'Artists'),
+          style: spyDisplayStyle(p, size: compact ? 24 : 28),
+        ),
+        const SizedBox(height: 12),
+        SizedBox(
+          height: avatarSize + 52,
+          child: ListView.separated(
+            scrollDirection: Axis.horizontal,
+            itemCount: artists.length,
+            separatorBuilder: (_, _) => SizedBox(width: compact ? 14 : 18),
+            itemBuilder: (context, index) {
+              final artist = artists[index];
+              final initial = artist.name.isNotEmpty
+                  ? artist.name[0].toUpperCase()
+                  : 'A';
+              return SizedBox(
+                width: itemWidth,
+                child: InkWell(
+                  onTap: () => onOpenArtist(artist),
+                  borderRadius: BorderRadius.circular(18),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Container(
+                        width: avatarSize,
+                        height: avatarSize,
+                        decoration: BoxDecoration(
+                          shape: BoxShape.circle,
+                          border: Border.all(
+                            color: index == 0
+                                ? p.accent.withValues(alpha: 0.7)
+                                : p.border,
+                            width: index == 0 ? 1.8 : 1.0,
+                          ),
+                          boxShadow: [
+                            BoxShadow(
+                              color: Colors.black.withValues(alpha: 0.35),
+                              blurRadius: 14,
+                              offset: const Offset(0, 6),
+                            ),
+                          ],
+                        ),
+                        child: ClipOval(
+                          child: SpyCoverImage(
+                            url: artist.coverUrl,
+                            assetPath: refArtFor(artist.name),
+                            fit: BoxFit.cover,
+                            fallback: ColoredBox(
+                              color: p.surfaceElevated,
+                              child: Center(
+                                child: Text(
+                                  initial,
+                                  style: spyDisplayStyle(p, size: 32),
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                      Text(
+                        artist.name,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        textAlign: TextAlign.center,
+                        style: TextStyle(
+                          fontSize: 13.5,
+                          fontWeight: FontWeight.w700,
+                          color: p.textPrimary,
+                        ),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        tr(
+                          'Nghệ sĩ · ${artist.tracks.length} bài',
+                          'Artist · ${artist.tracks.length} songs',
+                        ),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        textAlign: TextAlign.center,
+                        style: TextStyle(
+                          fontSize: 11.5,
+                          color: p.textSecondary,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              );
+            },
+          ),
+        ),
+      ],
     );
   }
 }

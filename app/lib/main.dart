@@ -36,6 +36,7 @@ import 'package:spytify_ferrum/widgets/sidebar.dart';
 import 'package:spytify_ferrum/widgets/recap_modal.dart';
 import 'package:spytify_ferrum/widgets/splash_screen.dart';
 import 'package:spytify_ferrum/widgets/spy_material.dart';
+import 'package:spytify_ferrum/widgets/standby_screen.dart';
 import 'package:spytify_ferrum/widgets/top_bar.dart';
 import 'package:webview_windows/webview_windows.dart';
 
@@ -325,6 +326,13 @@ class _FerrumShell extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    return ListenableBuilder(
+      listenable: controller,
+      builder: (context, _) => _buildShell(context),
+    );
+  }
+
+  Widget _buildShell(BuildContext context) {
     _maybeShowStartupOnboarding(context);
     final p = controller.palette;
     if (controller.floatingMiniPlayer) {
@@ -476,6 +484,8 @@ class _FerrumShell extends StatelessWidget {
               ),
             if (!isMobile && controller.karaokeOpen)
               Positioned.fill(child: KaraokeOverlay(controller: controller)),
+            if (controller.standbyOpen)
+              Positioned.fill(child: SpyStandbyScreen(controller: controller)),
             if (!isMobile &&
                 (controller.miniTheatreOpen || controller.isLiveStream))
               MiniTheatreOverlay(

@@ -1,5 +1,14 @@
 Spytify has been rebuilt from the ground up: a new look, a faster core and, for the first time, versions for Android and iPhone.
 
+### New in 0.0.7
+
+- **Standby Lock Screen & upgraded OS Now Playing.** New fullscreen Standby mode using your current app wave background, live clock, active synced lyrics, and the Pinned Player pixel-corner card (swipe up or double-tap to exit), plus upgraded native iOS/Android lock-screen Now Playing metadata and branded fallback artwork.
+- **Mobile Spy Jam navigation & friends reliability.** Fixed the root cause of Spy Jam locking mobile tab switching (`_FerrumShell` / `SpyMobileShell` now rebuild directly on controller changes), guaranteed full friends & servers loading without getting stuck on `0`, and made avatars and sender names in Spy Jam chat tappable to open user profiles.
+- **Circular Artist results in Search.** Searching for an artist now shows prominent, relevant artists in circular cards (filtering out unrelated reupload channels); tapping an artist opens an aggregated collection of their songs.
+- **Cleaner Wave mixes & Karaoke vocal-cut.** Recommended mixes on My Wave no longer mix instrumental versions with lyric versions of the same song; Karaoke auto-switches subsequent songs to instrumental only when vocal removal is turned on inside Karaoke.
+- **Two-device liked-songs sync & deleted local fallback.** Unfavoriting on phone now syncs cleanly to PC (with bandwidth-saving sync on app resume instead of resurrecting deleted favorites), and deleted local files automatically fall back to their saved or matched online stream with cover art.
+- **Mobile local music picker & Liquid Glass consistency.** Added native iOS audio file import (`UIDocumentPickerViewController`) and Android folder picker (`ACTION_OPEN_DOCUMENT_TREE`), fixed the `• LIVE` player bar layout sticking when returning to a previous song, and unified Liquid Glass styling across Queue, Mix/Playlist dialogs, and mobile member sheets.
+
 ### New in 0.0.6
 
 - **Mobile cover art & photo sync.** Uploading album covers now uploads directly to cloud CDN (R2) and syncs across PC and phones, and iPhone now supports the native photo picker (`PHPickerViewController`) for album covers, avatars, banners, server icons, and chat images.

@@ -82,7 +82,7 @@ pub fn cached_artist_mix(artist: &str, seeds: Vec<TrackItem>) -> Vec<TrackItem> 
     let saved = mixes().get(&clean_artist(artist).to_lowercase()).cloned();
     match saved {
         Some(saved) => merge_unique(seeds.into_iter().chain(saved), MIX_SIZE),
-        None => seeds,
+        None => merge_unique(seeds, MIX_SIZE),
     }
 }
 
