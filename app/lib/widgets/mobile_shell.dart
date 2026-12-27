@@ -32,7 +32,7 @@ class SpyMobileShell extends StatelessWidget {
 
   final FerrumController controller;
 
-  Widget _buildBody() {
+  Widget _buildActiveNonSpyJam() {
     switch (controller.section) {
       case NavSection.home:
         return HomeScreen(controller: controller, compact: true);
@@ -40,13 +40,36 @@ class SpyMobileShell extends StatelessWidget {
         return SearchScreen(controller: controller, compact: true);
       case NavSection.library:
         return LibraryScreen(controller: controller, compact: true);
-      case NavSection.spyjam:
-        return SpyJamScreen(controller: controller, compact: true);
       case NavSection.settings:
         return SettingsScreen(controller: controller, compact: true);
       case NavSection.catalog:
         return CatalogScreen(controller: controller, compact: true);
+      case NavSection.spyjam:
+        return const SizedBox.shrink();
     }
+  }
+
+  Widget _buildBody() {
+    final c = controller;
+    final inSpyJam = c.section == NavSection.spyjam;
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        if (!inSpyJam) _buildActiveNonSpyJam(),
+        if (c.spyJamMounted || inSpyJam)
+          Offstage(
+            offstage: !inSpyJam,
+            child: ExcludeFocus(
+              excluding: !inSpyJam,
+              child: SpyJamScreen(
+                key: const ValueKey('mobile-spyjam-screen'),
+                controller: c,
+                compact: true,
+              ),
+            ),
+          ),
+      ],
+    );
   }
 
   @override
@@ -82,9 +105,10 @@ class SpyMobileShell extends StatelessWidget {
 
     return SafeArea(
       bottom: false,
-      child: Stack(
-        children: [
-          Column(
+      child: BackdropGroup(
+        child: Stack(
+          children: [
+            Column(
             children: [
               if (!inRoom)
                 GestureDetector(
@@ -167,28 +191,27 @@ class SpyMobileShell extends StatelessWidget {
               left: 12,
               right: 12,
               bottom: edge,
-              child: BackdropGroup(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    if (download != null) ...[
-                      DownloadPill(
-                        controller: c,
-                        batch: download,
-                        height: _downloadHeight,
-                      ),
-                      const SizedBox(height: 8),
-                    ],
-                    if (snap.hasTrack) ...[
-                      _MobilePlayer(controller: c, height: _playerHeight),
-                      const SizedBox(height: 8),
-                    ],
-                    _buildNav(p),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  if (download != null) ...[
+                    DownloadPill(
+                      controller: c,
+                      batch: download,
+                      height: _downloadHeight,
+                    ),
+                    const SizedBox(height: 8),
                   ],
-                ),
+                  if (snap.hasTrack) ...[
+                    _MobilePlayer(controller: c, height: _playerHeight),
+                    const SizedBox(height: 8),
+                  ],
+                  _buildNav(p),
+                ],
               ),
             ),
         ],
+      ),
       ),
     );
   }
@@ -315,49 +338,57 @@ class SpyMobileShell extends StatelessWidget {
     };
     final row = Row(
       children: [
-        _MobileNavTab(
-          palette: p,
-          label: s.homeShort,
-          icon: Icons.graphic_eq_rounded,
-          selected: c.section == NavSection.home,
-          liquidMode: useLiquid,
-          onTap: () => _go(NavSection.home),
-        ),
-        TourTarget(
-          spot: TourSpot.search,
+        Expanded(
           child: _MobileNavTab(
             palette: p,
-            label: s.search,
-            icon: Icons.search_rounded,
-            selected: c.section == NavSection.search,
+            label: s.homeShort,
+            icon: Icons.graphic_eq_rounded,
+            selected: c.section == NavSection.home,
             liquidMode: useLiquid,
-            onTap: () => _go(NavSection.search),
+            onTap: () => _go(NavSection.home),
           ),
         ),
-        TourTarget(
-          spot: TourSpot.library,
-          child: _MobileNavTab(
-            palette: p,
-            label: s.libraryShort,
-            icon: Icons.library_music_outlined,
-            selected:
-                c.section == NavSection.library ||
-                c.section == NavSection.catalog,
-            liquidMode: useLiquid,
-            onTap: () => _go(NavSection.library),
+        Expanded(
+          child: TourTarget(
+            spot: TourSpot.search,
+            child: _MobileNavTab(
+              palette: p,
+              label: s.search,
+              icon: Icons.search_rounded,
+              selected: c.section == NavSection.search,
+              liquidMode: useLiquid,
+              onTap: () => _go(NavSection.search),
+            ),
           ),
         ),
-        TourTarget(
-          spot: TourSpot.spyJam,
-          child: _MobileNavTab(
-            palette: p,
-            label: s.spyjam,
-            icon: Icons.forum_outlined,
-            selected: c.section == NavSection.spyjam,
-            live: c.inVoiceCall,
-            badgeCount: c.unreadMessageCount,
-            liquidMode: useLiquid,
-            onTap: () => _go(NavSection.spyjam),
+        Expanded(
+          child: TourTarget(
+            spot: TourSpot.library,
+            child: _MobileNavTab(
+              palette: p,
+              label: s.libraryShort,
+              icon: Icons.library_music_outlined,
+              selected:
+                  c.section == NavSection.library ||
+                  c.section == NavSection.catalog,
+              liquidMode: useLiquid,
+              onTap: () => _go(NavSection.library),
+            ),
+          ),
+        ),
+        Expanded(
+          child: TourTarget(
+            spot: TourSpot.spyJam,
+            child: _MobileNavTab(
+              palette: p,
+              label: s.spyjam,
+              icon: Icons.forum_outlined,
+              selected: c.section == NavSection.spyjam,
+              live: c.inVoiceCall,
+              badgeCount: c.unreadMessageCount,
+              liquidMode: useLiquid,
+              onTap: () => _go(NavSection.spyjam),
+            ),
           ),
         ),
       ],
@@ -533,18 +564,18 @@ class _MobileNavTab extends StatelessWidget {
         ? (liquidMode ? palette.textPrimary : palette.onAccent)
         : palette.textPrimary;
     final shape = BorderRadius.circular(28);
-    return Expanded(
-      child: Semantics(
-        button: true,
-        selected: selected,
-        child: Material(
-          color: (selected && !liquidMode)
-              ? palette.accent
-              : Colors.transparent,
+    return Semantics(
+      button: true,
+      selected: selected,
+      child: Material(
+        color: (selected && !liquidMode)
+            ? palette.accent
+            : Colors.transparent,
+        borderRadius: shape,
+        child: InkWell(
+          onTap: onTap,
           borderRadius: shape,
-          child: InkWell(
-            onTap: onTap,
-            borderRadius: shape,
+          child: SizedBox.expand(
             child: Column(
               mainAxisAlignment: MainAxisAlignment.center,
               children: [

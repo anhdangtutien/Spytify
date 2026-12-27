@@ -559,7 +559,11 @@ class FerrumController extends ChangeNotifier {
   bool updateInstalling = false;
   String? updateError;
   bool _updateDismissed = false;
+  bool _forceRepairPrompt = false;
   Timer? _updateTimer;
+
+  bool get isForceRepairing =>
+      _forceRepairPrompt && !(updateInfo?.hasUpdate ?? false);
 
   /// Chỉ khóa trên Windows, nơi app tự cài được bản mới.
   bool get updateRequired =>
@@ -568,7 +572,9 @@ class FerrumController extends ChangeNotifier {
       updateInfo?.installerUrl != null;
 
   bool get updatePromptVisible =>
-      (updateInfo?.hasUpdate ?? false) && (updateRequired || !_updateDismissed);
+      updateInfo != null &&
+      ((updateInfo!.hasUpdate || _forceRepairPrompt) &&
+          (updateRequired || !_updateDismissed));
   bool updateChecking = false;
 
   // Chặng 5: Cloud Auth (DPAPI), SpyJam & Christmas snow
@@ -4350,6 +4356,7 @@ class FerrumController extends ChangeNotifier {
 
   void dismissUpdate() {
     _updateDismissed = true;
+    _forceRepairPrompt = false;
     updateError = null;
     notifyListeners();
   }
@@ -4388,6 +4395,7 @@ class FerrumController extends ChangeNotifier {
 
   Future<void> checkForUpdate({bool forceRepair = false}) async {
     _updateDismissed = false;
+    _forceRepairPrompt = false;
     updateChecking = true;
     notifyListeners();
     if (!rustReady) {
@@ -4413,15 +4421,27 @@ class FerrumController extends ChangeNotifier {
       notifyListeners();
       return;
     }
+    var shouldForceInstall = false;
     try {
       updateInfo = forceRepair
           ? await rust.updaterRepairApp()
           : await rust.updaterCheckForUpdate();
+      if (forceRepair) {
+        _forceRepairPrompt = true;
+        shouldForceInstall =
+            (Platform.isWindows || Platform.isAndroid) &&
+            updateInfo?.installerUrl != null;
+      }
       statusNotice = forceRepair
-          ? tr(
-              'Đã tìm thấy bộ cài mới nhất trên GitHub.',
-              'Found the latest installer on GitHub.',
-            )
+          ? (shouldForceInstall
+                ? tr(
+                    'Đang tải bộ cài mới nhất để ép cài lại…',
+                    'Downloading the latest installer to reinstall…',
+                  )
+                : tr(
+                    'Đã tìm thấy bộ cài mới nhất trên GitHub.',
+                    'Found the latest installer on GitHub.',
+                  ))
           : (updateInfo!.hasUpdate
                 ? tr(
                     'Đã có bản mới trên GitHub.',
@@ -4439,6 +4459,9 @@ class FerrumController extends ChangeNotifier {
     } finally {
       updateChecking = false;
       notifyListeners();
+    }
+    if (shouldForceInstall) {
+      unawaited(installUpdate());
     }
   }
 
@@ -5469,6 +5492,11 @@ class FerrumController extends ChangeNotifier {
             return ia.compareTo(ib);
           });
       }
+      final seenServerIds = <String>{};
+      fetched = [
+        for (final s in fetched)
+          if (seenServerIds.add(s.id)) s,
+      ];
       spyServers = fetched;
       for (final srv in spyServers) {
         if (srv.description != null && srv.description!.trim().isNotEmpty) {

@@ -36,6 +36,8 @@ class UpdatePrompt extends StatelessWidget {
           palette: p,
           title: required
               ? tr('Cần cập nhật Spytify', 'Spytify needs an update')
+              : c.isForceRepairing
+              ? tr('Sửa và cài lại Spytify', 'Repair and reinstall Spytify')
               : tr('Có bản Spytify mới', 'New Spytify version available'),
           subtitle: required
               ? tr(
