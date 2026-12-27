@@ -3680,11 +3680,30 @@ class FerrumController extends ChangeNotifier {
       return;
     }
     try {
+      String? resolvedCover = coverPath?.trim();
+      if (resolvedCover != null && resolvedCover.isEmpty) {
+        resolvedCover = null;
+      }
+      if (resolvedCover != null &&
+          authSession.authenticated &&
+          !resolvedCover.startsWith('http://') &&
+          !resolvedCover.startsWith('https://') &&
+          !resolvedCover.startsWith('data:image/')) {
+        final cdnUrl = await uploadImageToR2(
+          folder: 'covers',
+          scope: albumId,
+          filePath: resolvedCover,
+        );
+        if (cdnUrl != null && cdnUrl.trim().isNotEmpty) {
+          resolvedCover = cdnUrl.trim();
+        }
+      }
       final updated = await rust.libraryAlbumSetCover(
         albumId: albumId,
-        coverArt: coverPath,
+        coverArt: resolvedCover,
       );
       albums = albums.map((a) => a.id == updated.id ? updated : a).toList();
+      _syncAlbumsSoon();
       statusNotice = tr('Đã cập nhật ảnh bìa album.', 'Album cover updated.');
     } catch (e) {
       statusNotice = tr(

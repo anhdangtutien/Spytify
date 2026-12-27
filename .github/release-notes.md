@@ -1,5 +1,11 @@
 Spytify has been rebuilt from the ground up: a new look, a faster core and, for the first time, versions for Android and iPhone.
 
+### New in 0.0.6
+
+- **Mobile cover art & photo sync.** Uploading album covers now uploads directly to cloud CDN (R2) and syncs across PC and phones, and iPhone now supports the native photo picker (`PHPickerViewController`) for album covers, avatars, banners, server icons, and chat images.
+- **Spy Jam mobile stability.** Fixed mobile navigation getting locked after Spy Jam loads by deduplicating server keys, using delayed long-press drag for server reordering, keeping Spy Jam mounted offstage on mobile, and adding keyboard-dismiss gestures.
+- **Force Repair & Reinstall.** Clicking **Repair and reinstall** in Settings now forces downloading and reinstalling the latest installer on Windows and Android even when on the same version.
+
 ### New in 0.0.5
 
 - **Liquid Glass theme & shader.** A brand-new **Liquid Glass** theme with a GLSL refraction shader, MeeTune-style spring sliding navigation (with finger drag-scrubbing on mobile), and translucent Liquid Glass styling across popups and dropdown menus.
@@ -88,6 +94,12 @@ The phone versions have not been tested on real phones yet, and voice rooms are 
 ### Tiếng Việt
 
 Spytify được làm lại từ đầu: giao diện mới, lõi nhanh hơn, và lần đầu có bản cho Android và iPhone.
+
+**Mới trong bản 0.0.6**
+
+- **Đồng bộ ảnh bìa từ điện thoại & chọn ảnh trên iPhone.** Tải ảnh bìa album từ điện thoại/PC nay tự đẩy lên cloud CDN (R2) để đồng bộ đầy đủ giữa mọi thiết bị, đồng thời bổ sung trình chọn ảnh gốc trên iPhone (`PHPickerViewController`) cho ảnh bìa album, avatar, banner, icon server và ảnh chat.
+- **Ổn định điều hướng Spy Jam trên điện thoại.** Sửa lỗi kẹt thanh menu dưới sau khi tải xong Spy Jam (lọc trùng server, nhấn giữ mới kéo sắp xếp, giữ Spy Jam ở chế độ `Offstage` giống Desktop và hạ bàn phím khi chạm ngoài/kéo chat).
+- **Ép cài lại khi bấm Sửa và cài lại.** Nút **Sửa và cài lại** trong Cài đặt nay ép tải lại bộ cài mới nhất và cài đè ngay trên Windows & Android kể cả khi đang ở cùng phiên bản.
 
 **Mới trong bản 0.0.5**
 

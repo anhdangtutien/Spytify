@@ -1,13 +1,15 @@
 import AVFoundation
 import Flutter
 import MediaPlayer
+import PhotosUI
 import UIKit
 
 @main
-@objc class AppDelegate: FlutterAppDelegate, FlutterImplicitEngineDelegate {
+@objc class AppDelegate: FlutterAppDelegate, FlutterImplicitEngineDelegate, PHPickerViewControllerDelegate {
   private var channel: FlutterMethodChannel?
   private var artworkSource = ""
   private var artwork: MPMediaItemArtwork?
+  private var pendingImageResult: FlutterResult?
 
   override func application(
     _ application: UIApplication,
@@ -39,6 +41,8 @@ import UIKit
           UIApplication.shared.open(url)
         }
         result(nil)
+      case "pickImageFile":
+        self?.pickImageFile(result: result)
       default:
         result(FlutterMethodNotImplemented)
       }
@@ -104,6 +108,68 @@ import UIKit
 
   private func send(_ method: String, _ arguments: Any? = nil) {
     DispatchQueue.main.async { self.channel?.invokeMethod(method, arguments: arguments) }
+  }
+
+  // MARK: - Photo Picker (album covers, avatars, banners, chat images)
+
+  private func pickImageFile(result: @escaping FlutterResult) {
+    pendingImageResult?(nil)
+    pendingImageResult = result
+    var config = PHPickerConfiguration()
+    config.filter = .images
+    config.selectionLimit = 1
+    let picker = PHPickerViewController(configuration: config)
+    picker.delegate = self
+    DispatchQueue.main.async {
+      guard let root = self.topViewController() else {
+        self.pendingImageResult?(nil)
+        self.pendingImageResult = nil
+        return
+      }
+      root.present(picker, animated: true)
+    }
+  }
+
+  private func topViewController() -> UIViewController? {
+    let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+    let window = scenes.flatMap { $0.windows }.first { $0.isKeyWindow } ?? self.window
+    var top = window?.rootViewController
+    while let presented = top?.presentedViewController {
+      top = presented
+    }
+    return top
+  }
+
+  func picker(_ picker: PHPickerViewController, didFinishPicking results: [PHPickerResult]) {
+    picker.dismiss(animated: true)
+    let callback = pendingImageResult
+    pendingImageResult = nil
+    guard let provider = results.first?.itemProvider else {
+      callback?(nil)
+      return
+    }
+    if provider.canLoadObject(ofClass: UIImage.self) {
+      provider.loadObject(ofClass: UIImage.self) { object, _ in
+        guard let image = object as? UIImage,
+          let data = image.jpegData(compressionQuality: 0.92)
+        else {
+          DispatchQueue.main.async { callback?(nil) }
+          return
+        }
+        let dir = FileManager.default.temporaryDirectory
+          .appendingPathComponent("picked", isDirectory: true)
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let target = dir.appendingPathComponent("img_\(Int(Date().timeIntervalSince1970 * 1000)).jpg")
+        do {
+          try data.write(to: target)
+          DispatchQueue.main.async { callback?(target.path) }
+        } catch {
+          DispatchQueue.main.async { callback?(nil) }
+        }
+      }
+    } else {
+      callback?(nil)
+    }
   }
 
   // MARK: - Lock screen and Control Center

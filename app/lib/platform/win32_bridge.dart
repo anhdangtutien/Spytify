@@ -50,8 +50,13 @@ class Win32Bridge {
     String method, [
     Object? arguments,
     bool onAndroid = false,
+    bool onIOS = false,
   ]) async {
-    if (!_hasRunner && !(onAndroid && Platform.isAndroid)) return null;
+    if (!_hasRunner &&
+        !(onAndroid && Platform.isAndroid) &&
+        !(onIOS && Platform.isIOS)) {
+      return null;
+    }
     try {
       return await _channel.invokeMethod<Object?>(method, arguments);
     } on MissingPluginException {
@@ -124,7 +129,12 @@ class Win32Bridge {
   }
 
   static Future<String?> pickImageFile() async {
-    final result = await _invoke('pickImageFile', spyLanguage == 'vi', true);
+    final result = await _invoke(
+      'pickImageFile',
+      spyLanguage == 'vi',
+      true,
+      true,
+    );
     return result is String && result.isNotEmpty ? result : null;
   }
 
