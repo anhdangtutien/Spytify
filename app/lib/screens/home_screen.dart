@@ -298,27 +298,35 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
-  /// Chia nhạc đã nghe thành nhiều mix, mỗi nghệ sĩ nằm trọn trong một mix.
+  /// Chia nhạc đã nghe thành nhiều mix, cố định mỗi 6 tiếng để không nhảy liên tục.
   List<_DailyMix> _buildDailyMixes() {
     final c = widget.controller;
-    final seenIds = <String>{};
-    final byArtist = <String, List<TrackItem>>{};
-    for (final t in [
-      ...c.realArtistHistory,
-      ...c.favorites,
-      ...c.smartDjTracks,
-    ]) {
-      if (t.id.isEmpty || !seenIds.add(t.id) || c.isNonArtistTrack(t)) continue;
-      final key = t.artist.split(',').first.trim().toLowerCase();
-      byArtist.putIfAbsent(key, () => []).add(t);
-    }
-    final groups = byArtist.values.toList();
-    final count = math.min(6, groups.length);
+    final frozen = c.dailyMixGroupsForHome(() {
+      final seenIds = <String>{};
+      final byArtist = <String, List<TrackItem>>{};
+      for (final t in [
+        ...c.realArtistHistory,
+        ...c.favorites,
+        ...c.smartDjTracks,
+      ]) {
+        if (t.id.isEmpty || !seenIds.add(t.id) || c.isNonArtistTrack(t)) {
+          continue;
+        }
+        final key = t.artist.split(',').first.trim().toLowerCase();
+        byArtist.putIfAbsent(key, () => []).add(t);
+      }
+      final groups = byArtist.values.toList();
+      final count = math.min(6, groups.length);
+      return [
+        for (var i = 0; i < count; i++)
+          [
+            for (var g = i; g < groups.length; g += count) ...groups[g],
+          ].take(12).toList(),
+      ];
+    });
     return [
-      for (var i = 0; i < count; i++)
-        _makeDailyMix(i, [
-          for (var g = i; g < groups.length; g += count) ...groups[g],
-        ]),
+      for (var i = 0; i < frozen.length && i < _dailyMixTitles.length; i++)
+        _makeDailyMix(i, frozen[i]),
     ];
   }
 

@@ -155,8 +155,11 @@ AlbumSummary? _openedAlbum(FerrumController c) => c.selectedAlbumId == null
     ? null
     : c.albums.where((a) => a.id == c.selectedAlbumId).firstOrNull;
 
-void _openShelf(FerrumController c, _Shelf shelf) {
-  if (shelf == _Shelf.albums) c.closeAlbum();
+void _openShelf(FerrumController c, _Shelf shelf, {bool resetAlbum = false}) {
+  if (shelf == _Shelf.albums &&
+      (resetAlbum || c.libraryTab == _Shelf.albums.tab)) {
+    c.closeAlbum();
+  }
   c.setLibraryTab(shelf.tab);
 }
 
@@ -265,6 +268,22 @@ class _ShelfPanel extends StatelessWidget {
     final p = c.palette;
 
     Widget shelfRow(_Shelf item) {
+      if (item == _Shelf.albums) {
+        final firstCover = c.albums.isNotEmpty ? c.albums.first.coverArt : null;
+        final firstLabel = c.albums.isNotEmpty
+            ? c.albums.first.name
+            : item.label;
+        return _ShelfRow(
+          palette: p,
+          label: item.label,
+          note: tr('${c.albums.length} album', '${c.albums.length} albums'),
+          leading: c.albums.isNotEmpty
+              ? SpyArt(palette: p, url: firstCover, label: firstLabel)
+              : _IconTile(palette: p, icon: item.icon),
+          selected: shelf == item,
+          onTap: () => _openShelf(c, item),
+        );
+      }
       final tracks = _shelfTracks(c, item);
       return _ShelfRow(
         palette: p,
@@ -295,20 +314,13 @@ class _ShelfPanel extends StatelessWidget {
             child: ListView(
               children: [
                 Padding(
-                  padding: const EdgeInsets.fromLTRB(8, 8, 8, 6),
-                  child: Text(
-                    tr('Kho nhạc', 'Library'),
-                    style: spyDisplayStyle(p, size: 26),
-                  ),
-                ),
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(8, 4, 0, 0),
+                  padding: const EdgeInsets.fromLTRB(8, 8, 0, 6),
                   child: Row(
                     children: [
                       Expanded(
                         child: Text(
-                          'Album',
-                          style: spyDisplayStyle(p, size: 20),
+                          tr('Kho nhạc', 'Library'),
+                          style: spyDisplayStyle(p, size: 26),
                         ),
                       ),
                       IconButton(
@@ -324,36 +336,9 @@ class _ShelfPanel extends StatelessWidget {
                   Padding(
                     padding: const EdgeInsets.fromLTRB(8, 2, 8, 8),
                     child: AlbumSyncStatus(controller: c),
-                  )
-                else if (c.albums.isEmpty)
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(8, 2, 8, 8),
-                    child: Text(
-                      tr(
-                        'Bấm dấu cộng để tạo album đầu tiên.',
-                        'Use the plus button to make your first album.',
-                      ),
-                      style: TextStyle(fontSize: 14, color: p.textSecondary),
-                    ),
                   ),
-                for (final item in c.albums)
-                  _ShelfRow(
-                    palette: p,
-                    label: item.name,
-                    note: tr(
-                      '${item.trackCount} bài',
-                      '${item.trackCount} songs',
-                    ),
-                    leading: SpyArt(
-                      palette: p,
-                      url: item.coverArt,
-                      label: item.name,
-                    ),
-                    selected: album?.id == item.id,
-                    onTap: () => _openAlbum(c, item),
-                  ),
-                const SizedBox(height: 8),
                 for (final item in const [
+                  _Shelf.albums,
                   _Shelf.favorites,
                   _Shelf.local,
                   _Shelf.history,
@@ -633,6 +618,7 @@ class _TrackListPageState extends State<_TrackListPage> {
     final playerSpace = compact ? MediaQuery.paddingOf(context).bottom : 0.0;
 
     return CustomScrollView(
+      key: PageStorageKey('library-scroll-${shelf.name}-${album?.id ?? ''}'),
       slivers: [
         SliverPadding(
           padding: EdgeInsets.fromLTRB(side, compact ? 14 : 8, side, 0),
@@ -679,6 +665,47 @@ class _TrackListPageState extends State<_TrackListPage> {
             ),
           ),
       ],
+    );
+  }
+
+  Widget _backToAlbumsButton() {
+    final c = widget.controller;
+    final p = c.palette;
+    return Align(
+      alignment: Alignment.centerLeft,
+      child: Padding(
+        padding: const EdgeInsets.only(bottom: 10),
+        child: Material(
+          color: p.surfaceElevated.withValues(alpha: 0.72),
+          borderRadius: BorderRadius.circular(18),
+          child: InkWell(
+            onTap: () => _openShelf(c, _Shelf.albums, resetAlbum: true),
+            borderRadius: BorderRadius.circular(18),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(
+                    Icons.arrow_back_rounded,
+                    size: 18,
+                    color: p.textPrimary,
+                  ),
+                  const SizedBox(width: 6),
+                  Text(
+                    tr('Quay lại Album', 'Back to Albums'),
+                    style: TextStyle(
+                      fontSize: 13.5,
+                      fontWeight: FontWeight.w600,
+                      color: p.textPrimary,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
     );
   }
 
@@ -746,6 +773,7 @@ class _TrackListPageState extends State<_TrackListPage> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
+        if (album != null) _backToAlbumsButton(),
         LayoutBuilder(
           builder: (context, constraints) {
             final roomy = !compact && constraints.maxWidth >= 640;
@@ -860,6 +888,7 @@ class _TrackListPageState extends State<_TrackListPage> {
         return Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
+            if (album != null) _backToAlbumsButton(),
             Row(
               children: [
                 SizedBox.square(
@@ -1289,6 +1318,7 @@ class _AlbumGrid extends StatelessWidget {
     final p = c.palette;
     final side = compact ? 16.0 : 28.0;
     return ListView(
+      key: const PageStorageKey('library-album-grid-scroll'),
       padding: EdgeInsets.fromLTRB(
         side,
         compact ? 14 : 8,

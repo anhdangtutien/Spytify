@@ -701,7 +701,12 @@ impl LibraryDb {
             )
             .map_err(|e| e.to_string())?;
         self.conn
-            .execute("DELETE FROM history WHERE track_id = ?1", params![track.id])
+            .execute(
+                "DELETE FROM history
+                 WHERE track_id = ?1
+                    OR (LOWER(TRIM(title)) = LOWER(TRIM(?2)) AND LOWER(TRIM(artist)) = LOWER(TRIM(?3)))",
+                params![track.id, track.title, track.artist],
+            )
             .map_err(|e| e.to_string())?;
         self.conn
             .execute(
@@ -747,8 +752,16 @@ impl LibraryDb {
             .query_map(params![capped], map_track_row)
             .map_err(|e| e.to_string())?;
         let mut out = Vec::new();
+        let mut seen = std::collections::HashSet::<(String, String)>::new();
         for row in rows {
-            out.push(row.map_err(|e| e.to_string())?);
+            let track = row.map_err(|e| e.to_string())?;
+            let key = (
+                track.title.trim().to_lowercase(),
+                track.artist.trim().to_lowercase(),
+            );
+            if seen.insert(key) {
+                out.push(track);
+            }
         }
         Ok(out)
     }
@@ -954,6 +967,25 @@ impl LibraryDb {
     }
 
     pub fn album_add_track(&self, album_id: &str, track: &TrackItem) -> Result<(), String> {
+        // Hạn chế trùng cùng bài hát (khác ID/nguồn) trong một album.
+        let exists_same_song: bool = self
+            .conn
+            .query_row(
+                "SELECT EXISTS(
+                    SELECT 1 FROM album_tracks
+                    WHERE album_id = ?1
+                      AND track_id != ?2
+                      AND LOWER(TRIM(title)) = LOWER(TRIM(?3))
+                      AND LOWER(TRIM(artist)) = LOWER(TRIM(?4))
+                )",
+                params![album_id, track.id, track.title, track.artist],
+                |r| r.get(0),
+            )
+            .unwrap_or(false);
+        if exists_same_song {
+            return Ok(());
+        }
+
         let pos: i64 = self
             .conn
             .query_row(
@@ -1015,8 +1047,16 @@ impl LibraryDb {
             .query_map(params![album_id], map_track_row)
             .map_err(|e| e.to_string())?;
         let mut out = Vec::new();
+        let mut seen = std::collections::HashSet::<(String, String)>::new();
         for row in rows {
-            out.push(row.map_err(|e| e.to_string())?);
+            let track = row.map_err(|e| e.to_string())?;
+            let key = (
+                track.title.trim().to_lowercase(),
+                track.artist.trim().to_lowercase(),
+            );
+            if seen.insert(key) {
+                out.push(track);
+            }
         }
         Ok(out)
     }

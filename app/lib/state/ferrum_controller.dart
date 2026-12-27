@@ -1233,16 +1233,32 @@ class FerrumController extends ChangeNotifier {
     return raw.toLowerCase().replaceAll(RegExp(r'[^a-z0-9_-]'), '_');
   }
 
+  static String _historyDedupeKey(TrackItem t) =>
+      '${t.title.trim().toLowerCase().replaceAll(RegExp(r'\s+'), ' ')}||'
+      '${t.artist.trim().toLowerCase().replaceAll(RegExp(r'\s+'), ' ')}';
+
+  List<TrackItem> _dedupeHistory(Iterable<TrackItem> tracks) {
+    final seenIds = <String>{};
+    final seenKeys = <String>{};
+    final out = <TrackItem>[];
+    for (final t in tracks) {
+      if (isNonArtistTrack(t)) continue;
+      final key = _historyDedupeKey(t);
+      if (seenIds.add(t.id) && seenKeys.add(key)) {
+        out.add(t);
+        if (out.length >= 80) break;
+      }
+    }
+    return out;
+  }
+
   Future<void> _loadAccountHistory() async {
     final key = _accountHistoryKey();
     final decoded = _store.read('account_history_$key');
     if (decoded is List) {
-      history = decoded
-          .map(_trackFromJson)
-          .whereType<TrackItem>()
-          .where((t) => !isNonArtistTrack(t))
-          .take(80)
-          .toList();
+      history = _dedupeHistory(
+        decoded.map(_trackFromJson).whereType<TrackItem>(),
+      );
       _countOldHistory();
       notifyListeners();
       return;
@@ -1260,7 +1276,7 @@ class FerrumController extends ChangeNotifier {
       try {
         final raw = await rust.libraryGetHistory(limit: 80);
         if (_accountHistoryKey() == key) {
-          history = raw.where((t) => !isNonArtistTrack(t)).toList();
+          history = _dedupeHistory(raw);
           _countOldHistory();
           notifyListeners();
         }
@@ -1277,11 +1293,77 @@ class FerrumController extends ChangeNotifier {
     realArtistHistory.take(80).map(_trackToJson).toList(),
   );
 
+  List<List<TrackItem>>? _cachedDailyMixGroups;
+  int? _cachedDailyMixSlot;
+  String? _cachedDailyMixAccount;
+
+  /// Khung 6 tiếng cố định cho Hồ sơ nhạc hôm nay (0h, 6h, 12h, 18h).
+  static int currentSixHourSlot([DateTime? now]) =>
+      (now ?? DateTime.now()).millisecondsSinceEpoch ~/
+      (Duration.millisecondsPerHour * 6);
+
+  /// Giữ cố định các mix trong "Hồ sơ nhạc hôm nay" suốt 6 tiếng mỗi đợt,
+  /// kể cả khi nghe thêm bài mới hoặc tắt mở lại app.
+  List<List<TrackItem>> dailyMixGroupsForHome(
+    List<List<TrackItem>> Function() compute,
+  ) {
+    final slot = currentSixHourSlot();
+    final acct = _accountHistoryKey();
+    if (_cachedDailyMixGroups != null &&
+        _cachedDailyMixGroups!.isNotEmpty &&
+        _cachedDailyMixSlot == slot &&
+        _cachedDailyMixAccount == acct) {
+      return _cachedDailyMixGroups!;
+    }
+
+    final saved = _store.read('daily_mix_cache_$acct');
+    if (saved is Map && saved['slot'] == slot && saved['groups'] is List) {
+      final restored = <List<TrackItem>>[];
+      for (final rawGroup in saved['groups'] as List) {
+        if (rawGroup is List) {
+          final tracks = rawGroup
+              .map(_trackFromJson)
+              .whereType<TrackItem>()
+              .toList();
+          if (tracks.isNotEmpty) restored.add(tracks);
+        }
+      }
+      if (restored.isNotEmpty) {
+        _cachedDailyMixGroups = restored;
+        _cachedDailyMixSlot = slot;
+        _cachedDailyMixAccount = acct;
+        return restored;
+      }
+    }
+
+    final fresh = compute().where((g) => g.isNotEmpty).toList();
+    if (fresh.isNotEmpty) {
+      _cachedDailyMixGroups = fresh;
+      _cachedDailyMixSlot = slot;
+      _cachedDailyMixAccount = acct;
+      unawaited(
+        _store.write('daily_mix_cache_$acct', {
+          'slot': slot,
+          'groups': [
+            for (final group in fresh) group.map(_trackToJson).toList(),
+          ],
+        }),
+      );
+    }
+    return fresh;
+  }
+
   void _recordHistoryEntry(TrackItem track) {
     if (isNonArtistTrack(track)) return;
+    final key = _historyDedupeKey(track);
     history = [
       track,
-      ...history.where((t) => t.id != track.id && !isNonArtistTrack(t)),
+      ...history.where(
+        (t) =>
+            t.id != track.id &&
+            _historyDedupeKey(t) != key &&
+            !isNonArtistTrack(t),
+      ),
     ].take(80).toList();
     unawaited(_persistAccountHistory());
     if (rustReady) {
@@ -2003,7 +2085,32 @@ class FerrumController extends ChangeNotifier {
     final seq = ++_playSeq;
     _resolvingTrack = false;
     isLiveStream = false;
-    final playQueue = (queue != null && queue.isNotEmpty) ? queue : [track];
+    final rawQueue = (queue != null && queue.isNotEmpty) ? queue : [track];
+    final playQueue = <TrackItem>[];
+    final seenIds = <String>{};
+    final seenKeys = <String>{};
+    final chosenKey = _historyDedupeKey(track);
+    var chosenInserted = false;
+    for (final t in rawQueue) {
+      final isChosen = t.id == track.id;
+      final key = _historyDedupeKey(t);
+      if (isChosen) {
+        if (!chosenInserted) {
+          seenIds.add(t.id);
+          seenKeys.add(key);
+          playQueue.add(t);
+          chosenInserted = true;
+        }
+        continue;
+      }
+      if (key == chosenKey) continue;
+      if (seenIds.add(t.id) && seenKeys.add(key)) {
+        playQueue.add(t);
+      }
+    }
+    if (!chosenInserted) {
+      playQueue.insert(0, track);
+    }
     final idx = playQueue.indexWhere((t) => t.id == track.id);
     final startIdx = idx < 0 ? 0 : idx;
     var resolvedQueue = List<TrackItem>.from(playQueue);
@@ -3604,7 +3711,8 @@ class FerrumController extends ChangeNotifier {
   Future<void> addTrackToAlbum(String albumId, TrackItem track) async {
     if (!rustReady) {
       final list = _mockAlbumTracks.putIfAbsent(albumId, () => []);
-      if (!list.any((t) => t.id == track.id)) {
+      final key = _historyDedupeKey(track);
+      if (!list.any((t) => t.id == track.id || _historyDedupeKey(t) == key)) {
         list.add(track);
       }
       albums = albums

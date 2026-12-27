@@ -184,8 +184,47 @@ class _ArtistPanel extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
+          Align(
+            alignment: Alignment.centerLeft,
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(4, 2, 4, 4),
+              child: Material(
+                color: p.surfaceElevated.withValues(alpha: 0.72),
+                borderRadius: BorderRadius.circular(18),
+                child: InkWell(
+                  onTap: () => c.setSection(NavSection.library),
+                  borderRadius: BorderRadius.circular(18),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 6,
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(
+                          Icons.arrow_back_rounded,
+                          size: 16,
+                          color: p.textPrimary,
+                        ),
+                        const SizedBox(width: 6),
+                        Text(
+                          tr('Kho nhạc', 'Library'),
+                          style: TextStyle(
+                            fontSize: 13,
+                            fontWeight: FontWeight.w600,
+                            color: p.textPrimary,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
           Padding(
-            padding: const EdgeInsets.fromLTRB(8, 8, 8, 6),
+            padding: const EdgeInsets.fromLTRB(8, 4, 8, 6),
             child: Text(
               tr('Nghệ sĩ', 'Artists'),
               style: spyDisplayStyle(p, size: 26),
@@ -642,10 +681,16 @@ class _ArtistPage extends StatelessWidget {
       slivers: [
         if (compact) ...[
           SliverPadding(
-            padding: const EdgeInsets.fromLTRB(16, 0, 6, 10),
+            padding: const EdgeInsets.fromLTRB(6, 0, 6, 10),
             sliver: SliverToBoxAdapter(
               child: Row(
                 children: [
+                  IconButton(
+                    tooltip: tr('Quay lại Kho nhạc', 'Back to Library'),
+                    onPressed: () => c.setSection(NavSection.library),
+                    color: p.textPrimary,
+                    icon: const Icon(Icons.arrow_back_rounded),
+                  ),
                   Expanded(
                     child: Text(
                       'Spytify Artist',
