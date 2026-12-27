@@ -918,6 +918,8 @@ class _FriendsViewState extends State<_FriendsView> {
           Expanded(
             child: TextField(
               controller: _addFriendCtrl,
+              onTapOutside: (_) =>
+                  FocusManager.instance.primaryFocus?.unfocus(),
               onChanged: (v) => setState(() {
                 _addFriendQuery = v;
                 _addFriendNotice = null;
@@ -1673,6 +1675,7 @@ class _DmConversationState extends State<_DmConversation> {
     // Danh sách đảo chiều để luôn thấy tin mới nhất.
     return ListView.builder(
       reverse: true,
+      keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
       padding: const EdgeInsets.symmetric(vertical: 14),
       itemCount: lines.length,
       itemBuilder: (context, idx) {
@@ -1908,6 +1911,8 @@ class _DmConversationState extends State<_DmConversation> {
                 child: TextField(
                   controller: _input,
                   onSubmitted: (_) => _send(),
+                  onTapOutside: (_) =>
+                      FocusManager.instance.primaryFocus?.unfocus(),
                   style: TextStyle(fontSize: 16, color: p.textPrimary),
                   decoration: _bareInput(p, tr('Nhắn tin', 'Message')),
                 ),

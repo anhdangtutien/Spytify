@@ -827,9 +827,9 @@ class FerrumController extends ChangeNotifier {
         loadCommunities(),
         loadJoinRequests(),
         dmFuture,
-      ]);
+      ]).timeout(const Duration(seconds: 8), onTimeout: () => const []);
       // Tải sẵn tin nhắn riêng của các đoạn chat gần nhất / có tin chưa đọc
-      // để bấm vào là hiện ngay không phải chờ.
+      // để bấm vào là hiện ngay không phải chờ (giới hạn thời gian để không kẹt).
       final preloadIds = <String>{...unreadDmUserIds};
       for (final name in dmRecentContacts) {
         if (preloadIds.length >= 6) break;
@@ -853,7 +853,7 @@ class FerrumController extends ChangeNotifier {
       if (preloadIds.isNotEmpty) {
         await Future.wait([
           for (final uid in preloadIds) fetchDmMessages(uid),
-        ]);
+        ]).timeout(const Duration(seconds: 3), onTimeout: () => const []);
       }
     } catch (_) {
     } finally {
@@ -6915,6 +6915,7 @@ class FerrumController extends ChangeNotifier {
       _listeningRoomOpen &&
       inVoiceCall &&
       section == NavSection.spyjam &&
+      !spyJamShowFriends &&
       spyServers.isNotEmpty;
 
   void setListeningRoomOpen(bool open) {

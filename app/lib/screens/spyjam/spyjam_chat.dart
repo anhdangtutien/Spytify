@@ -486,6 +486,8 @@ class _ChatPaneState extends State<_ChatPane> {
                     )
                   : ListView.builder(
                       controller: _scrollCtrl,
+                      keyboardDismissBehavior:
+                          ScrollViewKeyboardDismissBehavior.onDrag,
                       padding: EdgeInsets.fromLTRB(
                         widget.compact ? 8 : 12,
                         8,
@@ -764,6 +766,8 @@ class _ChatPaneState extends State<_ChatPane> {
                       controller: msgCtrl,
                       focusNode: _inputFocus,
                       onSubmitted: (_) => onSend(),
+                      onTapOutside: (_) =>
+                          FocusManager.instance.primaryFocus?.unfocus(),
                       style: TextStyle(fontSize: 16, color: p.textPrimary),
                       decoration: _bareInput(
                         p,

@@ -87,8 +87,11 @@ class SpyMobileShell extends StatelessWidget {
           Column(
             children: [
               if (!inRoom)
-                SizedBox(
-                  height: 56,
+                GestureDetector(
+                  behavior: HitTestBehavior.translucent,
+                  onTap: () => FocusManager.instance.primaryFocus?.unfocus(),
+                  child: SizedBox(
+                    height: 56,
                   child: Padding(
                     padding: const EdgeInsets.fromLTRB(16, 0, 10, 0),
                     child: Row(
@@ -147,6 +150,7 @@ class SpyMobileShell extends StatelessWidget {
                       ],
                     ),
                   ),
+                ),
                 ),
               Expanded(
                 child: MediaQuery(

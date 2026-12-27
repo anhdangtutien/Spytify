@@ -169,6 +169,14 @@ class _LiquidGlassSlidingBarState extends State<LiquidGlassSlidingBar>
     }
   }
 
+  void _handleDragCancel() {
+    if (!_dragging) return;
+    setState(() => _dragging = false);
+    if (widget.selectedIndex >= 0) {
+      _animateTo(widget.selectedIndex.toDouble());
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final p = widget.palette;
@@ -293,6 +301,9 @@ class _LiquidGlassSlidingBarState extends State<LiquidGlassSlidingBar>
           onHorizontalDragEnd: widget.axis == Axis.horizontal
               ? (d) => _handleDragEnd(d, span)
               : null,
+          onHorizontalDragCancel: widget.axis == Axis.horizontal
+              ? _handleDragCancel
+              : null,
           onVerticalDragStart: widget.axis == Axis.vertical
               ? (d) => _handleDragStart(d, span)
               : null,
@@ -301,6 +312,9 @@ class _LiquidGlassSlidingBarState extends State<LiquidGlassSlidingBar>
               : null,
           onVerticalDragEnd: widget.axis == Axis.vertical
               ? (d) => _handleDragEnd(d, span)
+              : null,
+          onVerticalDragCancel: widget.axis == Axis.vertical
+              ? _handleDragCancel
               : null,
           child: content,
         );
