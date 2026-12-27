@@ -52,13 +52,17 @@ class SpyMobileShell extends StatelessWidget {
   Widget _buildBody() {
     final c = controller;
     final inSpyJam = c.section == NavSection.spyjam;
+    if (!c.spyJamMounted && !inSpyJam) {
+      return _buildActiveNonSpyJam();
+    }
     return Stack(
       fit: StackFit.expand,
       children: [
         if (!inSpyJam) _buildActiveNonSpyJam(),
-        if (c.spyJamMounted || inSpyJam)
-          Offstage(
-            offstage: !inSpyJam,
+        Offstage(
+          offstage: !inSpyJam,
+          child: ExcludeSemantics(
+            excluding: !inSpyJam,
             child: ExcludeFocus(
               excluding: !inSpyJam,
               child: SpyJamScreen(
@@ -68,6 +72,7 @@ class SpyMobileShell extends StatelessWidget {
               ),
             ),
           ),
+        ),
       ],
     );
   }
@@ -105,10 +110,9 @@ class SpyMobileShell extends StatelessWidget {
 
     return SafeArea(
       bottom: false,
-      child: BackdropGroup(
-        child: Stack(
-          children: [
-            Column(
+      child: Stack(
+        children: [
+          Column(
             children: [
               if (!inRoom)
                 GestureDetector(
@@ -191,27 +195,28 @@ class SpyMobileShell extends StatelessWidget {
               left: 12,
               right: 12,
               bottom: edge,
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  if (download != null) ...[
-                    DownloadPill(
-                      controller: c,
-                      batch: download,
-                      height: _downloadHeight,
-                    ),
-                    const SizedBox(height: 8),
+              child: BackdropGroup(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    if (download != null) ...[
+                      DownloadPill(
+                        controller: c,
+                        batch: download,
+                        height: _downloadHeight,
+                      ),
+                      const SizedBox(height: 8),
+                    ],
+                    if (snap.hasTrack) ...[
+                      _MobilePlayer(controller: c, height: _playerHeight),
+                      const SizedBox(height: 8),
+                    ],
+                    _buildNav(p),
                   ],
-                  if (snap.hasTrack) ...[
-                    _MobilePlayer(controller: c, height: _playerHeight),
-                    const SizedBox(height: 8),
-                  ],
-                  _buildNav(p),
-                ],
+                ),
               ),
             ),
         ],
-      ),
       ),
     );
   }
@@ -575,37 +580,35 @@ class _MobileNavTab extends StatelessWidget {
         child: InkWell(
           onTap: onTap,
           borderRadius: shape,
-          child: SizedBox.expand(
-            child: Column(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                badgeCount > 0
-                    ? Badge.count(
-                        count: badgeCount,
-                        maxCount: 99,
-                        backgroundColor: palette.danger,
-                        textColor: Colors.white,
-                        child: Icon(icon, size: 22, color: color),
-                      )
-                    : Badge(
-                        isLabelVisible: live,
-                        backgroundColor: palette.success,
-                        smallSize: 8,
-                        child: Icon(icon, size: 22, color: color),
-                      ),
-                const SizedBox(height: 3),
-                Text(
-                  label,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontSize: 13,
-                    fontWeight: FontWeight.w600,
-                    color: color,
-                  ),
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              badgeCount > 0
+                  ? Badge.count(
+                      count: badgeCount,
+                      maxCount: 99,
+                      backgroundColor: palette.danger,
+                      textColor: Colors.white,
+                      child: Icon(icon, size: 22, color: color),
+                    )
+                  : Badge(
+                      isLabelVisible: live,
+                      backgroundColor: palette.success,
+                      smallSize: 8,
+                      child: Icon(icon, size: 22, color: color),
+                    ),
+              const SizedBox(height: 3),
+              Text(
+                label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w600,
+                  color: color,
                 ),
-              ],
-            ),
+              ),
+            ],
           ),
         ),
       ),
