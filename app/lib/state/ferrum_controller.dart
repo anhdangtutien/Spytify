@@ -3713,7 +3713,11 @@ class FerrumController extends ChangeNotifier {
     if (!rustReady) {
       final list = _mockAlbumTracks.putIfAbsent(albumId, () => []);
       final key = _historyDedupeKey(track);
-      if (!list.any((t) => t.id == track.id || _historyDedupeKey(t) == key)) {
+      if (!list.any(
+        (t) =>
+            t.id == track.id ||
+            (t.source == track.source && _historyDedupeKey(t) == key),
+      )) {
         list.add(track);
       }
       albums = albums
