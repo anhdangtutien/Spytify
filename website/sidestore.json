@@ -17,19 +17,21 @@
       "category": "entertainment",
       "versions": [
         {
-          "version": "2.0.3",
-          "marketingVersion": "0.0.3 beta",
-          "date": "2026-12-26T17:09:48Z",
-          "localizedDescription": "Spytify 0.0.3 beta. Release notes: https://github.com/anhdangtutien/Spytify/releases",
-          "downloadURL": "https://github.com/anhdangtutien/Spytify/releases/download/v2.0.3/Spytify-iOS-2.0.3%2B6-unsigned.ipa",
-          "size": 14993499,
+          "version": "2.0.4",
+          "marketingVersion": "0.0.4 beta",
+          "date": "2026-12-27T07:13:34Z",
+          "localizedDescription": "Spytify 0.0.4 beta. Release notes: https://github.com/anhdangtutien/Spytify/releases",
+          "downloadURL": "https://github.com/anhdangtutien/Spytify/releases/download/v2.0.4/Spytify-iOS-2.0.4%2B7-unsigned.ipa",
+          "size": 15178430,
           "minOSVersion": "15.0"
         }
       ],
       "appPermissions": {
         "entitlements": [],
         "privacy": {
-          "NSLocalNetworkUsageDescription": "Spytify uses your local network for remote playback control."
+          "NSCameraUsageDescription": "Spytify uses your camera for video calls in Spy Jam.",
+          "NSLocalNetworkUsageDescription": "Spytify uses your local network for remote playback control.",
+          "NSMicrophoneUsageDescription": "Spytify uses your microphone for Spy Jam voice rooms and private calls."
         }
       }
     }
