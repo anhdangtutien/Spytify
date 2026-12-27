@@ -20,7 +20,9 @@ class UpdatePrompt extends StatelessWidget {
     final p = c.palette;
     final update = c.updateInfo!;
     final required = c.updateRequired;
-    final canInstall = Platform.isWindows && update.installerUrl != null;
+    final canInstall =
+        (Platform.isWindows || Platform.isAndroid) &&
+        update.installerUrl != null;
     final notes = update.notes.trim();
     final error = c.updateError;
     return Stack(

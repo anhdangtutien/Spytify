@@ -123,7 +123,7 @@ fn checksum_for(sums: &str, file_name: &str) -> Option<String> {
     })
 }
 
-/// Tải bộ cài Windows về thư mục tạm và đối chiếu mã SHA-256 của bản phát hành.
+/// Tải bộ cài (Windows `.exe` hoặc Android `.apk`) về thư mục tạm và đối chiếu mã SHA-256.
 /// Trả về đường dẫn file; sai mã thì không để lại file nào.
 pub async fn download_installer(installer_url: &str) -> Result<String, String> {
     let (base, file_name) = installer_url
@@ -133,13 +133,15 @@ pub async fn download_installer(installer_url: &str) -> Result<String, String> {
     let safe_name = file_name
         .chars()
         .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-'));
-    if !safe_name || !file_name.ends_with(".exe") {
+    let is_apk = file_name.ends_with(".apk");
+    let is_exe = file_name.ends_with(".exe");
+    if !safe_name || (!is_exe && !is_apk) {
         return Err(tr("Tên bộ cài không hợp lệ.", "The installer name is invalid.").to_string());
     }
     let client = reqwest::Client::builder()
         .user_agent("Spytify")
         .connect_timeout(Duration::from_secs(10))
-        .read_timeout(Duration::from_secs(30))
+        .read_timeout(Duration::from_secs(60))
         .build()
         .map_err(|e| e.to_string())?;
     let get = |url: String| {
@@ -153,17 +155,28 @@ pub async fn download_installer(installer_url: &str) -> Result<String, String> {
                 .map_err(|e| tr_format!("Không tải được bản mới: {e}", "Couldn't download the update: {e}"))
         }
     };
-    let sums = get(format!("{base}/SHA256SUMS-windows.txt"))
+    let sums_file = if is_apk {
+        "SHA256SUMS-android.txt"
+    } else {
+        "SHA256SUMS-windows.txt"
+    };
+    let sums = get(format!("{base}/{sums_file}"))
         .await?
         .text()
         .await
         .map_err(|e| e.to_string())?;
-    let expected = checksum_for(&sums, file_name).ok_or(tr("Bản phát hành thiếu mã kiểm tra.", "This release has no checksum."))?;
+    let expected = checksum_for(&sums, file_name).ok_or(tr(
+        "Bản phát hành thiếu mã kiểm tra.",
+        "This release has no checksum.",
+    ))?;
     let bytes = get(installer_url.to_string())
         .await?
         .bytes()
         .await
         .map_err(|e| tr_format!("Tải bản mới bị ngắt giữa chừng: {e}", "The update download was interrupted: {e}"))?;
+    if is_apk && (bytes.len() < 4 || &bytes[..4] != b"PK\x03\x04") {
+        return Err(tr("File APK tải về không hợp lệ.", "The downloaded APK file is invalid.").to_string());
+    }
     if format!("{:x}", Sha256::digest(&bytes)) != expected {
         return Err(tr("File tải về không khớp mã kiểm tra, đã hủy cài đặt.", "The download doesn't match its checksum, so it wasn't installed.").to_string());
     }
@@ -236,23 +249,49 @@ pub async fn check_for_update(
         .get("assets")
         .and_then(|v| v.as_array())
         .and_then(|arr| {
-            arr.iter()
-                .find(|a| {
-                    a.get("name")
-                        .and_then(|n| n.as_str())
-                        .map(|n| n.to_ascii_lowercase().ends_with("-setup.exe"))
-                        .unwrap_or(false)
-                })
-                .or_else(|| {
-                    arr.iter().find(|a| {
+            #[cfg(target_os = "android")]
+            {
+                arr.iter()
+                    .find(|a| {
                         a.get("name")
                             .and_then(|n| n.as_str())
-                            .map(|n| n.to_ascii_lowercase().ends_with(".exe"))
+                            .map(|n| {
+                                let lower = n.to_ascii_lowercase();
+                                lower.ends_with("_android.apk") || lower.ends_with("-android.apk")
+                            })
                             .unwrap_or(false)
                     })
-                })
-                .and_then(|a| a.get("browser_download_url").and_then(|u| u.as_str()))
-                .map(|s| s.to_string())
+                    .or_else(|| {
+                        arr.iter().find(|a| {
+                            a.get("name")
+                                .and_then(|n| n.as_str())
+                                .map(|n| n.to_ascii_lowercase().ends_with(".apk"))
+                                .unwrap_or(false)
+                        })
+                    })
+                    .and_then(|a| a.get("browser_download_url").and_then(|u| u.as_str()))
+                    .map(|s| s.to_string())
+            }
+            #[cfg(not(target_os = "android"))]
+            {
+                arr.iter()
+                    .find(|a| {
+                        a.get("name")
+                            .and_then(|n| n.as_str())
+                            .map(|n| n.to_ascii_lowercase().ends_with("-setup.exe"))
+                            .unwrap_or(false)
+                    })
+                    .or_else(|| {
+                        arr.iter().find(|a| {
+                            a.get("name")
+                                .and_then(|n| n.as_str())
+                                .map(|n| n.to_ascii_lowercase().ends_with(".exe"))
+                                .unwrap_or(false)
+                        })
+                    })
+                    .and_then(|a| a.get("browser_download_url").and_then(|u| u.as_str()))
+                    .map(|s| s.to_string())
+            }
         });
 
     let notes = data

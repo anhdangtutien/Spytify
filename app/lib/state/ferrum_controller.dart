@@ -9,6 +9,7 @@ import 'package:flutter/painting.dart' show FileImage;
 import 'package:spytify_ferrum/l10n/tr.dart';
 import 'package:spytify_ferrum/app_version.dart';
 import 'package:spytify_ferrum/platform/app_paths.dart';
+import 'package:spytify_ferrum/platform/phone_bridge.dart';
 import 'package:spytify_ferrum/platform/unix_login_item.dart';
 import 'package:spytify_ferrum/platform/win32_bridge.dart';
 import 'package:spytify_ferrum/services/download_queue.dart';
@@ -4358,6 +4359,18 @@ class FerrumController extends ChangeNotifier {
     notifyListeners();
     try {
       final path = await rust.updaterDownloadInstaller(installerUrl: url);
+      if (Platform.isAndroid) {
+        final outcome = await PhoneBridge.installApk(path);
+        updateInstalling = false;
+        if (outcome == 'permission_requested') {
+          statusNotice = tr(
+            'Hãy bật "Cho phép từ nguồn này" để tiếp tục cập nhật.',
+            'Allow "Install unknown apps" to continue updating.',
+          );
+        }
+        notifyListeners();
+        return;
+      }
       await Process.start(path, const [], mode: ProcessStartMode.detached);
       // Bỏ chế độ ẩn xuống khay để nút đóng thật sự thoát app.
       await Win32Bridge.setMinimizeToTray(false);

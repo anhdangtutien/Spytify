@@ -9,6 +9,8 @@ import android.os.Build
 import android.os.Bundle
 import android.os.Environment
 import android.provider.OpenableColumns
+import android.provider.Settings
+import androidx.core.content.FileProvider
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
@@ -22,6 +24,7 @@ class MainActivity : FlutterActivity() {
     private var dartReady = false
     private var pickResult: MethodChannel.Result? = null
     private var folderResult: MethodChannel.Result? = null
+    private var pendingApk: File? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         NativeCore.prepare(this)
@@ -50,6 +53,7 @@ class MainActivity : FlutterActivity() {
                 "pickImageFile" -> pickFile("image/*", result)
                 "pickAudioFile" -> pickFile("audio/*", result)
                 "pickFolder" -> pickMusicFolder(result)
+                "installApk" -> installApk(call.arguments as? String, result)
                 else -> result.notImplemented()
             }
         }
@@ -69,9 +73,64 @@ class MainActivity : FlutterActivity() {
         return true
     }
 
+    override fun onResume() {
+        super.onResume()
+        val apk = pendingApk
+        if (apk != null && packageManager.canRequestPackageInstalls()) {
+            pendingApk = null
+            launchApkInstaller(apk)
+        }
+    }
+
     override fun onDestroy() {
         PlaybackService.onCommand = null
         super.onDestroy()
+    }
+
+    private fun installApk(sourcePath: String?, result: MethodChannel.Result) {
+        if (sourcePath.isNullOrBlank()) {
+            result.error("invalid_apk", "Missing APK path", null)
+            return
+        }
+        thread {
+            try {
+                val src = File(sourcePath)
+                if (!src.exists()) {
+                    runOnUiThread { result.error("missing_apk", "APK file not found", null) }
+                    return@thread
+                }
+                val dir = File(cacheDir, "updates").apply { mkdirs() }
+                val target = File(dir, "spytify-update.apk")
+                if (src.canonicalPath != target.canonicalPath) {
+                    src.copyTo(target, overwrite = true)
+                }
+                runOnUiThread {
+                    if (!packageManager.canRequestPackageInstalls()) {
+                        pendingApk = target
+                        val settings = Intent(
+                            Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                            Uri.parse("package:$packageName"),
+                        )
+                        runCatching { startActivity(settings) }
+                        result.success("permission_requested")
+                    } else {
+                        launchApkInstaller(target)
+                        result.success("launched")
+                    }
+                }
+            } catch (e: Exception) {
+                runOnUiThread { result.error("install_failed", e.message, null) }
+            }
+        }
+    }
+
+    private fun launchApkInstaller(apkFile: File) {
+        val uri = FileProvider.getUriForFile(this, "$packageName.fileprovider", apkFile)
+        val intent = Intent(Intent.ACTION_VIEW).apply {
+            setDataAndType(uri, "application/vnd.android.package-archive")
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        runCatching { startActivity(intent) }
     }
 
     private fun linkOf(intent: Intent?): String? =

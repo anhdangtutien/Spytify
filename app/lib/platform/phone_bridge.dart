@@ -54,6 +54,12 @@ class PhoneBridge {
     }
   }
 
+  /// Mở màn hình cài đặt hệ thống Android cho file `.apk` vừa tải về.
+  static Future<String?> installApk(String apkPath) async {
+    if (kIsWeb || !Platform.isAndroid) return null;
+    return await _channel.invokeMethod<String>('installApk', apkPath);
+  }
+
   static void _pushNowPlaying(FerrumController controller) {
     final s = controller.snapshot;
     final now = DateTime.now();
