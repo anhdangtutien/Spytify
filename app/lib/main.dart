@@ -1,7 +1,7 @@
 import 'dart:async';
 import 'dart:io';
 
-import 'package:flutter/foundation.dart' show kIsWeb;
+import 'package:flutter/foundation.dart' show kDebugMode, kIsWeb;
 import 'package:flutter/services.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart'
     show ExternalLibrary;
@@ -120,10 +120,13 @@ class SpytifyFerrumApp extends StatefulWidget {
   State<SpytifyFerrumApp> createState() => _SpytifyFerrumAppState();
 }
 
+const bool _kMobilePreviewEnv = bool.fromEnvironment('MOBILE_PREVIEW');
+
 class _SpytifyFerrumAppState extends State<SpytifyFerrumApp> {
   final _navigator = GlobalKey<NavigatorState>();
   late final AppLifecycleListener _lifecycle;
   late final TrayMenu _trayMenu = TrayMenu(widget.controller);
+  bool _mobilePreview = _kMobilePreviewEnv;
 
   @override
   void initState() {
@@ -156,10 +159,17 @@ class _SpytifyFerrumAppState extends State<SpytifyFerrumApp> {
   bool get _windowOpen => _navigator.currentState?.canPop() ?? false;
 
   bool _onEscape(KeyEvent event) {
+    if (event is! KeyDownEvent) return false;
+    // Ctrl+Shift+M bật/tắt khung giả lập iPhone 390x844 (chỉ ở chế độ debug/dev).
+    if ((kDebugMode || _kMobilePreviewEnv) &&
+        event.logicalKey == LogicalKeyboardKey.keyM &&
+        HardwareKeyboard.instance.isControlPressed &&
+        HardwareKeyboard.instance.isShiftPressed) {
+      setState(() => _mobilePreview = !_mobilePreview);
+      return true;
+    }
     // Đang có cửa sổ thì Esc chỉ đóng cửa sổ đó, video phía sau giữ nguyên.
-    if (event is! KeyDownEvent ||
-        event.logicalKey != LogicalKeyboardKey.escape ||
-        _windowOpen) {
+    if (event.logicalKey != LogicalKeyboardKey.escape || _windowOpen) {
       return false;
     }
     if (widget.controller.miniTheatreOpen) {
@@ -227,8 +237,17 @@ class _SpytifyFerrumAppState extends State<SpytifyFerrumApp> {
           title: 'Spytify',
           debugShowCheckedModeBanner: false,
           theme: buildSpytifyThemeData(palette),
-          builder: (context, child) =>
-              SpyIconTheme(set: widget.controller.iconSet, child: child!),
+          builder: (context, child) {
+            final themed = SpyIconTheme(
+              set: widget.controller.iconSet,
+              child: child!,
+            );
+            if (!_mobilePreview) return themed;
+            return _MobilePreviewFrame(
+              onClose: () => setState(() => _mobilePreview = false),
+              child: themed,
+            );
+          },
           home: _FerrumShell(controller: widget.controller),
         );
       },
@@ -636,6 +655,148 @@ class _WindowResizeBorders extends StatelessWidget {
             right: 0,
             width: _corner,
             height: _corner,
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Khung giả lập iPhone 390×844 dùng trong chế độ dev/debug (`Ctrl+Shift+M` hoặc
+/// `--dart-define=MOBILE_PREVIEW=true`) để xem trước và thao tác trực tiếp giao
+/// diện Mobile ngay trên Windows trước khi build IPA/APK.
+class _MobilePreviewFrame extends StatelessWidget {
+  const _MobilePreviewFrame({required this.onClose, required this.child});
+
+  static const Size _phoneSize = Size(390, 844);
+  static const EdgeInsets _safeArea = EdgeInsets.only(top: 47, bottom: 34);
+
+  final VoidCallback onClose;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final mq = MediaQuery.of(context);
+    final phoneMq = mq.copyWith(
+      size: _phoneSize,
+      padding: _safeArea,
+      viewPadding: _safeArea,
+      viewInsets: EdgeInsets.zero,
+    );
+    return ColoredBox(
+      color: const Color(0xFF0A0B10),
+      child: Stack(
+        children: [
+          Center(
+            child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: 20, horizontal: 16),
+              child: FittedBox(
+                fit: BoxFit.contain,
+                child: Container(
+                  padding: const EdgeInsets.all(10),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFF171923),
+                    borderRadius: BorderRadius.circular(56),
+                    border: Border.all(
+                      color: Colors.white.withValues(alpha: 0.16),
+                      width: 1.5,
+                    ),
+                    boxShadow: [
+                      BoxShadow(
+                        color: Colors.black.withValues(alpha: 0.72),
+                        blurRadius: 48,
+                        offset: const Offset(0, 20),
+                      ),
+                    ],
+                  ),
+                  child: ClipRRect(
+                    borderRadius: BorderRadius.circular(46),
+                    child: SizedBox(
+                      width: _phoneSize.width,
+                      height: _phoneSize.height,
+                      child: Stack(
+                        children: [
+                          MediaQuery(data: phoneMq, child: child),
+                          // Dynamic Island ở trên
+                          Positioned(
+                            top: 11,
+                            left: (_phoneSize.width - 120) / 2,
+                            child: IgnorePointer(
+                              child: Container(
+                                width: 120,
+                                height: 30,
+                                decoration: BoxDecoration(
+                                  color: Colors.black,
+                                  borderRadius: BorderRadius.circular(20),
+                                ),
+                              ),
+                            ),
+                          ),
+                          // Thanh Home Indicator ở dưới
+                          Positioned(
+                            bottom: 8,
+                            left: (_phoneSize.width - 134) / 2,
+                            child: IgnorePointer(
+                              child: Container(
+                                width: 134,
+                                height: 5,
+                                decoration: BoxDecoration(
+                                  color: Colors.white.withValues(alpha: 0.38),
+                                  borderRadius: BorderRadius.circular(99),
+                                ),
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+          Positioned(
+            top: 14,
+            right: 16,
+            child: Material(
+              color: const Color(0xFF181B26),
+              borderRadius: BorderRadius.circular(99),
+              child: InkWell(
+                borderRadius: BorderRadius.circular(99),
+                onTap: onClose,
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 14,
+                    vertical: 8,
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const Icon(
+                        Icons.phone_iphone_rounded,
+                        size: 16,
+                        color: Color(0xFFFF4163),
+                      ),
+                      const SizedBox(width: 8),
+                      const Text(
+                        'iPhone 390×844 · Ctrl+Shift+M',
+                        style: TextStyle(
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w600,
+                          color: Colors.white,
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Icon(
+                        Icons.close_rounded,
+                        size: 16,
+                        color: Colors.white.withValues(alpha: 0.7),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
           ),
         ],
       ),

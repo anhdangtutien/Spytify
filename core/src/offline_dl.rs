@@ -128,9 +128,94 @@ pub fn sanitize_filename(name: &str) -> String {
     }
 }
 
+pub fn normalize_artist(raw: &str) -> String {
+    let mut s = raw.trim().to_string();
+    if s.is_empty() {
+        return String::new();
+    }
+    let lower = s.to_lowercase();
+    if lower.starts_with("the official ") {
+        s = s[13..].trim().to_string();
+    } else if lower.starts_with("official ") {
+        s = s[9..].trim().to_string();
+    }
+    for suffix in [
+        " - topic",
+        " official music channel",
+        " official channel",
+        " official music",
+        " official",
+        " vevo",
+        "vevo",
+    ] {
+        let low = s.to_lowercase();
+        if low.ends_with(suffix) && s.len() > suffix.len() {
+            s = s[..s.len() - suffix.len()].trim().to_string();
+        }
+    }
+    let collapsed = s.split_whitespace().collect::<Vec<_>>().join(" ");
+    if collapsed.is_empty() {
+        raw.trim().to_string()
+    } else {
+        collapsed
+    }
+}
+
+pub fn normalize_title(raw_title: &str, clean_artist: &str) -> String {
+    let mut s = raw_title.trim().to_string();
+    if s.is_empty() {
+        return String::new();
+    }
+    // Bỏ tiền tố "Artist - " nếu lặp lại tên nghệ sĩ ở đầu tiêu đề.
+    if !clean_artist.is_empty() {
+        let prefix = format!("{} - ", clean_artist.to_lowercase());
+        if s.to_lowercase().starts_with(&prefix) && s.len() > prefix.len() {
+            s = s[prefix.len()..].trim().to_string();
+        }
+    }
+    // Bỏ các nhãn đuôi thừa kiểu YouTube như (Official Video), [Official Audio]...
+    loop {
+        let low = s.to_lowercase();
+        let mut stripped = false;
+        for tag in [
+            "(official music video)",
+            "[official music video]",
+            "(official video)",
+            "[official video]",
+            "(official audio)",
+            "[official audio]",
+            "(official lyric video)",
+            "[official lyric video]",
+            "(lyric video)",
+            "[lyric video]",
+            "(lyrics)",
+            "[lyrics]",
+            "(official mv)",
+            "[official mv]",
+        ] {
+            if low.ends_with(tag) && s.len() > tag.len() {
+                s = s[..s.len() - tag.len()].trim().to_string();
+                stripped = true;
+                break;
+            }
+        }
+        if !stripped {
+            break;
+        }
+    }
+    let collapsed = s.split_whitespace().collect::<Vec<_>>().join(" ");
+    if collapsed.is_empty() {
+        raw_title.trim().to_string()
+    } else {
+        collapsed
+    }
+}
+
 pub fn build_base_filename(artist: &str, title: &str) -> String {
-    let safe_title = sanitize_filename(title);
-    let safe_artist = sanitize_filename(artist);
+    let clean_artist = normalize_artist(artist);
+    let clean_title = normalize_title(title, &clean_artist);
+    let safe_title = sanitize_filename(&clean_title);
+    let safe_artist = sanitize_filename(&clean_artist);
     let lower_title = safe_title.to_lowercase();
     let lower_artist = safe_artist.to_lowercase();
 
@@ -146,6 +231,42 @@ pub fn build_base_filename(artist: &str, title: &str) -> String {
     } else {
         format!("{safe_artist} - {safe_title}")
     }
+}
+
+/// Kiểm tra xem bài hát đã được tải sẵn trong thư mục đích chưa (theo tên chuẩn
+/// hóa, không phân biệt hoa thường và không phân biệt đuôi m4a/mp3/flac...).
+fn find_existing_offline_file(dir: &Path, base_name: &str) -> Option<PathBuf> {
+    let target_lower = base_name.to_lowercase();
+    let audio_exts = ["m4a", "mp3", "flac", "wav", "ogg", "opus", "aac"];
+    if let Ok(entries) = fs::read_dir(dir) {
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if !path.is_file() {
+                continue;
+            }
+            let ext = path
+                .extension()
+                .and_then(|e| e.to_str())
+                .map(|e| e.to_ascii_lowercase())
+                .unwrap_or_default();
+            if !audio_exts.contains(&ext.as_str()) {
+                continue;
+            }
+            let stem = path
+                .file_stem()
+                .and_then(|s| s.to_str())
+                .map(|s| s.trim().to_lowercase())
+                .unwrap_or_default();
+            if stem == target_lower {
+                if let Ok(meta) = fs::metadata(&path) {
+                    if meta.len() >= 1024 {
+                        return Some(path);
+                    }
+                }
+            }
+        }
+    }
+    None
 }
 
 const YT_USER_AGENT: &str =
@@ -267,18 +388,21 @@ async fn download_youtube_bytes(
 pub async fn download_track_offline(
     track: &TrackItem,
     target_dir: Option<&str>,
+    skip_duplicates: bool,
 ) -> Result<TrackItem, String> {
     if track.source == TrackSource::Local {
         return Ok(track.clone());
     }
 
     queue_mark_downloading(&track.id, -1.0);
-    let res = match download_from_source(track, target_dir).await {
+    let res = match download_from_source(track, target_dir, skip_duplicates).await {
         Ok(saved) => Ok(saved),
         Err(err) => {
             let mut recovered = None;
             for sub in sources::substitute::find_substitutes(track).await {
-                if let Ok(saved) = download_from_source(&sub.track, target_dir).await {
+                if let Ok(saved) =
+                    download_from_source(&sub.track, target_dir, skip_duplicates).await
+                {
                     recovered = Some(TrackItem {
                         title: track.title.clone(),
                         artist: track.artist.clone(),
@@ -297,6 +421,7 @@ pub async fn download_track_offline(
 async fn download_from_source(
     track: &TrackItem,
     target_dir: Option<&str>,
+    skip_duplicates: bool,
 ) -> Result<TrackItem, String> {
     let (audio, ext, resolved_dur) = match track.source {
         TrackSource::YouTube => {
@@ -343,6 +468,19 @@ async fn download_from_source(
         TrackSource::Local => unreachable!(),
     };
 
+    let clean_artist = normalize_artist(&track.artist);
+    let clean_title = normalize_title(&track.title, &clean_artist);
+    let display_artist = if clean_artist.is_empty() {
+        track.artist.trim().to_string()
+    } else {
+        clean_artist
+    };
+    let display_title = if clean_title.is_empty() {
+        track.title.trim().to_string()
+    } else {
+        clean_title
+    };
+
     let dir = match target_dir {
         Some(raw) if !raw.trim().is_empty() => {
             let pb = PathBuf::from(raw.trim().trim_matches('"'));
@@ -352,8 +490,43 @@ async fn download_from_source(
         _ => default_offline_dir(),
     };
 
-    let base_name = build_base_filename(&track.artist, &track.title);
-    let final_path = unique_output_path(&dir, &base_name, ext);
+    let base_name = build_base_filename(&display_artist, &display_title);
+
+    // Chặn tải trùng khi người dùng bật tùy chọn (mặc định bật).
+    if skip_duplicates {
+        if let Some(existing) = find_existing_offline_file(&dir, &base_name) {
+            let full_path = existing.to_string_lossy().to_string();
+            let file_size = fs::metadata(&existing).ok().map(|m| m.len());
+            let sidecar_cover = existing.with_extension("jpg");
+            let cover_art = if sidecar_cover.is_file() {
+                Some(sidecar_cover.to_string_lossy().to_string())
+            } else {
+                track.cover_art.clone()
+            };
+            let existing_ext = existing
+                .extension()
+                .and_then(|e| e.to_str())
+                .unwrap_or(ext)
+                .to_ascii_uppercase();
+            return Ok(TrackItem {
+                id: format!("loc_{}", full_path.to_lowercase()),
+                title: display_title,
+                artist: display_artist,
+                album: existing_ext,
+                duration_secs: resolved_dur,
+                path_or_url: full_path,
+                cover_art,
+                source: TrackSource::Local,
+                file_size_bytes: file_size,
+            });
+        }
+    }
+
+    let final_path = if skip_duplicates {
+        dir.join(format!("{base_name}.{ext}"))
+    } else {
+        unique_output_path(&dir, &base_name, ext)
+    };
     let tmp_path = final_path.with_extension(format!("{ext}.part"));
 
     let client = reqwest::Client::builder()
@@ -403,15 +576,38 @@ async fn download_from_source(
         tr_format!("Không hoàn tất lưu file offline: {e}", "Couldn't save the download: {e}")
     })?;
 
+    // Lưu kèm ảnh bìa thật (<base_name>.jpg) để Bộ nhớ máy tự đọc ra ảnh bìa.
+    let mut saved_cover = track.cover_art.clone();
+    if let Some(cover_url) = track.cover_art.as_deref() {
+        let trimmed = cover_url.trim();
+        if trimmed.starts_with("http://") || trimmed.starts_with("https://") {
+            let cover_path = final_path.with_extension("jpg");
+            if !cover_path.exists() {
+                if let Ok(resp) = client.get(trimmed).send().await {
+                    if resp.status().is_success() {
+                        if let Ok(img_bytes) = resp.bytes().await {
+                            if img_bytes.len() >= 512 && fs::write(&cover_path, &img_bytes).is_ok()
+                            {
+                                saved_cover = Some(cover_path.to_string_lossy().to_string());
+                            }
+                        }
+                    }
+                }
+            } else {
+                saved_cover = Some(cover_path.to_string_lossy().to_string());
+            }
+        }
+    }
+
     let full_path = final_path.to_string_lossy().to_string();
     Ok(TrackItem {
         id: format!("loc_{}", full_path.to_lowercase()),
-        title: track.title.clone(),
-        artist: track.artist.clone(),
+        title: display_title,
+        artist: display_artist,
         album: ext.to_ascii_uppercase(),
         duration_secs: resolved_dur,
         path_or_url: full_path,
-        cover_art: track.cover_art.clone(),
+        cover_art: saved_cover,
         source: TrackSource::Local,
         file_size_bytes: Some(bytes.len() as u64),
     })
@@ -451,5 +647,37 @@ mod tests {
             build_base_filename("Kavinsky", "Nightcall"),
             "Kavinsky - Nightcall"
         );
+    }
+
+    #[test]
+    fn normalizes_official_artist_and_video_title_format() {
+        assert_eq!(
+            normalize_artist("Official Arctic Monkeys"),
+            "Arctic Monkeys"
+        );
+        assert_eq!(
+            normalize_artist("Arctic Monkeys - Topic"),
+            "Arctic Monkeys"
+        );
+        assert_eq!(
+            build_base_filename(
+                "Official Arctic Monkeys",
+                "Arctic Monkeys - Do I Wanna Know? (Official Video)"
+            ),
+            "Arctic Monkeys - Do I Wanna Know_"
+        );
+    }
+
+    #[test]
+    fn detects_existing_offline_file_to_prevent_duplicates() {
+        let dir = std::env::temp_dir().join("spytify_test_dedup_offline");
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("Arctic Monkeys - Do I Wanna Know_.m4a");
+        fs::write(&file, vec![0u8; 2048]).unwrap();
+
+        let found = find_existing_offline_file(&dir, "arctic monkeys - do i wanna know_");
+        assert!(found.is_some());
+        let _ = fs::remove_dir_all(&dir);
     }
 }

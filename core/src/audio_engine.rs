@@ -10,7 +10,9 @@ use rodio::{Decoder, OutputStream, OutputStreamHandle, Sink, Source};
 use std::fs::File;
 use std::io::{self, BufReader, Read, Seek, SeekFrom};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::mpsc::{channel, Receiver, RecvTimeoutError, Sender};
+use std::sync::mpsc::{
+    channel, sync_channel, Receiver, RecvTimeoutError, Sender, TryRecvError,
+};
 use std::sync::{Arc, Condvar, Mutex, OnceLock};
 use std::thread;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
@@ -366,8 +368,9 @@ fn prepare_track(
                     .unwrap_or(track.duration_secs)
             };
             let health = Some(Arc::clone(&source.health));
+            let buffered = BufferedPcmSource::new(source);
             let wrapped = EqSpectrumSource::new(
-                source,
+                buffered,
                 Arc::clone(eq_params),
                 Arc::clone(spectrum_24),
             );
@@ -386,8 +389,9 @@ fn prepare_track(
         let dur = probe_local_duration(&clean_path)
             .filter(|d| *d > 0)
             .unwrap_or(track.duration_secs);
+        let buffered = BufferedPcmSource::new(source.convert_samples::<f32>());
         let wrapped = EqSpectrumSource::new(
-            source.convert_samples::<f32>(),
+            buffered,
             Arc::clone(eq_params),
             Arc::clone(spectrum_24),
         );
@@ -409,8 +413,9 @@ fn prepare_track(
             .map_err(|e| tr_format!("Không giải mã được stream: {e}", "Couldn't decode the stream: {e}"))?;
         let decoded_dur = source.total_duration().map(|d| d.as_secs()).unwrap_or(0);
         let health = Some(Arc::clone(&source.health));
+        let buffered = BufferedPcmSource::new(source);
         let wrapped = EqSpectrumSource::new(
-            source,
+            buffered,
             Arc::clone(eq_params),
             Arc::clone(spectrum_24),
         );
@@ -565,8 +570,8 @@ const RECOVERED_AFTER_SECS: f64 = 10.0;
 const TICK: Duration = Duration::from_millis(80);
 const FADE_TICK: Duration = Duration::from_millis(20);
 
-/// Đoạn đầu nhỏ để bài phát được sớm, các đoạn sau lớn hơn.
-const STREAM_FIRST_CHUNK_BYTES: u64 = 128 * 1024;
+/// Đoạn đầu đủ lớn để điện thoại không bị hụt mạng ngay khi bắt đầu phát.
+const STREAM_FIRST_CHUNK_BYTES: u64 = 192 * 1024;
 const STREAM_CHUNK_BYTES: u64 = 512 * 1024;
 const YT_USER_AGENT: &str = "Mozilla/5.0 (Macintosh; Intel Mac OS X 15_7_3) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Safari/605.1.15";
 
@@ -1001,6 +1006,330 @@ impl Source for SymphoniaStreamSource {
         self.decoder.reset();
         self.sample_idx = self.sample_buf.samples().len();
         Ok(())
+    }
+}
+
+/// Giải mã âm thanh trên một luồng riêng và đẩy sẵn ~2 giây PCM vào bộ đệm.
+/// Nhờ vậy callback âm thanh thời gian thực của iOS/Android không bao giờ bị
+/// chặn bởi giải mã gói tin, khóa mutex hay chờ mạng -> hết rè và khựng.
+const PCM_CHUNK_SAMPLES: usize = 2048;
+const PCM_BUFFER_CHUNKS: usize = 96;
+const PCM_REBUFFER_MIN_CHUNKS: usize = 4;
+const PCM_FADE_SAMPLES: usize = 64;
+
+struct PendingSeek {
+    epoch: u64,
+    pos: Duration,
+    reply: Sender<Result<(), SeekError>>,
+}
+
+struct BufferedPcmSource {
+    rx: Receiver<(u64, Vec<f32>)>,
+    seek_slot: Arc<Mutex<Option<PendingSeek>>>,
+    seek_epoch: Arc<AtomicU64>,
+    stopped: Arc<AtomicBool>,
+    channels: u16,
+    sample_rate: u32,
+    total_duration: Option<Duration>,
+    current: Vec<f32>,
+    idx: usize,
+    epoch: u64,
+    /// Khi mạng khựng làm cạn 2 giây đệm, chờ gom lại vài gói rồi mới phát tiếp
+    /// thay vì giật cục từng mẫu.
+    rebuf_queue: Vec<Vec<f32>>,
+    rebuf_idx: usize,
+    underrun: bool,
+    fade_in_remaining: usize,
+    last_sample: f32,
+    finished: bool,
+}
+
+impl BufferedPcmSource {
+    fn new<S>(mut inner: S) -> Self
+    where
+        S: Source<Item = f32> + Send + 'static,
+    {
+        let channels = inner.channels().max(1);
+        let sample_rate = inner.sample_rate().max(8000);
+        let total_duration = inner.total_duration();
+        let (tx, rx) = sync_channel::<(u64, Vec<f32>)>(PCM_BUFFER_CHUNKS);
+        let seek_slot: Arc<Mutex<Option<PendingSeek>>> = Arc::new(Mutex::new(None));
+        let seek_epoch = Arc::new(AtomicU64::new(0));
+        let stopped = Arc::new(AtomicBool::new(false));
+
+        let bg_seek = Arc::clone(&seek_slot);
+        let bg_epoch = Arc::clone(&seek_epoch);
+        let bg_stop = Arc::clone(&stopped);
+
+        thread::spawn(move || {
+            let mut local_epoch = 0u64;
+            loop {
+                if bg_stop.load(Ordering::Relaxed) {
+                    return;
+                }
+                if bg_epoch.load(Ordering::Acquire) != local_epoch {
+                    if let Ok(mut slot) = bg_seek.lock() {
+                        if let Some(req) = slot.take() {
+                            local_epoch = req.epoch;
+                            let res = inner.try_seek(req.pos);
+                            let _ = req.reply.send(res);
+                        }
+                    }
+                }
+
+                let mut chunk = Vec::with_capacity(PCM_CHUNK_SAMPLES);
+                let mut hit_eof = false;
+                for _ in 0..PCM_CHUNK_SAMPLES {
+                    if bg_stop.load(Ordering::Relaxed)
+                        || bg_epoch.load(Ordering::Acquire) != local_epoch
+                    {
+                        break;
+                    }
+                    match inner.next() {
+                        Some(s) => chunk.push(s),
+                        None => {
+                            hit_eof = true;
+                            break;
+                        }
+                    }
+                }
+
+                if bg_stop.load(Ordering::Relaxed) {
+                    return;
+                }
+                if bg_epoch.load(Ordering::Acquire) != local_epoch {
+                    // Đã có lệnh tua mới, bỏ gói cũ đi để tua ngay.
+                    continue;
+                }
+                if !chunk.is_empty() && tx.send((local_epoch, chunk)).is_err() {
+                    return;
+                }
+                if hit_eof {
+                    return;
+                }
+            }
+        });
+
+        // Chờ nhẹ tối đa ~120ms để có sẵn vài gói PCM đầu trước khi đưa vào loa.
+        let mut current = Vec::new();
+        let mut rebuf_queue = Vec::new();
+        let deadline = Instant::now() + Duration::from_millis(120);
+        for _ in 0..PCM_REBUFFER_MIN_CHUNKS {
+            let rem = deadline.saturating_duration_since(Instant::now());
+            if rem.is_zero() {
+                break;
+            }
+            match rx.recv_timeout(rem) {
+                Ok((0, chunk)) => {
+                    if current.is_empty() {
+                        current = chunk;
+                    } else {
+                        rebuf_queue.push(chunk);
+                    }
+                }
+                Ok(_) => {}
+                Err(_) => break,
+            }
+        }
+
+        Self {
+            rx,
+            seek_slot,
+            seek_epoch,
+            stopped,
+            channels,
+            sample_rate,
+            total_duration,
+            current,
+            idx: 0,
+            epoch: 0,
+            rebuf_queue,
+            rebuf_idx: 0,
+            underrun: false,
+            fade_in_remaining: 0,
+            last_sample: 0.0,
+            finished: false,
+        }
+    }
+
+    fn pull_next_chunk(&mut self) -> bool {
+        if self.rebuf_idx < self.rebuf_queue.len() {
+            self.current = std::mem::take(&mut self.rebuf_queue[self.rebuf_idx]);
+            self.rebuf_idx += 1;
+            if self.rebuf_idx >= self.rebuf_queue.len() {
+                self.rebuf_queue.clear();
+                self.rebuf_idx = 0;
+            }
+            self.idx = 0;
+            return !self.current.is_empty();
+        }
+        loop {
+            match self.rx.try_recv() {
+                Ok((ep, chunk)) => {
+                    if ep != self.epoch {
+                        continue;
+                    }
+                    if !chunk.is_empty() {
+                        self.current = chunk;
+                        self.idx = 0;
+                        return true;
+                    }
+                }
+                Err(TryRecvError::Empty) => return false,
+                Err(TryRecvError::Disconnected) => {
+                    self.finished = true;
+                    return false;
+                }
+            }
+        }
+    }
+}
+
+impl Drop for BufferedPcmSource {
+    fn drop(&mut self) {
+        self.stopped.store(true, Ordering::Relaxed);
+    }
+}
+
+impl Iterator for BufferedPcmSource {
+    type Item = f32;
+
+    #[inline]
+    fn next(&mut self) -> Option<f32> {
+        if self.finished && self.idx >= self.current.len() && self.rebuf_idx >= self.rebuf_queue.len()
+        {
+            return None;
+        }
+
+        if self.underrun {
+            // Đang chờ gom lại ít nhất vài gói PCM để tránh rè/giật cục.
+            loop {
+                match self.rx.try_recv() {
+                    Ok((ep, chunk)) => {
+                        if ep == self.epoch && !chunk.is_empty() {
+                            self.rebuf_queue.push(chunk);
+                            if self.rebuf_queue.len() >= PCM_REBUFFER_MIN_CHUNKS {
+                                self.underrun = false;
+                                self.fade_in_remaining = PCM_FADE_SAMPLES;
+                                break;
+                            }
+                        }
+                    }
+                    Err(TryRecvError::Empty) => {
+                        // Hạ dần về 0 mượt để không phát tiếng tách khi hụt đệm.
+                        self.last_sample *= 0.92;
+                        if self.last_sample.abs() < 1e-5 {
+                            self.last_sample = 0.0;
+                        }
+                        return Some(self.last_sample);
+                    }
+                    Err(TryRecvError::Disconnected) => {
+                        self.finished = true;
+                        self.underrun = false;
+                        if self.rebuf_queue.is_empty() {
+                            return None;
+                        }
+                        self.fade_in_remaining = PCM_FADE_SAMPLES;
+                        break;
+                    }
+                }
+            }
+        }
+
+        if self.idx >= self.current.len() && !self.pull_next_chunk() {
+            if self.finished {
+                return None;
+            }
+            self.underrun = true;
+            self.last_sample *= 0.92;
+            return Some(self.last_sample);
+        }
+
+        let mut s = self.current[self.idx];
+        self.idx += 1;
+        if self.fade_in_remaining > 0 {
+            let done = PCM_FADE_SAMPLES - self.fade_in_remaining + 1;
+            s *= (done as f32) / (PCM_FADE_SAMPLES as f32);
+            self.fade_in_remaining -= 1;
+        }
+        self.last_sample = s;
+        Some(s)
+    }
+}
+
+impl Source for BufferedPcmSource {
+    #[inline]
+    fn current_frame_len(&self) -> Option<usize> {
+        None
+    }
+
+    #[inline]
+    fn channels(&self) -> u16 {
+        self.channels
+    }
+
+    #[inline]
+    fn sample_rate(&self) -> u32 {
+        self.sample_rate
+    }
+
+    #[inline]
+    fn total_duration(&self) -> Option<Duration> {
+        self.total_duration
+    }
+
+    fn try_seek(&mut self, pos: Duration) -> Result<(), SeekError> {
+        if self.finished {
+            return Err(SeekError::NotSupported {
+                underlying_source: "BufferedPcmSource",
+            });
+        }
+        let next_epoch = self.epoch + 1;
+        let (reply_tx, reply_rx) = channel();
+        if let Ok(mut slot) = self.seek_slot.lock() {
+            *slot = Some(PendingSeek {
+                epoch: next_epoch,
+                pos,
+                reply: reply_tx,
+            });
+        }
+        self.seek_epoch.store(next_epoch, Ordering::Release);
+        self.epoch = next_epoch;
+        self.current.clear();
+        self.idx = 0;
+        self.rebuf_queue.clear();
+        self.rebuf_idx = 0;
+        self.underrun = false;
+        self.fade_in_remaining = PCM_FADE_SAMPLES;
+
+        // Xả bộ đệm cũ để giải phóng luồng giải mã nếu nó đang chờ tx.send().
+        while self.rx.try_recv().is_ok() {}
+
+        let deadline = Instant::now() + Duration::from_secs(5);
+        loop {
+            match reply_rx.try_recv() {
+                Ok(res) => return res,
+                Err(TryRecvError::Disconnected) => {
+                    return Err(SeekError::NotSupported {
+                        underlying_source: "BufferedPcmSource",
+                    });
+                }
+                Err(TryRecvError::Empty) => {
+                    // Tiếp tục xả gói thuộc epoch cũ nếu luồng giải mã vừa đẩy thêm.
+                    while let Ok((ep, chunk)) = self.rx.try_recv() {
+                        if ep == next_epoch && !chunk.is_empty() {
+                            self.rebuf_queue.push(chunk);
+                        }
+                    }
+                    if Instant::now() >= deadline {
+                        return Err(SeekError::NotSupported {
+                            underlying_source: "BufferedPcmSource",
+                        });
+                    }
+                    thread::sleep(Duration::from_millis(2));
+                }
+            }
+        }
     }
 }
 

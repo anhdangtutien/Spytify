@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 
 import 'package:spytify_ferrum/theme/spytify_theme.dart';
+import 'package:spytify_ferrum/widgets/spy_glass.dart';
 import 'package:spytify_ferrum/widgets/spy_grain_reveal.dart';
 import 'package:spytify_ferrum/widgets/spy_material.dart';
 import 'package:spytify_ferrum/widgets/spy_popup.dart';
@@ -80,7 +81,12 @@ Widget _buildItem<T>(
     return _PopoverItemRow<T>(
       item: item,
       palette: palette,
-      onTap: () => Navigator.of(context).pop(value),
+      onTap: () {
+        final nav = Navigator.of(context);
+        if (ModalRoute.of(context)?.isCurrent == true && nav.canPop()) {
+          nav.pop(value);
+        }
+      },
     );
   }
   if (item.label.isEmpty) {
@@ -238,37 +244,59 @@ class _GrainPanelState extends State<_GrainPanel> {
   @override
   Widget build(BuildContext context) {
     final p = widget.palette;
+    final panel = p.isLiquidGlass
+        ? ConstrainedBox(
+            constraints: BoxConstraints(
+              minWidth: widget.minWidth,
+              maxWidth: widget.maxWidth,
+            ),
+            child: SpyGlass(
+              palette: p,
+              radius: 20,
+              rim: 4,
+              child: Material(
+                type: MaterialType.transparency,
+                child: SingleChildScrollView(
+                  padding: const EdgeInsets.all(6),
+                  child: widget.child,
+                ),
+              ),
+            ),
+          )
+        : Container(
+            constraints: BoxConstraints(
+              minWidth: widget.minWidth,
+              maxWidth: widget.maxWidth,
+            ),
+            clipBehavior: Clip.antiAlias,
+            decoration: BoxDecoration(
+              color: p.dialogSurface,
+              borderRadius: BorderRadius.circular(20),
+              border: Border.all(color: p.borderStrong),
+              boxShadow: [
+                BoxShadow(
+                  color: Colors.black.withValues(
+                    alpha: p.isLight ? 0.14 : 0.48,
+                  ),
+                  blurRadius: 28,
+                  offset: const Offset(0, 12),
+                ),
+              ],
+            ),
+            child: Material(
+              type: MaterialType.transparency,
+              child: SingleChildScrollView(
+                padding: const EdgeInsets.all(6),
+                child: widget.child,
+              ),
+            ),
+          );
     return SpyGrainReveal(
       animation: widget.animation,
       grain: p.textPrimary,
       front: p.accent,
       origin: _origin,
-      child: Container(
-        constraints: BoxConstraints(
-          minWidth: widget.minWidth,
-          maxWidth: widget.maxWidth,
-        ),
-        clipBehavior: Clip.antiAlias,
-        decoration: BoxDecoration(
-          color: p.dialogSurface,
-          borderRadius: BorderRadius.circular(20),
-          border: Border.all(color: p.borderStrong),
-          boxShadow: [
-            BoxShadow(
-              color: Colors.black.withValues(alpha: p.isLight ? 0.14 : 0.48),
-              blurRadius: 28,
-              offset: const Offset(0, 12),
-            ),
-          ],
-        ),
-        child: Material(
-          type: MaterialType.transparency,
-          child: SingleChildScrollView(
-            padding: const EdgeInsets.all(6),
-            child: widget.child,
-          ),
-        ),
-      ),
+      child: panel,
     );
   }
 }

@@ -62,10 +62,15 @@ class SpyGlass extends StatelessWidget {
     final inner = BorderRadius.circular(
       (radius - rim).clamp(0.0, double.infinity),
     );
-    final edge = p.isLight ? const Color(0x29000000) : const Color(0x80FFFFFF);
+    final liquid = p.isLiquidGlass && blurEnabled;
+    final edge = p.isLight
+        ? const Color(0x29000000)
+        : (liquid ? const Color(0xB8FFFFFF) : const Color(0x80FFFFFF));
     // Không làm mờ được nền thì lõi phải đục, nếu không chữ sẽ lẫn vào sóng.
     final core = blurEnabled && p.isGlass
-        ? (p.isLight ? const Color(0xA8FFFFFF) : const Color(0x9E101010))
+        ? (p.isLight
+              ? const Color(0xA8FFFFFF)
+              : (liquid ? const Color(0x66111626) : const Color(0x9E101010)))
         : p.dialogSurface;
     return DecoratedBox(
       decoration: BoxDecoration(
@@ -75,23 +80,34 @@ class SpyGlass extends StatelessWidget {
             color: p.isLight
                 ? const Color(0x24000000)
                 : const Color(0x80000000),
-            blurRadius: 40,
+            blurRadius: liquid ? 48 : 40,
             offset: const Offset(0, 16),
           ),
+          if (liquid)
+            BoxShadow(
+              color: p.accent.withValues(alpha: 0.10),
+              blurRadius: 28,
+              spreadRadius: -4,
+            ),
         ],
       ),
       child: SpyGlassBlur(
         enabled: blurEnabled,
+        sigma: liquid ? 28 : 22,
         borderRadius: outer,
         child: DecoratedBox(
           decoration: BoxDecoration(
             borderRadius: outer,
             color: p.isLight
                 ? const Color(0x8CFFFFFF)
-                : const Color(0x1AFFFFFF),
+                : (liquid ? const Color(0x28FFFFFF) : const Color(0x1AFFFFFF)),
           ),
           child: CustomPaint(
-            foregroundPainter: _GlassEdgePainter(radius: radius, color: edge),
+            foregroundPainter: _GlassEdgePainter(
+              radius: radius,
+              color: edge,
+              chromaticTint: liquid ? p.accent : null,
+            ),
             child: Padding(
               padding: EdgeInsets.all(rim),
               child: DecoratedBox(
@@ -110,34 +126,49 @@ class SpyGlass extends StatelessWidget {
 }
 
 class _GlassEdgePainter extends CustomPainter {
-  const _GlassEdgePainter({required this.radius, required this.color});
+  const _GlassEdgePainter({
+    required this.radius,
+    required this.color,
+    this.chromaticTint,
+  });
 
   final double radius;
   final Color color;
+  final Color? chromaticTint;
 
   @override
   void paint(Canvas canvas, Size size) {
     final rect = (Offset.zero & size).deflate(0.5);
+    final tint = chromaticTint;
     canvas.drawRRect(
       RRect.fromRectAndRadius(rect, Radius.circular(radius)),
       Paint()
         ..style = PaintingStyle.stroke
-        ..strokeWidth = 1
+        ..strokeWidth = tint == null ? 1 : 1.25
         ..shader = LinearGradient(
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
-          stops: const [0, 0.4, 0.7, 1],
-          colors: [
-            color,
-            color.withValues(alpha: color.a * 0.2),
-            color.withValues(alpha: color.a * 0.16),
-            color.withValues(alpha: color.a * 0.6),
-          ],
+          stops: const [0, 0.35, 0.68, 1],
+          colors: tint == null
+              ? [
+                  color,
+                  color.withValues(alpha: color.a * 0.2),
+                  color.withValues(alpha: color.a * 0.16),
+                  color.withValues(alpha: color.a * 0.6),
+                ]
+              : [
+                  color,
+                  tint.withValues(alpha: 0.34),
+                  const Color(0x3038BDF8),
+                  color.withValues(alpha: color.a * 0.65),
+                ],
         ).createShader(rect),
     );
   }
 
   @override
   bool shouldRepaint(covariant _GlassEdgePainter oldDelegate) =>
-      oldDelegate.radius != radius || oldDelegate.color != color;
+      oldDelegate.radius != radius ||
+      oldDelegate.color != color ||
+      oldDelegate.chromaticTint != chromaticTint;
 }

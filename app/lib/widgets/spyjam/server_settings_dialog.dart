@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:spytify_ferrum/l10n/tr.dart';
@@ -67,6 +68,14 @@ class _ServerSettingsDialogState extends State<_ServerSettingsDialog> {
   String? _error;
 
   @override
+  void initState() {
+    super.initState();
+    if (_c.rustReady && _c.canManageServer(_id)) {
+      unawaited(_c.loadJoinRequests());
+    }
+  }
+
+  @override
   void dispose() {
     _name.dispose();
     _description.dispose();
@@ -83,7 +92,8 @@ class _ServerSettingsDialogState extends State<_ServerSettingsDialog> {
     final ok = await action();
     if (!mounted) return;
     if (ok) {
-      Navigator.of(context).pop();
+      final nav = Navigator.of(context);
+      if (nav.canPop()) nav.pop();
       return;
     }
     setState(() {
@@ -349,7 +359,76 @@ class _ServerSettingsDialogState extends State<_ServerSettingsDialog> {
     final members = _c.activeServerId == _id
         ? _c.spyMembers
         : const <SpyJamMember>[];
+    final pendingRequests = manager
+        ? _c.joinRequestsForServer(_id)
+        : const <SpyJoinRequest>[];
     return [
+      if (manager && pendingRequests.isNotEmpty) ...[
+        _heading(
+          p,
+          tr(
+            'Yêu cầu xin vào (${pendingRequests.length})',
+            'Join requests (${pendingRequests.length})',
+          ),
+        ),
+        for (final req in pendingRequests)
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 6),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        req.displayName,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 15,
+                          fontWeight: FontWeight.w600,
+                          color: p.textPrimary,
+                        ),
+                      ),
+                      Text(
+                        tr('Muốn tham gia máy chủ này', 'Wants to join this server'),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(fontSize: 13, color: p.textSecondary),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(width: 8),
+                SpyPillButton(
+                  palette: p,
+                  label: tr('Duyệt', 'Approve'),
+                  primary: true,
+                  height: 36,
+                  onTap: _busy
+                      ? null
+                      : () async {
+                          await _c.answerJoinRequest(req, accept: true);
+                          if (mounted) setState(() {});
+                        },
+                ),
+                const SizedBox(width: 6),
+                SpyPillButton(
+                  palette: p,
+                  label: tr('Từ chối', 'Decline'),
+                  height: 36,
+                  onTap: _busy
+                      ? null
+                      : () async {
+                          await _c.answerJoinRequest(req, accept: false);
+                          if (mounted) setState(() {});
+                        },
+                ),
+              ],
+            ),
+          ),
+        const SizedBox(height: 16),
+      ],
       _heading(p, tr('Thành viên', 'Member')),
       if (members.isEmpty)
         Text(

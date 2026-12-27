@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:spytify_ferrum/theme/spytify_theme.dart';
 import 'package:spytify_ferrum/widgets/spy_icon.dart';
 import 'package:spytify_ferrum/widgets/spy_material.dart';
@@ -28,11 +30,24 @@ class SpyServerIcon extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final p = palette;
-    final provider =
-        image ?? (icon.startsWith('http') ? NetworkImage(icon) : null);
-    final label = icon.isEmpty || icon.startsWith(RegExp('https?:|data:'))
+    final clean = icon.trim();
+    ImageProvider? resolved = image;
+    if (resolved == null && clean.isNotEmpty) {
+      if (clean.startsWith('http://') || clean.startsWith('https://')) {
+        resolved = NetworkImage(clean);
+      } else if (clean.startsWith('data:image/')) {
+        final comma = clean.indexOf(',');
+        if (comma > 0) {
+          try {
+            resolved = MemoryImage(base64Decode(clean.substring(comma + 1)));
+          } catch (_) {}
+        }
+      }
+    }
+    final provider = resolved;
+    final label = clean.isEmpty || clean.startsWith(RegExp('https?:|data:'))
         ? String.fromCharCodes(name.trim().runes.take(2)).toUpperCase()
-        : icon;
+        : clean;
     final fallback = Center(
       child: official
           ? SpyIcon('spytify_mark', size: size * 0.58, color: p.accent)

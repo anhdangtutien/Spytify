@@ -4,6 +4,7 @@ import 'package:spytify_ferrum/l10n/app_strings.dart';
 import 'package:spytify_ferrum/state/ferrum_controller.dart';
 import 'package:spytify_ferrum/theme/spytify_theme.dart';
 import 'package:spytify_ferrum/widgets/animated_popover.dart';
+import 'package:spytify_ferrum/widgets/liquid_glass_slider.dart';
 import 'package:spytify_ferrum/widgets/shell_metrics.dart';
 import 'package:spytify_ferrum/widgets/spy_glass.dart';
 import 'package:spytify_ferrum/widgets/spy_icon.dart';
@@ -57,9 +58,15 @@ class SpySidebar extends StatelessWidget {
     final c = controller;
     final s = _strings;
     return [
-      _LibraryEntry('heart', s.favorites, 0, c.favorites.length),
       _LibraryEntry('layers', s.myAlbums, 3, c.albums.length),
+      _LibraryEntry('heart', s.favorites, 0, c.favorites.length),
       _LibraryEntry('hard-drive', s.localMusic, 2, c.localTracks.length),
+      _LibraryEntry(
+        'audio-lines',
+        tr('Nghe gần đây', 'Recently played'),
+        1,
+        c.history.length,
+      ),
       _LibraryEntry('spytify_mark', s.catalog, null, 0),
       _LibraryEntry('youtube', s.youTube, 4, 0),
       _LibraryEntry('soundcloud', s.soundCloud, 5, 0),
@@ -98,46 +105,79 @@ class SpySidebar extends StatelessWidget {
                   icon: SpyIcon('spytify_mark', size: 44, color: p.textPrimary),
                 ),
                 const SizedBox(height: 8),
-                _RailItem(
-                  palette: p,
-                  icon: 'audio-lines',
-                  label: s.homeShort,
-                  selected: c.section == NavSection.home,
-                  onTap: () => c.setSection(NavSection.home),
-                ),
-                _RailItem(
-                  palette: p,
-                  icon: 'search',
-                  label: s.search,
-                  selected: c.section == NavSection.search,
-                  onTap: () => c.setSection(NavSection.search),
-                ),
-                Builder(
-                  builder: (context) => TourTarget(
-                    spot: TourSpot.library,
-                    child: _RailItem(
+                () {
+                  final useLiquid =
+                      p.isLiquidGlass && !c.profile.lowPowerEffects;
+                  final railIdx = switch (c.section) {
+                    NavSection.home => 0,
+                    NavSection.search => 1,
+                    NavSection.library || NavSection.catalog => 2,
+                    NavSection.spyjam => 3,
+                    NavSection.settings => -1,
+                  };
+                  final col = Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      _RailItem(
+                        palette: p,
+                        icon: 'audio-lines',
+                        label: s.homeShort,
+                        selected: c.section == NavSection.home,
+                        liquidMode: useLiquid,
+                        onTap: () => c.setSection(NavSection.home),
+                      ),
+                      _RailItem(
+                        palette: p,
+                        icon: 'search',
+                        label: s.search,
+                        selected: c.section == NavSection.search,
+                        liquidMode: useLiquid,
+                        onTap: () => c.setSection(NavSection.search),
+                      ),
+                      Builder(
+                        builder: (context) => TourTarget(
+                          spot: TourSpot.library,
+                          child: _RailItem(
+                            palette: p,
+                            icon: 'library',
+                            label: s.libraryShort,
+                            selected:
+                                c.section == NavSection.library ||
+                                c.section == NavSection.catalog,
+                            liquidMode: useLiquid,
+                            onTap: () => _openLibraryMenu(context, p),
+                          ),
+                        ),
+                      ),
+                      TourTarget(
+                        spot: TourSpot.spyJam,
+                        child: _RailItem(
+                          palette: p,
+                          icon: 'spyjam',
+                          label: s.spyjam,
+                          selected: c.section == NavSection.spyjam,
+                          live: c.inVoiceCall,
+                          badgeCount: c.unreadMessageCount,
+                          liquidMode: useLiquid,
+                          onTap: () => c.setSection(NavSection.spyjam),
+                        ),
+                      ),
+                    ],
+                  );
+                  if (!useLiquid) return col;
+                  return SizedBox(
+                    height: 68.0 * 4,
+                    child: LiquidGlassSlidingBar(
                       palette: p,
-                      icon: 'library',
-                      label: s.libraryShort,
-                      selected:
-                          c.section == NavSection.library ||
-                          c.section == NavSection.catalog,
-                      onTap: () => _openLibraryMenu(context, p),
+                      axis: Axis.vertical,
+                      itemCount: 4,
+                      selectedIndex: railIdx,
+                      radius: 22,
+                      inset: const EdgeInsets.fromLTRB(3, 0, 3, 6),
+                      child: col,
                     ),
-                  ),
-                ),
-                TourTarget(
-                  spot: TourSpot.spyJam,
-                  child: _RailItem(
-                    palette: p,
-                    icon: 'spyjam',
-                    label: s.spyjam,
-                    selected: c.section == NavSection.spyjam,
-                    live: c.inVoiceCall,
-                    badgeCount: c.unreadMessageCount,
-                    onTap: () => c.setSection(NavSection.spyjam),
-                  ),
-                ),
+                  );
+                }(),
               ],
             ),
           ),
@@ -423,6 +463,7 @@ class _RailItem extends StatelessWidget {
     required this.onTap,
     this.live = false,
     this.badgeCount = 0,
+    this.liquidMode = false,
   });
 
   final SpyPalette palette;
@@ -431,16 +472,19 @@ class _RailItem extends StatelessWidget {
   final bool selected;
   final bool live;
   final int badgeCount;
+  final bool liquidMode;
   final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
-    final color = selected ? palette.onAccent : palette.textPrimary;
+    final color = selected
+        ? (liquidMode ? palette.textPrimary : palette.onAccent)
+        : palette.textPrimary;
     return Padding(
       padding: const EdgeInsets.fromLTRB(3, 0, 3, 6),
       child: _NavSurface(
         palette: palette,
-        selected: selected,
+        selected: selected && !liquidMode,
         radius: 22,
         onTap: onTap,
         child: SizedBox(

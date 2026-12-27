@@ -167,6 +167,7 @@ class _LiveKitRoomHostState extends State<LiveKitRoomHost> {
         c.voiceRoom.value = VoiceRoomState.fromJson(
           Map<String, dynamic>.from(data),
         );
+        c.onVoiceRoomStateChanged();
       case 'error':
         c.voiceDeviceFailed('${data['kind']}', '${data['message']}');
       case 'shareEnded':

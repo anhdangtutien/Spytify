@@ -43,6 +43,7 @@ void main() {
     addTearDown(tester.view.reset);
     final controller = _JamController()
       ..spyJamLoaded = true
+      ..spyJamShowFriends = false
       ..activeServerId = 's1'
       ..activeChannelId = 'c1'
       ..spyServers = const [

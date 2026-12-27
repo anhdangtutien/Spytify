@@ -4,11 +4,13 @@ class _MemberSidebar extends StatelessWidget {
   const _MemberSidebar({
     required this.controller,
     required this.palette,
+    this.fullWidth = false,
     this.onMessageMember,
   });
 
   final FerrumController controller;
   final SpyPalette palette;
+  final bool fullWidth;
   final ValueChanged<String>? onMessageMember;
 
   @override
@@ -88,15 +90,16 @@ class _MemberSidebar extends StatelessWidget {
     ];
 
     return SizedBox(
-      width: 256,
+      width: fullWidth ? double.infinity : 256,
       child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Expanded(
             child: ListView(
               padding: EdgeInsets.fromLTRB(
                 16,
                 4,
-                8,
+                fullWidth ? 16 : 8,
                 16 + MediaQuery.paddingOf(context).bottom,
               ),
               children: [
@@ -408,6 +411,14 @@ class _MemberHoverRowState extends State<_MemberHoverRow> {
   OverlayEntry? _entry;
   bool _hovered = false;
   Timer? _showTimer;
+
+  @override
+  void deactivate() {
+    _showTimer?.cancel();
+    _hovered = false;
+    _removeCard();
+    super.deactivate();
+  }
 
   @override
   void dispose() {

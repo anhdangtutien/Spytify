@@ -1,6 +1,7 @@
 import 'package:spytify_ferrum/l10n/tr.dart';
 import 'package:spytify_ferrum/theme/spytify_theme.dart';
 import 'package:spytify_ferrum/widgets/spy_controls.dart';
+import 'package:spytify_ferrum/widgets/spy_glass.dart';
 import 'package:spytify_ferrum/widgets/spy_material.dart';
 
 /// Khung hộp thoại dùng chung: tiêu đề lớn, nút đóng, nội dung cuộn được và
@@ -44,6 +45,98 @@ class SpyDialog extends StatelessWidget {
             padding: const EdgeInsets.fromLTRB(24, 16, 24, 0),
             child: body,
           );
+    void safeClose() {
+      if (onClose != null) {
+        onClose!();
+        return;
+      }
+      final nav = Navigator.of(context);
+      if (nav.canPop()) nav.pop();
+    }
+
+    final bodyTree = ConstrainedBox(
+      constraints: BoxConstraints(maxWidth: width),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(24, 16, 12, 0),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Expanded(
+                  child: Padding(
+                    padding: const EdgeInsets.only(top: 8),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          title,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: spyDisplayStyle(p, size: 26),
+                        ),
+                        if (subtitle != null) ...[
+                          const SizedBox(height: 6),
+                          Text(
+                            subtitle!,
+                            style: TextStyle(
+                              fontSize: 15,
+                              height: 1.45,
+                              color: p.textSecondary,
+                            ),
+                          ),
+                        ],
+                      ],
+                    ),
+                  ),
+                ),
+                IconButton(
+                  tooltip: tr('Đóng', 'Close'),
+                  onPressed: dismissible ? safeClose : null,
+                  color: p.textSecondary,
+                  iconSize: 22,
+                  icon: const Icon(Icons.close_rounded),
+                ),
+              ],
+            ),
+          ),
+          if (content != null)
+            Flexible(
+              child: scrollable
+                  ? SingleChildScrollView(child: content)
+                  : content,
+            ),
+          if (actions.isEmpty)
+            const SizedBox(height: 24)
+          else
+            Padding(
+              padding: const EdgeInsets.all(24),
+              child: Wrap(
+                alignment: WrapAlignment.end,
+                spacing: 10,
+                runSpacing: 10,
+                children: actions,
+              ),
+            ),
+        ],
+      ),
+    );
+
+    if (p.isLiquidGlass) {
+      return Dialog(
+        backgroundColor: Colors.transparent,
+        insetPadding: const EdgeInsets.all(16),
+        child: SpyGlass(
+          palette: p,
+          radius: 28,
+          rim: 6,
+          child: Material(type: MaterialType.transparency, child: bodyTree),
+        ),
+      );
+    }
+
     return Dialog(
       backgroundColor: p.dialogSurface,
       insetPadding: const EdgeInsets.all(16),
@@ -51,77 +144,7 @@ class SpyDialog extends StatelessWidget {
         borderRadius: BorderRadius.circular(28),
         side: BorderSide(color: p.border),
       ),
-      child: ConstrainedBox(
-        constraints: BoxConstraints(maxWidth: width),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(24, 16, 12, 0),
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Expanded(
-                    child: Padding(
-                      padding: const EdgeInsets.only(top: 8),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            title,
-                            maxLines: 2,
-                            overflow: TextOverflow.ellipsis,
-                            style: spyDisplayStyle(p, size: 26),
-                          ),
-                          if (subtitle != null) ...[
-                            const SizedBox(height: 6),
-                            Text(
-                              subtitle!,
-                              style: TextStyle(
-                                fontSize: 15,
-                                height: 1.45,
-                                color: p.textSecondary,
-                              ),
-                            ),
-                          ],
-                        ],
-                      ),
-                    ),
-                  ),
-                  IconButton(
-                    tooltip: tr('Đóng', 'Close'),
-                    onPressed: dismissible
-                        ? onClose ?? () => Navigator.of(context).pop()
-                        : null,
-                    color: p.textSecondary,
-                    iconSize: 22,
-                    icon: const Icon(Icons.close_rounded),
-                  ),
-                ],
-              ),
-            ),
-            if (content != null)
-              Flexible(
-                child: scrollable
-                    ? SingleChildScrollView(child: content)
-                    : content,
-              ),
-            if (actions.isEmpty)
-              const SizedBox(height: 24)
-            else
-              Padding(
-                padding: const EdgeInsets.all(24),
-                child: Wrap(
-                  alignment: WrapAlignment.end,
-                  spacing: 10,
-                  runSpacing: 10,
-                  children: actions,
-                ),
-              ),
-          ],
-        ),
-      ),
+      child: bodyTree,
     );
   }
 }
@@ -145,14 +168,20 @@ Future<bool> showSpyConfirm(
           palette: palette,
           label: tr('Hủy', 'Cancel'),
           height: 44,
-          onTap: () => Navigator.of(ctx).pop(false),
+          onTap: () {
+            final nav = Navigator.of(ctx);
+            if (nav.canPop()) nav.pop(false);
+          },
         ),
         SpyPillButton(
           palette: palette,
           label: confirmLabel,
           danger: true,
           height: 44,
-          onTap: () => Navigator.of(ctx).pop(true),
+          onTap: () {
+            final nav = Navigator.of(ctx);
+            if (nav.canPop()) nav.pop(true);
+          },
         ),
       ],
     ),

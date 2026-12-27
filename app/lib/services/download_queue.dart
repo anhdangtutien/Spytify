@@ -13,6 +13,7 @@ class DownloadBatch {
     required this.targets,
     this.videoHeight,
     this.withInstrumental = false,
+    this.skipDuplicates = true,
   });
 
   /// Nhận ra lượt tải khi mở lại cửa sổ của cùng album hoặc cùng bài.
@@ -27,6 +28,7 @@ class DownloadBatch {
   /// Có giá trị khi tải kèm video.
   final int? videoHeight;
   final bool withInstrumental;
+  final bool skipDuplicates;
 
   int done = 0;
   TrackItem? current;
@@ -100,7 +102,10 @@ class DownloadQueue extends ChangeNotifier {
         if (height != null) {
           await c.downloadTrackMp4(track, maxHeight: height);
         } else {
-          await c.downloadTrackOffline(track);
+          await c.downloadTrackOffline(
+            track,
+            skipDuplicates: batch.skipDuplicates,
+          );
         }
       } catch (_) {
         // Một bài lỗi không được chặn các bài sau.

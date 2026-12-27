@@ -113,11 +113,12 @@ void main() {
     await tester.tap(find.text('K-Pop'));
     await tester.pumpAndSettle();
 
-    expect(controller.searchQuery, 'K-Pop');
-    expect(find.text('K-Pop (Official Audio)'), findsOneWidget);
-    await tester.tap(find.text('K-Pop (320K Lossless Mix)'));
+    expect(controller.searchQuery, contains('K-Pop'));
+    final q = controller.searchQuery;
+    expect(find.text('$q (Official Audio)'), findsOneWidget);
+    await tester.tap(find.text('$q (320K Lossless Mix)'));
     await tester.pumpAndSettle();
-    expect(controller.snapshot.title, 'K-Pop (320K Lossless Mix)');
+    expect(controller.snapshot.title, '$q (320K Lossless Mix)');
 
     await tester.tap(find.byTooltip('Xóa từ khóa'));
     await tester.pumpAndSettle();

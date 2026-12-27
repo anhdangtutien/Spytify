@@ -27,6 +27,25 @@ const List<String> _kGenres = [
   'Acoustic',
 ];
 
+const Map<String, String> _kGenreMainstreamQueries = {
+  'Nhạc Việt': 'Sơn Tùng M-TP HIEUTHUHAI Wren Evans V-Pop hits official',
+  'K-Pop': 'BLACKPINK NewJeans aespa Jungkook K-Pop hits official',
+  'J-Pop & Anime': 'YOASOBI Kenshi Yonezu Fujii Kaze J-Pop hits official',
+  'US/UK Pop': 'The Weeknd Billie Eilish Bruno Mars Taylor Swift hits official',
+  'Bảng xếp hạng': 'Billboard Hot 100 top hits 2025 2026 official audio',
+  'Phát hành mới': 'new pop hits 2025 2026 Sabrina Carpenter Billie Eilish official',
+  'Hip-Hop & Rap': 'Kendrick Lamar Travis Scott Drake Metro Boomin hits official',
+  'EDM & Festival': 'Calvin Harris Avicii Martin Garrix David Guetta EDM hits',
+  'Lo-Fi & Chill': 'Lofi Girl Joji Keshi chill beats official',
+  'Tập trung': 'Hans Zimmer Ludovico Einaudi instrumental focus music',
+  'Thư giãn': 'Lauv Keshi Cigarettes After Sex chill pop official',
+  'Lái xe đêm': 'Kavinsky The Weeknd Daft Punk synthwave night drive hits',
+  'Gym & Phonk': 'Eminem Playboi Carti Kordhell phonk workout hits',
+  'R&B & Soul': 'SZA Frank Ocean Daniel Caesar The Weeknd R&B hits',
+  'Rock & Indie': 'Arctic Monkeys Coldplay The Neighbourhood Tame Impala hits',
+  'Acoustic': 'Ed Sheeran John Mayer Laufey acoustic hits official',
+};
+
 const Map<String, String> _kEnglishLabels = {
   'Nhạc Việt': 'V-Pop',
   'Bảng xếp hạng': 'Charts',
@@ -508,7 +527,10 @@ class _GenreGrid extends StatelessWidget {
                   genre: _kGenres[index],
                   label: _localized(_kGenres[index]),
                   compact: compact,
-                  onTap: () => controller.search(_kGenres[index]),
+                  onTap: () {
+                    final genre = _kGenres[index];
+                    controller.search(_kGenreMainstreamQueries[genre] ?? genre);
+                  },
                 ),
               ),
             ),

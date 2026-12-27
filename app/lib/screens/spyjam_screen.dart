@@ -28,6 +28,7 @@ import 'package:spytify_ferrum/widgets/spy_glass.dart';
 import 'package:spytify_ferrum/widgets/spy_grain.dart';
 import 'package:spytify_ferrum/widgets/spy_grain_reveal.dart';
 import 'package:spytify_ferrum/widgets/spy_icon.dart';
+import 'package:spytify_ferrum/widgets/spy_mark.dart';
 import 'package:spytify_ferrum/widgets/spy_material.dart';
 import 'package:spytify_ferrum/widgets/spyjam/create_channel_dialog.dart';
 import 'package:spytify_ferrum/widgets/spyjam/create_server_dialog.dart';
@@ -83,77 +84,129 @@ class _SpyJamLoadingView extends StatefulWidget {
 
 class _SpyJamLoadingViewState extends State<_SpyJamLoadingView>
     with SingleTickerProviderStateMixin {
-  late final AnimationController _pulseCtrl;
+  static const int _columns = 40;
+  static final List<(int, int)> _cells = SpyMark.cells(_columns);
 
-  @override
-  void initState() {
-    super.initState();
-    _pulseCtrl = AnimationController(
-      vsync: this,
-      duration: const Duration(milliseconds: 1400),
-    )..repeat(reverse: true);
-  }
+  late final AnimationController _loopCtrl = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 2200),
+  )..repeat();
 
   @override
   void dispose() {
-    _pulseCtrl.dispose();
+    _loopCtrl.dispose();
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
     final p = widget.palette;
+    final still = MediaQuery.disableAnimationsOf(context);
+    const size = 128.0;
     return ColoredBox(
       color: p.background,
       child: Center(
-        child: AnimatedBuilder(
-          animation: _pulseCtrl,
-          builder: (_, _) {
-            final t = Curves.easeInOut.transform(_pulseCtrl.value);
-            final scale = 0.96 + (0.06 * t);
-            final glowAlpha = 0.18 + (0.18 * t);
-            return Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Transform.scale(
-                  scale: scale,
-                  child: Container(
-                    width: 68,
-                    height: 68,
-                    decoration: BoxDecoration(
-                      color: p.accent.withValues(alpha: 0.10),
-                      borderRadius: BorderRadius.circular(18),
-                      border: Border.all(
-                        color: p.accent.withValues(alpha: 0.42),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            SizedBox.square(
+              dimension: size,
+              child: still
+                  ? SpyMark(size: size, color: p.textPrimary)
+                  : CustomPaint(
+                      painter: _SpyJamPixelLoopPainter(
+                        progress: _loopCtrl,
+                        cells: _cells,
+                        columns: _columns,
+                        color: p.textPrimary,
+                        front: p.accent,
                       ),
-                      boxShadow: [
-                        BoxShadow(
-                          color: p.accent.withValues(alpha: glowAlpha),
-                          blurRadius: 28 + (10 * t),
-                        ),
-                      ],
                     ),
-                    alignment: Alignment.center,
-                    child: SpyIcon('spytify_mark', size: 34, color: p.accent),
-                  ),
-                ),
-                const SizedBox(height: 16),
-                Text(
-                  'Spy Jam',
-                  style: TextStyle(
-                    fontSize: 15.5,
-                    fontWeight: FontWeight.w800,
-                    letterSpacing: -0.2,
-                    color: p.textPrimary,
-                  ),
-                ),
-              ],
-            );
-          },
+            ),
+            const SizedBox(height: 16),
+            Text(
+              'Spy Jam',
+              style: spyDisplayStyle(p, size: 28),
+            ),
+          ],
         ),
       ),
     );
   }
+}
+
+/// Vòng lặp hạt pixel: bay tụ từ phải vào giữa (0.0 → 0.44), giữ nhẹ ở giữa
+/// (0.44 → 0.58), rồi tan dần từ giữa về bên trái (0.58 → 1.0).
+class _SpyJamPixelLoopPainter extends CustomPainter {
+  _SpyJamPixelLoopPainter({
+    required this.progress,
+    required this.cells,
+    required this.columns,
+    required this.color,
+    required this.front,
+  }) : super(repaint: progress);
+
+  final Animation<double> progress;
+  final List<(int, int)> cells;
+  final int columns;
+  final Color color;
+  final Color front;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final t = progress.value;
+    final cell = size.width / columns;
+    final paint = Paint()..isAntiAlias = false;
+
+    for (final (x, y) in cells) {
+      final noise = (((x * 73856093) ^ (y * 19349663)) & 255) / 255.0;
+      double dx = 0;
+      double dy = 0;
+      double alpha = 1;
+      double scale = 0.92;
+      var moving = false;
+
+      if (t < 0.44) {
+        // Pha vào: bay từ bên phải (+x) vào giữa.
+        final phase = t / 0.44;
+        final delay = 0.34 * (1.0 - x / columns) * 0.65 + noise * 0.14;
+        final local = ((phase - delay) / 0.52).clamp(0.0, 1.0);
+        if (local <= 0) continue;
+        final settle = Curves.easeOutCubic.transform(local);
+        final away = 1.0 - settle;
+        dx = away * (16.0 + noise * 24.0);
+        dy = away * (noise - 0.5) * 20.0;
+        alpha = settle;
+        scale = 0.42 + 0.50 * settle;
+        moving = away > 0.03;
+      } else if (t > 0.58) {
+        // Pha ra: tan từ giữa bay về bên trái (-x) và mờ dần.
+        final phase = (t - 0.58) / 0.42;
+        final delay = 0.34 * (x / columns) * 0.65 + noise * 0.14;
+        final local = ((phase - delay) / 0.52).clamp(0.0, 1.0);
+        final drift = Curves.easeInCubic.transform(local);
+        dx = -drift * (16.0 + noise * 24.0);
+        dy = drift * (noise - 0.5) * 20.0;
+        alpha = 1.0 - drift;
+        if (alpha <= 0.01) continue;
+        scale = 0.92 - 0.50 * drift;
+        moving = drift > 0.03;
+      }
+
+      final edge = cell * scale;
+      final at = Offset((x + dx) * cell, (y + dy) * cell);
+      paint.color = (noise > 0.86 && moving ? front : color).withValues(
+        alpha: alpha.clamp(0.0, 1.0),
+      );
+      canvas.drawRect(at & Size.square(edge), paint);
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant _SpyJamPixelLoopPainter oldDelegate) =>
+      oldDelegate.progress != progress ||
+      oldDelegate.color != color ||
+      oldDelegate.front != front;
 }
 
 class _SpyJamScreenState extends State<SpyJamScreen> {
@@ -163,7 +216,6 @@ class _SpyJamScreenState extends State<SpyJamScreen> {
 
   /// Chữ đang gõ dở trước khi bấm sửa một tin.
   String _draft = '';
-  bool _showFriends = false;
   bool? _showMembers;
   bool _watchPartyOpen = false;
   late final _DirectMessages _directMessages;
@@ -174,14 +226,19 @@ class _SpyJamScreenState extends State<SpyJamScreen> {
     final c = widget.controller;
     _directMessages = _DirectMessages(c);
     if ((!c.rustReady || c.authSession.authenticated) &&
-        !c.spyJamLoaded &&
-        !c.spyJamLoading) {
+        (!c.spyJamLoaded || (c.rustReady && !c.spyFriendsLoaded))) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted &&
-            (!c.rustReady || c.authSession.authenticated) &&
+        if (!mounted) return;
+        if ((!c.rustReady || c.authSession.authenticated) &&
             !c.spyJamLoaded &&
             !c.spyJamLoading) {
           c.loadSpyJam();
+        }
+        if (c.rustReady &&
+            c.authSession.authenticated &&
+            !c.spyFriendsLoaded &&
+            !c.spyFriendsLoading) {
+          unawaited(c.ensureSpyFriendsLoaded());
         }
       });
     }
@@ -316,9 +373,10 @@ class _SpyJamScreenState extends State<SpyJamScreen> {
     // Vừa được duyệt vào thì máy chủ chưa có trong danh sách đã tải.
     if (!c.spyServers.any((server) => server.id == id)) await c.loadSpyJam();
     if (!mounted || !c.spyServers.any((server) => server.id == id)) return;
-    setState(() => _showFriends = false);
-    c.setListeningRoomOpen(false);
-    c.selectServer(id);
+    c
+      ..setSpyJamShowFriends(false)
+      ..setListeningRoomOpen(false)
+      ..selectServer(id);
   }
 
   @override
@@ -328,7 +386,9 @@ class _SpyJamScreenState extends State<SpyJamScreen> {
     if (c.rustReady && !c.authSession.authenticated) {
       return _buildLoginRequiredGate(context, c, p);
     }
-    if (c.spyJamLoading || (c.rustReady && !c.spyJamLoaded)) {
+    if (c.spyJamLoading ||
+        (c.rustReady && !c.spyJamLoaded) ||
+        (c.rustReady && c.authSession.authenticated && !c.spyFriendsLoaded)) {
       return _SpyJamLoadingView(palette: p);
     }
     final server = c.spyServers.isEmpty
@@ -344,7 +404,7 @@ class _SpyJamScreenState extends State<SpyJamScreen> {
             orElse: () => c.spyChannels.first,
           );
 
-    final showFriends = _showFriends || server == null;
+    final showFriends = c.spyJamShowFriends || server == null;
     if (c.inListeningRoom && !showFriends) {
       return _buildRoom(context, c, p, server, channel);
     }
@@ -352,7 +412,7 @@ class _SpyJamScreenState extends State<SpyJamScreen> {
       controller: c,
       palette: p,
       showFriends: showFriends,
-      onShowFriends: () => setState(() => _showFriends = true),
+      onShowFriends: () => c.setSpyJamShowFriends(true),
       onSelectServer: _openServer,
     );
 
@@ -495,12 +555,11 @@ class _SpyJamScreenState extends State<SpyJamScreen> {
               showDragHandle: true,
               builder: (sheet) => ListenableBuilder(
                 listenable: c,
-                builder: (_, _) => Center(
-                  child: _buildMembers(
-                    c,
-                    p,
-                    beforeMessage: () => Navigator.pop(sheet),
-                  ),
+                builder: (_, _) => _buildMembers(
+                  c,
+                  p,
+                  fullWidth: true,
+                  beforeMessage: () => Navigator.pop(sheet),
                 ),
               ),
             ),
@@ -521,14 +580,14 @@ class _SpyJamScreenState extends State<SpyJamScreen> {
   /// Mở phòng đang nghe từ thẻ cuộc gọi.
   void _openCurrentRoom(String name) {
     if (name.startsWith('DM · ')) return _openVoiceRoom(name);
-    setState(() => _showFriends = false);
+    widget.controller.setSpyJamShowFriends(false);
     unawaited(widget.controller.openCurrentListeningRoom());
   }
 
   void _openVoiceRoom(String name) {
     // Cuộc gọi riêng nằm trong đoạn chat với người đó.
     final friend = name.startsWith('DM · ') ? name.substring(5) : null;
-    setState(() => _showFriends = friend != null);
+    widget.controller.setSpyJamShowFriends(friend != null);
     if (friend != null) _directMessages.open(friend);
     widget.controller
       ..joinVoiceRoom(name)
@@ -538,14 +597,16 @@ class _SpyJamScreenState extends State<SpyJamScreen> {
   Widget _buildMembers(
     FerrumController c,
     SpyPalette p, {
+    bool fullWidth = false,
     VoidCallback? beforeMessage,
   }) {
     return _MemberSidebar(
       controller: c,
       palette: p,
+      fullWidth: fullWidth,
       onMessageMember: (name) {
         beforeMessage?.call();
-        setState(() => _showFriends = true);
+        c.setSpyJamShowFriends(true);
         _directMessages.open(name);
       },
     );

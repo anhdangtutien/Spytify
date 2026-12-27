@@ -347,14 +347,15 @@ class _HomeScreenState extends State<HomeScreen> {
     final tracks = c.smartDjTracks;
     if (tracks.isNotEmpty) {
       return _buildShelf([
-        for (final track in tracks)
+        for (var i = 0; i < tracks.length; i++)
           _CoverCard(
             palette: p,
             size: size,
-            title: track.title,
-            subtitle: track.artist,
-            url: track.coverArt,
-            onTap: () => c.playTrack(track, queue: tracks),
+            title: tracks[i].title,
+            subtitle: tracks[i].artist,
+            url: tracks[i].coverArt,
+            rank: i + 1,
+            onTap: () => c.playTrack(tracks[i], queue: tracks),
           ),
       ], size);
     }
@@ -445,16 +446,25 @@ class _HomeScreenState extends State<HomeScreen> {
       child: !hasHistory
           ? _buildTrending(cardSize)
           : _buildShelf([
-              for (final mix in mixes)
+              for (var i = 0; i < mixes.length; i++)
                 _CoverCard(
                   palette: p,
                   size: cardSize,
-                  title: mix.title,
-                  subtitle: mix.artists.join(', '),
-                  url: mix.coverUrl,
-                  artLabel: mix.artists.first,
-                  onTap: () => _openDailyMix(mix),
-                  onPlay: () => _playAll(mix.tracks),
+                  title: mixes[i].title,
+                  subtitle: mixes[i].artists.join(', '),
+                  art: _VinylSpineCover(
+                    palette: p,
+                    number: mixes[i].number,
+                    title: mixes[i].title,
+                    coverUrl: mixes[i].coverUrl,
+                    artLabel: mixes[i].artists.first,
+                    spineColor: _kMixPaletteColors[i % _kMixPaletteColors.length],
+                    compact: compact,
+                  ),
+                  url: mixes[i].coverUrl,
+                  artLabel: mixes[i].artists.first,
+                  onTap: () => _openDailyMix(mixes[i]),
+                  onPlay: () => _playAll(mixes[i].tracks),
                 ),
             ], cardSize),
     );
@@ -589,14 +599,18 @@ class _HomeScreenState extends State<HomeScreen> {
       for (var k = 0; k < math.min(4, artists.length); k++)
         artists[(index + k) % artists.length],
     ];
+    final accent = _kMixPaletteColors[index % _kMixPaletteColors.length];
     return _CoverCard(
       palette: widget.controller.palette,
       size: size,
       title: '${group.first.name} Mix',
       subtitle: group.skip(1).map((a) => a.name).join(', '),
-      art: group.length < 4
-          ? null
-          : _Collage(palette: widget.controller.palette, artists: group),
+      art: _EditorialMultiMixCover(
+        palette: widget.controller.palette,
+        artists: group,
+        accent: accent,
+        compact: widget.compact,
+      ),
       url: group.first.artUrl,
       artLabel: group.first.name,
       onTap: () => _openArtistMix(group.first, group.sublist(1)),
@@ -857,6 +871,7 @@ class _CoverCard extends StatefulWidget {
     this.url,
     this.artLabel,
     this.art,
+    this.rank,
     this.round = false,
   });
 
@@ -873,6 +888,9 @@ class _CoverCard extends StatefulWidget {
 
   /// Thay cho ảnh từ [url], ví dụ ảnh ghép nhiều nghệ sĩ.
   final Widget? art;
+
+  /// Số xếp hạng cho bảng Đang thịnh hành (1, 2, 3...).
+  final int? rank;
   final bool round;
 
   @override
@@ -906,17 +924,28 @@ class _CoverCardState extends State<_CoverCard> {
                   children: [
                     SizedBox.square(
                       dimension: w.size,
-                      child: w.art == null
-                          ? SpyArt(
-                              palette: p,
-                              url: w.url,
-                              label: w.artLabel ?? w.title,
-                              radius: radius,
-                            )
-                          : ClipRRect(
-                              borderRadius: BorderRadius.circular(radius),
-                              child: w.art,
+                      child: Stack(
+                        fit: StackFit.expand,
+                        children: [
+                          w.art == null
+                              ? SpyArt(
+                                  palette: p,
+                                  url: w.url,
+                                  label: w.artLabel ?? w.title,
+                                  radius: radius,
+                                )
+                              : ClipRRect(
+                                  borderRadius: BorderRadius.circular(radius),
+                                  child: w.art,
+                                ),
+                          if (w.rank != null)
+                            Positioned(
+                              top: 10,
+                              left: 10,
+                              child: _RankBadge(rank: w.rank!, palette: p),
                             ),
+                        ],
+                      ),
                     ),
                     const SizedBox(height: 8),
                     Padding(
@@ -972,34 +1001,395 @@ class _CoverCardState extends State<_CoverCard> {
   }
 }
 
-class _Collage extends StatelessWidget {
-  const _Collage({required this.palette, required this.artists});
+const List<Color> _kMixPaletteColors = [
+  Color(0xFFFF4163),
+  Color(0xFF38BDF8),
+  Color(0xFF34D399),
+  Color(0xFFFBBF24),
+  Color(0xFFA78BFA),
+  Color(0xFFF97316),
+  Color(0xFF3B82F6),
+];
+
+/// Số xếp hạng nổi trên góc bìa bảng Đang thịnh hành.
+class _RankBadge extends StatelessWidget {
+  const _RankBadge({required this.rank, required this.palette});
+
+  final int rank;
+  final SpyPalette palette;
+
+  @override
+  Widget build(BuildContext context) {
+    final bg = switch (rank) {
+      1 => const Color(0xFFFBBF24),
+      2 => const Color(0xFFE2E8F0),
+      3 => const Color(0xFFF97316),
+      _ => const Color(0xC4080A12),
+    };
+    final fg = rank <= 3 ? const Color(0xFF0A0C12) : Colors.white;
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
+      decoration: BoxDecoration(
+        color: bg,
+        borderRadius: BorderRadius.circular(99),
+        border: Border.all(
+          color: rank <= 3
+              ? Colors.white.withValues(alpha: 0.45)
+              : Colors.white.withValues(alpha: 0.22),
+        ),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: 0.45),
+            blurRadius: 10,
+            offset: const Offset(0, 3),
+          ),
+        ],
+      ),
+      child: Text(
+        '#$rank',
+        style: TextStyle(
+          fontFamily: kSpyDisplayFont,
+          fontSize: 13,
+          fontWeight: FontWeight.w800,
+          color: fg,
+          height: 1.0,
+        ),
+      ),
+    );
+  }
+}
+
+/// Phương án B — Khung bìa Hồ sơ nhạc hôm nay kiểu gáy đĩa than / cassette.
+class _VinylSpineCover extends StatelessWidget {
+  const _VinylSpineCover({
+    required this.palette,
+    required this.number,
+    required this.title,
+    required this.coverUrl,
+    required this.artLabel,
+    required this.spineColor,
+    required this.compact,
+  });
+
+  final SpyPalette palette;
+  final int number;
+  final String title;
+  final String? coverUrl;
+  final String artLabel;
+  final Color spineColor;
+  final bool compact;
+
+  @override
+  Widget build(BuildContext context) {
+    final code = number.toString().padLeft(2, '0');
+    final spineWidth = compact ? 24.0 : 28.0;
+    return Container(
+      decoration: BoxDecoration(
+        color: const Color(0xFF141722),
+        border: Border.all(color: Colors.white.withValues(alpha: 0.14)),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Container(
+            width: spineWidth,
+            color: spineColor,
+            padding: const EdgeInsets.symmetric(vertical: 9),
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                Container(
+                  width: 7,
+                  height: 7,
+                  decoration: const BoxDecoration(
+                    color: Color(0xFF05070D),
+                    shape: BoxShape.circle,
+                  ),
+                ),
+                Expanded(
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 4),
+                    child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: RotatedBox(
+                        quarterTurns: 3,
+                        child: Text(
+                          'SPYTIFY · $code',
+                          maxLines: 1,
+                          style: const TextStyle(
+                            fontFamily: kSpyDisplayFont,
+                            fontSize: 10.5,
+                            fontWeight: FontWeight.w800,
+                            letterSpacing: 1.2,
+                            color: Color(0xFF05070D),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+                Container(
+                  width: 7,
+                  height: 7,
+                  decoration: const BoxDecoration(
+                    color: Color(0xFF05070D),
+                    shape: BoxShape.circle,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          Expanded(
+            child: Stack(
+              fit: StackFit.expand,
+              children: [
+                SpyArt(
+                  palette: palette,
+                  url: coverUrl,
+                  label: artLabel,
+                  radius: 0,
+                ),
+                const DecoratedBox(
+                  decoration: BoxDecoration(
+                    gradient: LinearGradient(
+                      begin: Alignment.topCenter,
+                      end: Alignment.bottomCenter,
+                      stops: [0.35, 1.0],
+                      colors: [Color(0x0005070D), Color(0xE805070D)],
+                    ),
+                  ),
+                ),
+                Positioned(
+                  left: 9,
+                  right: 9,
+                  bottom: 10,
+                  child: Text(
+                    title.toUpperCase(),
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontFamily: kSpyDisplayFont,
+                      fontSize: compact ? 14 : 16,
+                      fontWeight: FontWeight.w800,
+                      height: 1.06,
+                      color: Colors.white,
+                      shadows: const [
+                        Shadow(
+                          color: Color(0xB3000000),
+                          blurRadius: 8,
+                          offset: Offset(0, 2),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Phương án A — Khung bìa Mix nhiều nghệ sĩ kiểu Editorial Poster (bố cục
+/// bất đối xứng 1 ảnh lớn + 2 ảnh nhỏ, nhãn MULTI MIX & cụm avatar chồng tròn).
+class _EditorialMultiMixCover extends StatelessWidget {
+  const _EditorialMultiMixCover({
+    required this.palette,
+    required this.artists,
+    required this.accent,
+    required this.compact,
+  });
 
   final SpyPalette palette;
   final List<_ArtistStat> artists;
+  final Color accent;
+  final bool compact;
 
-  Widget _tile(_ArtistStat artist) => Expanded(
-    child: SizedBox.expand(
-      child: SpyArt(
-        palette: palette,
-        url: artist.artUrl,
-        label: artist.name,
-        radius: 0,
-      ),
-    ),
+  Widget _artTile(_ArtistStat artist) => SpyArt(
+    palette: palette,
+    url: artist.artUrl,
+    label: artist.name,
+    radius: 0,
   );
 
   @override
   Widget build(BuildContext context) {
-    return Column(
-      children: [
-        for (var row = 0; row < 2; row++)
-          Expanded(
-            child: Row(
-              children: [_tile(artists[row * 2]), _tile(artists[row * 2 + 1])],
+    final primary = artists.first;
+    final secondary = artists.length > 1 ? artists[1] : primary;
+    final tertiary = artists.length > 2 ? artists[2] : secondary;
+    final others = artists.skip(1).map((a) => a.name).join(', ');
+    final avatarItems = artists.take(3).toList();
+    const avatarSize = 22.0;
+    const overlap = 6.0;
+    final stackWidth =
+        avatarItems.length * avatarSize -
+        (avatarItems.length - 1) * overlap;
+
+    return Container(
+      decoration: BoxDecoration(
+        color: const Color(0xFF121624),
+        border: Border.all(color: Colors.white.withValues(alpha: 0.16)),
+      ),
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          Row(
+            children: [
+              Expanded(flex: 14, child: _artTile(primary)),
+              const SizedBox(width: 2),
+              Expanded(
+                flex: 10,
+                child: Column(
+                  children: [
+                    Expanded(child: _artTile(secondary)),
+                    const SizedBox(height: 2),
+                    Expanded(child: _artTile(tertiary)),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          const DecoratedBox(
+            decoration: BoxDecoration(
+              gradient: LinearGradient(
+                begin: Alignment.topCenter,
+                end: Alignment.bottomCenter,
+                stops: [0.0, 0.44, 1.0],
+                colors: [
+                  Color(0x38000000),
+                  Color(0x2805070D),
+                  Color(0xEC05070D),
+                ],
+              ),
             ),
           ),
-      ],
+          Positioned(
+            top: 9,
+            left: 9,
+            right: 9,
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                Flexible(
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    alignment: Alignment.centerLeft,
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 7,
+                        vertical: 3,
+                      ),
+                      decoration: BoxDecoration(
+                        color: const Color(0x9E0A0C14),
+                        borderRadius: BorderRadius.circular(99),
+                        border: Border.all(
+                          color: Colors.white.withValues(alpha: 0.24),
+                        ),
+                      ),
+                      child: const Text(
+                        'MULTI MIX',
+                        style: TextStyle(
+                          fontSize: 9,
+                          fontWeight: FontWeight.w800,
+                          letterSpacing: 0.6,
+                          color: Colors.white,
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 4),
+                SizedBox(
+                  width: stackWidth,
+                  height: avatarSize,
+                  child: Stack(
+                    children: [
+                      for (var i = 0; i < avatarItems.length; i++)
+                        Positioned(
+                          left: i * (avatarSize - overlap),
+                          top: 0,
+                          child: Container(
+                            width: avatarSize,
+                            height: avatarSize,
+                            decoration: BoxDecoration(
+                              shape: BoxShape.circle,
+                              border: Border.all(
+                                color: const Color(0xE60C0F18),
+                                width: 1.8,
+                              ),
+                            ),
+                            child: ClipOval(
+                              child: SpyArt(
+                                palette: palette,
+                                url: avatarItems[i].artUrl,
+                                label: avatarItems[i].name,
+                                radius: avatarSize / 2,
+                              ),
+                            ),
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+          Positioned(
+            left: 10,
+            right: 10,
+            bottom: 10,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Container(
+                  width: 24,
+                  height: 3,
+                  decoration: BoxDecoration(
+                    color: accent,
+                    borderRadius: BorderRadius.circular(99),
+                  ),
+                ),
+                const SizedBox(height: 6),
+                Text(
+                  '${primary.name.toUpperCase()} MIX',
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontFamily: kSpyDisplayFont,
+                    fontSize: compact ? 14 : 16,
+                    fontWeight: FontWeight.w800,
+                    height: 1.05,
+                    color: Colors.white,
+                    shadows: const [
+                      Shadow(
+                        color: Color(0xB3000000),
+                        blurRadius: 8,
+                        offset: Offset(0, 2),
+                      ),
+                    ],
+                  ),
+                ),
+                if (others.isNotEmpty) ...[
+                  const SizedBox(height: 3),
+                  Text(
+                    '+ $others',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 10.5,
+                      fontWeight: FontWeight.w600,
+                      color: Colors.white.withValues(alpha: 0.78),
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ),
+        ],
+      ),
     );
   }
 }
@@ -1215,6 +1605,11 @@ class _FriendsCard extends StatelessWidget {
     final name = friend.displayName.trim().isEmpty
         ? friend.username
         : friend.displayName.trim();
+    final avatarUrl = controller.avatarUrlForUser(
+      friend.id,
+      username: friend.username,
+      fallbackUrl: friend.avatarUrl,
+    );
     return Tooltip(
       message: tr('Tìm bài $listening', 'Find $listening'),
       child: InkWell(
@@ -1228,7 +1623,7 @@ class _FriendsCard extends StatelessWidget {
                 dimension: 44,
                 child: SpyArt(
                   palette: p,
-                  url: friend.avatarUrl,
+                  url: avatarUrl,
                   label: friend.username,
                   radius: 22,
                 ),

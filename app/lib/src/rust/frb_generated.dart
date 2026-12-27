@@ -284,6 +284,7 @@ abstract class RustLibApi extends BaseApi {
   Future<TrackItem> crateApiDownloadTrackOffline({
     required TrackItem track,
     String? targetDir,
+    bool? skipDuplicates,
   });
 
   Future<CatalogOverviewDto> crateApiFetchCatalogOverview();
@@ -2201,6 +2202,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   Future<TrackItem> crateApiDownloadTrackOffline({
     required TrackItem track,
     String? targetDir,
+    bool? skipDuplicates,
   }) {
     return handler.executeNormal(
       NormalTask(
@@ -2208,6 +2210,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           final serializer = SseSerializer(generalizedFrbRustBinding);
           sse_encode_box_autoadd_track_item(track, serializer);
           sse_encode_opt_String(targetDir, serializer);
+          sse_encode_opt_box_autoadd_bool(skipDuplicates, serializer);
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
@@ -2220,7 +2223,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           decodeErrorData: sse_decode_String,
         ),
         constMeta: kCrateApiDownloadTrackOfflineConstMeta,
-        argValues: [track, targetDir],
+        argValues: [track, targetDir, skipDuplicates],
         apiImpl: this,
       ),
     );
@@ -2229,7 +2232,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   TaskConstMeta get kCrateApiDownloadTrackOfflineConstMeta =>
       const TaskConstMeta(
         debugName: "download_track_offline",
-        argNames: ["track", "targetDir"],
+        argNames: ["track", "targetDir", "skipDuplicates"],
       );
 
   @override
@@ -4925,6 +4928,12 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  bool dco_decode_box_autoadd_bool(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return raw as bool;
+  }
+
+  @protected
   ClientAttestation dco_decode_box_autoadd_client_attestation(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return dco_decode_client_attestation(raw);
@@ -5302,6 +5311,12 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   String? dco_decode_opt_String(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return raw == null ? null : dco_decode_String(raw);
+  }
+
+  @protected
+  bool? dco_decode_opt_box_autoadd_bool(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return raw == null ? null : dco_decode_box_autoadd_bool(raw);
   }
 
   @protected
@@ -5909,6 +5924,12 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  bool sse_decode_box_autoadd_bool(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    return (sse_decode_bool(deserializer));
+  }
+
+  @protected
   ClientAttestation sse_decode_box_autoadd_client_attestation(
     SseDeserializer deserializer,
   ) {
@@ -6434,6 +6455,17 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
 
     if (sse_decode_bool(deserializer)) {
       return (sse_decode_String(deserializer));
+    } else {
+      return null;
+    }
+  }
+
+  @protected
+  bool? sse_decode_opt_box_autoadd_bool(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    if (sse_decode_bool(deserializer)) {
+      return (sse_decode_box_autoadd_bool(deserializer));
     } else {
       return null;
     }
@@ -7149,6 +7181,12 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  void sse_encode_box_autoadd_bool(bool self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_bool(self, serializer);
+  }
+
+  @protected
   void sse_encode_box_autoadd_client_attestation(
     ClientAttestation self,
     SseSerializer serializer,
@@ -7613,6 +7651,16 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_bool(self != null, serializer);
     if (self != null) {
       sse_encode_String(self, serializer);
+    }
+  }
+
+  @protected
+  void sse_encode_opt_box_autoadd_bool(bool? self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    sse_encode_bool(self != null, serializer);
+    if (self != null) {
+      sse_encode_box_autoadd_bool(self, serializer);
     }
   }
 

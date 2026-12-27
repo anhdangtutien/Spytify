@@ -1,5 +1,16 @@
 Spytify has been rebuilt from the ground up: a new look, a faster core and, for the first time, versions for Android and iPhone.
 
+### New in 0.0.5
+
+- **Liquid Glass theme & shader.** A brand-new **Liquid Glass** theme with a GLSL refraction shader, MeeTune-style spring sliding navigation (with finger drag-scrubbing on mobile), and translucent Liquid Glass styling across popups and dropdown menus.
+- **Redesigned Home covers & Trending ranks.** Trending now cards show `#1`, `#2`, `#3`… rank badges; Today's Music Profile gets a new Vinyl Spine sleeve design; and Mixes from several artists gets an editorial split-collage poster with overlapping artist avatars.
+- **Library order unified.** Library now opens on **Albums** first, followed by **Liked songs → Local music → Recently played** on both desktop and mobile, with automatic silent cloud sync for liked songs.
+- **Smarter offline downloads.** Unified `Artist - Title` filenames, automatic real cover art sidecars (`.jpg`), and a **Skip songs already on this device** option to prevent duplicate downloads.
+- **Mainstream genre discovery.** Genre tiles in Search now return popular mainstream hits.
+- **Spy Jam & Mobile fixes.** Fixed mobile-to-PC private calling and hangup (with in-tab Leave button and mobile browser resilience), left-aligned mobile member lists, fixed occasional tab-switch locks, defaulted Spy Jam startup to **Friends**, moved community join-request approvals directly into each server with numeric badges on server icons, preloaded recent private DMs for instant open, fixed official/community server avatars and Home friends-listening avatars, and added a pixel-dot loading loop while Spy Jam & DMs load.
+- **Smoother mobile audio playback.** Decoupled audio decoding onto a dedicated background thread with a ~2s PCM buffer, optimized real-time spectrum DSP, and increased iOS CoreAudio IO buffer headroom to eliminate crackling and stuttering on phones, Bluetooth headphones, and lock-screen playback.
+- **Desktop polish.** Fixed the desktop splash pixel-gathering animation so it plays in full on fast SSDs, added a Settings toggle to control pausing background UI processes when unfocused, and showed real profile avatars on mobile.
+
 ### New in 0.0.4
 
 - **Favorites follow your account.** Liked songs are now separated by account, so people sharing a computer no longer mix up their favorites.
@@ -77,6 +88,17 @@ The phone versions have not been tested on real phones yet, and voice rooms are 
 ### Tiếng Việt
 
 Spytify được làm lại từ đầu: giao diện mới, lõi nhanh hơn, và lần đầu có bản cho Android và iPhone.
+
+**Mới trong bản 0.0.5**
+
+- **Theme Liquid Glass & Shader khúc xạ.** Thêm giao diện **Liquid Glass** riêng kèm GLSL Fragment Shader khúc xạ ánh sáng, thanh điều hướng trượt vật lý lò xo kiểu MeeTune (hỗ trợ kéo ngón tay trực tiếp trên mobile) và áp dụng kính lỏng cho toàn bộ popup/menu.
+- **Bìa Trang chủ mới & bảng xếp hạng Đang thịnh hành.** Thêm huy hiệu xếp hạng `#1`, `#2`, `#3`… cho Đang thịnh hành; khung bìa gáy đĩa than (`SPYTIFY · 01`) cho Hồ sơ nhạc hôm nay; và bìa tạp chí bất đối xứng kèm cụm avatar chồng tròn cho Mix nhiều nghệ sĩ.
+- **Đồng nhất thứ tự Kho nhạc.** Kho nhạc giờ mở mặc định ở **Album**, tiếp theo là **Bài hát yêu thích → Nhạc trên máy → Nghe gần đây** trên cả Desktop lẫn Mobile, kèm tự động đồng bộ ngầm bài yêu thích lên Cloud.
+- **Tải nhạc thông minh hơn.** Chuẩn hóa tên file `Artist - Title`, tự lưu ảnh bìa thật `.jpg` đi kèm và thêm tùy chọn **Chặn tải trùng bài đã có trên máy**.
+- **Gợi ý tìm kiếm nhạc mainstream.** Các ô thể loại trong Tìm kiếm trả về bài hit phổ biến hơn.
+- **Sửa lỗi Spy Jam & Mobile.** Sửa lỗi gọi riêng giữa Mobile–PC và lỗi không ngắt cuộc gọi được (thêm nút ngắt ngay trên tab trình duyệt), căn trái danh sách thành viên trên mobile, sửa lỗi kẹt chuyển tab ở Spy Jam, mở Spy Jam mặc định vào **Bạn bè**, chuyển duyệt yêu cầu xin vào cộng đồng vào chính từng server kèm badge số tin nhắn & số yêu cầu trên icon server, tải sẵn tin nhắn private để mở lên là hiện ngay, sửa ảnh đại diện server cộng đồng & bạn bè đang nghe ở Home, và thêm hiệu ứng vòng lặp hạt pixel khi tải Spy Jam.
+- **Âm thanh Mobile mượt hơn, hết rè & khựng.** Tách luồng giải mã nhạc ra nền kèm bộ đệm ~2 giây PCM, tối ưu bộ tính spectrum trên luồng âm thanh và tăng buffer CoreAudio cho iOS giúp nghe nhạc trên điện thoại, tai nghe Bluetooth và khi khóa màn hình không còn bị rè hay khựng.
+- **Hoàn thiện Desktop & Mobile.** Sửa màn hình mở app tụ hạt pixel chạy trọn vẹn trên PC SSD nhanh, thêm tùy chọn tắt/bật dừng tiến trình khi chạy nền trong Cài đặt, và hiển thị avatar thật trên nút hồ sơ Mobile.
 
 **Mới trong bản 0.0.4**
 

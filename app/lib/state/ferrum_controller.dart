@@ -412,6 +412,7 @@ class FerrumController extends ChangeNotifier {
   bool dmCallAccepted = false;
   Timer? _outgoingRingTimer;
   String? _activeDmCallFriend;
+  String? _activeDmPeerId;
   DateTime? _activeDmCallStartedAt;
   final Map<String, List<({String text, String time})>> _dmCallHistory = {};
 
@@ -537,7 +538,7 @@ class FerrumController extends ChangeNotifier {
   List<TrackItem> localTracks = [];
   Set<String> favoriteIds = {};
   String localFolderPath = '';
-  int libraryTab = 0;
+  int libraryTab = 3;
   int profileAvatarPreset = 0;
   String? profileAvatarPath;
   String? profileBannerPath;
@@ -792,6 +793,86 @@ class FerrumController extends ChangeNotifier {
   bool cameraEnabled = false;
   int _voiceAttempt = 0;
   bool _listeningRoomOpen = false;
+  bool spyJamShowFriends = true;
+  bool spyFriendsLoaded = false;
+  bool spyFriendsLoading = false;
+
+  Future<void> ensureSpyFriendsLoaded() async {
+    if (!rustReady ||
+        !authSession.authenticated ||
+        spyFriendsLoaded ||
+        spyFriendsLoading) {
+      return;
+    }
+    spyFriendsLoading = true;
+    notifyListeners();
+    try {
+      final owner = _dmOwnerKey;
+      final dmFuture = () async {
+        if (_loadedDmContactsUserId == owner) return;
+        _loadedDmContactsUserId = owner;
+        try {
+          final list = await rust.dmListContacts(owner: owner);
+          if (_loadedDmContactsUserId == owner) {
+            dmRecentContacts
+              ..clear()
+              ..addAll(list);
+          }
+        } catch (_) {}
+      }();
+      await Future.wait([
+        if (spyMembers.isEmpty) loadSpyJamMembers(),
+        loadCloudFollowGraph(),
+        loadCommunities(),
+        loadJoinRequests(),
+        dmFuture,
+      ]);
+      // Tải sẵn tin nhắn riêng của các đoạn chat gần nhất / có tin chưa đọc
+      // để bấm vào là hiện ngay không phải chờ.
+      final preloadIds = <String>{...unreadDmUserIds};
+      for (final name in dmRecentContacts) {
+        if (preloadIds.length >= 6) break;
+        final lower = name.trim().toLowerCase();
+        final m = spyMembers
+            .where(
+              (u) =>
+                  u.displayName.trim().toLowerCase() == lower ||
+                  u.username.trim().toLowerCase() == lower,
+            )
+            .firstOrNull;
+        if (m != null && m.id.isNotEmpty) preloadIds.add(m.id);
+      }
+      for (final uname in spyFriendUsernames) {
+        if (preloadIds.length >= 6) break;
+        final m = spyMembers
+            .where((u) => u.username.trim().toLowerCase() == uname)
+            .firstOrNull;
+        if (m != null && m.id.isNotEmpty) preloadIds.add(m.id);
+      }
+      if (preloadIds.isNotEmpty) {
+        await Future.wait([
+          for (final uid in preloadIds) fetchDmMessages(uid),
+        ]);
+      }
+    } catch (_) {
+    } finally {
+      spyFriendsLoading = false;
+      spyFriendsLoaded = true;
+      notifyListeners();
+    }
+  }
+
+  void setSpyJamShowFriends(bool show) {
+    if (spyJamShowFriends == show && (!show || !_listeningRoomOpen)) return;
+    spyJamShowFriends = show;
+    if (show) {
+      _listeningRoomOpen = false;
+      _syncRoomChat();
+    } else if (activeServerId != null && activeServerId!.isNotEmpty) {
+      unreadCountByServerId.remove(activeServerId);
+    }
+    notifyListeners();
+  }
   bool voiceDeafened = false;
   bool screenSharing = false;
 
@@ -971,6 +1052,8 @@ class FerrumController extends ChangeNotifier {
   final Set<String> guideDone = {};
   String? lastBackupFilePath;
   bool isAppVisible = true;
+  bool _rawAppVisible = true;
+  bool pauseInBackground = false;
   String? statusNotice;
   String? dpapiStatus;
   StreamSubscription<PlaybackEventDto>? _playbackEvents;
@@ -1279,6 +1362,12 @@ class FerrumController extends ChangeNotifier {
           when prev != NavSection.spyjam) {
         unawaited(selectChannel(channelId).catchError((_) {}));
       }
+      if (rustReady &&
+          authSession.authenticated &&
+          !spyFriendsLoaded &&
+          !spyFriendsLoading) {
+        unawaited(ensureSpyFriendsLoaded());
+      }
       _syncSpyJamPollTimer();
     } else if (prev == NavSection.spyjam) {
       _syncSpyJamPollTimer();
@@ -1543,12 +1632,39 @@ class FerrumController extends ChangeNotifier {
   }
 
   void setAppVisible(bool visible) {
-    if (isAppVisible == visible) return;
-    isAppVisible = visible;
+    _ensurePrivacyPrefsLoaded();
+    _rawAppVisible = visible;
+    final effective = pauseInBackground ? visible : true;
+    if (isAppVisible == effective) return;
+    isAppVisible = effective;
     _syncPresenceActivity();
-    if (rustReady) unawaited(rust.playbackSetVisible(visible: visible));
+    if (rustReady) unawaited(rust.playbackSetVisible(visible: effective));
     _syncSpyJamPollTimer();
     _persistSettings();
+    notifyListeners();
+  }
+
+  void setPauseInBackground(bool enabled) {
+    _ensurePrivacyPrefsLoaded();
+    if (pauseInBackground == enabled) return;
+    pauseInBackground = enabled;
+    _writePrivacyPrefs();
+    final effective = pauseInBackground ? _rawAppVisible : true;
+    if (isAppVisible != effective) {
+      isAppVisible = effective;
+      _syncPresenceActivity();
+      if (rustReady) unawaited(rust.playbackSetVisible(visible: effective));
+      _syncSpyJamPollTimer();
+    }
+    statusNotice = enabled
+        ? tr(
+            'Đã bật: tạm dừng hiệu ứng và tiến trình nền khi bấm ra ngoài.',
+            'Enabled: pause visual effects and background tasks when unfocused.',
+          )
+        : tr(
+            'Đã tắt: app chạy liên tục kể cả khi bấm ra ngoài cửa sổ.',
+            'Disabled: app stays active even when unfocused.',
+          );
     notifyListeners();
   }
 
@@ -2220,6 +2336,7 @@ class FerrumController extends ChangeNotifier {
     try {
       await rust.libraryToggleFavorite(track: track);
       await loadLibrary();
+      _syncFavoritesSoon();
     } catch (e) {
       statusNotice = tr('Lỗi lưu Yêu thích: $e', "Couldn't save the like: $e");
       notifyListeners();
@@ -3240,9 +3357,36 @@ class FerrumController extends ChangeNotifier {
   }
 
   /// Hiện album và bài yêu thích của tài khoản vừa đăng nhập, hoặc của khách khi
+  Timer? _favoritesSyncTimer;
+
+  Future<void> _syncFavoritesQuietly() async {
+    _favoritesSyncTimer?.cancel();
+    if (!rustReady || !authSession.authenticated) return;
+    final userId = authSession.userId;
+    try {
+      await rust.librarySyncCloud();
+      if (_disposed ||
+          !authSession.authenticated ||
+          authSession.userId != userId) {
+        return;
+      }
+      await loadLibrary();
+    } catch (_) {}
+  }
+
+  void _syncFavoritesSoon() {
+    if (!rustReady || !authSession.authenticated) return;
+    _favoritesSyncTimer?.cancel();
+    _favoritesSyncTimer = Timer(
+      const Duration(seconds: 2),
+      _syncFavoritesQuietly,
+    );
+  }
+
   /// vừa đăng xuất.
   void _switchLibraryAccount() {
     _albumSyncTimer?.cancel();
+    _favoritesSyncTimer?.cancel();
     _albumSyncFailures = 0;
     albumSyncFailed = false;
     albumsSyncing = false;
@@ -3250,12 +3394,18 @@ class FerrumController extends ChangeNotifier {
     if (!rustReady) return;
     favorites = [];
     favoriteIds = {};
+    spyFriendsLoaded = false;
+    spyFriendsLoading = false;
+    dmMessagesCacheByUserId.clear();
     albums = [];
     selectedAlbumId = null;
     selectedAlbumTracks = [];
     unawaited(loadLibrary());
     unawaited(loadAlbums());
     unawaited(syncAlbums());
+    if (authSession.authenticated) {
+      unawaited(_syncFavoritesQuietly());
+    }
   }
 
   /// Lấy album của tài khoản về và gửi thay đổi trên máy lên. Lỗi mạng thì tự
@@ -3745,7 +3895,10 @@ class FerrumController extends ChangeNotifier {
     return track.pathOrUrl.toLowerCase().endsWith('.mp4');
   }
 
-  Future<void> downloadTrackOffline(TrackItem track) async {
+  Future<void> downloadTrackOffline(
+    TrackItem track, {
+    bool skipDuplicates = true,
+  }) async {
     if (!rustReady) {
       downloadedTrackIds.add(track.id);
       statusNotice = tr(
@@ -3814,6 +3967,7 @@ class FerrumController extends ChangeNotifier {
         targetDir: localFolderPath.trim().isNotEmpty
             ? localFolderPath.trim()
             : null,
+        skipDuplicates: skipDuplicates,
       );
       localTracks = [saved, ...localTracks.where((t) => t.id != saved.id)];
       unawaited(_saveLocalMusicState());
@@ -4655,7 +4809,11 @@ class FerrumController extends ChangeNotifier {
         description: description.trim(),
       ),
     ];
+    spyJamShowFriends = false;
     await selectServer(id);
+    if (isPublic && rustReady) {
+      unawaited(loadCommunities());
+    }
     statusNotice = tr(
       'Đã tạo máy chủ $cleanName.',
       'Server $cleanName created.',
@@ -4753,6 +4911,10 @@ class FerrumController extends ChangeNotifier {
           else
             s,
       ];
+      if (rustReady) {
+        unawaited(loadCommunities());
+        unawaited(loadJoinRequests());
+      }
     }
     statusNotice = ok
         ? tr('Đã lưu cài đặt máy chủ.', 'Server settings saved.')
@@ -4802,6 +4964,11 @@ class FerrumController extends ChangeNotifier {
 
   /// Người đang chờ được duyệt vào các máy chủ mình quản lý.
   List<SpyJoinRequest> joinRequests = const [];
+
+  List<SpyJoinRequest> joinRequestsForServer(String serverId) => [
+    for (final r in joinRequests)
+      if (r.serverId == serverId) r,
+  ];
 
   Future<Map<String, dynamic>?> _communityAction(
     String action, [
@@ -5692,7 +5859,10 @@ class FerrumController extends ChangeNotifier {
     });
     final ok = res != null && res['_httpError'] != true && res['ok'] == true;
     if (ok) {
-      _rawServerDataById[serverId] = copy;
+      final serverData = res['server'];
+      _rawServerDataById[serverId] = serverData is Map
+          ? Map<String, dynamic>.from(serverData)
+          : copy;
     }
     return ok;
   }
@@ -5842,12 +6012,17 @@ class FerrumController extends ChangeNotifier {
     return 'dm::dm_${ids[0]}_${ids[1]}';
   }
 
+  /// Cache tin nhắn riêng theo userId đối phương để mở đoạn chat hiện ngay.
+  final Map<String, List<SpyJamMessageDto>> dmMessagesCacheByUserId = {};
+
   /// Trả về `null` khi không tải được.
   Future<List<SpyJamMessageDto>?> fetchDmMessages(String otherUserId) async {
     if (!rustReady || !authSession.authenticated) return null;
     final roomId = dmRoomIdFor(otherUserId);
     try {
-      return await rust.spyjamFetchMessages(channelId: roomId);
+      final list = await rust.spyjamFetchMessages(channelId: roomId);
+      dmMessagesCacheByUserId[otherUserId] = list;
+      return list;
     } catch (_) {
       return null;
     }
@@ -5871,6 +6046,20 @@ class FerrumController extends ChangeNotifier {
 
   /// Người vừa nhắn riêng mà mình chưa mở đoạn chat.
   final Set<String> unreadDmUserIds = {};
+
+  /// Số tin nhắn mới chưa đọc theo từng máy chủ.
+  final Map<String, int> unreadCountByServerId = {};
+  final Map<String, String> _lastSeenMessageIdByChannel = {};
+  int _serverUnreadPollTick = 0;
+
+  int unreadCountForServer(String serverId) =>
+      unreadCountByServerId[serverId] ?? 0;
+
+  void clearServerUnread(String serverId) {
+    if (unreadCountByServerId.remove(serverId) != null) {
+      notifyListeners();
+    }
+  }
 
   /// Danh sách người đã nhắn tin riêng (kể cả chưa kết bạn), lưu trong SQLite
   /// bởi lõi Rust (`dm_contacts`), sắp xếp theo lần nhắn gần nhất ở đầu.
@@ -5941,8 +6130,28 @@ class FerrumController extends ChangeNotifier {
       final file = _privacyPrefsFile();
       if (file == null || !file.existsSync()) return;
       final decoded = jsonDecode(file.readAsStringSync());
-      if (decoded is Map && decoded['spyJamBlockStrangers'] is bool) {
-        spyJamBlockStrangers = decoded['spyJamBlockStrangers'] as bool;
+      if (decoded is Map) {
+        if (decoded['spyJamBlockStrangers'] is bool) {
+          spyJamBlockStrangers = decoded['spyJamBlockStrangers'] as bool;
+        }
+        if (decoded['pauseInBackground'] is bool) {
+          pauseInBackground = decoded['pauseInBackground'] as bool;
+        }
+      }
+    } catch (_) {}
+  }
+
+  void _writePrivacyPrefs() {
+    try {
+      final file = _privacyPrefsFile();
+      if (file != null) {
+        file.parent.createSync(recursive: true);
+        file.writeAsStringSync(
+          jsonEncode({
+            'spyJamBlockStrangers': spyJamBlockStrangers,
+            'pauseInBackground': pauseInBackground,
+          }),
+        );
       }
     } catch (_) {}
   }
@@ -5951,15 +6160,7 @@ class FerrumController extends ChangeNotifier {
     _ensurePrivacyPrefsLoaded();
     if (spyJamBlockStrangers == enabled) return;
     spyJamBlockStrangers = enabled;
-    try {
-      final file = _privacyPrefsFile();
-      if (file != null) {
-        file.parent.createSync(recursive: true);
-        file.writeAsStringSync(
-          jsonEncode({'spyJamBlockStrangers': spyJamBlockStrangers}),
-        );
-      }
-    } catch (_) {}
+    _writePrivacyPrefs();
     statusNotice = enabled
         ? tr(
             'Đã bật: không nhận tin nhắn và cuộc gọi từ người lạ.',
@@ -5991,7 +6192,10 @@ class FerrumController extends ChangeNotifier {
     return spyFriendUsernames.contains(found.username.trim().toLowerCase());
   }
 
-  int get unreadMessageCount => unreadDmUserIds.length;
+  int get unreadMessageCount =>
+      unreadDmUserIds.length +
+      joinRequests.length +
+      unreadCountByServerId.values.fold<int>(0, (sum, n) => sum + n);
 
   void _handleDirectMessage(String senderId) {
     _ensurePrivacyPrefsLoaded();
@@ -7376,6 +7580,10 @@ class FerrumController extends ChangeNotifier {
 
   Future<void> selectServer(String serverId) async {
     activeServerId = serverId;
+    unreadCountByServerId.remove(serverId);
+    if (rustReady && canManageServer(serverId)) {
+      unawaited(loadJoinRequests());
+    }
     if (!rustReady) {
       await loadSpyJam();
       return;
@@ -7721,16 +7929,24 @@ class FerrumController extends ChangeNotifier {
     stopCallRingtone();
     setSection(NavSection.spyjam);
     if (invite.isDmCall) {
-      dmCallAccepted = true;
-      if (!inVoiceCall || voiceRoomName != 'DM · ${invite.fromName}') {
+      spyJamShowFriends = true;
+      final dmRoom = 'DM · ${invite.fromName}';
+      if (inVoiceCall && voiceRoomName != dmRoom) {
+        toggleVoiceCall();
+      }
+      if (!inVoiceCall) {
         toggleVoiceCall(
-          roomName: 'DM · ${invite.fromName}',
+          roomName: dmRoom,
           dmUserId: invite.fromUserId,
         );
       }
+      dmCallAccepted = true;
+      _activeDmCallFriend = invite.fromName;
+      _activeDmCallStartedAt = DateTime.now();
       notifyListeners();
       return;
     }
+    spyJamShowFriends = false;
     if (invite.serverId.isNotEmpty) {
       await selectServer(invite.serverId);
     }
@@ -7855,7 +8071,18 @@ class FerrumController extends ChangeNotifier {
       toggleVoiceCall();
       return;
     }
-    if (rustReady && !isSpyJamFriend(member: member)) {
+    var resolvedMember = member;
+    if (resolvedMember == null || resolvedMember.id.trim().isEmpty) {
+      final needle = friendName.trim().toLowerCase();
+      resolvedMember = spyMembers
+          .where(
+            (m) =>
+                m.displayName.trim().toLowerCase() == needle ||
+                m.username.trim().toLowerCase() == needle,
+          )
+          .firstOrNull;
+    }
+    if (rustReady && !isSpyJamFriend(member: resolvedMember)) {
       statusNotice = tr(
         'Chỉ có thể gọi thoại khi hai bạn đã kết bạn.',
         'You can only make private calls after becoming friends.',
@@ -7866,13 +8093,17 @@ class FerrumController extends ChangeNotifier {
     if (inVoiceCall) {
       toggleVoiceCall();
     }
-    toggleVoiceCall(roomName: roomName, dmUserId: member?.id);
+    final peerId = resolvedMember?.id.trim() ?? '';
+    toggleVoiceCall(
+      roomName: roomName,
+      dmUserId: peerId.isEmpty ? null : peerId,
+    );
     dmCallAccepted = false;
     _activeDmCallFriend = friendName;
     _activeDmCallStartedAt = DateTime.now();
-    if (member != null && member.id.trim().isNotEmpty) {
+    if (peerId.isNotEmpty) {
       final callId = 'dm_call_${DateTime.now().millisecondsSinceEpoch}';
-      _outgoingCallTargetUserId = member.id.trim();
+      _outgoingCallTargetUserId = peerId;
       _outgoingCallId = callId;
       unawaited(
         _communityAction('ring_dm', {
@@ -8043,6 +8274,7 @@ class FerrumController extends ChangeNotifier {
           'Đã tham gia máy chủ "$serverName".',
           'Joined server "$serverName".',
         );
+        spyJamShowFriends = false;
         setSection(NavSection.spyjam);
         notifyListeners();
         return null;
@@ -8050,6 +8282,7 @@ class FerrumController extends ChangeNotifier {
       await selectServer(serverId);
     }
 
+    spyJamShowFriends = false;
     setSection(NavSection.spyjam);
     if (isVoice) {
       final target =
@@ -8178,11 +8411,72 @@ class FerrumController extends ChangeNotifier {
 
   void _syncPresenceRoom() {
     final serverId = _voiceServerId, channelId = voiceChannelId;
-    _presenceService.updateRoom(
-      inVoiceCall && serverId != null && channelId != null
-          ? listeningRoomKey(serverId, channelId)
-          : null,
-    );
+    final dmPeerId = _activeDmPeerId;
+    final roomKey = !inVoiceCall
+        ? null
+        : (serverId != null && channelId != null
+              ? listeningRoomKey(serverId, channelId)
+              : (dmPeerId != null && dmPeerId.isNotEmpty
+                    ? _ringRoomId(dmPeerId)
+                    : null));
+    _presenceService.updateRoom(roomKey);
+  }
+
+  /// Ảnh đại diện của máy chủ Cộng đồng Spytify (lấy từ hồ sơ spytifycorp trong
+  /// danh sách thành viên hoặc cache hồ sơ cloud để không bị mất khi đang xem
+  /// máy chủ khác hoặc mục Bạn bè).
+  String? get officialServerAvatarUrl {
+    for (final m in spyMembers) {
+      if (m.username.trim().toLowerCase() == 'spytifycorp') {
+        final url = m.avatarUrl?.trim() ?? '';
+        if (url.isNotEmpty) return url;
+      }
+    }
+    for (final raw in _cachedRawProfiles ?? const <Map<String, dynamic>>[]) {
+      final uname = (raw['username'] as String?)?.trim().toLowerCase() ?? '';
+      if (uname == 'spytifycorp') {
+        final url = (raw['avatar'] as String?)?.trim() ?? '';
+        if (url.isNotEmpty) return url;
+      }
+    }
+    return null;
+  }
+
+  /// Lấy ảnh đại diện của một người dùng từ presence, danh sách thành viên
+  /// hoặc cache hồ sơ cloud.
+  String? avatarUrlForUser(
+    String userId, {
+    String? username,
+    String? fallbackUrl,
+  }) {
+    bool isValidUrl(String? raw) {
+      final v = raw?.trim() ?? '';
+      return v.startsWith('http://') ||
+          v.startsWith('https://') ||
+          v.startsWith('data:image/');
+    }
+
+    if (isValidUrl(fallbackUrl)) return fallbackUrl!.trim();
+    final uid = userId.trim();
+    final uname = (username ?? '').trim().toLowerCase();
+    for (final m in spyMembers) {
+      final match =
+          (uid.isNotEmpty && m.id == uid) ||
+          (uname.isNotEmpty && m.username.trim().toLowerCase() == uname);
+      if (match && isValidUrl(m.avatarUrl)) return m.avatarUrl!.trim();
+    }
+    for (final raw in _cachedRawProfiles ?? const <Map<String, dynamic>>[]) {
+      final rid = (raw['id'] as String?)?.trim() ?? '';
+      final runame = (raw['username'] as String?)?.trim().toLowerCase() ?? '';
+      final match =
+          (uid.isNotEmpty && rid == uid) ||
+          (uname.isNotEmpty && runame == uname);
+      if (match) {
+        final avatar = raw['avatar']?.toString();
+        if (isValidUrl(avatar)) return avatar!.trim();
+      }
+    }
+    return null;
   }
 
   /// Bạn bè đang trực tuyến và đang phát nhạc.
@@ -8268,15 +8562,19 @@ class FerrumController extends ChangeNotifier {
         dmCallAccepted) {
       return;
     }
+    final livekitPeerJoined =
+        voiceRoom.value.connected && voiceRoom.value.people.isNotEmpty;
     final targetId = _outgoingCallTargetUserId?.trim() ?? '';
-    if (targetId.isEmpty) return;
-    final peer = _presenceService.peerPresence(targetId);
-    final peerRoom = peer?.roomKey?.trim() ?? '';
-    final peerJoinedDm =
-        peerRoom.isNotEmpty &&
-        (peerRoom == _ringRoomId(targetId) ||
-            peerRoom.contains(targetId) ||
-            peerRoom.startsWith('dm'));
+    var peerJoinedDm = livekitPeerJoined;
+    if (!peerJoinedDm && targetId.isNotEmpty) {
+      final peer = _presenceService.peerPresence(targetId);
+      final peerRoom = peer?.roomKey?.trim() ?? '';
+      peerJoinedDm =
+          peerRoom.isNotEmpty &&
+          (peerRoom == _ringRoomId(targetId) ||
+              peerRoom.contains(targetId) ||
+              peerRoom.startsWith('dm'));
+    }
     if (peerJoinedDm) {
       dmCallAccepted = true;
       _outgoingRingTimer?.cancel();
@@ -8285,6 +8583,11 @@ class FerrumController extends ChangeNotifier {
       statusNotice = tr('Đã chấp nhận cuộc gọi', 'Call accepted');
       notifyListeners();
     }
+  }
+
+  /// Được gọi khi trạng thái phòng LiveKit cập nhật (vd: đầu bên kia vừa vào).
+  void onVoiceRoomStateChanged() {
+    _checkOutgoingDmCallAccepted();
   }
 
   void _refreshMemberOnlineStates() {
@@ -8550,11 +8853,61 @@ class FerrumController extends ChangeNotifier {
         return;
       }
       final chId = activeChannelId;
-      if (chId == null || chId.isEmpty) return;
-      try {
-        await _chat.refresh(_activeChatKey);
-      } catch (_) {}
+      if (chId != null && chId.isNotEmpty) {
+        try {
+          await _chat.refresh(_activeChatKey);
+          if (spyMessages.isNotEmpty && activeServerId != null) {
+            _lastSeenMessageIdByChannel['${activeServerId!}::$chId'] =
+                spyMessages.last.id;
+          }
+        } catch (_) {}
+      }
+      _serverUnreadPollTick++;
+      if (_serverUnreadPollTick % 3 == 0) {
+        unawaited(_pollOtherServersUnread());
+      }
     });
+  }
+
+  Future<void> _pollOtherServersUnread() async {
+    if (!rustReady || !authSession.authenticated || !isAppVisible) return;
+    final viewingServerId =
+        (section == NavSection.spyjam && !spyJamShowFriends)
+        ? activeServerId
+        : null;
+    final selfName = authSession.displayName.trim().toLowerCase();
+    var gained = 0;
+    for (final srv in spyServers) {
+      if (srv.id == viewingServerId) continue;
+      final channels = _spyServerChannelsCache[srv.id];
+      final textCh = channels?.where((ch) => ch.kind != 'voice').firstOrNull;
+      if (textCh == null) continue;
+      final key = '${srv.id}::${textCh.id}';
+      try {
+        final msgs = await rust.spyjamFetchMessages(channelId: textCh.id);
+        if (msgs.isEmpty) continue;
+        final latestId = msgs.last.id;
+        final prevId = _lastSeenMessageIdByChannel[key];
+        _lastSeenMessageIdByChannel[key] = latestId;
+        if (prevId == null || prevId == latestId) continue;
+        final idx = msgs.lastIndexWhere((m) => m.id == prevId);
+        final newer = idx >= 0 ? msgs.sublist(idx + 1) : [msgs.last];
+        final fromOthers = newer
+            .where((m) => m.senderName.trim().toLowerCase() != selfName)
+            .length;
+        if (fromOthers > 0) {
+          unreadCountByServerId[srv.id] =
+              (unreadCountByServerId[srv.id] ?? 0) + fromOthers;
+          gained += fromOthers;
+        }
+      } catch (_) {}
+    }
+    if (gained > 0) {
+      if (spyPresenceStatus != 'dnd') {
+        unawaited(VoiceSoundService.playMessageAlert());
+      }
+      notifyListeners();
+    }
   }
 
   String _chatKeyOf(String channelId) => channelId.startsWith('dm::')
@@ -9384,6 +9737,7 @@ class FerrumController extends ChangeNotifier {
     roomName ??= tr('Phòng thoại Jam', 'Jam voice room');
 
     if (inVoiceCall) {
+      _voiceAttempt++;
       _outgoingRingTimer?.cancel();
       _outgoingRingTimer = null;
       dmCallAccepted = false;
@@ -9399,6 +9753,7 @@ class FerrumController extends ChangeNotifier {
       }
       _outgoingCallTargetUserId = null;
       _outgoingCallId = null;
+      _activeDmPeerId = null;
       if (voiceRoomName.startsWith('DM · ') && _activeDmCallFriend != null) {
         final started = _activeDmCallStartedAt;
         final secs = started == null
@@ -9418,6 +9773,7 @@ class FerrumController extends ChangeNotifier {
         _activeDmCallStartedAt = null;
       }
       inVoiceCall = false;
+      _listeningRoomOpen = false;
       voiceRoomName = '';
       micMuted = false;
       micFailed = false;
@@ -9451,10 +9807,12 @@ class FerrumController extends ChangeNotifier {
       _botShareIdleTimer = null;
       inVoiceCall = true;
       voiceRoomName = roomName;
-      voiceChannelId = dmUserId == null
+      final cleanDmPeer = dmUserId?.trim() ?? '';
+      _activeDmPeerId = cleanDmPeer.isEmpty ? null : cleanDmPeer;
+      voiceChannelId = cleanDmPeer.isEmpty
           ? channelId ?? _voiceChannelIdFor(roomName)
           : null;
-      _voiceServerId = dmUserId == null ? activeServerId : null;
+      _voiceServerId = cleanDmPeer.isEmpty ? activeServerId : null;
       _clearRadioBotState();
       _roomBotClock.reset();
       livekitStatus = rustReady
@@ -10560,6 +10918,7 @@ class FerrumController extends ChangeNotifier {
     _roomBotStartTimer?.cancel();
     _disposed = true;
     _albumSyncTimer?.cancel();
+    _favoritesSyncTimer?.cancel();
     _voiceSettingsSave?.cancel();
     unawaited(_playbackEvents?.cancel());
     _spyJamUnmountTimer?.cancel();

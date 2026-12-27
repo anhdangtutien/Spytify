@@ -20,6 +20,7 @@ class _DirectMessages extends ChangeNotifier {
 
   final FerrumController controller;
   final Map<String, List<_DmLine>> threads = {};
+  final Set<String> _loadedFriends = {};
   String? activeFriend;
 
   /// Giờ tự hủy của đoạn đang mở: 0 là tắt, -1 là 30 giây.
@@ -27,6 +28,13 @@ class _DirectMessages extends ChangeNotifier {
   Timer? _timer;
   bool _refreshing = false;
   bool _refreshAgain = false;
+
+  bool isLoading(String friend) =>
+      _online &&
+      activeFriend == friend &&
+      _refreshing &&
+      !_loadedFriends.contains(friend) &&
+      (threads[friend]?.isEmpty ?? true);
 
   /// Tăng khi một tin bắt đầu gửi và khi gửi xong, để bỏ lượt tải chồng lên nó.
   int _sendVersion = 0;
@@ -70,8 +78,22 @@ class _DirectMessages extends ChangeNotifier {
     activeFriend = friend;
     autoDeleteHours = 0;
     _timer?.cancel();
-    notifyListeners();
     final target = memberFor(friend);
+    if (target != null && (threads[friend]?.isEmpty ?? true)) {
+      final cached = controller.dmMessagesCacheByUserId[target.id];
+      if (cached != null) {
+        threads[friend] = [
+          for (final m in cached)
+            _DmLine(
+              text: m.body,
+              mine: m.senderId == controller.authSession.userId,
+              sentAt: DateTime.tryParse(m.createdAt)?.toLocal(),
+            ),
+        ];
+        _loadedFriends.add(friend);
+      }
+    }
+    notifyListeners();
     if (target == null || !_online) return;
     controller.unreadDmUserIds.remove(target.id);
     // Phòng khi thông báo tin mới bị lỡ, và để dọn tin hết hạn.
@@ -97,6 +119,7 @@ class _DirectMessages extends ChangeNotifier {
       return;
     }
     _refreshing = true;
+    notifyListeners();
     try {
       final version = _sendVersion;
       final messages = await controller.fetchDmMessages(target.id);
@@ -127,12 +150,14 @@ class _DirectMessages extends ChangeNotifier {
         ...lines,
         ...?threads[friend]?.where((l) => l.sending || l.failed),
       ];
+      _loadedFriends.add(friend);
       notifyListeners();
       if (expired) {
         unawaited(controller.purgeDmMessages(target.id, cutoff!));
       }
     } finally {
       _refreshing = false;
+      if (!_disposed) notifyListeners();
       if (_refreshAgain && !_disposed) {
         _refreshAgain = false;
         unawaited(refresh());
@@ -354,15 +379,33 @@ class _FriendsViewState extends State<_FriendsView> {
   final TextEditingController _addFriendCtrl = TextEditingController();
   String _addFriendQuery = '';
   String? _addFriendNotice;
+  Timer? _syncTimer;
 
   @override
   void initState() {
     super.initState();
     unawaited(_load());
+    _syncTimer = Timer.periodic(const Duration(seconds: 12), (_) {
+      final c = widget.controller;
+      if (!mounted ||
+          !c.rustReady ||
+          !c.authSession.authenticated ||
+          c.section != NavSection.spyjam ||
+          !c.spyJamShowFriends) {
+        return;
+      }
+      unawaited(c.loadCloudFollowGraph());
+      if (_tab == _FriendTab.community) {
+        unawaited(c.loadCommunities());
+      } else if (_tab == _FriendTab.requests) {
+        unawaited(c.loadJoinRequests());
+      }
+    });
   }
 
   @override
   void dispose() {
+    _syncTimer?.cancel();
     _addFriendCtrl.dispose();
     super.dispose();
   }
@@ -540,7 +583,7 @@ class _FriendsViewState extends State<_FriendsView> {
     ];
     final received = resolve(c.spyPendingRequestUsernames);
     final sent = resolve(c.spySentRequestUsernames);
-    final requestCount = received.length + c.joinRequests.length;
+    final requestCount = received.length;
     // Không gợi ý danh sách người lạ khi gõ username để bảo mật;
     // người dùng nhập đúng @username rồi bấm Kết bạn.
     const searching = false;
@@ -657,7 +700,17 @@ class _FriendsViewState extends State<_FriendsView> {
                         palette: p,
                         label: label,
                         selected: _tab == tab,
-                        onTap: () => setState(() => _tab = tab),
+                        onTap: () {
+                          setState(() => _tab = tab);
+                          if (tab == _FriendTab.community) {
+                            unawaited(c.loadCommunities());
+                          } else if (tab == _FriendTab.requests) {
+                            unawaited(c.loadCloudFollowGraph());
+                            unawaited(c.loadJoinRequests());
+                          } else {
+                            unawaited(c.loadCloudFollowGraph());
+                          }
+                        },
                       ),
                   ],
                 ),
@@ -697,73 +750,17 @@ class _FriendsViewState extends State<_FriendsView> {
     List<SpyJamMember> received,
     List<SpyJamMember> sent,
   ) => [
-    if (received.isEmpty && sent.isEmpty && c.joinRequests.isEmpty)
-      _note(p, tr('Chưa có lời mời nào.', 'No requests yet.')),
+    if (received.isEmpty && sent.isEmpty)
+      _note(p, tr('Chưa có lời mời kết bạn nào.', 'No friend requests yet.')),
     if (received.isNotEmpty) ...[
       _sectionTitle(p, tr('Lời mời nhận được', 'Received')),
       for (final m in received) _buildRow(c, p, m),
-    ],
-    if (c.joinRequests.isNotEmpty) ...[
-      _sectionTitle(
-        p,
-        tr('Xin vào máy chủ của bạn', 'Asking to join your servers'),
-      ),
-      for (final request in c.joinRequests) _buildJoinRequest(c, p, request),
     ],
     if (sent.isNotEmpty) ...[
       _sectionTitle(p, tr('Đã gửi', 'Sent')),
       for (final m in sent) _buildRow(c, p, m),
     ],
   ];
-
-  Widget _buildJoinRequest(
-    FerrumController c,
-    SpyPalette p,
-    SpyJoinRequest request,
-  ) {
-    void answer(bool accept) => unawaited(
-      _try(
-        c.answerJoinRequest(request, accept: accept),
-        tr(
-          'Chưa trả lời được yêu cầu này. Kiểm tra mạng rồi thử lại.',
-          "Couldn't answer this request. Check your connection and try again.",
-        ),
-      ),
-    );
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-      child: Row(
-        children: [
-          _SpyAvatar(palette: p, name: request.displayName),
-          const SizedBox(width: 14),
-          Expanded(
-            child: _twoLines(
-              p,
-              request.displayName,
-              tr(
-                'Muốn vào ${request.serverName}',
-                'Wants to join ${request.serverName}',
-              ),
-            ),
-          ),
-          const SizedBox(width: 10),
-          SpyPillButton(
-            palette: p,
-            label: tr('Đồng ý', 'Accept'),
-            height: 44,
-            onTap: () => answer(true),
-          ),
-          _RoundButton(
-            palette: p,
-            icon: Icons.close_rounded,
-            tooltip: tr('Từ chối', 'Decline'),
-            onTap: () => answer(false),
-            filled: false,
-          ),
-        ],
-      ),
-    );
-  }
 
   Widget _twoLines(SpyPalette p, String title, String subtitle) => Column(
     crossAxisAlignment: CrossAxisAlignment.start,
@@ -861,6 +858,21 @@ class _FriendsViewState extends State<_FriendsView> {
               ),
             ),
           );
+    String resolvedIcon = item.icon.trim();
+    bool isImg(String v) =>
+        v.startsWith('http://') ||
+        v.startsWith('https://') ||
+        v.startsWith('data:image/');
+    if (!isImg(resolvedIcon)) {
+      final localSrv = c.spyServers.where((s) => s.id == item.id).firstOrNull;
+      final srvUrl = localSrv?.iconUrl?.trim() ?? '';
+      if (isImg(srvUrl)) {
+        resolvedIcon = srvUrl;
+      } else if (item.official) {
+        final officialUrl = c.officialServerAvatarUrl?.trim() ?? '';
+        if (isImg(officialUrl)) resolvedIcon = officialUrl;
+      }
+    }
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
       child: Row(
@@ -868,7 +880,7 @@ class _FriendsViewState extends State<_FriendsView> {
           SpyServerIcon(
             palette: p,
             name: item.name,
-            icon: item.icon,
+            icon: resolvedIcon,
             official: item.official,
             size: 56,
           ),
@@ -1484,15 +1496,87 @@ class _DmConversationState extends State<_DmConversation> {
           ),
           ValueListenableBuilder(
             valueListenable: c.voiceRoom,
-            builder: (_, room, _) => room.videoCount == 0
-                ? const SizedBox.shrink()
-                : const Padding(
-                    padding: EdgeInsets.fromLTRB(8, 12, 8, 0),
-                    child: AspectRatio(
-                      aspectRatio: 16 / 9,
-                      child: VoiceRoomStage(),
-                    ),
+            builder: (_, room, _) {
+              if (room.videoCount > 0) {
+                return const Padding(
+                  padding: EdgeInsets.fromLTRB(8, 12, 8, 0),
+                  child: AspectRatio(
+                    aspectRatio: 16 / 9,
+                    child: VoiceRoomStage(),
                   ),
+                );
+              }
+              if (voiceRunsInBrowser && c.rustReady && !room.connected) {
+                return ValueListenableBuilder(
+                  valueListenable: voiceTab,
+                  builder: (_, tab, _) {
+                    final statusText = c.livekitStatus.trim();
+                    return Padding(
+                      padding: const EdgeInsets.fromLTRB(10, 10, 10, 0),
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 12,
+                          vertical: 10,
+                        ),
+                        decoration: BoxDecoration(
+                          color: p.surface.withValues(alpha: 0.7),
+                          borderRadius: BorderRadius.circular(14),
+                          border: Border.all(color: p.border),
+                        ),
+                        child: Row(
+                          children: [
+                            Expanded(
+                              child: Text(
+                                statusText.isNotEmpty
+                                    ? statusText
+                                    : (tab?.open == true
+                                          ? tr(
+                                              'Đàm thoại đang mở trong trình duyệt.',
+                                              'Voice is open in your browser.',
+                                            )
+                                          : tr(
+                                              'Mở tab trình duyệt để kết nối tiếng và mic.',
+                                              'Open the browser tab to connect audio & mic.',
+                                            )),
+                                style: TextStyle(
+                                  fontSize: 12.5,
+                                  color: p.textSecondary,
+                                ),
+                              ),
+                            ),
+                            if (tab != null) ...[
+                              const SizedBox(width: 8),
+                              FilledButton(
+                                onPressed: tab.show,
+                                style: FilledButton.styleFrom(
+                                  backgroundColor: p.accent,
+                                  foregroundColor: Colors.white,
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 12,
+                                    vertical: 8,
+                                  ),
+                                  minimumSize: const Size(0, 34),
+                                ),
+                                child: Text(
+                                  tab.open
+                                      ? tr('Mở lại tab', 'Reopen tab')
+                                      : tr('Mở phòng thoại', 'Open voice'),
+                                  style: const TextStyle(
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ],
+                        ),
+                      ),
+                    );
+                  },
+                );
+              }
+              return const SizedBox.shrink();
+            },
           ),
           const SizedBox(height: 10),
           Wrap(
@@ -1564,6 +1648,9 @@ class _DmConversationState extends State<_DmConversation> {
   }
 
   Widget _buildLines(SpyPalette p, List<_DmLine> lines) {
+    if (lines.isEmpty && _dm.isLoading(widget.friend)) {
+      return _SpyJamLoadingView(palette: p);
+    }
     if (lines.isEmpty) {
       return Center(
         child: Padding(

@@ -14,7 +14,11 @@ import UIKit
     didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]?
   ) -> Bool {
     // `.playback` keeps music going on the lock screen and with the mute switch on.
-    try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .default)
+    // Request ~23ms (~1024 frames) IO buffer so CoreAudio doesn't underrun/crackle
+    // on Bluetooth, AirPods, or when the screen locks.
+    let session = AVAudioSession.sharedInstance()
+    try? session.setCategory(.playback, mode: .default)
+    try? session.setPreferredIOBufferDuration(0.0232)
     activateAudioSession()
     observeAudioSession()
     return super.application(application, didFinishLaunchingWithOptions: launchOptions)
@@ -86,7 +90,9 @@ import UIKit
   }
 
   @objc private func mediaServicesReset() {
-    try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .default)
+    let session = AVAudioSession.sharedInstance()
+    try? session.setCategory(.playback, mode: .default)
+    try? session.setPreferredIOBufferDuration(0.0232)
     activateAudioSession()
     RustAudio.interruptionEnded(shouldResume: true)
     notifyAudioSessionChanged()

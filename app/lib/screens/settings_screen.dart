@@ -1876,6 +1876,19 @@ class _SystemPage extends StatelessWidget {
               _ToggleSetting(
                 palette: p,
                 title: tr(
+                  'Dừng tiến trình app khi chạy nền',
+                  'Pause app processes in background',
+                ),
+                note: tr(
+                  'Tạm dừng hiệu ứng sóng, tuyết và cập nhật ngầm khi bạn bấm ra ngoài cửa sổ để tiết kiệm CPU/pin. Tắt đi nếu muốn app luôn chạy mượt khi chuyển sang cửa sổ khác.',
+                  'Pause wave effects, snow, and background polling when unfocused to save CPU/battery. Turn off to keep the app running smoothly in the background.',
+                ),
+                value: c.pauseInBackground,
+                onChanged: c.setPauseInBackground,
+              ),
+              _ToggleSetting(
+                palette: p,
+                title: tr(
                   'Spy Jam: Không nhận tin nhắn & cuộc gọi từ người lạ',
                   'Spy Jam: Block messages & calls from strangers',
                 ),

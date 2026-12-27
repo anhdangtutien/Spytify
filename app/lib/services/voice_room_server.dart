@@ -56,6 +56,7 @@ class VoiceRoomServer {
       'settings': settings,
       'key': _key,
       'inBrowser': inBrowser,
+      'isMobile': Platform.isIOS || Platform.isAndroid,
     };
     return 'http://localhost:${await _listen()}/room?key=$_key';
   }
@@ -78,7 +79,10 @@ class VoiceRoomServer {
     _server = null;
     onMessage = null;
     onTab = null;
-    // Tab thấy kết nối đóng thì tự rời phòng và tắt micro.
+    // Báo tab trình duyệt ngắt LiveKit trước khi đóng socket điều khiển.
+    try {
+      _control?.add('{"name":"leave","argument":null}');
+    } catch (_) {}
     unawaited(_control?.close());
     _control = null;
     await server?.close(force: true);
@@ -124,6 +128,7 @@ class VoiceRoomServer {
               ),
               'hear': tr('Bấm để nghe mọi người', 'Click to hear everyone'),
               'pick': tr('Chọn màn hình để chia sẻ', 'Choose what to share'),
+              'leave': tr('Ngắt cuộc gọi', 'End call'),
             },
           }).replaceAll('<', r'\u003c');
           req.response.headers

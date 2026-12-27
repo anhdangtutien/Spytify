@@ -28,6 +28,7 @@
     background: #fff; color: #000; font: inherit; font-size: 16px; cursor: pointer; }
   #bar button:focus-visible { outline: 3px solid #8ab4ff; outline-offset: 3px; }
   #bar button[hidden] { display: none; }
+  #bar button#leave { background: #ef4444; color: #fff; }
   #bar.over { place-content: end center; }
   #bar.over h1, #bar.over p { display: none; }
   #radio { position: fixed; width: 1px; height: 1px; border: 0; opacity: 0; }
@@ -35,7 +36,7 @@
 </head>
 <body>
 <div id="stage"></div>
-<div id="bar" hidden><h1></h1><p role="status"></p><button id="hear" hidden></button><button id="pick" hidden></button></div>
+<div id="bar" hidden><h1></h1><p role="status"></p><button id="hear" hidden></button><button id="pick" hidden></button><button id="leave" hidden></button></div>
 <script src="/livekit-client.js"></script>
 <script src="/devices.js"></script>
 <script>
@@ -386,6 +387,8 @@ function leave() {
   setRadio(null);
   room.disconnect();
   hearButton.hidden = pickButton.hidden = true;
+  const leaveBtn = document.getElementById('leave');
+  if (leaveBtn) leaveBtn.hidden = true;
   status('left');
   showBar();
 }
@@ -396,6 +399,15 @@ if (config.inBrowser) {
   bar.querySelector('h1').textContent = config.text.title;
   hearButton.textContent = config.text.hear;
   pickButton.textContent = config.text.pick;
+  const leaveButton = document.getElementById('leave');
+  if (leaveButton && config.text.leave) {
+    leaveButton.textContent = config.text.leave;
+    leaveButton.hidden = false;
+    leaveButton.onclick = () => {
+      leave();
+      try { window.close(); } catch (_) {}
+    };
+  }
   status('joining');
   new MutationObserver(showBar).observe(stage, { childList: true });
   const checkSound = () => { hearButton.hidden = left || room.canPlaybackAudio; };
@@ -414,7 +426,11 @@ if (config.inBrowser) {
     const { name, argument } = JSON.parse(data);
     window.spyRoom[name]?.(argument);
   };
-  control.onclose = leave;
+  // Trên điện thoại, hệ điều hành tạm dừng app khi mở Safari/Chrome nên socket
+  // điều khiển có thể đóng tạm thời — giữ phòng LiveKit sống cho tới khi bấm rời.
+  control.onclose = () => {
+    if (!config.isMobile) leave();
+  };
   addEventListener('message', ({ source, data }) => {
     if (!radio || source !== radio.frame.contentWindow) return;
     if (data?.type === 'ready') {
@@ -437,15 +453,19 @@ window.spyRoom = {
   syncRadio: (state) => radio?.frame.contentWindow?.postMessage({ type: 'sync', ...state }, '*'),
   tell: (request) => tell(request).catch(() => {}),
   open: (url) => location.replace(url),
+  leave,
 };
 
 (async () => {
   try {
     if (control) {
-      await new Promise((resolve, reject) => {
-        control.addEventListener('open', resolve, { once: true });
-        control.addEventListener('error', reject, { once: true });
-      });
+      await Promise.race([
+        new Promise((resolve) => {
+          control.addEventListener('open', resolve, { once: true });
+          control.addEventListener('error', resolve, { once: true });
+        }),
+        new Promise((resolve) => setTimeout(resolve, 1500)),
+      ]);
     }
     await room.connect(config.url, config.token);
   } catch (error) {

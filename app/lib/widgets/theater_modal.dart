@@ -89,7 +89,10 @@ class _TheaterDialogState extends State<_TheaterDialog> {
                                 controller: c,
                                 size: 48,
                                 tooltip: tr('Đóng', 'Close'),
-                                onTap: () => Navigator.of(context).pop(),
+                                onTap: () {
+                                  final nav = Navigator.of(context);
+                                  if (nav.canPop()) nav.pop();
+                                },
                               ),
                               const SizedBox(width: 12),
                               Expanded(child: KaraokeTitle(controller: c)),

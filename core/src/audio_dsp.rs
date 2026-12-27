@@ -267,12 +267,42 @@ pub struct EqSpectrumSource<S> {
     ring: [f32; SPECTRUM_N],
     ring_pos: usize,
     frames_since_fft: usize,
+    hann_window: [f32; SPECTRUM_N],
+    goertzel_coeffs: [f32; 24],
     smooth_bins: [f32; 24],
     stereo_right_pending: Option<f32>,
     preamp: f32,
     preamp_coeff: f32,
     spatializer: Spatializer,
     limiter: Limiter,
+}
+
+fn precompute_hann() -> [f32; SPECTRUM_N] {
+    let mut w = [0.0f32; SPECTRUM_N];
+    let denom = (SPECTRUM_N - 1) as f32;
+    for (i, slot) in w.iter_mut().enumerate() {
+        *slot = 0.5 * (1.0 - (2.0 * PI * (i as f32) / denom).cos());
+    }
+    w
+}
+
+fn precompute_goertzel_coeffs(sample_rate: f32) -> [f32; 24] {
+    let mut coeffs = [0.0f32; 24];
+    let min_f = 45.0_f32;
+    let max_f = 14000.0_f32.min(sample_rate * 0.45);
+    if max_f <= min_f || sample_rate <= 0.0 {
+        return coeffs;
+    }
+    let ratio = max_f / min_f;
+    let n = SPECTRUM_N as f32;
+    for (band_idx, slot) in coeffs.iter_mut().enumerate() {
+        let t = (band_idx as f32) / 23.0;
+        let freq = min_f * ratio.powf(t);
+        let k = (0.5 + n * freq / sample_rate).round().max(1.0);
+        let omega = (2.0 * PI * k) / n;
+        *slot = 2.0 * omega.cos();
+    }
+    coeffs
 }
 
 impl<S> EqSpectrumSource<S>
@@ -307,6 +337,8 @@ where
             ring: [0.0; SPECTRUM_N],
             ring_pos: 0,
             frames_since_fft: 0,
+            hann_window: precompute_hann(),
+            goertzel_coeffs: precompute_goertzel_coeffs(sample_rate),
             smooth_bins: [0.0; 24],
             stereo_right_pending: None,
             preamp,
@@ -417,15 +449,32 @@ where
         self.ring_pos = (self.ring_pos + 1) % SPECTRUM_N;
         self.frames_since_fft += 1;
 
-        if self.frames_since_fft >= 512 {
+        // Update visualizer at ~30 Hz (1536 frames @ 48 kHz) using precomputed
+        // Hann & Goertzel tables to avoid trig/CPU spikes on mobile audio threads.
+        if self.frames_since_fft >= 1536 {
             self.frames_since_fft = 0;
-            let mut linear = [0.0f32; SPECTRUM_N];
+            let mut windowed = [0.0f32; SPECTRUM_N];
             let tail = SPECTRUM_N - self.ring_pos;
-            linear[..tail].copy_from_slice(&self.ring[self.ring_pos..]);
-            linear[tail..].copy_from_slice(&self.ring[..self.ring_pos]);
+            for i in 0..tail {
+                windowed[i] = self.ring[self.ring_pos + i] * self.hann_window[i];
+            }
+            for i in 0..self.ring_pos {
+                windowed[tail + i] = self.ring[i] * self.hann_window[tail + i];
+            }
 
-            let raw_bins = compute_spectrum_24_goertzel(&linear, self.sample_rate);
-            for (s, &r) in self.smooth_bins.iter_mut().zip(raw_bins.iter()) {
+            let half_n = SPECTRUM_N as f32 * 0.5;
+            for (band_idx, s) in self.smooth_bins.iter_mut().enumerate() {
+                let coeff = self.goertzel_coeffs[band_idx];
+                let mut q1 = 0.0_f32;
+                let mut q2 = 0.0_f32;
+                for &sample in &windowed {
+                    let q0 = coeff * q1 - q2 + sample;
+                    q2 = q1;
+                    q1 = q0;
+                }
+                let power = (q1 * q1 + q2 * q2 - q1 * q2 * coeff).max(0.0);
+                let mag = power.sqrt() / half_n;
+                let r = ((20.0 * (mag + 1e-6).log10() + 54.0) / 48.0).clamp(0.0, 1.0);
                 let k = if r > *s { 0.55 } else { 0.25 };
                 *s = (*s + (r - *s) * k).clamp(0.0, 1.0);
             }
@@ -449,9 +498,11 @@ where
 
         self.maybe_refresh_eq();
 
-        let sample = self.inner.next()?;
+        let raw = self.inner.next()?;
+        let sample = if raw.is_finite() { raw } else { 0.0 };
         if self.channels == 2 {
-            let right = self.inner.next().unwrap_or(0.0);
+            let raw_r = self.inner.next().unwrap_or(0.0);
+            let right = if raw_r.is_finite() { raw_r } else { 0.0 };
             let (left, right) = self.process_stereo(sample, right);
             self.stereo_right_pending = Some(right);
             return Some(left);

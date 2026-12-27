@@ -446,8 +446,14 @@ pub async fn match_external_track(track: TrackItem) -> Option<TrackItem> {
 pub async fn download_track_offline(
     track: TrackItem,
     target_dir: Option<String>,
+    skip_duplicates: Option<bool>,
 ) -> Result<TrackItem, String> {
-    offline_dl::download_track_offline(&track, target_dir.as_deref()).await
+    offline_dl::download_track_offline(
+        &track,
+        target_dir.as_deref(),
+        skip_duplicates.unwrap_or(true),
+    )
+    .await
 }
 
 pub fn download_queue_enqueue(track_ids: Vec<String>) {

@@ -3,12 +3,14 @@ import 'package:material_ui/material_ui.dart';
 enum SpyThemeMode {
   dark,
   light,
+  liquidGlass,
   christmas,
   christmasLight;
 
-  /// Đọc tên đã lưu. Bản cũ có thêm hai kiểu kính, nay gộp vào Đen và Trắng.
+  /// Đọc tên đã lưu.
   static SpyThemeMode fromName(String name) => switch (name) {
     'light' || 'liquidGlassLight' => light,
+    'liquidGlass' => liquidGlass,
     'christmas' => christmas,
     'christmasLight' => christmasLight,
     _ => dark,
@@ -20,6 +22,7 @@ enum SpyThemeMode {
   SpyThemeMode get counterpart => switch (this) {
     dark => light,
     light => dark,
+    liquidGlass => light,
     christmas => christmasLight,
     christmasLight => christmas,
   };
@@ -177,14 +180,20 @@ class SpyPalette {
 
   bool get isLight => mode.isLight;
 
-  /// Đen và Trắng dùng kính trên nền sóng; Giáng sinh dùng mảng màu đặc.
+  /// Đen, Trắng và Liquid Glass dùng kính trên nền sóng; Giáng sinh dùng mảng màu đặc.
   bool get isGlass => !isChristmas;
+
+  bool get isLiquidGlass => mode == SpyThemeMode.liquidGlass;
 
   bool get isChristmas =>
       mode == SpyThemeMode.christmas || mode == SpyThemeMode.christmasLight;
 
   Color get dialogSurface => isGlass
-      ? (isLight ? const Color(0xFFFFFFFF) : const Color(0xFF101010))
+      ? (isLight
+            ? const Color(0xFFFFFFFF)
+            : (isLiquidGlass
+                  ? const Color(0xFF0E111B)
+                  : const Color(0xFF101010)))
       : surface;
 
   static SpyPalette of(SpyThemeMode mode, Color accent) {
@@ -232,6 +241,26 @@ class SpyPalette {
           success: const Color(0xFF047857),
           warning: const Color(0xFFB45309),
           danger: const Color(0xFFDC2626),
+        );
+      case SpyThemeMode.liquidGlass:
+        return SpyPalette(
+          mode: mode,
+          canvas: const Color(0xFF05070D),
+          background: const Color(0x0005070D),
+          chrome: const Color(0x5C121624),
+          surface: const Color(0x66121624),
+          surfaceElevated: const Color(0x881D2438),
+          sidebarBg: const Color(0x5C121624),
+          border: const Color(0x36FFFFFF),
+          borderStrong: const Color(0x5CFFFFFF),
+          textPrimary: const Color(0xFFFFFFFF),
+          textSecondary: const Color(0xFFD4DCED),
+          textMuted: const Color(0xFF9AA7C0),
+          accent: accent,
+          onAccent: onAccent,
+          success: const Color(0xFF34D399),
+          warning: const Color(0xFFFBBF24),
+          danger: const Color(0xFFF87171),
         );
       case SpyThemeMode.christmas:
         return SpyPalette(

@@ -36,6 +36,11 @@ class SpyAppearancePicker extends StatelessWidget {
                   (SpyThemeMode.dark, tr('Đen', 'Black'), 'Black'),
                   (SpyThemeMode.light, tr('Trắng', 'White'), 'White'),
                   (
+                    SpyThemeMode.liquidGlass,
+                    'Liquid Glass',
+                    'Liquid Glass',
+                  ),
+                  (
                     SpyThemeMode.christmas,
                     tr('Giáng sinh', 'Christmas'),
                     'Christmas',
@@ -60,6 +65,35 @@ class SpyAppearancePicker extends StatelessWidget {
             );
           },
         ),
+        if (c.themeMode == SpyThemeMode.liquidGlass) ...[
+          const SizedBox(height: 10),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+            decoration: BoxDecoration(
+              color: p.accent.withValues(alpha: 0.12),
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(color: p.accent.withValues(alpha: 0.35)),
+            ),
+            child: Row(
+              children: [
+                Icon(Icons.auto_awesome_rounded, size: 16, color: p.accent),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    en
+                        ? 'Liquid Glass uses refraction shaders and spring sliding effects, which consumes more RAM and GPU.'
+                        : 'Liquid Glass dùng shader khúc xạ và hiệu ứng trượt kính lỏng nên sẽ tốn nhiều RAM và GPU hơn bình thường.',
+                    style: TextStyle(
+                      fontSize: 12.5,
+                      color: p.textSecondary,
+                      height: 1.35,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
         const SizedBox(height: 20),
         Text(
           en ? 'Accent colour' : tr('Màu nhấn', 'Accent color'),

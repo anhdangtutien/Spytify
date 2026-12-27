@@ -19,10 +19,10 @@ import 'package:spytify_ferrum/widgets/tour_target.dart';
 
 /// Các mục của kho nhạc, `tab` khớp với [FerrumController.libraryTab].
 enum _Shelf {
-  favorites(0, 'Bài hát yêu thích', 'heart'),
-  history(1, 'Nghe gần đây', 'audio-lines'),
-  local(2, 'Nhạc trên máy', 'hard-drive'),
   albums(3, 'Album của bạn', 'layers'),
+  favorites(0, 'Bài hát yêu thích', 'heart'),
+  local(2, 'Nhạc trên máy', 'hard-drive'),
+  history(1, 'Nghe gần đây', 'audio-lines'),
   youTube(4, 'YouTube', 'youtube'),
   soundCloud(5, 'SoundCloud', 'soundcloud'),
   audius(6, 'Audius', 'audius');
@@ -301,14 +301,8 @@ class _ShelfPanel extends StatelessWidget {
                     style: spyDisplayStyle(p, size: 26),
                   ),
                 ),
-                for (final item in const [
-                  _Shelf.favorites,
-                  _Shelf.history,
-                  _Shelf.local,
-                ])
-                  shelfRow(item),
                 Padding(
-                  padding: const EdgeInsets.fromLTRB(8, 10, 0, 0),
+                  padding: const EdgeInsets.fromLTRB(8, 4, 0, 0),
                   child: Row(
                     children: [
                       Expanded(
@@ -358,6 +352,13 @@ class _ShelfPanel extends StatelessWidget {
                     selected: album?.id == item.id,
                     onTap: () => _openAlbum(c, item),
                   ),
+                const SizedBox(height: 8),
+                for (final item in const [
+                  _Shelf.favorites,
+                  _Shelf.local,
+                  _Shelf.history,
+                ])
+                  shelfRow(item),
                 Padding(
                   padding: const EdgeInsets.fromLTRB(8, 16, 8, 6),
                   child: Text(
@@ -1029,45 +1030,94 @@ class _TrackListPageState extends State<_TrackListPage> {
     final p = c.palette;
     final folder = c.localFolderPath;
     return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         if (folder.isNotEmpty) ...[
-          Text(
-            folder,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: TextStyle(fontSize: 14, color: p.textSecondary),
+          Container(
+            padding: const EdgeInsets.fromLTRB(12, 4, 4, 4),
+            decoration: BoxDecoration(
+              color: p.surfaceElevated.withValues(alpha: 0.65),
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(color: p.border),
+            ),
+            child: Row(
+              children: [
+                Icon(
+                  Icons.folder_outlined,
+                  size: 16,
+                  color: p.textSecondary,
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    folder,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(fontSize: 13, color: p.textSecondary),
+                  ),
+                ),
+                const SizedBox(width: 6),
+                Material(
+                  color: p.surfaceElevated,
+                  borderRadius: BorderRadius.circular(10),
+                  child: InkWell(
+                    onTap: () => c.scanLocalFolder(folder),
+                    borderRadius: BorderRadius.circular(10),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 7,
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(
+                            Icons.refresh_rounded,
+                            size: 15,
+                            color: p.textPrimary,
+                          ),
+                          const SizedBox(width: 5),
+                          Text(
+                            tr('Quét lại', 'Rescan'),
+                            style: TextStyle(
+                              fontSize: 13,
+                              fontWeight: FontWeight.w600,
+                              color: p.textPrimary,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ),
           ),
-          const SizedBox(height: 10),
+          const SizedBox(height: 8),
         ],
-        Wrap(
-          spacing: 8,
-          runSpacing: 8,
+        Row(
           children: [
-            SpyPillButton(
-              palette: p,
-              label: folder.isEmpty
-                  ? tr('Chọn thư mục', 'Choose folder')
-                  : tr('Đổi thư mục', 'Change folder'),
-              icon: Icons.folder_open_rounded,
-              height: 44,
-              onTap: _pickFolder,
-            ),
-            SpyPillButton(
-              palette: p,
-              label: tr('Mở một file nhạc', 'Open a music file'),
-              icon: Icons.audio_file_outlined,
-              height: 44,
-              onTap: _pickFile,
-            ),
-            if (folder.isNotEmpty)
-              SpyPillButton(
+            Expanded(
+              child: SpyPillButton(
                 palette: p,
-                label: tr('Quét lại', 'Rescan'),
-                icon: Icons.refresh_rounded,
+                label: folder.isEmpty
+                    ? tr('Chọn thư mục', 'Choose folder')
+                    : tr('Đổi thư mục', 'Change folder'),
+                icon: Icons.folder_open_rounded,
                 height: 44,
-                onTap: () => c.scanLocalFolder(folder),
+                onTap: _pickFolder,
               ),
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: SpyPillButton(
+                palette: p,
+                label: tr('Mở file nhạc', 'Open file'),
+                icon: Icons.audio_file_outlined,
+                height: 44,
+                onTap: _pickFile,
+              ),
+            ),
           ],
         ),
       ],

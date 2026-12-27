@@ -144,15 +144,7 @@ class _ServerButtonState extends State<_ServerButton> {
         : null;
     final isOfficial = server.id == 'srv_spytify_official';
     if (effectiveIconUrl == null && isOfficial) {
-      final corpMember = widget.controller.spyMembers
-          .where(
-            (m) =>
-                m.username.toLowerCase() == 'spytifycorp' &&
-                m.avatarUrl != null &&
-                m.avatarUrl!.isNotEmpty,
-          )
-          .firstOrNull;
-      effectiveIconUrl = corpMember?.avatarUrl;
+      effectiveIconUrl = widget.controller.officialServerAvatarUrl;
     }
     final iconTextLower = server.iconText.trim().toLowerCase();
     final isBrandMark =
@@ -173,13 +165,23 @@ class _ServerButtonState extends State<_ServerButton> {
               color: active ? p.canvas : p.textPrimary,
             ),
           );
+    final unread = widget.controller.unreadCountForServer(server.id);
+    final pendingJoins = widget.controller.canManageServer(server.id)
+        ? widget.controller.joinRequestsForServer(server.id).length
+        : 0;
+    final showUnread = unread > 0 && !active;
     return spyJamGlassTooltip(
       palette: p,
       message: server.name,
-      hint: tr(
-        'Chuột phải để tắt tiếng / tùy chọn',
-        'Right-click to mute or see options',
-      ),
+      hint: pendingJoins > 0
+          ? tr(
+              '$pendingJoins yêu cầu xin vào · Chuột phải để tùy chọn',
+              '$pendingJoins join requests · Right-click for options',
+            )
+          : tr(
+              'Chuột phải để tắt tiếng / tùy chọn',
+              'Right-click to mute or see options',
+            ),
       child: MouseRegion(
         cursor: SystemMouseCursors.click,
         onEnter: (_) => setState(() => _hovered = true),
@@ -187,26 +189,92 @@ class _ServerButtonState extends State<_ServerButton> {
         child: GestureDetector(
           behavior: HitTestBehavior.opaque,
           onTap: widget.onSelect,
-          child: AnimatedContainer(
-            duration: const Duration(milliseconds: 160),
-            curve: Curves.easeOutCubic,
-            width: 48,
-            height: 48,
-            decoration: BoxDecoration(
-              color: active
-                  ? p.textPrimary
-                  : (hovered ? p.borderStrong : p.surfaceElevated),
-              borderRadius: BorderRadius.circular(active ? 16 : 24),
-            ),
-            clipBehavior: Clip.antiAlias,
-            alignment: Alignment.center,
-            child: effectiveIconUrl != null
-                ? _buildSpyJamAvatarImage(
-                    effectiveIconUrl,
-                    size: 48,
-                    fallback: fallbackIcon,
-                  )
-                : fallbackIcon,
+          child: Stack(
+            clipBehavior: Clip.none,
+            children: [
+              AnimatedContainer(
+                duration: const Duration(milliseconds: 160),
+                curve: Curves.easeOutCubic,
+                width: 48,
+                height: 48,
+                decoration: BoxDecoration(
+                  color: active
+                      ? p.textPrimary
+                      : (hovered ? p.borderStrong : p.surfaceElevated),
+                  borderRadius: BorderRadius.circular(active ? 16 : 24),
+                ),
+                clipBehavior: Clip.antiAlias,
+                alignment: Alignment.center,
+                child: effectiveIconUrl != null
+                    ? _buildSpyJamAvatarImage(
+                        effectiveIconUrl,
+                        size: 48,
+                        fallback: fallbackIcon,
+                      )
+                    : fallbackIcon,
+              ),
+              if (showUnread)
+                Positioned(
+                  right: -3,
+                  top: -3,
+                  child: Container(
+                    constraints: const BoxConstraints(
+                      minWidth: 20,
+                      minHeight: 20,
+                    ),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 5,
+                      vertical: 2,
+                    ),
+                    decoration: BoxDecoration(
+                      color: p.danger,
+                      borderRadius: BorderRadius.circular(10),
+                      border: Border.all(color: p.canvas, width: 2),
+                    ),
+                    alignment: Alignment.center,
+                    child: Text(
+                      unread > 99 ? '99+' : '$unread',
+                      style: const TextStyle(
+                        fontSize: 10.5,
+                        fontWeight: FontWeight.w800,
+                        color: Colors.white,
+                        height: 1,
+                      ),
+                    ),
+                  ),
+                ),
+              if (pendingJoins > 0)
+                Positioned(
+                  right: -3,
+                  top: showUnread ? null : -3,
+                  bottom: showUnread ? -3 : null,
+                  child: Container(
+                    constraints: const BoxConstraints(
+                      minWidth: 20,
+                      minHeight: 20,
+                    ),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 5,
+                      vertical: 2,
+                    ),
+                    decoration: BoxDecoration(
+                      color: p.accent,
+                      borderRadius: BorderRadius.circular(10),
+                      border: Border.all(color: p.canvas, width: 2),
+                    ),
+                    alignment: Alignment.center,
+                    child: Text(
+                      pendingJoins > 99 ? '99+' : '$pendingJoins',
+                      style: const TextStyle(
+                        fontSize: 10.5,
+                        fontWeight: FontWeight.w800,
+                        color: Colors.white,
+                        height: 1,
+                      ),
+                    ),
+                  ),
+                ),
+            ],
           ),
         ),
       ),
@@ -491,6 +559,51 @@ class _ChannelList extends StatelessWidget {
             ),
           ],
         ),
+        if (c.canManageServer(server.id) &&
+            c.joinRequestsForServer(server.id).isNotEmpty)
+          Padding(
+            padding: const EdgeInsets.only(top: 6, bottom: 4),
+            child: InkWell(
+              borderRadius: BorderRadius.circular(12),
+              onTap: onOpenSettings,
+              child: Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 10,
+                  vertical: 8,
+                ),
+                decoration: BoxDecoration(
+                  color: p.accent.withValues(alpha: 0.14),
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(color: p.accent.withValues(alpha: 0.35)),
+                ),
+                child: Row(
+                  children: [
+                    Icon(
+                      Icons.person_add_alt_1_rounded,
+                      size: 16,
+                      color: p.accent,
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        tr(
+                          '${c.joinRequestsForServer(server.id).length} yêu cầu xin vào · Duyệt',
+                          '${c.joinRequestsForServer(server.id).length} join requests · Review',
+                        ),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w700,
+                          color: p.accent,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
         const SizedBox(height: 4),
         for (final ch in c.spyChannels.where((ch) => ch.kind != 'voice'))
           _ChannelRow(
@@ -1019,7 +1132,36 @@ class _VoiceProfileCardState extends State<_VoiceProfileCard> {
   bool _hoveringStatusMenu = false;
 
   @override
+  void initState() {
+    super.initState();
+    widget.controller.addListener(_onControllerChanged);
+  }
+
+  @override
+  void didUpdateWidget(covariant _VoiceProfileCard oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.controller != widget.controller) {
+      oldWidget.controller.removeListener(_onControllerChanged);
+      widget.controller.addListener(_onControllerChanged);
+    }
+  }
+
+  void _onControllerChanged() {
+    if (_popoverEntry != null &&
+        widget.controller.section != NavSection.spyjam) {
+      _closePopover();
+    }
+  }
+
+  @override
+  void deactivate() {
+    _closePopover();
+    super.deactivate();
+  }
+
+  @override
   void dispose() {
+    widget.controller.removeListener(_onControllerChanged);
     _closePopover();
     super.dispose();
   }
@@ -1104,9 +1246,9 @@ class _VoiceProfileCardState extends State<_VoiceProfileCard> {
             return Stack(
               children: [
                 Positioned.fill(
-                  child: GestureDetector(
+                  child: Listener(
                     behavior: HitTestBehavior.translucent,
-                    onTap: _closePopover,
+                    onPointerDown: (_) => _closePopover(),
                   ),
                 ),
                 Positioned(
@@ -1788,6 +1930,54 @@ class _CompactServerHeader extends StatelessWidget {
             ],
           ),
         ),
+        if (manager && c.joinRequestsForServer(server.id).isNotEmpty)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 0, 16, 6),
+            child: InkWell(
+              borderRadius: BorderRadius.circular(12),
+              onTap: () => showSpyJamServerSettingsDialog(
+                context,
+                c,
+                serverId: server.id,
+              ),
+              child: Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 10,
+                  vertical: 7,
+                ),
+                decoration: BoxDecoration(
+                  color: p.accent.withValues(alpha: 0.14),
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(color: p.accent.withValues(alpha: 0.35)),
+                ),
+                child: Row(
+                  children: [
+                    Icon(
+                      Icons.person_add_alt_1_rounded,
+                      size: 15,
+                      color: p.accent,
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        tr(
+                          '${c.joinRequestsForServer(server.id).length} yêu cầu xin vào · Duyệt',
+                          '${c.joinRequestsForServer(server.id).length} join requests · Review',
+                        ),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w700,
+                          color: p.accent,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
         SingleChildScrollView(
           scrollDirection: Axis.horizontal,
           padding: const EdgeInsets.fromLTRB(12, 0, 12, 4),

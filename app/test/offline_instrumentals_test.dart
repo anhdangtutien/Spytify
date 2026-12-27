@@ -97,9 +97,10 @@ void main() {
 
       await tester.tap(find.text('Tải kèm video'));
       await tester.pumpAndSettle();
-      await tester.ensureVisible(find.byType(CheckboxListTile));
+      final instrumentalToggle = find.byType(CheckboxListTile).first;
+      await tester.ensureVisible(instrumentalToggle);
       await tester.pumpAndSettle();
-      await tester.tap(find.byType(CheckboxListTile));
+      await tester.tap(instrumentalToggle);
       await tester.pumpAndSettle();
       expect(find.text('1080p'), findsOneWidget, reason: 'video stays chosen');
       await tester.ensureVisible(find.text('Chỉ tải nhạc'));
@@ -107,7 +108,7 @@ void main() {
       await tester.tap(find.text('Chỉ tải nhạc'));
       await tester.pumpAndSettle();
       expect(
-        tester.widget<CheckboxListTile>(find.byType(CheckboxListTile)).value,
+        tester.widget<CheckboxListTile>(instrumentalToggle).value,
         isTrue,
       );
       await tester.tap(find.text('Tải xuống ngay'));

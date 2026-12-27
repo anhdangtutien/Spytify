@@ -409,9 +409,11 @@ Future<TrackItem?> matchExternalTrack({required TrackItem track}) =>
 Future<TrackItem> downloadTrackOffline({
   required TrackItem track,
   String? targetDir,
+  bool? skipDuplicates,
 }) => RustLib.instance.api.crateApiDownloadTrackOffline(
   track: track,
   targetDir: targetDir,
+  skipDuplicates: skipDuplicates,
 );
 
 Future<void> downloadQueueEnqueue({required List<String> trackIds}) =>

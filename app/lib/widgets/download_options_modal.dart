@@ -218,6 +218,7 @@ class _DownloadOptionsDialog extends StatefulWidget {
 class _DownloadOptionsDialogState extends State<_DownloadOptionsDialog> {
   bool _includeVideo = false;
   bool _withInstrumental = false;
+  bool _skipDuplicates = true;
 
   /// Lý do chưa tải được bản không lời, hiện ngay trong hộp thoại.
   String? _problem;
@@ -372,6 +373,7 @@ class _DownloadOptionsDialogState extends State<_DownloadOptionsDialog> {
       ],
       videoHeight: _includeVideo ? _resolutionToHeight(_resolution) : null,
       withInstrumental: _withInstrumental,
+      skipDuplicates: _skipDuplicates,
     );
     final format = _includeVideo ? 'MP4 $_resolution' : 'Audio';
     setState(() {
@@ -504,6 +506,39 @@ class _DownloadOptionsDialogState extends State<_DownloadOptionsDialog> {
               tr(
                 'Để hát karaoke, dùng được khi không có mạng.',
                 'For karaoke, works without internet.',
+              ),
+              style: TextStyle(fontSize: 14, color: p.textSecondary),
+            ),
+          ),
+          CheckboxListTile(
+            value: _skipDuplicates,
+            onChanged: (value) => setState(() {
+              _skipDuplicates = value ?? true;
+              _problem = null;
+            }),
+            controlAffinity: ListTileControlAffinity.leading,
+            activeColor: p.accent,
+            checkColor: p.onAccent,
+            side: BorderSide(color: p.textSecondary, width: 1.5),
+            contentPadding: const EdgeInsets.symmetric(horizontal: 8),
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(16),
+            ),
+            title: Text(
+              tr(
+                'Chặn tải trùng bài đã có trên máy',
+                'Skip songs already on this device',
+              ),
+              style: TextStyle(
+                fontSize: 16,
+                fontWeight: FontWeight.w600,
+                color: p.textPrimary,
+              ),
+            ),
+            subtitle: Text(
+              tr(
+                'Không tải lại hoặc tạo file (2) nếu bài hát đã nằm trong thư mục.',
+                'Avoids re-downloading or creating (2) duplicates in your folder.',
               ),
               style: TextStyle(fontSize: 14, color: p.textSecondary),
             ),

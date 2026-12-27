@@ -1,3 +1,6 @@
+import 'dart:convert';
+import 'dart:io';
+
 import 'package:spytify_ferrum/l10n/tr.dart';
 import 'package:spytify_ferrum/app_version.dart';
 import 'package:spytify_ferrum/l10n/app_strings.dart';
@@ -12,6 +15,7 @@ import 'package:spytify_ferrum/theme/spytify_theme.dart';
 import 'package:spytify_ferrum/widgets/appearance_picker.dart';
 import 'package:spytify_ferrum/widgets/download_options_modal.dart';
 import 'package:spytify_ferrum/widgets/equalizer_modal.dart';
+import 'package:spytify_ferrum/widgets/liquid_glass_slider.dart';
 import 'package:spytify_ferrum/widgets/queue_modal.dart';
 import 'package:spytify_ferrum/widgets/remote_modal.dart';
 import 'package:spytify_ferrum/widgets/spy_glass.dart';
@@ -62,7 +66,7 @@ class SpyMobileShell extends StatelessWidget {
 
     final view = MediaQuery.of(context);
     // Bàn phím đang mở thì nhường chỗ, không để menu nổi đè lên ô nhập.
-    final typing = View.of(context).viewInsets.bottom > 0;
+    final typing = view.viewInsets.bottom > 0;
     final edge = view.padding.bottom > 0 ? view.padding.bottom : 12.0;
     // Phòng nghe chiếm trọn màn hình và có thanh điều khiển riêng.
     final inRoom = c.inListeningRoom;
@@ -136,23 +140,8 @@ class SpyMobileShell extends StatelessWidget {
                             'Hồ sơ và cài đặt',
                             'Profile and settings',
                           ),
-                          onPressed: () => c.setSection(NavSection.settings),
-                          icon: CircleAvatar(
-                            radius: 16,
-                            backgroundColor: c.section == NavSection.settings
-                                ? p.accent
-                                : p.surfaceElevated,
-                            child: Text(
-                              initial,
-                              style: TextStyle(
-                                fontSize: 14,
-                                fontWeight: FontWeight.w700,
-                                color: c.section == NavSection.settings
-                                    ? p.onAccent
-                                    : p.textPrimary,
-                              ),
-                            ),
-                          ),
+                          onPressed: () => _go(NavSection.settings),
+                          icon: _buildProfileAvatar(p, initial),
                         ),
                       ],
                     ),
@@ -203,9 +192,152 @@ class SpyMobileShell extends StatelessWidget {
   static const double _playerHeight = 64;
   static const double _downloadHeight = 44;
 
+  void _go(NavSection next) {
+    FocusManager.instance.primaryFocus?.unfocus();
+    controller.setSection(next);
+  }
+
+  Widget _buildProfileAvatar(SpyPalette p, String initial) {
+    final c = controller;
+    final selected = c.section == NavSection.settings;
+    final fallback = CircleAvatar(
+      radius: 16,
+      backgroundColor: selected ? p.accent : p.surfaceElevated,
+      child: Text(
+        initial,
+        style: TextStyle(
+          fontSize: 14,
+          fontWeight: FontWeight.w700,
+          color: selected ? p.onAccent : p.textPrimary,
+        ),
+      ),
+    );
+    Widget content = fallback;
+    final raw = c.authSession.authenticated
+        ? c.profileAvatarPath?.trim()
+        : null;
+    if (raw != null && raw.isNotEmpty) {
+      if (raw.startsWith('data:image/')) {
+        final comma = raw.indexOf(',');
+        if (comma > 0) {
+          try {
+            final bytes = base64Decode(raw.substring(comma + 1));
+            content = ClipOval(
+              child: Image.memory(
+                bytes,
+                width: 32,
+                height: 32,
+                fit: BoxFit.cover,
+                errorBuilder: (_, _, _) => fallback,
+                cacheWidth: 128,
+              ),
+            );
+          } catch (_) {}
+        }
+      } else if (raw.startsWith('http://') || raw.startsWith('https://')) {
+        content = ClipOval(
+          child: Image.network(
+            raw,
+            width: 32,
+            height: 32,
+            fit: BoxFit.cover,
+            errorBuilder: (_, _, _) => fallback,
+            cacheWidth: 128,
+          ),
+        );
+      } else {
+        final file = File(raw);
+        if (file.existsSync()) {
+          content = ClipOval(
+            child: Image.file(
+              file,
+              width: 32,
+              height: 32,
+              fit: BoxFit.cover,
+              errorBuilder: (_, _, _) => fallback,
+              cacheWidth: 128,
+            ),
+          );
+        }
+      }
+    }
+    if (!selected) return content;
+    return Container(
+      padding: const EdgeInsets.all(2),
+      decoration: BoxDecoration(
+        shape: BoxShape.circle,
+        border: Border.all(color: p.accent, width: 2),
+      ),
+      child: SizedBox(width: 28, height: 28, child: content),
+    );
+  }
+
   Widget _buildNav(SpyPalette p) {
     final c = controller;
     final s = AppStrings.of(c.locale);
+    final useLiquid = p.isLiquidGlass && !c.profile.lowPowerEffects;
+    final navSections = const [
+      NavSection.home,
+      NavSection.search,
+      NavSection.library,
+      NavSection.spyjam,
+    ];
+    final selectedIdx = switch (c.section) {
+      NavSection.home => 0,
+      NavSection.search => 1,
+      NavSection.library || NavSection.catalog => 2,
+      NavSection.spyjam => 3,
+      NavSection.settings => -1,
+    };
+    final row = Row(
+      children: [
+        _MobileNavTab(
+          palette: p,
+          label: s.homeShort,
+          icon: Icons.graphic_eq_rounded,
+          selected: c.section == NavSection.home,
+          liquidMode: useLiquid,
+          onTap: () => _go(NavSection.home),
+        ),
+        TourTarget(
+          spot: TourSpot.search,
+          child: _MobileNavTab(
+            palette: p,
+            label: s.search,
+            icon: Icons.search_rounded,
+            selected: c.section == NavSection.search,
+            liquidMode: useLiquid,
+            onTap: () => _go(NavSection.search),
+          ),
+        ),
+        TourTarget(
+          spot: TourSpot.library,
+          child: _MobileNavTab(
+            palette: p,
+            label: s.libraryShort,
+            icon: Icons.library_music_outlined,
+            selected:
+                c.section == NavSection.library ||
+                c.section == NavSection.catalog,
+            liquidMode: useLiquid,
+            onTap: () => _go(NavSection.library),
+          ),
+        ),
+        TourTarget(
+          spot: TourSpot.spyJam,
+          child: _MobileNavTab(
+            palette: p,
+            label: s.spyjam,
+            icon: Icons.forum_outlined,
+            selected: c.section == NavSection.spyjam,
+            live: c.inVoiceCall,
+            badgeCount: c.unreadMessageCount,
+            liquidMode: useLiquid,
+            onTap: () => _go(NavSection.spyjam),
+          ),
+        ),
+      ],
+    );
     return SizedBox(
       height: _navHeight,
       child: SpyGlass(
@@ -213,49 +345,18 @@ class SpyMobileShell extends StatelessWidget {
         blurEnabled: !c.profile.lowPowerEffects,
         radius: _navHeight / 2,
         rim: 6,
-        child: Row(
-          children: [
-            _MobileNavTab(
-              palette: p,
-              label: s.homeShort,
-              icon: Icons.graphic_eq_rounded,
-              selected: c.section == NavSection.home,
-              onTap: () => c.setSection(NavSection.home),
-            ),
-            TourTarget(
-              spot: TourSpot.search,
-              child: _MobileNavTab(
+        child: useLiquid
+            ? LiquidGlassSlidingBar(
                 palette: p,
-                label: s.search,
-                icon: Icons.search_rounded,
-                selected: c.section == NavSection.search,
-                onTap: () => c.setSection(NavSection.search),
-              ),
-            ),
-            TourTarget(
-              spot: TourSpot.library,
-              child: _MobileNavTab(
-                palette: p,
-                label: s.libraryShort,
-                icon: Icons.library_music_outlined,
-                selected: c.section == NavSection.library,
-                onTap: () => c.setSection(NavSection.library),
-              ),
-            ),
-            TourTarget(
-              spot: TourSpot.spyJam,
-              child: _MobileNavTab(
-                palette: p,
-                label: s.spyjam,
-                icon: Icons.forum_outlined,
-                selected: c.section == NavSection.spyjam,
-                live: c.inVoiceCall,
-                badgeCount: c.unreadMessageCount,
-                onTap: () => c.setSection(NavSection.spyjam),
-              ),
-            ),
-          ],
-        ),
+                itemCount: navSections.length,
+                selectedIndex: selectedIdx,
+                radius: (_navHeight - 12) / 2,
+                inset: const EdgeInsets.all(2),
+                enableDragScrub: true,
+                onSelectIndex: (idx) => _go(navSections[idx]),
+                child: row,
+              )
+            : row,
       ),
     );
   }
@@ -390,6 +491,7 @@ class _MobileNavTab extends StatelessWidget {
     required this.onTap,
     this.live = false,
     this.badgeCount = 0,
+    this.liquidMode = false,
   });
 
   final SpyPalette palette;
@@ -398,18 +500,23 @@ class _MobileNavTab extends StatelessWidget {
   final bool selected;
   final bool live;
   final int badgeCount;
+  final bool liquidMode;
   final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
-    final color = selected ? palette.onAccent : palette.textPrimary;
+    final color = selected
+        ? (liquidMode ? palette.textPrimary : palette.onAccent)
+        : palette.textPrimary;
     final shape = BorderRadius.circular(28);
     return Expanded(
       child: Semantics(
         button: true,
         selected: selected,
         child: Material(
-          color: selected ? palette.accent : Colors.transparent,
+          color: (selected && !liquidMode)
+              ? palette.accent
+              : Colors.transparent,
           borderRadius: shape,
           child: InkWell(
             onTap: onTap,

@@ -31,7 +31,9 @@ class _SplashScreenState extends State<SplashScreen>
   static const _shortest = Duration(milliseconds: 1500);
   static const _longest = Duration(seconds: 5);
 
-  late bool _visible = widget.controller.isBootstrapping;
+  late bool _visible =
+      widget.controller.isBootstrapping ||
+      (widget.controller.rustReady && !widget.controller.splashDone);
   late final AnimationController _clock = AnimationController(
     vsync: this,
     duration: _longest,
@@ -48,9 +50,21 @@ class _SplashScreenState extends State<SplashScreen>
       WidgetsBinding.instance.addPostFrameCallback((_) => widget.onDone());
       return;
     }
-    _clock
-      ..addListener(_check)
-      ..forward();
+    _clock.addListener(_check);
+    if (widget.controller.rustReady) {
+      // Trên máy thật, chờ khung hình đầu tiên hiện cửa sổ xong mới bắt đầu
+      // đồng hồ để tránh thời gian khởi tạo GPU/font làm nhảy qua hiệu ứng tụ hạt.
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted || !_visible) return;
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted && _visible && !_clock.isAnimating && !_leave.isAnimating) {
+            _clock.forward();
+          }
+        });
+      });
+    } else {
+      _clock.forward();
+    }
     _leave.addStatusListener((status) {
       if (!status.isCompleted || !mounted) return;
       setState(() => _visible = false);

@@ -88,15 +88,17 @@ class _IncomingInviteOverlayState extends State<IncomingInviteOverlay>
                   'Channel invite · #${invite.channelName}',
                 ));
 
+    final compactWidth = MediaQuery.sizeOf(context).width < 420;
     return Positioned(
-      right: 18,
+      left: compactWidth ? 16 : null,
+      right: compactWidth ? 16 : 18,
       bottom: widget.playerBarHeight + 16,
       child: AnimatedBuilder(
         animation: _pulseCtrl,
         builder: (_, child) {
           final t = Curves.easeInOut.transform(_pulseCtrl.value);
           return Container(
-            width: 320,
+            width: compactWidth ? null : 320,
             padding: const EdgeInsets.all(14),
             decoration: BoxDecoration(
               color: opaqueBg,

@@ -21,7 +21,10 @@ class _SlowController extends FerrumController {
   }
 
   @override
-  Future<void> downloadTrackOffline(TrackItem track) async {
+  Future<void> downloadTrackOffline(
+    TrackItem track, {
+    bool skipDuplicates = true,
+  }) async {
     asked.add(track);
     if (await _gate.future) downloadedTrackIds.add(track.id);
   }
