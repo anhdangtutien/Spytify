@@ -19,10 +19,10 @@
         {
           "version": "2.0.5",
           "marketingVersion": "0.0.5 beta",
-          "date": "2026-12-27T14:14:26Z",
+          "date": "2026-12-27T15:33:44Z",
           "localizedDescription": "Spytify 0.0.5 beta. Release notes: https://github.com/anhdangtutien/Spytify/releases",
           "downloadURL": "https://github.com/anhdangtutien/Spytify/releases/download/v2.0.5/Spytify-iOS-2.0.5%2B8-unsigned.ipa",
-          "size": 15249260,
+          "size": 15249700,
           "minOSVersion": "15.0"
         }
       ],
