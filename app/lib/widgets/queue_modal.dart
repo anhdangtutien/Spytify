@@ -225,6 +225,11 @@ class _QueueDialogState extends State<_QueueDialog> {
                     onPressed: () => c.loadSmartDjForCurrentTrack(force: true),
                     color: p.textSecondary,
                     iconSize: 19,
+                    constraints: const BoxConstraints(
+                      minWidth: 34,
+                      minHeight: 34,
+                    ),
+                    padding: EdgeInsets.zero,
                     icon: const Icon(Icons.refresh_rounded),
                   ),
                   IconButton(
@@ -232,6 +237,11 @@ class _QueueDialogState extends State<_QueueDialog> {
                     onPressed: () => Navigator.of(context).pop(),
                     color: p.textSecondary,
                     iconSize: 20,
+                    constraints: const BoxConstraints(
+                      minWidth: 34,
+                      minHeight: 34,
+                    ),
+                    padding: EdgeInsets.zero,
                     icon: const Icon(Icons.close_rounded),
                   ),
                 ],
@@ -315,52 +325,64 @@ class _QueueDialogState extends State<_QueueDialog> {
               decoration: BoxDecoration(
                 border: Border(bottom: BorderSide(color: p.border)),
               ),
-              child: ListView.separated(
+              child: SingleChildScrollView(
                 scrollDirection: Axis.horizontal,
                 padding: const EdgeInsets.symmetric(horizontal: 22),
-                itemCount: filterTabs.length,
-                separatorBuilder: (_, _) => const SizedBox(width: 18),
-                itemBuilder: (_, idx) {
-                  final (src, label, count) = filterTabs[idx];
-                  final selected = _selectedSource == src;
-                  return InkWell(
-                    onTap: () => setState(() => _selectedSource = src),
-                    borderRadius: BorderRadius.circular(6),
-                    child: Container(
-                      alignment: Alignment.center,
-                      decoration: BoxDecoration(
-                        border: Border(
-                          bottom: BorderSide(
-                            color: selected ? p.accent : Colors.transparent,
-                            width: 2,
-                          ),
-                        ),
-                      ),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Text(
-                            label,
-                            style: TextStyle(
-                              fontSize: 13,
-                              fontWeight: FontWeight.w600,
-                              color: selected ? p.textPrimary : p.textMuted,
+                child: Row(
+                  children: [
+                    for (var idx = 0; idx < filterTabs.length; idx++) ...[
+                      if (idx > 0) const SizedBox(width: 18),
+                      Builder(
+                        builder: (_) {
+                          final (src, label, count) = filterTabs[idx];
+                          final selected = _selectedSource == src;
+                          return InkWell(
+                            onTap: () => setState(() => _selectedSource = src),
+                            borderRadius: BorderRadius.circular(6),
+                            child: Container(
+                              height: 36,
+                              alignment: Alignment.center,
+                              decoration: BoxDecoration(
+                                border: Border(
+                                  bottom: BorderSide(
+                                    color: selected
+                                        ? p.accent
+                                        : Colors.transparent,
+                                    width: 2,
+                                  ),
+                                ),
+                              ),
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Text(
+                                    label,
+                                    style: TextStyle(
+                                      fontSize: 13,
+                                      fontWeight: FontWeight.w600,
+                                      color: selected
+                                          ? p.textPrimary
+                                          : p.textMuted,
+                                    ),
+                                  ),
+                                  const SizedBox(width: 4),
+                                  Text(
+                                    '$count',
+                                    style: TextStyle(
+                                      fontSize: 11.5,
+                                      fontWeight: FontWeight.w500,
+                                      color: p.textMuted,
+                                    ),
+                                  ),
+                                ],
+                              ),
                             ),
-                          ),
-                          const SizedBox(width: 4),
-                          Text(
-                            '$count',
-                            style: TextStyle(
-                              fontSize: 11.5,
-                              fontWeight: FontWeight.w500,
-                              color: p.textMuted,
-                            ),
-                          ),
-                        ],
+                          );
+                        },
                       ),
-                    ),
-                  );
-                },
+                    ],
+                  ],
+                ),
               ),
             ),
 
@@ -470,53 +492,61 @@ class _QueueDialogState extends State<_QueueDialog> {
               ),
               child: Row(
                 children: [
-                  TextButton.icon(
-                    onPressed: items.isEmpty
-                        ? null
-                        : () => showCreateAlbumFromQueueDialog(
-                            context,
-                            c,
-                            items,
-                          ),
-                    style: TextButton.styleFrom(
-                      foregroundColor: p.textSecondary,
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 10,
-                        vertical: 8,
+                  Flexible(
+                    child: TextButton.icon(
+                      onPressed: items.isEmpty
+                          ? null
+                          : () => showCreateAlbumFromQueueDialog(
+                              context,
+                              c,
+                              items,
+                            ),
+                      style: TextButton.styleFrom(
+                        foregroundColor: p.textSecondary,
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 8,
+                          vertical: 8,
+                        ),
                       ),
-                    ),
-                    icon: const Icon(Icons.add_rounded, size: 18),
-                    label: Text(
-                      tr('Lưu thành album', 'Save as album'),
-                      style: const TextStyle(
-                        fontSize: 13,
-                        fontWeight: FontWeight.w600,
+                      icon: const Icon(Icons.add_rounded, size: 18),
+                      label: Text(
+                        tr('Lưu thành album', 'Save as album'),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w600,
+                        ),
                       ),
                     ),
                   ),
-                  const Spacer(),
-                  TextButton.icon(
-                    onPressed: c.cycleRepeatMode,
-                    style: TextButton.styleFrom(
-                      foregroundColor: repeatActive
-                          ? p.accent
-                          : p.textSecondary,
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 10,
-                        vertical: 8,
+                  const SizedBox(width: 8),
+                  Flexible(
+                    child: TextButton.icon(
+                      onPressed: c.cycleRepeatMode,
+                      style: TextButton.styleFrom(
+                        foregroundColor: repeatActive
+                            ? p.accent
+                            : p.textSecondary,
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 8,
+                          vertical: 8,
+                        ),
                       ),
-                    ),
-                    icon: Icon(
-                      snap.repeatMode == 'one'
-                          ? Icons.repeat_one_rounded
-                          : Icons.repeat_rounded,
-                      size: 18,
-                    ),
-                    label: Text(
-                      repeatLabel,
-                      style: const TextStyle(
-                        fontSize: 13,
-                        fontWeight: FontWeight.w600,
+                      icon: Icon(
+                        snap.repeatMode == 'one'
+                            ? Icons.repeat_one_rounded
+                            : Icons.repeat_rounded,
+                        size: 18,
+                      ),
+                      label: Text(
+                        repeatLabel,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w600,
+                        ),
                       ),
                     ),
                   ),

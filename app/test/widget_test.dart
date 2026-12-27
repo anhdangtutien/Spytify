@@ -15,6 +15,7 @@ import 'package:spytify_ferrum/widgets/download_options_modal.dart';
 import 'package:spytify_ferrum/widgets/onboarding_modal.dart';
 import 'package:spytify_ferrum/widgets/shelf_carousel.dart';
 import 'package:spytify_ferrum/widgets/mini_player.dart';
+import 'package:spytify_ferrum/widgets/mini_theatre_overlay.dart';
 import 'package:spytify_ferrum/widgets/spyjam/voice_video_dialog.dart';
 import 'package:spytify_ferrum/widgets/spyjam_dialogs.dart';
 import 'package:spytify_ferrum/widgets/spyjam/bot_dialog.dart';
@@ -264,10 +265,10 @@ void main() {
       await tester.pumpAndSettle();
       expect(controller.snapshot.hasTrack, isTrue);
 
-      await tester.tap(find.byTooltip('Hàng chờ phát'));
+      await tester.tap(find.byTooltip('Hàng chờ'));
       await tester.pumpAndSettle();
-      expect(find.text('Hàng chờ'), findsOneWidget);
-      expect(find.text('Smart DJ gợi ý'), findsOneWidget);
+      expect(find.byType(Dialog), findsOneWidget);
+      expect(find.text('Lưu thành album'), findsOneWidget);
       await tester.tap(find.byIcon(Icons.close_rounded).last);
       await tester.pumpAndSettle();
 
@@ -295,10 +296,14 @@ void main() {
       await tester.pumpAndSettle();
       expect(controller.miniTheatreSize, MiniTheatreSize.fullscreen);
       // Danh sách ẩn sẵn, bấm nút mới hiện.
-      expect(find.text('Hàng chờ'), findsNothing);
+      final theatreQueueTitle = find.descendant(
+        of: find.byType(MiniTheatreOverlay),
+        matching: find.text('Hàng chờ'),
+      );
+      expect(theatreQueueTitle, findsNothing);
       await tester.tap(find.text('Danh sách'));
       await tester.pumpAndSettle();
-      expect(find.text('Hàng chờ'), findsOneWidget);
+      expect(theatreQueueTitle, findsOneWidget);
       await tester.tap(find.text('Thu nhỏ'));
       await tester.pumpAndSettle();
       expect(controller.miniTheatreSize, MiniTheatreSize.small);

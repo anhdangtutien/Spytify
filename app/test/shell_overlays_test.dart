@@ -7,12 +7,12 @@ import 'package:spytify_ferrum/state/ferrum_controller.dart';
 import 'package:spytify_ferrum/state/listening_waves.dart';
 import 'package:spytify_ferrum/widgets/mini_theatre_overlay.dart';
 import 'package:spytify_ferrum/widgets/player_bar.dart';
-import 'package:spytify_ferrum/widgets/queue_float_button.dart';
 import 'package:spytify_ferrum/widgets/sidebar.dart';
 import 'package:spytify_ferrum/widgets/splash_screen.dart';
 import 'package:spytify_ferrum/widgets/spy_grain.dart';
 import 'package:spytify_ferrum/widgets/spy_mark.dart';
 import 'package:spytify_ferrum/widgets/theatre_screen.dart';
+import 'package:spytify_ferrum/widgets/top_bar.dart';
 
 TrackItem _song(int i) => TrackItem(
   id: 'yt_$i',
@@ -41,28 +41,16 @@ void main() {
     await tester.pumpAndSettle();
   }
 
-  testWidgets('the queue opens from a faint button at the middle left', (
+  testWidgets('the queue opens from the top bar next to Remote', (
     tester,
   ) async {
     final c = await open(tester, const Size(1040, 640));
-    final button = find.byType(QueueFloatButton);
-    expect(button, findsNothing);
-
     await play(tester, c);
-    expect(button, findsOneWidget);
-    void expectBesideMenu() {
-      final icon = find.descendant(
-        of: button,
-        matching: find.byType(AnimatedContainer),
-      );
-      final menu = tester.getRect(find.byType(SpySidebar));
-      expect(tester.getCenter(icon).dy, 320);
-      expect(tester.getCenter(icon).dx, menu.right + 8);
-      // Nội dung bắt đầu cách menu 16, nút chỉ được lấn tối đa 8.
-      expect(tester.getRect(icon).right, lessThanOrEqualTo(menu.right + 24));
-    }
-
-    expectBesideMenu();
+    final queueBtn = find.descendant(
+      of: find.byType(SpyTopBar),
+      matching: find.byTooltip('Hàng chờ'),
+    );
+    expect(queueBtn, findsOneWidget);
     expect(
       find.descendant(
         of: find.byType(PlayerBar),
@@ -71,10 +59,7 @@ void main() {
       findsNothing,
     );
 
-    c.toggleSidebar();
-    await tester.pumpAndSettle();
-    expectBesideMenu();
-    await tester.tap(button);
+    await tester.tap(queueBtn);
     await tester.pumpAndSettle();
     expect(find.byType(Dialog), findsOneWidget);
   });

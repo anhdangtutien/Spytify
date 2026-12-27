@@ -52,24 +52,28 @@ void main() {
         matching: find.text(title),
       );
       expect(row('Bài Spytify'), findsOneWidget);
-
-      await tester.tap(find.text('Spytify'));
-      await tester.pump(const Duration(milliseconds: 300));
-      expect(row('Bài Spytify'), findsNothing);
-      expect(row('Bài YouTube'), findsOneWidget);
       expect(row('Bài trên máy'), findsOneWidget);
 
-      await tester.tap(find.text('Spytify'));
-      await tester.tap(find.text('Local'));
+      final spytifyTab = find.text('Spytify').last;
+      await tester.ensureVisible(spytifyTab);
+      await tester.pumpAndSettle();
+      await tester.tap(spytifyTab);
       await tester.pump(const Duration(milliseconds: 300));
       expect(row('Bài Spytify'), findsOneWidget);
       expect(row('Bài trên máy'), findsNothing);
+
+      await tester.ensureVisible(find.text('Tất cả'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Tất cả'));
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(row('Bài Spytify'), findsOneWidget);
+      expect(row('Bài trên máy'), findsOneWidget);
       expect(tester.takeException(), isNull);
       await tester.pumpWidget(const SizedBox());
     });
   }
 
-  testWidgets('dragging works while a source is hidden', (tester) async {
+  testWidgets('dragging reorders upcoming songs in queue', (tester) async {
     tester.view.devicePixelRatio = 1;
     tester.view.physicalSize = const Size(1440, 900);
     addTearDown(tester.view.reset);
@@ -77,9 +81,9 @@ void main() {
     addTearDown(c.dispose);
     final songs = [
       _track('A', TrackSource.youTube),
-      _track('ẩn', TrackSource.catalog),
       _track('B', TrackSource.youTube),
       _track('C', TrackSource.youTube),
+      _track('D', TrackSource.youTube),
     ];
     await c.playTrack(songs.first, queue: songs);
     await tester.pumpWidget(
@@ -95,10 +99,8 @@ void main() {
     await tester.tap(find.text('open'));
     await tester.pump();
     await tester.pump(const Duration(seconds: 1));
-    await tester.tap(find.text('Spytify'));
-    await tester.pump(const Duration(milliseconds: 300));
 
-    // Danh sách đang hiện A, B, C: kéo bài [from] tới chỗ bài [to].
+    // Danh sách tiếp theo đang hiện B, C, D (sau bài đang phát A).
     Future<List<String>> drag(int from, int to) async {
       final list = tester.widget<ReorderableListView>(
         find.byType(ReorderableListView),
@@ -108,9 +110,8 @@ void main() {
       return [for (final t in c.queue) t.title];
     }
 
-    expect(await drag(0, 1), ['ẩn', 'B', 'A', 'C']);
-    expect(await drag(1, 0), ['ẩn', 'A', 'B', 'C']);
-    expect(await drag(0, 2), ['ẩn', 'B', 'C', 'A']);
+    expect(await drag(0, 1), ['A', 'C', 'B', 'D']);
+    expect(await drag(1, 0), ['A', 'B', 'C', 'D']);
     await tester.pumpWidget(const SizedBox());
   });
 }
