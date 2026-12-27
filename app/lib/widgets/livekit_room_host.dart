@@ -308,10 +308,14 @@ class VoiceTab {
 
 final ValueNotifier<VoiceTab?> voiceTab = ValueNotifier(null);
 
-/// macOS và Linux không có trình duyệt nhúng, phòng chạy trong một tab của
-/// trình duyệt mặc định.
+/// macOS, Linux, iOS và Android mở phòng thoại trong một tab của trình duyệt
+/// mặc định (Safari/Chrome) nối về máy chủ cục bộ của app.
 final bool voiceRunsInBrowser =
-    !kIsWeb && (Platform.isMacOS || Platform.isLinux);
+    !kIsWeb &&
+    (Platform.isMacOS ||
+        Platform.isLinux ||
+        Platform.isIOS ||
+        Platform.isAndroid);
 
 /// Thay cho khung hình khi phòng chạy trong tab trình duyệt.
 class _VoiceTabCard extends StatelessWidget {

@@ -12,6 +12,7 @@ import 'package:spytify_ferrum/theme/spytify_theme.dart';
 import 'package:spytify_ferrum/widgets/animated_popover.dart';
 import 'package:spytify_ferrum/widgets/auth_modal.dart';
 import 'package:spytify_ferrum/widgets/hover_impact.dart';
+import 'package:spytify_ferrum/widgets/queue_modal.dart';
 import 'package:spytify_ferrum/widgets/remote_modal.dart';
 import 'package:spytify_ferrum/widgets/shell_metrics.dart';
 import 'package:spytify_ferrum/widgets/spy_glass.dart';
@@ -566,6 +567,59 @@ class _SpyTopBarState extends State<SpyTopBar> {
               ),
               const SizedBox(width: 12),
               capsule([
+                SpyHoverImpact(
+                  scale: 1.05,
+                  glowColor: p.accent,
+                  glowAlpha: 0.18,
+                  glowBlur: 12,
+                  borderRadius: BorderRadius.circular(999),
+                  child: TourTarget(
+                    spot: TourSpot.queue,
+                    child: Tooltip(
+                      message: tr('Hàng chờ', 'Queue'),
+                      child: InkWell(
+                        onTap: () => showQueueModal(context, c),
+                        borderRadius: BorderRadius.circular(999),
+                        child: Container(
+                          height: 36,
+                          padding: EdgeInsets.symmetric(
+                            horizontal:
+                                (MediaQuery.sizeOf(context).width -
+                                        (c.sidebarExpanded ? 248 : 80)) >=
+                                    840
+                                ? 12
+                                : 9,
+                          ),
+                          alignment: Alignment.center,
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(
+                                Icons.queue_music_rounded,
+                                size: 17,
+                                color: p.textPrimary,
+                              ),
+                              if ((MediaQuery.sizeOf(context).width -
+                                      (c.sidebarExpanded ? 248 : 80)) >=
+                                  840) ...[
+                                const SizedBox(width: 6),
+                                Text(
+                                  tr('Hàng chờ', 'Queue'),
+                                  style: TextStyle(
+                                    fontSize: 14,
+                                    fontWeight: FontWeight.w600,
+                                    color: p.textPrimary,
+                                  ),
+                                ),
+                              ],
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 2),
                 SpyHoverImpact(
                   scale: 1.05,
                   glowColor: c.remoteRunning

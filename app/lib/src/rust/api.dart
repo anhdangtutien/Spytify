@@ -12,6 +12,7 @@ import 'frb_generated.dart';
 import 'library_db.dart';
 import 'lyrics.dart';
 import 'models.dart';
+import 'offline_dl.dart';
 
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
@@ -411,6 +412,26 @@ Future<TrackItem> downloadTrackOffline({
 }) => RustLib.instance.api.crateApiDownloadTrackOffline(
   track: track,
   targetDir: targetDir,
+);
+
+Future<void> downloadQueueEnqueue({required List<String> trackIds}) =>
+    RustLib.instance.api.crateApiDownloadQueueEnqueue(trackIds: trackIds);
+
+Future<void> downloadQueueClear({required List<String> trackIds}) =>
+    RustLib.instance.api.crateApiDownloadQueueClear(trackIds: trackIds);
+
+Future<List<DownloadTaskStatus>> downloadQueueSnapshot() =>
+    RustLib.instance.api.crateApiDownloadQueueSnapshot();
+
+Future<List<String>> dmListContacts({required String owner}) =>
+    RustLib.instance.api.crateApiDmListContacts(owner: owner);
+
+Future<List<String>> dmRecordContact({
+  required String owner,
+  required String displayName,
+}) => RustLib.instance.api.crateApiDmRecordContact(
+  owner: owner,
+  displayName: displayName,
 );
 
 Future<ReleaseInfoDto> updaterCheckForUpdate() =>

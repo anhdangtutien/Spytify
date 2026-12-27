@@ -1092,10 +1092,11 @@ class _TrackListPageState extends State<_TrackListPage> {
         Icons.playlist_add_rounded,
         () => showAddTracksToAlbumDialog(context, c, album),
       ),
-      action(
-        tr('Tải xuống album', 'Download album'),
-        Icons.download_rounded,
-        tracks.isEmpty
+      IconButton(
+        tooltip: c.isAnyTrackDownloading(tracks)
+            ? tr('Đang tải album xuống...', 'Downloading album...')
+            : tr('Tải xuống album', 'Download album'),
+        onPressed: tracks.isEmpty
             ? null
             : () => showAlbumDownloadOptionsModal(
                 context,
@@ -1103,6 +1104,19 @@ class _TrackListPageState extends State<_TrackListPage> {
                 albumTitle: album.name,
                 tracks: tracks,
               ),
+        color: p.textPrimary,
+        iconSize: 22,
+        constraints: const BoxConstraints(minWidth: 44, minHeight: 44),
+        icon: c.isAnyTrackDownloading(tracks)
+            ? SizedBox(
+                width: 20,
+                height: 20,
+                child: CircularProgressIndicator(
+                  strokeWidth: 2.2,
+                  color: p.accent,
+                ),
+              )
+            : const Icon(Icons.download_rounded),
       ),
       action(
         tr('Sửa album', 'Edit album'),

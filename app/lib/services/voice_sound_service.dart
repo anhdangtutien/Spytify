@@ -9,6 +9,7 @@ import 'package:spytify_ferrum/platform/win32_bridge.dart';
 class VoiceSoundService {
   static String? _joinWavPath;
   static String? _leaveWavPath;
+  static String? _messageWavPath;
   static String? _ringtoneMp3Path;
 
   static const int _sampleRate = 44100;
@@ -130,6 +131,38 @@ class VoiceSoundService {
       return file.path;
     } catch (_) {
       return null;
+    }
+  }
+
+  static Future<String?> _ensureMessageWav() async {
+    if (kIsWeb || !Platform.isWindows) return null;
+    if (_messageWavPath != null && await File(_messageWavPath!).exists()) {
+      return _messageWavPath;
+    }
+    try {
+      final file = File(
+        '${Directory.systemTemp.path}${Platform.pathSeparator}spytify_message_alert.wav',
+      );
+      final bytes = _buildDualToneWav(
+        freq1: 880.0,
+        freq2: 1174.66,
+        noteMs: 65,
+        gapMs: 16,
+        amplitude: 0.72,
+      );
+      await file.writeAsBytes(bytes, flush: true);
+      _messageWavPath = file.path;
+      return file.path;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  static Future<void> playMessageAlert() async {
+    if (kIsWeb || !Platform.isWindows) return;
+    final path = await _ensureMessageWav();
+    if (path != null) {
+      await Win32Bridge.playWavFile(path);
     }
   }
 

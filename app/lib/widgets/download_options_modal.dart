@@ -137,7 +137,10 @@ class _DownloadOptionsDialogState extends State<_DownloadOptionsDialog> {
 
   /// Tải bài gốc (bỏ qua nếu đã có) kèm bản không lời. Có bài không tìm thấy
   /// thì giữ hộp thoại mở để báo rõ.
-  Future<void> _downloadWithInstrumentals(List<TrackItem> targets) async {
+  Future<void> _downloadWithInstrumentals(
+    List<TrackItem> targets,
+    ScaffoldMessengerState? messenger,
+  ) async {
     final c = widget.controller;
     final missing = <TrackItem>[];
     var failed = 0;
@@ -155,10 +158,10 @@ class _DownloadOptionsDialogState extends State<_DownloadOptionsDialog> {
         case InstrumentalDownload.saved || InstrumentalDownload.alreadySaved:
       }
     }
-    if (!mounted) return;
     if (missing.isEmpty && failed == 0 && originalFailed == 0) {
-      final messenger = ScaffoldMessenger.maybeOf(context);
-      Navigator.of(context).pop();
+      if (mounted) {
+        Navigator.of(context).pop();
+      }
       messenger?.showSnackBar(
         SnackBar(
           content: Text(
@@ -172,6 +175,7 @@ class _DownloadOptionsDialogState extends State<_DownloadOptionsDialog> {
       );
       return;
     }
+    if (!mounted) return;
     final single = targets.length == 1;
     setState(() {
       _problem = [
@@ -236,6 +240,7 @@ class _DownloadOptionsDialogState extends State<_DownloadOptionsDialog> {
 
   Future<void> _startDownload() async {
     if (_busy || _selectedIds.isEmpty) return;
+    final messenger = ScaffoldMessenger.maybeOf(context);
     setState(() {
       _busy = true;
       _problem = null;
@@ -244,17 +249,17 @@ class _DownloadOptionsDialogState extends State<_DownloadOptionsDialog> {
     final targets = widget.tracks
         .where((t) => _selectedIds.contains(t.id))
         .toList();
+    c.startBatchDownloadQueue(targets);
 
     try {
       if (_withInstrumental) {
-        await _downloadWithInstrumentals(targets);
+        await _downloadWithInstrumentals(targets, messenger);
         return;
       }
       for (final track in targets) {
         await _downloadOriginal(track);
+        c.finishBatchDownloadItem(track);
       }
-      if (!mounted) return;
-      final messenger = ScaffoldMessenger.maybeOf(context);
       final notice = targets.length == 1
           ? (c.statusNotice ??
                 tr(
@@ -265,17 +270,27 @@ class _DownloadOptionsDialogState extends State<_DownloadOptionsDialog> {
               'Đã hoàn tất tải ${targets.length} bài hát (${_includeVideo ? 'MP4 $_resolution' : 'Audio'}).',
               'Downloaded ${targets.length} songs (${_includeVideo ? 'MP4 $_resolution' : 'Audio'}).',
             );
-      Navigator.of(context).pop();
+      if (mounted) {
+        Navigator.of(context).pop();
+      }
       messenger?.showSnackBar(
         SnackBar(content: Text(notice), duration: const Duration(seconds: 2)),
       );
     } finally {
+      c.clearBatchDownloadQueue(targets);
       if (mounted) setState(() => _busy = false);
     }
   }
 
   @override
   Widget build(BuildContext context) {
+    return ListenableBuilder(
+      listenable: widget.controller,
+      builder: (context, _) => _buildDialog(context),
+    );
+  }
+
+  Widget _buildDialog(BuildContext context) {
     final p = widget.controller.palette;
     final query = _query.trim().toLowerCase();
     final visible = [
@@ -291,7 +306,7 @@ class _DownloadOptionsDialogState extends State<_DownloadOptionsDialog> {
       title: widget.title,
       subtitle: widget.subtitle,
       width: 540,
-      dismissible: !_busy,
+      dismissible: true,
       body: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -433,13 +448,15 @@ class _DownloadOptionsDialogState extends State<_DownloadOptionsDialog> {
       actions: [
         SpyPillButton(
           palette: p,
-          label: tr('Hủy', 'Cancel'),
+          label: (_busy || widget.controller.isAnyTrackDownloading(widget.tracks))
+              ? tr('Ẩn xuống nền', 'Run in background')
+              : tr('Hủy', 'Cancel'),
           height: 44,
-          onTap: _busy ? null : () => Navigator.of(context).pop(),
+          onTap: () => Navigator.of(context).pop(),
         ),
         SpyPillButton(
           palette: p,
-          label: _busy
+          label: (_busy || widget.controller.isAnyTrackDownloading(widget.tracks))
               ? tr('Đang tải', 'Downloading')
               : picking
               ? tr(
@@ -448,9 +465,13 @@ class _DownloadOptionsDialogState extends State<_DownloadOptionsDialog> {
                 )
               : tr('Tải xuống ngay', 'Download now'),
           primary: true,
-          busy: _busy,
+          busy: _busy || widget.controller.isAnyTrackDownloading(widget.tracks),
           height: 44,
-          onTap: _selectedIds.isEmpty ? null : _startDownload,
+          onTap: (_selectedIds.isEmpty ||
+                  _busy ||
+                  widget.controller.isAnyTrackDownloading(widget.tracks))
+              ? null
+              : _startDownload,
         ),
       ],
     );
@@ -458,6 +479,7 @@ class _DownloadOptionsDialogState extends State<_DownloadOptionsDialog> {
 
   Widget _trackRow(SpyPalette p, TrackItem track) {
     final checked = _selectedIds.contains(track.id);
+    final downloading = widget.controller.isTrackDownloading(track);
     final downloaded = _isDownloaded(track);
     return CheckboxListTile(
       value: checked,
@@ -471,11 +493,34 @@ class _DownloadOptionsDialogState extends State<_DownloadOptionsDialog> {
       side: BorderSide(color: p.textSecondary, width: 1.5),
       contentPadding: EdgeInsets.zero,
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-      secondary: buildTrackArtwork(
-        url: track.coverArt,
-        palette: p,
-        size: 44,
-        radius: 13,
+      secondary: Stack(
+        alignment: Alignment.center,
+        children: [
+          buildTrackArtwork(
+            url: track.coverArt,
+            palette: p,
+            size: 44,
+            radius: 13,
+          ),
+          if (downloading)
+            Container(
+              width: 44,
+              height: 44,
+              decoration: BoxDecoration(
+                color: Colors.black.withValues(alpha: 0.52),
+                borderRadius: BorderRadius.circular(13),
+              ),
+              alignment: Alignment.center,
+              child: SizedBox(
+                width: 20,
+                height: 20,
+                child: CircularProgressIndicator(
+                  strokeWidth: 2.2,
+                  color: p.accent,
+                ),
+              ),
+            ),
+        ],
       ),
       title: Text(
         track.title,
@@ -484,16 +529,21 @@ class _DownloadOptionsDialogState extends State<_DownloadOptionsDialog> {
         style: TextStyle(
           fontSize: 16,
           fontWeight: FontWeight.w600,
-          color: p.textPrimary,
+          color: downloading ? p.accent : p.textPrimary,
         ),
       ),
       subtitle: Text(
-        downloaded
+        downloading
+            ? tr('Đang tải xuống...', 'Downloading...')
+            : downloaded
             ? tr('Đã tải, ${track.artist}', 'Downloaded, ${track.artist}')
             : '${track.artist}, ${trackSourceName(track.source)}',
         maxLines: 1,
         overflow: TextOverflow.ellipsis,
-        style: TextStyle(fontSize: 14, color: p.textSecondary),
+        style: TextStyle(
+          fontSize: 14,
+          color: downloading ? p.accent : p.textSecondary,
+        ),
       ),
     );
   }

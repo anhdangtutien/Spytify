@@ -1,5 +1,17 @@
 Spytify has been rebuilt from the ground up: a new look, a faster core and, for the first time, versions for Android and iPhone.
 
+### New in 0.0.4
+
+- **Favorites follow your account.** Liked songs are now separated by account, so people sharing a computer no longer mix up their favorites.
+- **Real device info.** Settings now shows your actual operating system, CPU and RAM, with a copy button for bug reports.
+- **Google sign-in & voice calls on iPhone.** Sign in with Google directly inside the iOS app, and join Spy Jam voice rooms or private calls on iPhone and Android via the browser voice tab.
+- **Phone remote & Windows firewall.** Spytify detects when Windows Firewall blocks your phone and offers an in-app button to allow it; iPhone automatically rediscovers your PC once local network permission is granted.
+- **Redesigned Queue & Mix/Fresh.** Queue now opens centered from the top bar next to Remote (with a large Up Next cover panel on desktop and a clean sheet on mobile), plus a single 3-mode switch (**Order → Fresh → Mix**) that blends mainstream hits matching your music taste.
+- **Mobile Equalizer.** Open the 10-band EQ and sound effects directly from the mobile mini player.
+- **Background album downloads.** Closing the download modal keeps downloading in the background, with per-track loading spinners in the album view and Rust-backed queue state.
+- **Spy Jam improvements.** Non-friend DMs are persisted in Rust SQLite and only bump to the top when messaging (not when just viewing), call logs render as clean cards, private calls stop ringing immediately when answered, unread messages show a numeric badge with a chime, strangers are hidden from username search, private calls require being friends, and a new Settings toggle blocks messages & calls from strangers.
+- **Admin Artist Review & polish.** Admin accounts can review Artist applications and pending tracks directly inside Spytify Artist; duplicate YouTube artist channels are merged on Home; saved accounts display their real avatars.
+
 ### New in 0.0.3
 
 - **Everyone should update.** 0.0.3 and older versions can't call each other or see each other online.
@@ -65,6 +77,18 @@ The phone versions have not been tested on real phones yet, and voice rooms are 
 ### Tiếng Việt
 
 Spytify được làm lại từ đầu: giao diện mới, lõi nhanh hơn, và lần đầu có bản cho Android và iPhone.
+
+**Mới trong bản 0.0.4**
+
+- **Bài yêu thích đi theo tài khoản.** Bài yêu thích giờ cũng đi theo tài khoản, không còn lẫn giữa các người dùng chung máy.
+- **Thông tin máy thật.** Thông tin máy trong Cài đặt giờ hiện đúng phiên bản hệ điều hành, chip và RAM, và sao chép được để gửi kèm khi báo lỗi.
+- **Đăng nhập Google & Đàm thoại trên iPhone.** Mở trang đăng nhập Google trực tiếp ngay trong ứng dụng iOS, và hỗ trợ tham gia phòng thoại / gọi riêng Spy Jam trên iPhone & Android qua tab trình duyệt.
+- **Điều khiển từ xa & Tường lửa Windows.** App tự phát hiện khi tường lửa Windows chặn điện thoại và có nút cho phép ngay trong app; iPhone tự tìm lại máy tính sau khi cấp quyền mạng cục bộ.
+- **Hàng chờ mới & chế độ Mix / Fresh.** Nút Hàng chờ đặt cạnh Remote mở popup căn giữa (có cột ảnh bìa Bài tiếp theo trên Desktop và bottom sheet trên Mobile), kèm 1 nút chuyển vòng 3 chế độ (**Tuần tự → Fresh → Mix**) tự trộn bài mainstream cùng gu âm nhạc của bạn.
+- **Equalizer trên điện thoại.** Mở trực tiếp bộ chỉnh âm EQ 10 dải ngay từ thanh phát nhạc thu gọn trên mobile.
+- **Tải album dưới nền có vòng tròn tiến độ.** Nút X đóng được cửa sổ tải album để nhạc tải tiếp dưới nền, hiện vòng tròn xoay đúng bài đang tải trong album và quản lý hàng đợi bằng lõi Rust.
+- **Nâng cấp Spy Jam.** Lưu đoạn chat với người chưa kết bạn vào SQLite Rust và chỉ đẩy lên đầu khi nhắn tin, hiển thị thẻ lịch sử cuộc gọi gọn gàng, tự dừng chuông khi bên kia bắt máy, hiện badge số + âm báo tin nhắn mới, ẩn danh sách người lạ khi tìm username, chỉ cho phép gọi riêng khi đã kết bạn và thêm cài đặt chặn tin nhắn & cuộc gọi từ người lạ.
+- **Duyệt Artist (Admin) & hoàn thiện.** Tài khoản admin có bảng duyệt hồ sơ nghệ sĩ và bài hát chờ duyệt ngay trong Spytify Artist; gộp nghệ sĩ trùng tên trên Trang chủ; hiện avatar thật ở danh sách Tài khoản trên máy.
 
 **Mới trong bản 0.0.3**
 

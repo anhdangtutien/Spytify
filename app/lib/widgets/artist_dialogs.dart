@@ -1,4 +1,4 @@
-import 'dart:async';
+﻿import 'dart:async';
 
 import 'package:spytify_ferrum/l10n/tr.dart';
 import 'package:spytify_ferrum/platform/win32_bridge.dart';
@@ -422,6 +422,387 @@ class _ArtistTicketDialogState extends State<_ArtistTicketDialog> {
           onTap: ready ? _submit : null,
         ),
       ],
+    );
+  }
+}
+
+/// Bảng duyệt hồ sơ Artist & bài hát chờ duyệt dành cho tài khoản Admin.
+Future<void> showAdminArtistReviewDialog(
+  BuildContext context,
+  FerrumController controller,
+) => showDialog<void>(
+  context: context,
+  builder: (_) => _AdminArtistReviewDialog(controller: controller),
+);
+
+class _AdminArtistReviewDialog extends StatefulWidget {
+  const _AdminArtistReviewDialog({required this.controller});
+
+  final FerrumController controller;
+
+  @override
+  State<_AdminArtistReviewDialog> createState() =>
+      _AdminArtistReviewDialogState();
+}
+
+class _AdminArtistReviewDialogState extends State<_AdminArtistReviewDialog> {
+  int _tab = 0; // 0: Hồ sơ Artist, 1: Bài hát chờ duyệt
+  bool _loading = true;
+  String? _error;
+  String? _busyId;
+  List<Map<String, dynamic>> _artists = const [];
+  List<Map<String, dynamic>> _tracks = const [];
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    setState(() {
+      _loading = true;
+      _error = null;
+    });
+    final res = await widget.controller.fetchAdminCatalogRequests();
+    if (!mounted) return;
+    setState(() {
+      _loading = false;
+      _error = res.error;
+      _artists = res.artistSubmissions;
+      _tracks = res.pendingTracks;
+    });
+  }
+
+  Future<void> _reviewArtist(String id, String decision) async {
+    setState(() {
+      _busyId = id;
+      _error = null;
+    });
+    final err = await widget.controller.reviewArtistSubmission(
+      artistId: id,
+      decision: decision,
+    );
+    if (!mounted) return;
+    setState(() => _busyId = null);
+    if (err != null) {
+      setState(() => _error = err);
+      return;
+    }
+    await _load();
+  }
+
+  Future<void> _reviewTrack(String id, String decision) async {
+    setState(() {
+      _busyId = id;
+      _error = null;
+    });
+    final err = await widget.controller.reviewCatalogTrack(
+      trackId: id,
+      decision: decision,
+    );
+    if (!mounted) return;
+    setState(() => _busyId = null);
+    if (err != null) {
+      setState(() => _error = err);
+      return;
+    }
+    await _load();
+  }
+
+  String _statusLabel(String raw) => switch (raw.toLowerCase()) {
+    'approved' || 'published' || 'ready' => tr('Đã duyệt', 'Approved'),
+    'rejected' => tr('Từ chối', 'Rejected'),
+    'changes_requested' => tr('Cần sửa', 'Changes requested'),
+    _ => tr('Chờ duyệt', 'Pending'),
+  };
+
+  @override
+  Widget build(BuildContext context) {
+    final p = widget.controller.palette;
+    final pendingArtists = _artists
+        .where((a) => (a['status']?.toString().toLowerCase() ?? '') == 'pending')
+        .length;
+    return SpyDialog(
+      palette: p,
+      width: 580,
+      title: tr('Duyệt Artist (Admin)', 'Admin Review'),
+      subtitle: tr(
+        'Xem và xét duyệt hồ sơ đăng ký nghệ sĩ và bài hát gửi lên Spytify.',
+        'Review and approve Artist applications and submitted tracks.',
+      ),
+      body: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              SpyChoicePill(
+                palette: p,
+                label: tr(
+                  'Hồ sơ Artist ($pendingArtists chờ)',
+                  'Artists ($pendingArtists pending)',
+                ),
+                selected: _tab == 0,
+                onTap: () => setState(() => _tab = 0),
+              ),
+              const SizedBox(width: 8),
+              SpyChoicePill(
+                palette: p,
+                label: tr(
+                  'Bài hát (${_tracks.length})',
+                  'Tracks (${_tracks.length})',
+                ),
+                selected: _tab == 1,
+                onTap: () => setState(() => _tab = 1),
+              ),
+              const Spacer(),
+              IconButton(
+                tooltip: tr('Tải lại', 'Refresh'),
+                onPressed: _loading ? null : _load,
+                color: p.textSecondary,
+                icon: const Icon(Icons.refresh_rounded, size: 20),
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          if (_error != null) _FormError(palette: p, message: _error!),
+          if (_loading)
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 32),
+              child: Center(
+                child: SizedBox(
+                  width: 24,
+                  height: 24,
+                  child: CircularProgressIndicator(
+                    strokeWidth: 2.2,
+                    color: p.accent,
+                  ),
+                ),
+              ),
+            )
+          else if (_tab == 0)
+            _buildArtistList(p)
+          else
+            _buildTrackList(p),
+        ],
+      ),
+      actions: [
+        SpyPillButton(
+          palette: p,
+          label: tr('Đóng', 'Close'),
+          onTap: () => Navigator.of(context).pop(),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildArtistList(SpyPalette p) {
+    if (_artists.isEmpty) {
+      return Padding(
+        padding: const EdgeInsets.symmetric(vertical: 28),
+        child: Text(
+          tr('Chưa có hồ sơ Artist nào.', 'No Artist submissions yet.'),
+          textAlign: TextAlign.center,
+          style: TextStyle(fontSize: 14, color: p.textSecondary),
+        ),
+      );
+    }
+    return Column(
+      children: [
+        for (final item in _artists) _artistCard(p, item),
+      ],
+    );
+  }
+
+  Widget _artistCard(SpyPalette p, Map<String, dynamic> item) {
+    final id = item['id']?.toString() ?? '';
+    final name =
+        (item['stageName'] ?? item['stage_name'] ?? 'Artist').toString();
+    final bio = (item['bio'] ?? '').toString().trim();
+    final status = (item['status'] ?? 'pending').toString().toLowerCase();
+    final avatar =
+        (item['avatarUrl'] ?? item['avatar_url'] ?? '').toString().trim();
+    final busy = _busyId == id;
+    final isApproved = status == 'approved';
+
+    return Container(
+      margin: const EdgeInsets.only(bottom: 10),
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: p.surfaceElevated,
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(
+          color: status == 'pending'
+              ? p.accent.withValues(alpha: 0.45)
+              : p.border,
+        ),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              CircleAvatar(
+                radius: 20,
+                backgroundColor: p.accent.withValues(alpha: 0.16),
+                backgroundImage: avatar.startsWith('http')
+                    ? NetworkImage(avatar)
+                    : null,
+                child: avatar.startsWith('http')
+                    ? null
+                    : Text(
+                        name.isNotEmpty ? name[0].toUpperCase() : 'A',
+                        style: TextStyle(
+                          fontWeight: FontWeight.w800,
+                          color: p.accent,
+                        ),
+                      ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      name,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 15,
+                        fontWeight: FontWeight.w700,
+                        color: p.textPrimary,
+                      ),
+                    ),
+                    Text(
+                      _statusLabel(status),
+                      style: TextStyle(
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w600,
+                        color: isApproved
+                            ? p.success
+                            : status == 'rejected'
+                            ? p.danger
+                            : p.accent,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              if (!isApproved) ...[
+                SpyPillButton(
+                  palette: p,
+                  label: tr('Từ chối', 'Reject'),
+                  height: 34,
+                  danger: true,
+                  onTap: busy ? null : () => _reviewArtist(id, 'rejected'),
+                ),
+                const SizedBox(width: 6),
+                SpyPillButton(
+                  palette: p,
+                  label: tr('Duyệt', 'Approve'),
+                  height: 34,
+                  primary: true,
+                  busy: busy,
+                  onTap: busy ? null : () => _reviewArtist(id, 'approved'),
+                ),
+              ],
+            ],
+          ),
+          if (bio.isNotEmpty) ...[
+            const SizedBox(height: 8),
+            Text(
+              bio,
+              maxLines: 3,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                fontSize: 13.5,
+                height: 1.4,
+                color: p.textSecondary,
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _buildTrackList(SpyPalette p) {
+    if (_tracks.isEmpty) {
+      return Padding(
+        padding: const EdgeInsets.symmetric(vertical: 28),
+        child: Text(
+          tr('Không có bài hát nào đang chờ duyệt.', 'No pending tracks.'),
+          textAlign: TextAlign.center,
+          style: TextStyle(fontSize: 14, color: p.textSecondary),
+        ),
+      );
+    }
+    return Column(
+      children: [
+        for (final item in _tracks) _trackCard(p, item),
+      ],
+    );
+  }
+
+  Widget _trackCard(SpyPalette p, Map<String, dynamic> item) {
+    final id = item['id']?.toString() ?? '';
+    final title = (item['title'] ?? 'Untitled').toString();
+    final artist = (item['artist'] ?? '').toString();
+    final album = (item['album'] ?? '').toString();
+    final busy = _busyId == id;
+
+    return Container(
+      margin: const EdgeInsets.only(bottom: 10),
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: p.surfaceElevated,
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(color: p.border),
+      ),
+      child: Row(
+        children: [
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  title,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 15,
+                    fontWeight: FontWeight.w700,
+                    color: p.textPrimary,
+                  ),
+                ),
+                Text(
+                  album.isNotEmpty ? '$artist · $album' : artist,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(fontSize: 13, color: p.textSecondary),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(width: 8),
+          SpyPillButton(
+            palette: p,
+            label: tr('Từ chối', 'Reject'),
+            height: 34,
+            danger: true,
+            onTap: busy ? null : () => _reviewTrack(id, 'rejected'),
+          ),
+          const SizedBox(width: 6),
+          SpyPillButton(
+            palette: p,
+            label: tr('Duyệt', 'Approve'),
+            height: 34,
+            primary: true,
+            busy: busy,
+            onTap: busy ? null : () => _reviewTrack(id, 'approved'),
+          ),
+        ],
+      ),
     );
   }
 }

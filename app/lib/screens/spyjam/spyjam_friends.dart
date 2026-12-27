@@ -194,6 +194,7 @@ class _DirectMessages extends ChangeNotifier {
     line.sending = true;
     _sendVersion++;
     threads.putIfAbsent(friend, () => []).add(line);
+    controller.recordDmContactSent(friend);
     notifyListeners();
     final target = memberFor(friend);
     final ok =
@@ -224,13 +225,29 @@ class _DmList extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final p = palette;
-    final names = {
-      ...messages.threads.keys,
-      ?messages.activeFriend,
-      for (final m in controller.spyMembers)
-        if (controller.spyFriendUsernames.contains(m.username.toLowerCase()))
-          m.displayName,
-    };
+    controller.ensureDmContactsLoaded();
+    final seen = <String>{};
+    final names = <String>[];
+    void addName(String? raw) {
+      final clean = raw?.trim() ?? '';
+      if (clean.isEmpty) return;
+      if (seen.add(clean.toLowerCase())) {
+        names.add(clean);
+      }
+    }
+
+    // 1. Người đã nhắn tin (kể cả chưa kết bạn), mới nhắn nhất ở đầu.
+    for (final name in controller.dmRecentContacts) {
+      addName(name);
+    }
+    // 2. Bạn bè còn lại giữ nguyên thứ tự, không nhảy lên đầu khi chỉ xem.
+    for (final m in controller.spyMembers) {
+      if (controller.spyFriendUsernames.contains(m.username.toLowerCase())) {
+        addName(m.displayName);
+      }
+    }
+    // 3. Đoạn chat đang mở (nếu chưa có trong danh sách) đặt ở cuối, không đẩy lên đầu.
+    addName(messages.activeFriend);
     return ListView(
       padding: EdgeInsets.zero,
       children: [
@@ -524,27 +541,15 @@ class _FriendsViewState extends State<_FriendsView> {
     final received = resolve(c.spyPendingRequestUsernames);
     final sent = resolve(c.spySentRequestUsernames);
     final requestCount = received.length + c.joinRequests.length;
-    final query = _addFriendQuery
-        .trim()
-        .replaceFirst(RegExp(r'^@+'), '')
-        .toLowerCase();
-    final searching = query.isNotEmpty;
-    final shown = searching
-        ? [
-            for (final m in others)
-              if (m.username.toLowerCase().contains(query) ||
-                  m.displayName.toLowerCase().contains(query))
-                m,
-          ]
-        : switch (_tab) {
-            _FriendTab.online => online,
-            _FriendTab.all => friends,
-            _FriendTab.requests ||
-            _FriendTab.community => const <SpyJamMember>[],
-          };
-    final emptyText = searching
-        ? tr('Không thấy ai tên này.', 'No one by that name.')
-        : _tab == _FriendTab.online
+    // Không gợi ý danh sách người lạ khi gõ username để bảo mật;
+    // người dùng nhập đúng @username rồi bấm Kết bạn.
+    const searching = false;
+    final shown = switch (_tab) {
+      _FriendTab.online => online,
+      _FriendTab.all => friends,
+      _FriendTab.requests || _FriendTab.community => const <SpyJamMember>[],
+    };
+    final emptyText = _tab == _FriendTab.online
         ? tr('Chưa có bạn bè nào trực tuyến.', 'No friends online.')
         : tr(
             'Bạn chưa có bạn bè nào. Nhập @tên ở trên để kết bạn.',
@@ -1292,38 +1297,60 @@ class _DmConversationState extends State<_DmConversation> {
           filled: false,
         ),
         const SizedBox(width: 2),
-        _SpyAvatar(
-          palette: p,
-          name: friend,
-          url: member?.avatarUrl,
-          size: 48,
-          ringColor: listening.isEmpty ? null : p.accent,
-        ),
-        const SizedBox(width: 10),
         Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                friend,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: spyDisplayStyle(p, size: 22),
+          child: InkWell(
+            borderRadius: BorderRadius.circular(16),
+            onTap: () => showMemberProfileDialog(
+              context,
+              c,
+              name: member?.displayName ?? friend,
+              handle: member?.username ?? friend,
+              role: tr('Thành viên', 'Member'),
+            ),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: 4, horizontal: 4),
+              child: Row(
+                children: [
+                  _SpyAvatar(
+                    palette: p,
+                    name: friend,
+                    url: member?.avatarUrl,
+                    size: 48,
+                    ringColor: listening.isEmpty ? null : p.accent,
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          friend,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: spyDisplayStyle(p, size: 22),
+                        ),
+                        Text(
+                          listening.isNotEmpty
+                              ? listening
+                              : (online
+                                    ? tr('Trực tuyến', 'Online')
+                                    : tr('Ngoại tuyến', 'Offline')),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 14,
+                            color: p.textSecondary,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
               ),
-              Text(
-                listening.isNotEmpty
-                    ? listening
-                    : (online
-                          ? tr('Trực tuyến', 'Online')
-                          : tr('Ngoại tuyến', 'Offline')),
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(fontSize: 14, color: p.textSecondary),
-              ),
-            ],
+            ),
           ),
         ),
-        if (!calling)
+        if (!calling && c.isSpyJamFriend(member: member))
           _RoundButton(
             palette: p,
             icon: Icons.call_outlined,
@@ -1428,6 +1455,31 @@ class _DmConversationState extends State<_DmConversation> {
               person(selfName, c.profileAvatarPath),
               const SizedBox(width: 16),
               person(widget.friend, member?.avatarUrl),
+            ],
+          ),
+          const SizedBox(height: 8),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Container(
+                width: 8,
+                height: 8,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  color: c.dmCallAccepted ? p.accent : p.textSecondary,
+                ),
+              ),
+              const SizedBox(width: 6),
+              Text(
+                c.dmCallAccepted
+                    ? tr('Đã chấp nhận · Đang kết nối', 'Accepted · Connected')
+                    : tr('Đang đổ chuông...', 'Ringing...'),
+                style: TextStyle(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w600,
+                  color: c.dmCallAccepted ? p.accent : p.textSecondary,
+                ),
+              ),
             ],
           ),
           ValueListenableBuilder(
@@ -1538,6 +1590,47 @@ class _DmConversationState extends State<_DmConversation> {
       itemCount: lines.length,
       itemBuilder: (context, idx) {
         final line = lines[lines.length - 1 - idx];
+        final callLog = _parseCallLogMessage(line.text);
+        if (callLog != null) {
+          return Center(
+            child: Tooltip(
+              message: _chatTime(line.sentAt),
+              child: Container(
+                margin: const EdgeInsets.symmetric(vertical: 8),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 14,
+                  vertical: 8,
+                ),
+                decoration: BoxDecoration(
+                  color: p.surfaceElevated,
+                  borderRadius: BorderRadius.circular(999),
+                  border: Border.all(color: p.border),
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(
+                      callLog.missed
+                          ? Icons.phone_missed_rounded
+                          : Icons.call_rounded,
+                      size: 16,
+                      color: callLog.missed ? p.danger : p.accent,
+                    ),
+                    const SizedBox(width: 8),
+                    Text(
+                      callLog.label,
+                      style: TextStyle(
+                        fontSize: 13.5,
+                        fontWeight: FontWeight.w600,
+                        color: p.textPrimary,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          );
+        }
         final mine = line.mine;
         final image = _extractChatImageUrl(line.text);
         return Align(
@@ -1745,5 +1838,46 @@ class _DmConversationState extends State<_DmConversation> {
         ),
       ),
     );
+  }
+}
+
+({String label, bool missed})? _parseCallLogMessage(String raw) {
+  const prefix = '__spytify_call_log__:';
+  final trimmed = raw.trim();
+  if (!trimmed.startsWith(prefix)) return null;
+  final jsonPart = trimmed.substring(prefix.length).trim();
+  try {
+    final decoded = jsonDecode(jsonPart);
+    if (decoded is! Map) return null;
+    final status = (decoded['status'] ?? '').toString().toLowerCase();
+    final sec = (decoded['durationSec'] as num?)?.toInt() ?? 0;
+    final dur =
+        '${sec ~/ 60}:${(sec % 60).toString().padLeft(2, '0')}';
+    return switch (status) {
+      'active' => (
+        label: tr('Đang gọi thoại', 'Voice call started'),
+        missed: false,
+      ),
+      'missed' => (
+        label: tr('Cuộc gọi nhỡ', 'Missed call'),
+        missed: true,
+      ),
+      'declined' => (
+        label: tr('Cuộc gọi bị từ chối', 'Call declined'),
+        missed: true,
+      ),
+      'ended' => (
+        label: sec > 0
+            ? tr('Cuộc gọi thoại · $dur', 'Voice call · $dur')
+            : tr('Cuộc gọi thoại đã kết thúc', 'Voice call ended'),
+        missed: false,
+      ),
+      _ => (
+        label: tr('Cuộc gọi thoại', 'Voice call'),
+        missed: false,
+      ),
+    };
+  } catch (_) {
+    return (label: tr('Cuộc gọi thoại', 'Voice call'), missed: false);
   }
 }

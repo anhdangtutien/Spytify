@@ -30,6 +30,15 @@
 	<true/>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>Spytify uses your local network for remote playback control.</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>Spytify uses your microphone for Spy Jam voice rooms and private calls.</string>
+	<key>NSCameraUsageDescription</key>
+	<string>Spytify uses your camera for video calls in Spy Jam.</string>
+	<key>NSAppTransportSecurity</key>
+	<dict>
+		<key>NSAllowsLocalNetworking</key>
+		<true/>
+	</dict>
 	<key>UIBackgroundModes</key>
 	<array>
 		<string>audio</string>

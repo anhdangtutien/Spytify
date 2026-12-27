@@ -450,6 +450,26 @@ pub async fn download_track_offline(
     offline_dl::download_track_offline(&track, target_dir.as_deref()).await
 }
 
+pub fn download_queue_enqueue(track_ids: Vec<String>) {
+    offline_dl::queue_enqueue(&track_ids);
+}
+
+pub fn download_queue_clear(track_ids: Vec<String>) {
+    offline_dl::queue_clear(&track_ids);
+}
+
+pub fn download_queue_snapshot() -> Vec<offline_dl::DownloadTaskStatus> {
+    offline_dl::queue_snapshot()
+}
+
+pub fn dm_list_contacts(owner: String) -> Result<Vec<String>, String> {
+    library_db::LibraryDb::open_default()?.dm_list_contacts(&owner)
+}
+
+pub fn dm_record_contact(owner: String, display_name: String) -> Result<Vec<String>, String> {
+    library_db::LibraryDb::open_default()?.dm_record_contact(&owner, &display_name)
+}
+
 pub async fn updater_check_for_update() -> Result<ReleaseInfoDto, String> {
     updater::check_for_update(env!("CARGO_PKG_VERSION"), false).await
 }

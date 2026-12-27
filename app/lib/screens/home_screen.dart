@@ -163,20 +163,41 @@ class _HomeScreenState extends State<HomeScreen> {
     }
   }
 
+  static String _canonicalArtistName(String raw) {
+    var s = raw.trim();
+    if (s.isEmpty) return '';
+    s = s.replaceFirst(RegExp(r'^(?:the\s+)?official\s+', caseSensitive: false), '');
+    s = s.replaceFirst(
+      RegExp(
+        r'\s*(?:-\s*topic|official\s*(?:music\s*)?(?:channel|youtube)?|vevo)\s*$',
+        caseSensitive: false,
+      ),
+      '',
+    );
+    s = s.replaceAll(RegExp(r'\s+'), ' ').trim();
+    return s.isEmpty ? raw.trim() : s;
+  }
+
   List<_ArtistStat> _buildArtists() {
     final names = <String, String>{};
     final counts = <String, int>{};
     final art = <String, String?>{};
     for (final t in widget.controller.realArtistHistory) {
-      final name = t.artist.trim();
-      if (name.isEmpty) continue;
-      final key = name.toLowerCase();
-      names.putIfAbsent(key, () => name);
+      final rawName = t.artist.trim();
+      if (rawName.isEmpty) continue;
+      final cleanName = _canonicalArtistName(rawName);
+      final key = cleanName.toLowerCase();
+      final existing = names[key];
+      if (existing == null || cleanName.length < existing.length) {
+        names[key] = cleanName;
+      }
       counts[key] = (counts[key] ?? 0) + 1;
       art.putIfAbsent(key, () => t.coverArt);
     }
+    final entries = names.entries.toList()
+      ..sort((a, b) => (counts[b.key] ?? 0).compareTo(counts[a.key] ?? 0));
     final out = [
-      for (final MapEntry(:key, value: name) in names.entries.take(10))
+      for (final MapEntry(:key, value: name) in entries.take(10))
         _ArtistStat(
           name: name,
           plays: counts[key]!,
@@ -194,7 +215,9 @@ class _HomeScreenState extends State<HomeScreen> {
 
   List<TrackItem> _tracksBy(Set<String> artists) => [
     for (final t in widget.controller.realArtistHistory)
-      if (artists.contains(t.artist.trim().toLowerCase())) t,
+      if (artists.contains(t.artist.trim().toLowerCase()) ||
+          artists.contains(_canonicalArtistName(t.artist).toLowerCase()))
+        t,
   ];
 
   Future<void> _playAll(List<TrackItem> tracks) =>

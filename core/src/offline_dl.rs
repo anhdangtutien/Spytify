@@ -3,7 +3,79 @@ use crate::tr_format;
 use crate::models::{TrackItem, TrackSource};
 use crate::sources::{self, hls::{self, OnlineAudio}};
 use std::fs;
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
+use std::sync::{Mutex, OnceLock};
+
+#[derive(Debug, Clone)]
+pub struct DownloadTaskStatus {
+    pub track_id: String,
+    pub state: String,
+    pub progress: f64,
+}
+
+fn download_queue_store() -> &'static Mutex<HashMap<String, DownloadTaskStatus>> {
+    static STORE: OnceLock<Mutex<HashMap<String, DownloadTaskStatus>>> = OnceLock::new();
+    STORE.get_or_init(|| Mutex::new(HashMap::new()))
+}
+
+pub fn queue_enqueue(track_ids: &[String]) {
+    if let Ok(mut map) = download_queue_store().lock() {
+        for id in track_ids {
+            let clean = id.trim();
+            if clean.is_empty() {
+                continue;
+            }
+            map.entry(clean.to_string()).or_insert_with(|| DownloadTaskStatus {
+                track_id: clean.to_string(),
+                state: "queued".to_string(),
+                progress: 0.0,
+            });
+        }
+    }
+}
+
+pub fn queue_mark_downloading(track_id: &str, progress: f64) {
+    let clean = track_id.trim();
+    if clean.is_empty() {
+        return;
+    }
+    if let Ok(mut map) = download_queue_store().lock() {
+        map.insert(
+            clean.to_string(),
+            DownloadTaskStatus {
+                track_id: clean.to_string(),
+                state: "downloading".to_string(),
+                progress,
+            },
+        );
+    }
+}
+
+pub fn queue_mark_done(track_id: &str) {
+    let clean = track_id.trim();
+    if clean.is_empty() {
+        return;
+    }
+    if let Ok(mut map) = download_queue_store().lock() {
+        map.remove(clean);
+    }
+}
+
+pub fn queue_clear(track_ids: &[String]) {
+    if let Ok(mut map) = download_queue_store().lock() {
+        for id in track_ids {
+            map.remove(id.trim());
+        }
+    }
+}
+
+pub fn queue_snapshot() -> Vec<DownloadTaskStatus> {
+    download_queue_store()
+        .lock()
+        .map(|map| map.values().cloned().collect())
+        .unwrap_or_default()
+}
 use std::time::Duration;
 
 #[cfg(target_os = "ios")]
@@ -200,21 +272,26 @@ pub async fn download_track_offline(
         return Ok(track.clone());
     }
 
-    match download_from_source(track, target_dir).await {
+    queue_mark_downloading(&track.id, -1.0);
+    let res = match download_from_source(track, target_dir).await {
         Ok(saved) => Ok(saved),
         Err(err) => {
+            let mut recovered = None;
             for sub in sources::substitute::find_substitutes(track).await {
                 if let Ok(saved) = download_from_source(&sub.track, target_dir).await {
-                    return Ok(TrackItem {
+                    recovered = Some(TrackItem {
                         title: track.title.clone(),
                         artist: track.artist.clone(),
                         ..saved
                     });
+                    break;
                 }
             }
-            Err(err)
+            recovered.ok_or(err)
         }
-    }
+    };
+    queue_mark_done(&track.id);
+    res
 }
 
 async fn download_from_source(

@@ -408,6 +408,7 @@ class FerrumController extends ChangeNotifier {
       ? resolvedCloudUserId!.trim()
       : authSession.userId.trim();
   String? _outgoingCallId;
+  bool dmCallAccepted = false;
   Timer? _outgoingRingTimer;
   String? _activeDmCallFriend;
   DateTime? _activeDmCallStartedAt;
@@ -860,6 +861,47 @@ class FerrumController extends ChangeNotifier {
   int _albumLoads = 0;
   int _favoriteLoads = 0;
   final Set<String> downloadedTrackIds = {};
+  final Set<String> downloadingTrackIds = {};
+  final Set<String> queuedDownloadTrackIds = {};
+
+  bool isTrackDownloading(TrackItem track) =>
+      downloadingTrackIds.contains(track.id);
+
+  bool isTrackQueuedForDownload(TrackItem track) =>
+      queuedDownloadTrackIds.contains(track.id);
+
+  bool isAnyTrackDownloading(Iterable<TrackItem> tracks) => tracks.any(
+    (t) =>
+        downloadingTrackIds.contains(t.id) ||
+        queuedDownloadTrackIds.contains(t.id),
+  );
+
+  void startBatchDownloadQueue(Iterable<TrackItem> tracks) {
+    final ids = [for (final t in tracks) t.id];
+    for (final id in ids) {
+      queuedDownloadTrackIds.add(id);
+    }
+    if (rustReady && ids.isNotEmpty) {
+      unawaited(rust.downloadQueueEnqueue(trackIds: ids).catchError((_) {}));
+    }
+    notifyListeners();
+  }
+
+  void finishBatchDownloadItem(TrackItem track) {
+    queuedDownloadTrackIds.remove(track.id);
+    notifyListeners();
+  }
+
+  void clearBatchDownloadQueue(Iterable<TrackItem> tracks) {
+    final ids = [for (final t in tracks) t.id];
+    for (final id in ids) {
+      queuedDownloadTrackIds.remove(id);
+    }
+    if (rustReady && ids.isNotEmpty) {
+      unawaited(rust.downloadQueueClear(trackIds: ids).catchError((_) {}));
+    }
+    notifyListeners();
+  }
   final Set<String> downloadedVideoTrackIds = {};
   final Map<String, String> downloadedSourceUrls = {};
   final OfflineInstrumentals _offlineInstrumentals = OfflineInstrumentals();
@@ -2705,6 +2747,252 @@ class FerrumController extends ChangeNotifier {
     notifyListeners();
   }
 
+  bool queueMixEnabled = false;
+  bool queueMixBusy = false;
+  final Set<String> mixedQueueTrackIds = {};
+
+  bool isMixedQueueTrack(TrackItem track) =>
+      mixedQueueTrackIds.contains(track.id);
+
+  /// Tìm các bài hát mainstream cùng gu âm nhạc / thể loại dựa trên lịch sử
+  /// nghe thật của người dùng kết hợp Smart DJ & bài tương tự.
+  Future<List<TrackItem>> _fetchTasteMainstreamPicks({
+    required bool preferFresh,
+    int limit = 10,
+  }) async {
+    if (similarTracks.isEmpty && smartDjTracks.isEmpty) {
+      await loadSmartDjForCurrentTrack();
+    }
+    final existingIds = {for (final t in queue) t.id};
+    final existingKeys = {
+      for (final t in queue)
+        '${t.title.trim().toLowerCase()}|${t.artist.trim().toLowerCase()}',
+    };
+    final historyKeys = preferFresh
+        ? {
+            for (final t in history.take(40))
+              '${t.title.trim().toLowerCase()}|${t.artist.trim().toLowerCase()}',
+          }
+        : const <String>{};
+
+    final candidates = <TrackItem>[
+      ...similarTracks,
+      ...smartDjTracks,
+    ];
+
+    // Truy vấn thêm bài mainstream cùng gu từ nghệ sĩ / thể loại user hay nghe.
+    if (rustReady) {
+      final seedArtist =
+          realArtistHistory.isNotEmpty
+              ? realArtistHistory.first.artist.trim()
+              : snapshot.artist.trim();
+      final moodSeed = selectedMood.trim();
+      final queries = <String>[
+        if (seedArtist.isNotEmpty)
+          '$seedArtist similar mainstream hits official audio',
+        if (moodSeed.isNotEmpty && moodSeed.toLowerCase() != 'all')
+          '$moodSeed top mainstream hits official audio',
+      ];
+      for (final q in queries.take(2)) {
+        try {
+          final found = await rust.searchTracks(
+            query: q,
+            sourceFilter: 'youtube',
+          );
+          for (final item in found.take(6)) {
+            candidates.add(searchResultToTrackItem(item));
+          }
+        } catch (_) {}
+      }
+    }
+
+    final picks = <TrackItem>[];
+    for (final r in candidates) {
+      final key =
+          '${r.title.trim().toLowerCase()}|${r.artist.trim().toLowerCase()}';
+      if (existingIds.contains(r.id) || existingKeys.contains(key)) continue;
+      if (preferFresh && historyKeys.contains(key)) continue;
+      existingIds.add(r.id);
+      existingKeys.add(key);
+      picks.add(r);
+      if (picks.length >= limit) break;
+    }
+    return picks;
+  }
+
+  /// Bật/tắt chế độ Mix: xen kẽ bài trong danh sách phát hiện tại với
+  /// các bài hát mainstream cùng gu đề xuất từ Spytify Smart DJ.
+  Future<void> toggleQueueMix() async {
+    if (queueMixBusy) return;
+    queueMixBusy = true;
+    notifyListeners();
+    try {
+      final curIdx =
+          snapshot.hasTrack &&
+              snapshot.queueIndex >= 0 &&
+              snapshot.queueIndex < queue.length
+          ? snapshot.queueIndex
+          : -1;
+
+      if (queueMixEnabled) {
+        // Tắt Mix: gỡ các bài do Mix chèn vào phía sau bài đang phát.
+        if (rustReady) {
+          for (var i = queue.length - 1; i > curIdx; i--) {
+            if (mixedQueueTrackIds.contains(queue[i].id)) {
+              try {
+                snapshot = await rust.audioRemoveFromQueue(index: i);
+              } catch (_) {}
+            }
+          }
+          try {
+            queue = await rust.audioGetQueue();
+          } catch (_) {}
+        } else {
+          final kept = <TrackItem>[];
+          for (var i = 0; i < queue.length; i++) {
+            if (i <= curIdx || !mixedQueueTrackIds.contains(queue[i].id)) {
+              kept.add(queue[i]);
+            }
+          }
+          queue = kept;
+          snapshot = _copySnapshot(queueLen: kept.length);
+        }
+        mixedQueueTrackIds.clear();
+        queueMixEnabled = false;
+        statusNotice = tr(
+          'Đã tắt Mix đề xuất trong hàng chờ.',
+          'Queue Mix turned off.',
+        );
+        return;
+      }
+
+      // Bật Mix: lấy bài mainstream cùng gu âm nhạc người dùng.
+      final recs = await _fetchTasteMainstreamPicks(
+        preferFresh: false,
+        limit: 10,
+      );
+      if (recs.isEmpty) {
+        statusNotice = tr(
+          'Chưa có bài đề xuất mới để Mix.',
+          'No fresh recommendations available to Mix.',
+        );
+        return;
+      }
+
+      final upcoming = curIdx >= 0
+          ? queue.sublist(curIdx + 1)
+          : List<TrackItem>.from(queue);
+      final interleaved = <TrackItem>[];
+      mixedQueueTrackIds.clear();
+
+      if (upcoming.isEmpty) {
+        for (final r in recs.take(6)) {
+          interleaved.add(r);
+          mixedQueueTrackIds.add(r.id);
+        }
+      } else {
+        var rIdx = 0;
+        for (final item in upcoming) {
+          interleaved.add(item);
+          if (rIdx < recs.length) {
+            final rec = recs[rIdx++];
+            interleaved.add(rec);
+            mixedQueueTrackIds.add(rec.id);
+          }
+        }
+      }
+
+      if (rustReady) {
+        for (var i = queue.length - 1; i > curIdx; i--) {
+          try {
+            snapshot = await rust.audioRemoveFromQueue(index: i);
+          } catch (_) {}
+        }
+        for (final t in interleaved) {
+          try {
+            snapshot = await rust.audioAppendToQueue(track: t);
+          } catch (_) {}
+        }
+        try {
+          queue = await rust.audioGetQueue();
+        } catch (_) {}
+      } else {
+        final head = curIdx >= 0 ? queue.sublist(0, curIdx + 1) : <TrackItem>[];
+        queue = [...head, ...interleaved];
+        snapshot = _copySnapshot(queueLen: queue.length);
+      }
+
+      queueMixEnabled = true;
+      statusNotice = tr(
+        'Đã bật Mix xen kẽ ${mixedQueueTrackIds.length} bài đề xuất Spytify.',
+        'Queue Mix enabled with ${mixedQueueTrackIds.length} Spytify picks.',
+      );
+    } finally {
+      queueMixBusy = false;
+      notifyListeners();
+    }
+  }
+
+  /// Chế độ phát của hàng chờ: `'normal'` (Tuần tự), `'fresh'` (Trộn mới), `'mix'` (Xen kẽ đề xuất).
+  String get queuePlayMode {
+    if (queueMixEnabled) return 'mix';
+    if (snapshot.shuffle) return 'fresh';
+    return 'normal';
+  }
+
+  /// Chuyển vòng 3 chế độ bằng 1 nút: Tuần tự -> Fresh -> Mix -> Tuần tự.
+  Future<void> cycleQueuePlayMode() async {
+    if (queueMixBusy) return;
+    final mode = queuePlayMode;
+    if (mode == 'normal') {
+      queueMixBusy = true;
+      notifyListeners();
+      try {
+        if (!snapshot.shuffle) await toggleShuffle();
+        // Fresh: bổ sung thêm vài bài mainstream mới cùng gu chưa nghe gần đây.
+        final freshPicks = await _fetchTasteMainstreamPicks(
+          preferFresh: true,
+          limit: 5,
+        );
+        for (final t in freshPicks) {
+          mixedQueueTrackIds.add(t.id);
+          if (rustReady) {
+            try {
+              snapshot = await rust.audioAppendToQueue(track: t);
+            } catch (_) {}
+          } else {
+            queue = [...queue, t];
+          }
+        }
+        if (rustReady && freshPicks.isNotEmpty) {
+          try {
+            queue = await rust.audioGetQueue();
+          } catch (_) {}
+        }
+        statusNotice = freshPicks.isNotEmpty
+            ? tr(
+                'Chế độ Fresh: đã trộn thêm ${freshPicks.length} bài mainstream mới cùng gu.',
+                'Fresh mode: blended ${freshPicks.length} new mainstream picks for your taste.',
+              )
+            : tr('Chế độ Fresh: trộn bài mới.', 'Fresh mode: shuffled.');
+      } finally {
+        queueMixBusy = false;
+        notifyListeners();
+      }
+    } else if (mode == 'fresh') {
+      if (snapshot.shuffle) await toggleShuffle();
+      if (!queueMixEnabled) await toggleQueueMix();
+    } else {
+      if (queueMixEnabled) await toggleQueueMix();
+      if (snapshot.shuffle) await toggleShuffle();
+      statusNotice = tr(
+        'Chế độ Tuần tự: phát theo đúng danh sách.',
+        'In-order mode: playing your queue as listed.',
+      );
+      notifyListeners();
+    }
+  }
+
   Future<void> clearUpcomingQueue() async {
     if (queue.isEmpty) return;
     final keepIdx =
@@ -3512,6 +3800,7 @@ class FerrumController extends ChangeNotifier {
         }
       }
     }
+    downloadingTrackIds.add(track.id);
     statusNotice = tr(
       'Đang tải offline "${target.title}" (.m4a)...',
       'Downloading "${target.title}" (.m4a)...',
@@ -3544,8 +3833,10 @@ class FerrumController extends ChangeNotifier {
         'Tải offline thất bại: $e',
         'Offline download failed: $e',
       );
+    } finally {
+      downloadingTrackIds.remove(track.id);
+      notifyListeners();
     }
-    notifyListeners();
   }
 
   static String? _youtubeUrlOf(TrackItem track) {
@@ -3726,6 +4017,7 @@ class FerrumController extends ChangeNotifier {
       return 'mock_${vid}_${maxHeight}p.mp4';
     }
 
+    downloadingTrackIds.add(track.id);
     statusNotice = tr(
       'Đang lấy luồng MP4 ${maxHeight}p "${track.title}"...',
       'Getting the ${maxHeight}p MP4 stream for "${track.title}"...',
@@ -3754,12 +4046,13 @@ class FerrumController extends ChangeNotifier {
         'Đã tải MP4 ${maxHeight}p: $outPath',
         'Downloaded ${maxHeight}p MP4: $outPath',
       );
-      notifyListeners();
       return outPath;
     } catch (e) {
       statusNotice = tr('Tải MP4 thất bại: $e', 'MP4 download failed: $e');
-      notifyListeners();
       return null;
+    } finally {
+      downloadingTrackIds.remove(track.id);
+      notifyListeners();
     }
   }
 
@@ -5577,8 +5870,141 @@ class FerrumController extends ChangeNotifier {
   /// Người vừa nhắn riêng mà mình chưa mở đoạn chat.
   final Set<String> unreadDmUserIds = {};
 
+  /// Danh sách người đã nhắn tin riêng (kể cả chưa kết bạn), lưu trong SQLite
+  /// bởi lõi Rust (`dm_contacts`), sắp xếp theo lần nhắn gần nhất ở đầu.
+  final List<String> dmRecentContacts = [];
+  String _loadedDmContactsUserId = '';
+
+  String get _dmOwnerKey {
+    final uid = authSession.userId.trim();
+    return uid.isEmpty ? 'guest' : uid;
+  }
+
+  void ensureDmContactsLoaded() {
+    final owner = _dmOwnerKey;
+    if (_loadedDmContactsUserId == owner) return;
+    _loadedDmContactsUserId = owner;
+    dmRecentContacts.clear();
+    if (!rustReady) return;
+    unawaited(
+      rust.dmListContacts(owner: owner).then((list) {
+        if (_loadedDmContactsUserId != owner) return;
+        dmRecentContacts
+          ..clear()
+          ..addAll(list);
+        notifyListeners();
+      }).catchError((_) {}),
+    );
+  }
+
+  /// Lưu người nhận vào danh sách đoạn chat riêng trong SQLite Rust và đẩy lên đầu.
+  void recordDmContactSent(String displayName) {
+    final clean = displayName.trim();
+    if (clean.isEmpty) return;
+    final owner = _dmOwnerKey;
+    _loadedDmContactsUserId = owner;
+    dmRecentContacts.removeWhere((e) => e.toLowerCase() == clean.toLowerCase());
+    dmRecentContacts.insert(0, clean);
+    notifyListeners();
+    if (rustReady) {
+      unawaited(
+        rust
+            .dmRecordContact(owner: owner, displayName: clean)
+            .then((list) {
+              if (_loadedDmContactsUserId != owner) return;
+              dmRecentContacts
+                ..clear()
+                ..addAll(list);
+              notifyListeners();
+            })
+            .catchError((_) {}),
+      );
+    }
+  }
+
+  /// Cài đặt quyền riêng tư Spy Jam: không nhận tin nhắn & cuộc gọi từ người lạ.
+  bool spyJamBlockStrangers = false;
+  bool _privacyPrefsLoaded = false;
+
+  File? _privacyPrefsFile() {
+    final dir = AppPaths.dataDir;
+    if (dir == null || dir.isEmpty) return null;
+    return File('$dir${Platform.pathSeparator}ferrum_privacy_prefs.json');
+  }
+
+  void _ensurePrivacyPrefsLoaded() {
+    if (_privacyPrefsLoaded) return;
+    _privacyPrefsLoaded = true;
+    try {
+      final file = _privacyPrefsFile();
+      if (file == null || !file.existsSync()) return;
+      final decoded = jsonDecode(file.readAsStringSync());
+      if (decoded is Map && decoded['spyJamBlockStrangers'] is bool) {
+        spyJamBlockStrangers = decoded['spyJamBlockStrangers'] as bool;
+      }
+    } catch (_) {}
+  }
+
+  void setSpyJamBlockStrangers(bool enabled) {
+    _ensurePrivacyPrefsLoaded();
+    if (spyJamBlockStrangers == enabled) return;
+    spyJamBlockStrangers = enabled;
+    try {
+      final file = _privacyPrefsFile();
+      if (file != null) {
+        file.parent.createSync(recursive: true);
+        file.writeAsStringSync(
+          jsonEncode({'spyJamBlockStrangers': spyJamBlockStrangers}),
+        );
+      }
+    } catch (_) {}
+    statusNotice = enabled
+        ? tr(
+            'Đã bật: không nhận tin nhắn và cuộc gọi từ người lạ.',
+            'Enabled: blocking messages and calls from strangers.',
+          )
+        : tr(
+            'Đã tắt chặn tin nhắn từ người lạ (gọi riêng vẫn cần kết bạn).',
+            'Disabled stranger message block (private calls still require being friends).',
+          );
+    notifyListeners();
+  }
+
+  bool isSpyJamFriend({
+    String? userId,
+    String? username,
+    SpyJamMember? member,
+  }) {
+    final directUser = (username ?? member?.username ?? '')
+        .replaceFirst(RegExp(r'^@+'), '')
+        .trim()
+        .toLowerCase();
+    if (directUser.isNotEmpty) {
+      return spyFriendUsernames.contains(directUser);
+    }
+    final uid = (userId ?? member?.id ?? '').trim();
+    if (uid.isEmpty) return false;
+    final found = spyMembers.where((m) => m.id == uid).firstOrNull;
+    if (found == null) return false;
+    return spyFriendUsernames.contains(found.username.trim().toLowerCase());
+  }
+
+  int get unreadMessageCount => unreadDmUserIds.length;
+
   void _handleDirectMessage(String senderId) {
-    unreadDmUserIds.add(senderId);
+    _ensurePrivacyPrefsLoaded();
+    if (spyJamBlockStrangers && !isSpyJamFriend(userId: senderId)) {
+      return;
+    }
+    final isNew = unreadDmUserIds.add(senderId);
+    if (isNew && spyPresenceStatus != 'dnd') {
+      unawaited(VoiceSoundService.playMessageAlert());
+    }
+    final sender = spyMembers.where((m) => m.id == senderId).firstOrNull;
+    if (sender != null && sender.displayName.trim().isNotEmpty) {
+      recordDmContactSent(sender.displayName);
+      return;
+    }
     notifyListeners();
   }
 
@@ -5678,6 +6104,116 @@ class FerrumController extends ChangeNotifier {
       'Artist profile "$cleanName" sent for review.',
     );
     notifyListeners();
+    return null;
+  }
+
+  bool get isSpytifyAdmin {
+    if (!authSession.authenticated) return false;
+    final email = authSession.email.trim().toLowerCase();
+    final user = profileUsername.trim().toLowerCase();
+    final name = authSession.displayName.trim().toLowerCase();
+    return email == 'lenguyenminhtriet2077@gmail.com' ||
+        email == 'spytifycorp@gmail.com' ||
+        user == 'anhdangtutien' ||
+        user == 'spytifycorp' ||
+        name == 'anhdangtutien' ||
+        name == 'spytify administration';
+  }
+
+  Future<
+    ({
+      bool isAdmin,
+      List<Map<String, dynamic>> artistSubmissions,
+      List<Map<String, dynamic>> pendingTracks,
+      String? error,
+    })
+  >
+  fetchAdminCatalogRequests() async {
+    if (!rustReady || !authSession.authenticated) {
+      return (
+        isAdmin: false,
+        artistSubmissions: const <Map<String, dynamic>>[],
+        pendingTracks: const <Map<String, dynamic>>[],
+        error: tr('Vui lòng đăng nhập tài khoản Admin.', 'Please sign in as an Admin.'),
+      );
+    }
+    final res = await _postSignedApi('/api/catalog', {
+      'action': 'list',
+      'includeDrafts': true,
+    });
+    if (res == null) {
+      return (
+        isAdmin: false,
+        artistSubmissions: const <Map<String, dynamic>>[],
+        pendingTracks: const <Map<String, dynamic>>[],
+        error: tr('Không thể kết nối Spytify Catalog API.', "Couldn't reach Spytify Catalog API."),
+      );
+    }
+    if (res['_httpError'] == true || res['ok'] != true) {
+      return (
+        isAdmin: false,
+        artistSubmissions: const <Map<String, dynamic>>[],
+        pendingTracks: const <Map<String, dynamic>>[],
+        error: res['error']?.toString() ??
+            tr('Không tải được danh sách chờ duyệt.', "Couldn't load review queue."),
+      );
+    }
+    final rawArtists = (res['artistSubmissions'] as List?) ?? const [];
+    final artistSubmissions = [
+      for (final item in rawArtists)
+        if (item is Map) Map<String, dynamic>.from(item),
+    ];
+    final rawTracks = (res['tracks'] as List?) ?? const [];
+    final pendingTracks = [
+      for (final item in rawTracks)
+        if (item is Map &&
+            (item['status']?.toString().toLowerCase() == 'pending' ||
+                item['status']?.toString().toLowerCase() == 'changes_requested'))
+          Map<String, dynamic>.from(item),
+    ];
+    return (
+      isAdmin: res['isAdmin'] == true,
+      artistSubmissions: artistSubmissions,
+      pendingTracks: pendingTracks,
+      error: null,
+    );
+  }
+
+  Future<String?> reviewArtistSubmission({
+    required String artistId,
+    required String decision,
+    String note = '',
+  }) async {
+    final res = await _postSignedApi('/api/catalog', {
+      'action': 'review_artist_profile',
+      'artistId': artistId,
+      'decision': decision,
+      if (note.trim().isNotEmpty) 'note': note.trim(),
+    });
+    if (res == null || res['_httpError'] == true || res['ok'] != true) {
+      return res?['error']?.toString() ??
+          tr('Chưa duyệt được hồ sơ Artist.', "Couldn't review Artist profile.");
+    }
+    unawaited(loadCatalog());
+    return null;
+  }
+
+  Future<String?> reviewCatalogTrack({
+    required String trackId,
+    required String decision,
+    String note = '',
+  }) async {
+    final res = await _postSignedApi('/api/catalog', {
+      'action': 'review_track',
+      'trackId': trackId,
+      'decision': decision,
+      if (note.trim().isNotEmpty) 'note': note.trim(),
+    });
+    if (res == null || res['_httpError'] == true || res['ok'] != true) {
+      return res?['error']?.toString() ??
+          tr('Chưa duyệt được bài hát.', "Couldn't review track.");
+    }
+    unawaited(loadCatalog());
     return null;
   }
 
@@ -7157,6 +7693,11 @@ class FerrumController extends ChangeNotifier {
   }
 
   void _handleIncomingVoiceInvite(IncomingVoiceInvite invite) {
+    _ensurePrivacyPrefsLoaded();
+    if (invite.isDmCall &&
+        (spyJamBlockStrangers || !isSpyJamFriend(userId: invite.fromUserId))) {
+      return;
+    }
     pendingIncomingInvite = invite;
     startCallRingtone(loop: true, volume: 950);
     notifyListeners();
@@ -7178,6 +7719,7 @@ class FerrumController extends ChangeNotifier {
     stopCallRingtone();
     setSection(NavSection.spyjam);
     if (invite.isDmCall) {
+      dmCallAccepted = true;
       if (!inVoiceCall || voiceRoomName != 'DM · ${invite.fromName}') {
         toggleVoiceCall(
           roomName: 'DM · ${invite.fromName}',
@@ -7311,10 +7853,19 @@ class FerrumController extends ChangeNotifier {
       toggleVoiceCall();
       return;
     }
+    if (rustReady && !isSpyJamFriend(member: member)) {
+      statusNotice = tr(
+        'Chỉ có thể gọi thoại khi hai bạn đã kết bạn.',
+        'You can only make private calls after becoming friends.',
+      );
+      notifyListeners();
+      return;
+    }
     if (inVoiceCall) {
       toggleVoiceCall();
     }
     toggleVoiceCall(roomName: roomName, dmUserId: member?.id);
+    dmCallAccepted = false;
     _activeDmCallFriend = friendName;
     _activeDmCallStartedAt = DateTime.now();
     if (member != null && member.id.trim().isNotEmpty) {
@@ -7709,7 +8260,33 @@ class FerrumController extends ChangeNotifier {
     );
   }
 
+  void _checkOutgoingDmCallAccepted() {
+    if (!inVoiceCall ||
+        !voiceRoomName.startsWith('DM · ') ||
+        dmCallAccepted) {
+      return;
+    }
+    final targetId = _outgoingCallTargetUserId?.trim() ?? '';
+    if (targetId.isEmpty) return;
+    final peer = _presenceService.peerPresence(targetId);
+    final peerRoom = peer?.roomKey?.trim() ?? '';
+    final peerJoinedDm =
+        peerRoom.isNotEmpty &&
+        (peerRoom == _ringRoomId(targetId) ||
+            peerRoom.contains(targetId) ||
+            peerRoom.startsWith('dm'));
+    if (peerJoinedDm) {
+      dmCallAccepted = true;
+      _outgoingRingTimer?.cancel();
+      _outgoingRingTimer = null;
+      stopCallRingtone();
+      statusNotice = tr('Đã chấp nhận cuộc gọi', 'Call accepted');
+      notifyListeners();
+    }
+  }
+
   void _refreshMemberOnlineStates() {
+    _checkOutgoingDmCallAccepted();
     if (spyMembers.isEmpty) return;
     final selfId = effectivePresenceUserId;
     final authUid = authSession.userId.trim();
@@ -8807,6 +9384,7 @@ class FerrumController extends ChangeNotifier {
     if (inVoiceCall) {
       _outgoingRingTimer?.cancel();
       _outgoingRingTimer = null;
+      dmCallAccepted = false;
       if (_outgoingCallTargetUserId != null &&
           _outgoingCallTargetUserId!.isNotEmpty) {
         unawaited(

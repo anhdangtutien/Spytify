@@ -147,7 +147,7 @@ void main() {
       expect(find.text('Bài một'), findsOneWidget);
       expect(find.byTooltip('Tạm dừng'), findsOneWidget);
 
-      await tester.tap(find.text('Hàng chờ'));
+      await tester.tap(find.text('Hàng chờ').last);
       await tester.pumpAndSettle();
       expect(find.text('Bài hai'), findsOneWidget);
       await tester.tap(find.byTooltip('Bỏ khỏi hàng chờ').first);

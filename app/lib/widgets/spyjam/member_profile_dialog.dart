@@ -60,6 +60,15 @@ class _MemberProfileDialog extends StatelessWidget {
         member != null &&
         c.authSession.authenticated &&
         member.id == c.authSession.userId;
+    final cleanHandle = (member?.username ?? handle)
+        .replaceFirst(RegExp(r'^@+'), '')
+        .trim()
+        .toLowerCase();
+    final isFriend =
+        cleanHandle.isNotEmpty && c.spyFriendUsernames.contains(cleanHandle);
+    final isSent =
+        cleanHandle.isNotEmpty &&
+        c.spySentRequestUsernames.contains(cleanHandle);
     return SpyDialog(
       palette: p,
       title: tr('Hồ sơ', 'Profile'),
@@ -79,15 +88,32 @@ class _MemberProfileDialog extends StatelessWidget {
       ),
       actions: [
         if (!isSelf) ...[
-          SpyPillButton(
-            palette: p,
-            label: tr('Gọi', 'Call'),
-            icon: Icons.call_outlined,
-            onTap: () {
-              Navigator.of(context).pop();
-              c.startDmPrivateCall(friendName: name, member: member);
-            },
-          ),
+          if (isFriend)
+            SpyPillButton(
+              palette: p,
+              label: tr('Gọi', 'Call'),
+              icon: Icons.call_outlined,
+              onTap: () {
+                Navigator.of(context).pop();
+                c.startDmPrivateCall(friendName: name, member: member);
+              },
+            )
+          else
+            SpyPillButton(
+              palette: p,
+              label: isSent
+                  ? tr('Đã gửi lời mời', 'Request sent')
+                  : tr('Kết bạn', 'Add friend'),
+              icon: isSent
+                  ? Icons.check_rounded
+                  : Icons.person_add_alt_1_rounded,
+              onTap: isSent || cleanHandle.isEmpty
+                  ? null
+                  : () async {
+                      await c.sendFriendRequest(cleanHandle);
+                      if (context.mounted) Navigator.of(context).pop();
+                    },
+            ),
           SpyPillButton(
             palette: p,
             label: tr('Nhắn tin', 'Message'),

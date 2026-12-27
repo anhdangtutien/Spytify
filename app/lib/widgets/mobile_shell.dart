@@ -10,6 +10,7 @@ import 'package:spytify_ferrum/screens/spyjam_screen.dart';
 import 'package:spytify_ferrum/state/ferrum_controller.dart';
 import 'package:spytify_ferrum/theme/spytify_theme.dart';
 import 'package:spytify_ferrum/widgets/appearance_picker.dart';
+import 'package:spytify_ferrum/widgets/equalizer_modal.dart';
 import 'package:spytify_ferrum/widgets/queue_modal.dart';
 import 'package:spytify_ferrum/widgets/remote_modal.dart';
 import 'package:spytify_ferrum/widgets/spy_glass.dart';
@@ -230,6 +231,7 @@ class SpyMobileShell extends StatelessWidget {
                 icon: Icons.forum_outlined,
                 selected: c.section == NavSection.spyjam,
                 live: c.inVoiceCall,
+                badgeCount: c.unreadMessageCount,
                 onTap: () => c.setSection(NavSection.spyjam),
               ),
             ),
@@ -316,6 +318,12 @@ class _MobilePlayer extends StatelessWidget {
                   ),
                 ),
               ),
+              IconButton(
+                tooltip: tr('Equalizer & Âm thanh', 'Equalizer & Sound'),
+                onPressed: () => showEqualizerModal(context, c),
+                color: snap.eqEnabled ? p.accent : p.textPrimary,
+                icon: const Icon(Icons.tune_rounded),
+              ),
               TourTarget(
                 spot: TourSpot.queue,
                 child: IconButton(
@@ -362,6 +370,7 @@ class _MobileNavTab extends StatelessWidget {
     required this.selected,
     required this.onTap,
     this.live = false,
+    this.badgeCount = 0,
   });
 
   final SpyPalette palette;
@@ -369,6 +378,7 @@ class _MobileNavTab extends StatelessWidget {
   final IconData icon;
   final bool selected;
   final bool live;
+  final int badgeCount;
   final VoidCallback onTap;
 
   @override
@@ -388,12 +398,20 @@ class _MobileNavTab extends StatelessWidget {
             child: Column(
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
-                Badge(
-                  isLabelVisible: live,
-                  backgroundColor: palette.success,
-                  smallSize: 8,
-                  child: Icon(icon, size: 22, color: color),
-                ),
+                badgeCount > 0
+                    ? Badge.count(
+                        count: badgeCount,
+                        maxCount: 99,
+                        backgroundColor: palette.danger,
+                        textColor: Colors.white,
+                        child: Icon(icon, size: 22, color: color),
+                      )
+                    : Badge(
+                        isLabelVisible: live,
+                        backgroundColor: palette.success,
+                        smallSize: 8,
+                        child: Icon(icon, size: 22, color: color),
+                      ),
                 const SizedBox(height: 3),
                 Text(
                   label,

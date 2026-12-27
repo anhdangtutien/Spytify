@@ -134,6 +134,7 @@ class SpySidebar extends StatelessWidget {
                     label: s.spyjam,
                     selected: c.section == NavSection.spyjam,
                     live: c.inVoiceCall,
+                    badgeCount: c.unreadMessageCount,
                     onTap: () => c.setSection(NavSection.spyjam),
                   ),
                 ),
@@ -248,6 +249,7 @@ class SpySidebar extends StatelessWidget {
                     label: s.spyjam,
                     selected: c.section == NavSection.spyjam,
                     live: c.inVoiceCall,
+                    badgeCount: c.unreadMessageCount,
                     onTap: () => c.setSection(NavSection.spyjam),
                   ),
                 ),
@@ -420,6 +422,7 @@ class _RailItem extends StatelessWidget {
     required this.selected,
     required this.onTap,
     this.live = false,
+    this.badgeCount = 0,
   });
 
   final SpyPalette palette;
@@ -427,6 +430,7 @@ class _RailItem extends StatelessWidget {
   final String label;
   final bool selected;
   final bool live;
+  final int badgeCount;
   final VoidCallback onTap;
 
   @override
@@ -449,7 +453,37 @@ class _RailItem extends StatelessWidget {
                 clipBehavior: Clip.none,
                 children: [
                   _NavIcon(icon, size: 22, color: color),
-                  if (live)
+                  if (badgeCount > 0)
+                    Positioned(
+                      right: -10,
+                      top: -6,
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 5,
+                          vertical: 1,
+                        ),
+                        constraints: const BoxConstraints(
+                          minWidth: 16,
+                          minHeight: 16,
+                        ),
+                        decoration: BoxDecoration(
+                          color: palette.danger,
+                          borderRadius: BorderRadius.circular(999),
+                          border: Border.all(color: palette.canvas, width: 1.5),
+                        ),
+                        alignment: Alignment.center,
+                        child: Text(
+                          badgeCount > 99 ? '99+' : '$badgeCount',
+                          style: const TextStyle(
+                            fontSize: 10,
+                            fontWeight: FontWeight.w800,
+                            color: Colors.white,
+                            height: 1.0,
+                          ),
+                        ),
+                      ),
+                    )
+                  else if (live)
                     Positioned(
                       right: -5,
                       top: -3,
@@ -485,6 +519,7 @@ class _PanelItem extends StatelessWidget {
     required this.onTap,
     this.count = 0,
     this.live = false,
+    this.badgeCount = 0,
   });
 
   final SpyPalette palette;
@@ -493,6 +528,7 @@ class _PanelItem extends StatelessWidget {
   final bool selected;
   final int count;
   final bool live;
+  final int badgeCount;
   final VoidCallback onTap;
 
   @override
@@ -525,7 +561,32 @@ class _PanelItem extends StatelessWidget {
                     ),
                   ),
                 ),
-                if (live)
+                if (badgeCount > 0)
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 7,
+                      vertical: 2,
+                    ),
+                    constraints: const BoxConstraints(
+                      minWidth: 20,
+                      minHeight: 20,
+                    ),
+                    decoration: BoxDecoration(
+                      color: palette.danger,
+                      borderRadius: BorderRadius.circular(999),
+                    ),
+                    alignment: Alignment.center,
+                    child: Text(
+                      badgeCount > 99 ? '99+' : '$badgeCount',
+                      style: const TextStyle(
+                        fontSize: 11,
+                        fontWeight: FontWeight.w800,
+                        color: Colors.white,
+                        height: 1.0,
+                      ),
+                    ),
+                  )
+                else if (live)
                   _LiveDot(palette: palette)
                 else if (count > 0)
                   Text(

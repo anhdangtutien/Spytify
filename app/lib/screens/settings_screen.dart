@@ -1873,6 +1873,19 @@ class _SystemPage extends StatelessWidget {
                 value: c.discordRpcEnabled,
                 onChanged: (value) => c.setDiscordRpc(value, c.discordClientId),
               ),
+              _ToggleSetting(
+                palette: p,
+                title: tr(
+                  'Spy Jam: Không nhận tin nhắn & cuộc gọi từ người lạ',
+                  'Spy Jam: Block messages & calls from strangers',
+                ),
+                note: tr(
+                  'Chỉ nhận tin nhắn và cuộc gọi riêng từ người đã kết bạn. Cuộc gọi riêng luôn yêu cầu đã là bạn bè.',
+                  'Only receive direct messages and calls from friends. Private calls always require being friends.',
+                ),
+                value: c.spyJamBlockStrangers,
+                onChanged: c.setSpyJamBlockStrangers,
+              ),
             ],
           ),
       ],

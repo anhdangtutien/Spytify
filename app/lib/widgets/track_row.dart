@@ -178,8 +178,26 @@ class SpyTrackRow extends StatelessWidget {
                     ),
                     Row(
                       children: [
-                        // Màn hẹp không có nút tải nên dấu tick nằm ở đây.
-                        if (compact && downloaded) ...[
+                        // Màn hẹp không có nút tải nên vòng tròn tải / dấu tick nằm ở đây.
+                        if (compact && c.isTrackDownloading(track)) ...[
+                          SizedBox(
+                            width: 14,
+                            height: 14,
+                            child: CircularProgressIndicator(
+                              strokeWidth: 2,
+                              color: p.accent,
+                            ),
+                          ),
+                          const SizedBox(width: 6),
+                        ] else if (compact &&
+                            c.isTrackQueuedForDownload(track)) ...[
+                          Icon(
+                            Icons.hourglass_top_rounded,
+                            size: 14,
+                            color: p.textSecondary,
+                          ),
+                          const SizedBox(width: 4),
+                        ] else if (compact && downloaded) ...[
                           Icon(
                             Icons.check_rounded,
                             size: 16,
@@ -239,13 +257,34 @@ class SpyTrackRow extends StatelessWidget {
               ),
               if (!compact)
                 IconButton(
-                  tooltip: downloadLabel(c, track),
+                  tooltip: c.isTrackDownloading(track)
+                      ? tr('Đang tải xuống...', 'Downloading...')
+                      : c.isTrackQueuedForDownload(track)
+                      ? tr('Đang chờ tải...', 'Queued for download...')
+                      : downloadLabel(c, track),
                   onPressed: () => showDownloadOptionsModal(context, c, track),
                   iconSize: 20,
                   color: downloaded ? p.accent : p.textPrimary,
-                  icon: Icon(
-                    downloaded ? Icons.check_rounded : Icons.download_rounded,
-                  ),
+                  icon: c.isTrackDownloading(track)
+                      ? SizedBox(
+                          width: 18,
+                          height: 18,
+                          child: CircularProgressIndicator(
+                            strokeWidth: 2,
+                            color: p.accent,
+                          ),
+                        )
+                      : c.isTrackQueuedForDownload(track)
+                      ? Icon(
+                          Icons.hourglass_top_rounded,
+                          size: 18,
+                          color: p.textSecondary,
+                        )
+                      : Icon(
+                          downloaded
+                              ? Icons.check_rounded
+                              : Icons.download_rounded,
+                        ),
                 ),
               Builder(
                 builder: (anchor) => IconButton(

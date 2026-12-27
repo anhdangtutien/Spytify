@@ -59,7 +59,7 @@ class _ServerRow extends StatelessWidget {
                   Material(type: MaterialType.transparency, child: child),
               itemBuilder: (context, idx) {
                 final server = c.spyServers[idx];
-                return ReorderableDelayedDragStartListener(
+                return ReorderableDragStartListener(
                   key: ValueKey('srv-drag-${server.id}'),
                   index: idx,
                   child: Padding(

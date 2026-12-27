@@ -2,14 +2,12 @@ import 'package:spytify_ferrum/l10n/tr.dart';
 import 'package:spytify_ferrum/state/ferrum_controller.dart';
 import 'package:spytify_ferrum/theme/spytify_theme.dart';
 import 'package:spytify_ferrum/widgets/queue_modal.dart';
-import 'package:spytify_ferrum/widgets/shell_metrics.dart';
-import 'package:spytify_ferrum/widgets/sidebar.dart';
 import 'package:spytify_ferrum/widgets/spy_material.dart';
 import 'package:spytify_ferrum/widgets/tour_target.dart';
 
-/// Nút mở hàng chờ nổi ở giữa chiều cao cửa sổ, nằm trên khe giữa menu trái và nội dung. Lúc
-/// thường nút nhỏ và mờ, chỉ lấn vài điểm ảnh nên không chặn bấm vào bài; rê chuột hoặc chuyển
-/// tiêu điểm bàn phím tới thì to và rõ lên. Đặt trực tiếp trong một [Stack] phủ kín cửa sổ.
+/// Nút mở hàng chờ nổi ở giữa chiều cao cạnh phải cửa sổ. Lúc thường nút nhỏ
+/// và mờ để không che nội dung; rê chuột hoặc chuyển tiêu điểm bàn phím tới thì
+/// to và rõ lên. Đặt trực tiếp trong một [Stack] phủ kín cửa sổ.
 class QueueFloatButton extends StatefulWidget {
   const QueueFloatButton({super.key, required this.controller});
 
@@ -31,14 +29,8 @@ class _QueueFloatButtonState extends State<QueueFloatButton> {
   Widget build(BuildContext context) {
     final p = widget.controller.palette;
     final active = _hovered || _focused;
-    final menu = widget.controller.sidebarExpanded
-        ? ShellMetrics.panelWidth
-        : ShellMetrics.railWidth;
-    final gapCenter = ShellMetrics.margin + menu + ShellMetrics.margin / 2;
-    return AnimatedPositioned(
-      duration: SpySidebar.resizeDuration,
-      curve: SpySidebar.resizeCurve,
-      left: gapCenter - QueueFloatButton.size / 2,
+    return Positioned(
+      right: 10,
       top: 0,
       bottom: 0,
       width: QueueFloatButton.size,

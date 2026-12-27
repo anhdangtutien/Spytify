@@ -369,6 +369,16 @@ class _JoinSection extends StatelessWidget {
           style: TextStyle(fontSize: 14, height: 1.4, color: p.textSecondary),
         ),
         const SizedBox(height: 14),
+        if (c.isSpytifyAdmin) ...[
+          SpyPillButton(
+            palette: p,
+            label: tr('Duyệt hồ sơ (Admin)', 'Admin Review'),
+            icon: Icons.verified_user_outlined,
+            primary: true,
+            onTap: () => showAdminArtistReviewDialog(context, c),
+          ),
+          const SizedBox(height: 8),
+        ],
         SpyPillButton(
           palette: p,
           label: tr('Đăng ký Artist', 'Become an Artist'),
@@ -642,6 +652,13 @@ class _ArtistPage extends StatelessWidget {
                       style: spyDisplayStyle(p, size: 30),
                     ),
                   ),
+                  if (c.isSpytifyAdmin)
+                    IconButton(
+                      tooltip: tr('Duyệt hồ sơ (Admin)', 'Admin Review'),
+                      onPressed: () => showAdminArtistReviewDialog(context, c),
+                      color: p.accent,
+                      icon: const Icon(Icons.verified_user_outlined),
+                    ),
                   IconButton(
                     tooltip: tr('Đăng ký Artist', 'Become an Artist'),
                     onPressed: () => showArtistApplyDialog(context, c),

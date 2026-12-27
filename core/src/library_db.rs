@@ -495,9 +495,64 @@ impl LibraryDb {
                     id TEXT NOT NULL,
                     sent INTEGER NOT NULL DEFAULT 0,
                     PRIMARY KEY (kind, id)
+                );
+                CREATE TABLE IF NOT EXISTS dm_contacts (
+                    owner TEXT NOT NULL,
+                    lower_name TEXT NOT NULL,
+                    display_name TEXT NOT NULL,
+                    updated_at INTEGER NOT NULL,
+                    PRIMARY KEY (owner, lower_name)
                 );",
             )
             .map_err(|e| e.to_string())
+    }
+
+    /// Danh sách người đã nhắn tin riêng (kể cả chưa kết bạn), mới nhất ở đầu.
+    pub fn dm_list_contacts(&self, owner: &str) -> Result<Vec<String>, String> {
+        let key = if owner.trim().is_empty() { "guest" } else { owner.trim() };
+        let mut stmt = self
+            .conn
+            .prepare(
+                "SELECT display_name FROM dm_contacts WHERE owner = ?1 ORDER BY updated_at DESC, rowid DESC",
+            )
+            .map_err(|e| e.to_string())?;
+        let rows = stmt
+            .query_map(params![key], |row| row.get::<_, String>(0))
+            .map_err(|e| e.to_string())?;
+        let mut out = Vec::new();
+        for row in rows {
+            out.push(row.map_err(|e| e.to_string())?);
+        }
+        Ok(out)
+    }
+
+    /// Lưu người nhận vào danh sách đoạn chat riêng và đẩy lên đầu danh sách.
+    pub fn dm_record_contact(
+        &self,
+        owner: &str,
+        display_name: &str,
+    ) -> Result<Vec<String>, String> {
+        let clean = display_name.trim();
+        if clean.is_empty() {
+            return self.dm_list_contacts(owner);
+        }
+        let key = if owner.trim().is_empty() { "guest" } else { owner.trim() };
+        let lower = clean.to_lowercase();
+        let now_ms = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_millis() as i64)
+            .unwrap_or(0);
+        self.conn
+            .execute(
+                "INSERT INTO dm_contacts (owner, lower_name, display_name, updated_at)
+                 VALUES (?1, ?2, ?3, ?4)
+                 ON CONFLICT(owner, lower_name) DO UPDATE SET
+                   display_name = excluded.display_name,
+                   updated_at = excluded.updated_at",
+                params![key, lower, clean, now_ms],
+            )
+            .map_err(|e| e.to_string())?;
+        self.dm_list_contacts(key)
     }
 
     /// Ghi nhớ mục người dùng đã xóa, để lần đồng bộ sau không kéo nó về lại.

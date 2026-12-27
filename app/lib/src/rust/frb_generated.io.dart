@@ -18,6 +18,7 @@ import 'frb_generated.dart';
 import 'library_db.dart';
 import 'lyrics.dart';
 import 'models.dart';
+import 'offline_dl.dart';
 
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated_io.dart';
 
@@ -123,6 +124,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   DeviceInfoDto dco_decode_device_info_dto(dynamic raw);
 
   @protected
+  DownloadTaskStatus dco_decode_download_task_status(dynamic raw);
+
+  @protected
   EqPresetDto dco_decode_eq_preset_dto(dynamic raw);
 
   @protected
@@ -151,6 +155,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   List<CatalogAlbumDto> dco_decode_list_catalog_album_dto(dynamic raw);
+
+  @protected
+  List<DownloadTaskStatus> dco_decode_list_download_task_status(dynamic raw);
 
   @protected
   List<EqPresetDto> dco_decode_list_eq_preset_dto(dynamic raw);
@@ -418,6 +425,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   DeviceInfoDto sse_decode_device_info_dto(SseDeserializer deserializer);
 
   @protected
+  DownloadTaskStatus sse_decode_download_task_status(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   EqPresetDto sse_decode_eq_preset_dto(SseDeserializer deserializer);
 
   @protected
@@ -452,6 +464,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   List<CatalogAlbumDto> sse_decode_list_catalog_album_dto(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  List<DownloadTaskStatus> sse_decode_list_download_task_status(
     SseDeserializer deserializer,
   );
 
@@ -792,6 +809,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_device_info_dto(DeviceInfoDto self, SseSerializer serializer);
 
   @protected
+  void sse_encode_download_task_status(
+    DownloadTaskStatus self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_eq_preset_dto(EqPresetDto self, SseSerializer serializer);
 
   @protected
@@ -830,6 +853,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_list_catalog_album_dto(
     List<CatalogAlbumDto> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_download_task_status(
+    List<DownloadTaskStatus> self,
     SseSerializer serializer,
   );
 

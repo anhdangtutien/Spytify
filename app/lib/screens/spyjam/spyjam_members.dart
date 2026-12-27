@@ -719,33 +719,37 @@ class _MemberHoverRowState extends State<_MemberHoverRow> {
                             const SizedBox(height: 10),
                             Row(
                               children: [
-                                Container(
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 8,
-                                    vertical: 3,
-                                  ),
-                                  decoration: BoxDecoration(
-                                    color: p.accent.withValues(alpha: 0.14),
-                                    borderRadius: BorderRadius.circular(999),
-                                  ),
-                                  child: Text(
-                                    widget.isBot
-                                        ? tr('BOT NHẠC', 'MUSIC BOT')
-                                        : (widget.subtitle ??
-                                              (widget.online
-                                                  ? tr('Trực tuyến', 'Online')
-                                                  : tr(
-                                                      'Ngoại tuyến',
-                                                      'Offline',
-                                                    ))),
-                                    style: TextStyle(
-                                      fontSize: 10.5,
-                                      fontWeight: FontWeight.w700,
-                                      color: p.accent,
+                                Flexible(
+                                  child: Container(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 8,
+                                      vertical: 3,
+                                    ),
+                                    decoration: BoxDecoration(
+                                      color: p.accent.withValues(alpha: 0.14),
+                                      borderRadius: BorderRadius.circular(999),
+                                    ),
+                                    child: Text(
+                                      widget.isBot
+                                          ? tr('BOT NHẠC', 'MUSIC BOT')
+                                          : (widget.subtitle ??
+                                                (widget.online
+                                                    ? tr('Trực tuyến', 'Online')
+                                                    : tr(
+                                                        'Ngoại tuyến',
+                                                        'Offline',
+                                                      ))),
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: TextStyle(
+                                        fontSize: 10.5,
+                                        fontWeight: FontWeight.w700,
+                                        color: p.accent,
+                                      ),
                                     ),
                                   ),
                                 ),
-                                const Spacer(),
+                                const SizedBox(width: 8),
                                 Text(
                                   widget.isBot
                                       ? tr('Sẵn sàng', 'Ready')

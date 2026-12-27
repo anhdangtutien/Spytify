@@ -1,10 +1,7 @@
 import 'package:spytify_ferrum/l10n/tr.dart';
 import 'package:spytify_ferrum/src/rust/models.dart';
 import 'package:spytify_ferrum/state/ferrum_controller.dart';
-import 'package:spytify_ferrum/theme/ref_art.dart';
 import 'package:spytify_ferrum/theme/spytify_theme.dart';
-import 'package:spytify_ferrum/widgets/cover_image.dart';
-import 'package:spytify_ferrum/widgets/spy_icon.dart';
 import 'package:spytify_ferrum/widgets/spy_material.dart';
 import 'package:spytify_ferrum/widgets/track_table.dart';
 
@@ -17,7 +14,7 @@ Future<void> showQueueModal(
   if (!context.mounted) return;
   await showDialog<void>(
     context: context,
-    barrierColor: Colors.black.withValues(alpha: 0.56),
+    barrierColor: Colors.black.withValues(alpha: 0.58),
     builder: (ctx) => _QueueDialog(controller: controller),
   );
 }
@@ -44,29 +41,16 @@ class _QueueDialog extends StatefulWidget {
 }
 
 class _QueueDialogState extends State<_QueueDialog> {
-  bool _showYouTube = true;
-  bool _showSoundCloud = true;
-  bool _showAudius = true;
-  bool _showSpytify = true;
-  bool _showLocal = true;
+  /// null = Tất cả nguồn
+  TrackSource? _selectedSource;
 
-  bool _isSourceEnabled(TrackSource source) {
-    return switch (source) {
-      TrackSource.youTube => _showYouTube,
-      TrackSource.soundCloud => _showSoundCloud,
-      TrackSource.audius => _showAudius,
-      TrackSource.catalog => _showSpytify,
-      TrackSource.local => _showLocal,
-    };
-  }
-
-  String _fmtDuration(BigInt secs) {
-    final total = secs.toInt();
-    if (total <= 0) return '3:30';
-    final m = total ~/ 60;
-    final s = total % 60;
-    return '$m:${s.toString().padLeft(2, '0')}';
-  }
+  String _sourceLabel(TrackSource source) => switch (source) {
+    TrackSource.youTube => 'YouTube',
+    TrackSource.soundCloud => 'SoundCloud',
+    TrackSource.audius => 'Audius',
+    TrackSource.catalog => 'Spytify',
+    TrackSource.local => tr('Trên máy', 'Local'),
+  };
 
   @override
   Widget build(BuildContext context) {
@@ -77,13 +61,29 @@ class _QueueDialogState extends State<_QueueDialog> {
         final p = c.palette;
         final snap = c.snapshot;
         final items = c.queue;
+        final screen = MediaQuery.sizeOf(context);
+        final isMobile = screen.width < 600;
+        final isWideDesktop = screen.width >= 760;
+
+        final activeIdx =
+            snap.hasTrack &&
+                snap.queueIndex >= 0 &&
+                snap.queueIndex < items.length
+            ? snap.queueIndex
+            : -1;
+        final nowTrack = activeIdx >= 0 ? items[activeIdx] : null;
+
+        // Các bài tiếp theo (sau bài đang phát, hoặc toàn bộ nếu chưa phát)
+        final upcomingStart = activeIdx >= 0 ? activeIdx + 1 : 0;
         var ytCount = 0;
         var scCount = 0;
         var auCount = 0;
         var spytifyCount = 0;
         var localCount = 0;
-        final filteredEntries = <({int origIndex, TrackItem track})>[];
-        for (var i = 0; i < items.length; i++) {
+        final upcomingAll = <({int origIndex, TrackItem track})>[];
+        final filteredUpcoming = <({int origIndex, TrackItem track})>[];
+
+        for (var i = upcomingStart; i < items.length; i++) {
           final t = items[i];
           switch (t.source) {
             case TrackSource.youTube:
@@ -97,615 +97,602 @@ class _QueueDialogState extends State<_QueueDialog> {
             case TrackSource.local:
               localCount++;
           }
-          if (_isSourceEnabled(t.source)) {
-            filteredEntries.add((origIndex: i, track: t));
+          final entry = (origIndex: i, track: t);
+          upcomingAll.add(entry);
+          if (_selectedSource == null || t.source == _selectedSource) {
+            filteredUpcoming.add(entry);
           }
         }
-        final allSourcesEnabled =
-            _showYouTube &&
-            _showSoundCloud &&
-            _showAudius &&
-            _showSpytify &&
-            _showLocal;
-        final canClearQueue =
-            items.isNotEmpty && !(snap.hasTrack && items.length <= 1);
-        final suggestions = c.similarTracks.isNotEmpty
-            ? c.similarTracks
-            : c.smartDjTracks;
-        final featured = suggestions.isNotEmpty ? suggestions.first : null;
-        final restSuggestions = suggestions.length > 1
-            ? suggestions.sublist(1)
-            : <TrackItem>[];
+
+        final canClearQueue = upcomingAll.isNotEmpty;
         final repeatLabel = switch (snap.repeatMode) {
-          'one' => tr('Lặp 1', 'Repeat one'),
+          'one' => tr('Lặp 1 bài', 'Repeat one'),
           'off' => tr('Không lặp', 'No repeat'),
           _ => tr('Lặp tất cả', 'Repeat all'),
         };
+        final repeatActive = snap.repeatMode != 'off';
 
-        return Dialog(
-          alignment: Alignment.centerRight,
-          insetPadding: const EdgeInsets.only(left: 24, top: 8, bottom: 8),
-          backgroundColor: p.dialogSurface,
-          shape: RoundedRectangleBorder(
-            borderRadius: const BorderRadius.horizontal(
-              left: Radius.circular(18),
-            ),
-            side: BorderSide(color: p.border),
-          ),
-          child: SizedBox(
-            width: 468,
-            height: double.infinity,
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 14, 12, 12),
-                  child: Row(
-                    children: [
-                      Container(
-                        width: 30,
-                        height: 30,
-                        decoration: BoxDecoration(
-                          color: p.surfaceElevated,
-                          borderRadius: BorderRadius.circular(14),
-                          border: Border.all(color: p.border),
-                        ),
-                        alignment: Alignment.center,
-                        child: Icon(
-                          Icons.queue_music_rounded,
-                          size: 16,
-                          color: p.textPrimary,
-                        ),
-                      ),
-                      const SizedBox(width: 10),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              tr('Hàng chờ', 'Queue'),
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: spyDisplayStyle(p, size: 24),
-                            ),
-                            Text(
-                              tr(
-                                'Smart DJ tự động nối tiếp · ${items.length} bài trong hàng đợi',
-                                'Smart DJ continues automatically · ${items.length} songs in the queue',
-                              ),
-                              style: TextStyle(
-                                fontSize: 13,
-                                color: p.textMuted,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                      InkWell(
-                        onTap: c.toggleShuffle,
-                        borderRadius: BorderRadius.circular(999),
-                        child: Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 8,
-                            vertical: 4,
-                          ),
-                          decoration: BoxDecoration(
-                            color: snap.shuffle
-                                ? p.accent.withValues(alpha: 0.16)
-                                : p.surfaceElevated,
-                            borderRadius: BorderRadius.circular(999),
-                            border: Border.all(
-                              color: snap.shuffle ? p.accent : p.border,
-                            ),
-                          ),
-                          child: Text(
-                            'FRESH',
-                            style: TextStyle(
-                              fontSize: 13,
-                              fontWeight: FontWeight.w800,
-                              color: snap.shuffle ? p.accent : p.textSecondary,
-                            ),
-                          ),
-                        ),
-                      ),
-                      const SizedBox(width: 4),
-                      IconButton(
-                        tooltip: tr(
-                          'Làm mới gợi ý Smart DJ',
-                          'Refresh Smart DJ picks',
-                        ),
-                        onPressed: () =>
-                            c.loadSmartDjForCurrentTrack(force: true),
-                        style: IconButton.styleFrom(
-                          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                          minimumSize: const Size(28, 28),
-                          padding: EdgeInsets.zero,
-                        ),
-                        icon: Icon(
-                          Icons.refresh_rounded,
-                          size: 16,
-                          color: p.textSecondary,
-                        ),
-                      ),
-                      IconButton(
-                        onPressed: () => Navigator.of(context).pop(),
-                        style: IconButton.styleFrom(
-                          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                          minimumSize: const Size(28, 28),
-                          padding: EdgeInsets.zero,
-                        ),
-                        icon: Icon(
-                          Icons.close_rounded,
-                          size: 17,
-                          color: p.textSecondary,
-                        ),
-                      ),
-                    ],
+        final filterTabs = <(TrackSource?, String, int)>[
+          (null, tr('Tất cả', 'All'), upcomingAll.length),
+          (TrackSource.youTube, 'YouTube', ytCount),
+          (TrackSource.soundCloud, 'SoundCloud', scCount),
+          (TrackSource.audius, 'Audius', auCount),
+          (TrackSource.catalog, 'Spytify', spytifyCount),
+          if (localCount > 0)
+            (TrackSource.local, tr('Trên máy', 'Local'), localCount),
+        ];
+
+        final nextEntry = upcomingAll.isNotEmpty ? upcomingAll.first : null;
+        final modalWidth = isMobile
+            ? double.infinity
+            : isWideDesktop
+            ? (screen.width * 0.80).clamp(720.0, 820.0)
+            : 476.0;
+        final modalHeight = isMobile
+            ? (screen.height * 0.85).clamp(420.0, 720.0)
+            : isWideDesktop
+            ? (screen.height * 0.80).clamp(520.0, 640.0)
+            : (screen.height * 0.82).clamp(480.0, 660.0);
+
+        final queueListColumn = Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            if (isMobile)
+              Center(
+                child: Container(
+                  width: 38,
+                  height: 4,
+                  margin: const EdgeInsets.only(top: 10, bottom: 2),
+                  decoration: BoxDecoration(
+                    color: p.borderStrong,
+                    borderRadius: BorderRadius.circular(999),
                   ),
                 ),
-                Divider(height: 1, color: p.border),
-                Expanded(
-                  child: ListView(
-                    padding: const EdgeInsets.all(16),
-                    children: [
-                      Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
+              ),
+            // Header (Be Vietnam Pro, clean plain-glyph controls)
+            Padding(
+              padding: EdgeInsets.fromLTRB(
+                22,
+                isMobile ? 10 : 20,
+                14,
+                14,
+              ),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          tr('Hàng chờ', 'Queue'),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 20,
+                            fontWeight: FontWeight.w800,
+                            letterSpacing: -0.3,
+                            color: p.textPrimary,
+                          ),
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          tr(
+                            'Smart DJ · ${items.length} bài hát',
+                            'Smart DJ · ${items.length} songs',
+                          ),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 12.5,
+                            fontWeight: FontWeight.w500,
+                            color: p.textSecondary,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  // 1 nút chuyển vòng 3 chế độ: Tuần tự -> Fresh -> Mix
+                  _PlainQueueAction(
+                    palette: p,
+                    label: switch (c.queuePlayMode) {
+                      'mix' => 'Mix',
+                      'fresh' => 'Fresh',
+                      _ => tr('Tuần tự', 'Order'),
+                    },
+                    active: c.queuePlayMode != 'normal',
+                    busy: c.queueMixBusy,
+                    tooltip: switch (c.queuePlayMode) {
+                      'mix' => tr(
+                        'Mix: xen kẽ danh sách hiện tại và bài đề xuất Spytify (bấm để về Tuần tự)',
+                        'Mix: interleaving your queue with Spytify picks (tap for In order)',
+                      ),
+                      'fresh' => tr(
+                        'Fresh: trộn bài mới (bấm để chuyển sang Mix)',
+                        'Fresh: shuffled playback (tap for Mix)',
+                      ),
+                      _ => tr(
+                        'Tuần tự: phát theo danh sách hiện tại (bấm để chuyển sang Fresh)',
+                        'In order: playing as listed (tap for Fresh)',
+                      ),
+                    },
+                    onTap: c.cycleQueuePlayMode,
+                  ),
+                  IconButton(
+                    tooltip: tr(
+                      'Làm mới gợi ý Smart DJ',
+                      'Refresh Smart DJ picks',
+                    ),
+                    onPressed: () => c.loadSmartDjForCurrentTrack(force: true),
+                    color: p.textSecondary,
+                    iconSize: 19,
+                    icon: const Icon(Icons.refresh_rounded),
+                  ),
+                  IconButton(
+                    tooltip: tr('Đóng', 'Close'),
+                    onPressed: () => Navigator.of(context).pop(),
+                    color: p.textSecondary,
+                    iconSize: 20,
+                    icon: const Icon(Icons.close_rounded),
+                  ),
+                ],
+              ),
+            ),
+
+            // Now Playing Card (only in 1-column mode; wide desktop shows left panel)
+            if (!isWideDesktop && nowTrack != null)
+              Container(
+                margin: const EdgeInsets.fromLTRB(18, 0, 18, 12),
+                padding: const EdgeInsets.all(11),
+                decoration: BoxDecoration(
+                  color: p.surfaceElevated,
+                  borderRadius: BorderRadius.circular(18),
+                ),
+                child: Row(
+                  children: [
+                    buildTrackArtwork(
+                      url: nowTrack.coverArt,
+                      palette: p,
+                      size: 48,
+                      radius: 12,
+                      active: true,
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Row(
                             children: [
                               Icon(
-                                Icons.playlist_play_rounded,
-                                size: 15,
-                                color: p.textSecondary,
-                              ),
-                              const SizedBox(width: 6),
-                              Expanded(
-                                child: Text(
-                                  tr(
-                                    'Tiếp theo (${items.length})',
-                                    'Up next (${items.length})',
-                                  ),
-                                  style: TextStyle(
-                                    fontSize: 13,
-                                    fontWeight: FontWeight.w800,
-                                    letterSpacing: 0.6,
-                                    color: p.textSecondary,
-                                  ),
-                                ),
-                              ),
-                              InkWell(
-                                onTap: c.cycleRepeatMode,
-                                borderRadius: BorderRadius.circular(999),
-                                child: Padding(
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 6,
-                                    vertical: 2,
-                                  ),
-                                  child: Text(
-                                    repeatLabel,
-                                    style: TextStyle(
-                                      fontSize: 13,
-                                      fontWeight: FontWeight.w600,
-                                      color: snap.repeatMode == 'off'
-                                          ? p.textMuted
-                                          : p.accent,
-                                    ),
-                                  ),
-                                ),
-                              ),
-                              const SizedBox(width: 6),
-                              OutlinedButton(
-                                onPressed: canClearQueue
-                                    ? c.clearUpcomingQueue
-                                    : null,
-                                style: OutlinedButton.styleFrom(
-                                  minimumSize: const Size(0, 26),
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 10,
-                                  ),
-                                  side: BorderSide(color: p.borderStrong),
-                                  shape: const StadiumBorder(),
-                                ),
-                                child: Text(
-                                  tr('Xoá hết', 'Clear all'),
-                                  style: TextStyle(
-                                    fontSize: 13,
-                                    fontWeight: FontWeight.w600,
-                                    color: canClearQueue
-                                        ? p.textPrimary
-                                        : p.textMuted,
-                                  ),
-                                ),
-                              ),
-                            ],
-                          ),
-                          const SizedBox(height: 10),
-                          Wrap(
-                            spacing: 8,
-                            runSpacing: 8,
-                            children: [
-                              _QueueSourceFilterChip(
-                                palette: p,
-                                iconName: 'youtube',
-                                label: 'YouTube',
-                                count: ytCount,
-                                selected: _showYouTube,
-                                onTap: () => setState(
-                                  () => _showYouTube = !_showYouTube,
-                                ),
-                              ),
-                              _QueueSourceFilterChip(
-                                palette: p,
-                                iconName: 'soundcloud',
-                                label: 'SoundCloud',
-                                count: scCount,
-                                selected: _showSoundCloud,
-                                onTap: () => setState(
-                                  () => _showSoundCloud = !_showSoundCloud,
-                                ),
-                              ),
-                              _QueueSourceFilterChip(
-                                palette: p,
-                                iconName: 'audius',
-                                label: 'Audius',
-                                count: auCount,
-                                selected: _showAudius,
-                                onTap: () =>
-                                    setState(() => _showAudius = !_showAudius),
-                              ),
-                              _QueueSourceFilterChip(
-                                palette: p,
-                                iconName: 'spytify_mark',
-                                label: 'Spytify',
-                                count: spytifyCount,
-                                selected: _showSpytify,
-                                onTap: () => setState(
-                                  () => _showSpytify = !_showSpytify,
-                                ),
-                              ),
-                              if (localCount > 0)
-                                _QueueSourceFilterChip(
-                                  palette: p,
-                                  iconName: 'hard-drive',
-                                  label: 'Local',
-                                  count: localCount,
-                                  selected: _showLocal,
-                                  onTap: () =>
-                                      setState(() => _showLocal = !_showLocal),
-                                ),
-                            ],
-                          ),
-                          const SizedBox(height: 8),
-                          Align(
-                            alignment: Alignment.centerLeft,
-                            child: OutlinedButton.icon(
-                              onPressed: filteredEntries.isEmpty
-                                  ? null
-                                  : () => showCreateAlbumFromQueueDialog(
-                                      context,
-                                      c,
-                                      filteredEntries
-                                          .map((e) => e.track)
-                                          .toList(),
-                                    ),
-                              style: OutlinedButton.styleFrom(
-                                minimumSize: const Size(0, 30),
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 12,
-                                ),
-                                backgroundColor: p.surfaceElevated.withValues(
-                                  alpha: 0.45,
-                                ),
-                                side: BorderSide(color: p.borderStrong),
-                                shape: const StadiumBorder(),
-                              ),
-                              icon: Icon(
-                                Icons.create_new_folder_outlined,
+                                Icons.graphic_eq_rounded,
                                 size: 14,
-                                color: filteredEntries.isEmpty
-                                    ? p.textMuted
-                                    : p.textPrimary,
+                                color: p.accent,
                               ),
-                              label: Text(
-                                tr('Tạo album', 'Create album'),
+                              const SizedBox(width: 5),
+                              Text(
+                                tr(
+                                  'Đang phát · ${_sourceLabel(nowTrack.source)}',
+                                  'Now playing · ${_sourceLabel(nowTrack.source)}',
+                                ),
                                 style: TextStyle(
-                                  fontSize: 13,
+                                  fontSize: 11.5,
                                   fontWeight: FontWeight.w700,
-                                  color: filteredEntries.isEmpty
-                                      ? p.textMuted
-                                      : p.textPrimary,
+                                  color: p.accent,
                                 ),
                               ),
+                            ],
+                          ),
+                          const SizedBox(height: 2),
+                          Text(
+                            nowTrack.title,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: 14.5,
+                              fontWeight: FontWeight.w700,
+                              color: p.textPrimary,
+                            ),
+                          ),
+                          Text(
+                            nowTrack.artist,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: 12.5,
+                              color: p.textSecondary,
                             ),
                           ),
                         ],
                       ),
-                      const SizedBox(height: 10),
-                      if (items.isEmpty)
-                        Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 14,
-                            vertical: 14,
-                          ),
-                          decoration: BoxDecoration(
-                            color: p.background.withValues(alpha: 0.55),
-                            borderRadius: BorderRadius.circular(18),
-                            border: Border.all(color: p.border),
-                          ),
-                          child: Text(
-                            tr(
-                              'Đã phát hết bài trong album này. Smart DJ sẽ phát tiếp bài gợi ý bên dưới.',
-                              'You played every song in this album. Smart DJ continues with the picks below.',
-                            ),
-                            style: TextStyle(fontSize: 14, color: p.textMuted),
-                          ),
-                        )
-                      else if (filteredEntries.isEmpty)
-                        Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 14,
-                            vertical: 14,
-                          ),
-                          decoration: BoxDecoration(
-                            color: p.background.withValues(alpha: 0.55),
-                            borderRadius: BorderRadius.circular(18),
-                            border: Border.all(color: p.border),
-                          ),
-                          child: Text(
-                            tr(
-                              'Không có bài hát nào thuộc nguồn đã chọn.',
-                              'No songs from the chosen source.',
-                            ),
-                            style: TextStyle(fontSize: 14, color: p.textMuted),
-                          ),
-                        )
-                      else
-                        Container(
-                          decoration: BoxDecoration(
-                            color: p.background.withValues(alpha: 0.45),
-                            borderRadius: BorderRadius.circular(18),
-                            border: Border.all(color: p.border),
-                          ),
-                          child: ReorderableListView.builder(
-                            shrinkWrap: true,
-                            physics: const NeverScrollableScrollPhysics(),
-                            buildDefaultDragHandles: false,
-                            itemCount: filteredEntries.length,
-                            onReorderItem: (oldIndex, newIndex) {
-                              if (newIndex == oldIndex) return;
-                              if (allSourcesEnabled) {
-                                c.reorderQueue(oldIndex, newIndex);
-                                return;
-                              }
-                              final origOld =
-                                  filteredEntries[oldIndex].origIndex;
-                              final origNew =
-                                  filteredEntries[newIndex].origIndex;
-                              if (origOld != origNew) {
-                                c.reorderQueue(origOld, origNew);
-                              }
-                            },
-                            itemBuilder: (context, index) {
-                              final entry = filteredEntries[index];
-                              final track = entry.track;
-                              final origIndex = entry.origIndex;
-                              final active =
-                                  origIndex == snap.queueIndex &&
-                                  track.id == snap.trackId;
-                              return Material(
-                                key: ValueKey(
-                                  'queue_item_${track.id}_$origIndex',
-                                ),
-                                type: MaterialType.transparency,
-                                child: ListTile(
-                                  dense: true,
-                                  onTap: () => c.playQueueIndex(origIndex),
-                                  leading: Row(
-                                    mainAxisSize: MainAxisSize.min,
-                                    children: [
-                                      SizedBox(
-                                        width: 18,
-                                        child: Center(
-                                          child: active
-                                              ? Icon(
-                                                  Icons.graphic_eq_rounded,
-                                                  size: 16,
-                                                  color: p.accent,
-                                                )
-                                              : Text(
-                                                  '${origIndex + 1}',
-                                                  style: TextStyle(
-                                                    fontSize: 13,
-                                                    color: p.textMuted,
-                                                  ),
-                                                ),
-                                        ),
-                                      ),
-                                      const SizedBox(width: 8),
-                                      buildTrackArtwork(
-                                        url: track.coverArt,
-                                        palette: p,
-                                        size: 36,
-                                        radius: 7,
-                                        active: active,
-                                      ),
-                                    ],
-                                  ),
-                                  title: Text(
-                                    track.title,
-                                    style: TextStyle(
-                                      fontSize: 14,
-                                      fontWeight: active
-                                          ? FontWeight.w700
-                                          : FontWeight.w500,
-                                      color: active ? p.accent : p.textPrimary,
-                                    ),
-                                    overflow: TextOverflow.ellipsis,
-                                  ),
-                                  subtitle: Text(
-                                    '${track.artist} · ${sourceBadgeText(track.source, album: track.album)}',
-                                    style: TextStyle(
-                                      fontSize: 13,
-                                      color: p.textSecondary,
-                                    ),
-                                    overflow: TextOverflow.ellipsis,
-                                  ),
-                                  trailing: Row(
-                                    mainAxisSize: MainAxisSize.min,
-                                    children: [
-                                      ReorderableDragStartListener(
-                                        index: index,
-                                        child: Padding(
-                                          padding: const EdgeInsets.all(6),
-                                          child: Icon(
-                                            Icons.drag_indicator_rounded,
-                                            size: 16,
-                                            color: p.textMuted,
-                                          ),
-                                        ),
-                                      ),
-                                      IconButton(
-                                        tooltip: tr(
-                                          'Xóa khỏi hàng chờ',
-                                          'Remove from queue',
-                                        ),
-                                        onPressed: () =>
-                                            c.removeFromQueue(origIndex),
-                                        icon: Icon(
-                                          Icons.delete_outline_rounded,
-                                          size: 16,
-                                          color: p.textMuted,
-                                        ),
-                                      ),
-                                    ],
-                                  ),
-                                ),
-                              );
-                            },
+                    ),
+                  ],
+                ),
+              ),
+
+            // 1-row underline source filter tabs
+            Container(
+              height: 36,
+              decoration: BoxDecoration(
+                border: Border(bottom: BorderSide(color: p.border)),
+              ),
+              child: ListView.separated(
+                scrollDirection: Axis.horizontal,
+                padding: const EdgeInsets.symmetric(horizontal: 22),
+                itemCount: filterTabs.length,
+                separatorBuilder: (_, _) => const SizedBox(width: 18),
+                itemBuilder: (_, idx) {
+                  final (src, label, count) = filterTabs[idx];
+                  final selected = _selectedSource == src;
+                  return InkWell(
+                    onTap: () => setState(() => _selectedSource = src),
+                    borderRadius: BorderRadius.circular(6),
+                    child: Container(
+                      alignment: Alignment.center,
+                      decoration: BoxDecoration(
+                        border: Border(
+                          bottom: BorderSide(
+                            color: selected ? p.accent : Colors.transparent,
+                            width: 2,
                           ),
                         ),
-                      const SizedBox(height: 16),
-                      Row(
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
                         children: [
-                          Icon(
-                            Icons.auto_awesome_rounded,
-                            size: 14,
-                            color: p.accent,
-                          ),
-                          const SizedBox(width: 6),
-                          Expanded(
-                            child: Text(
-                              tr('Smart DJ gợi ý', 'Smart DJ picks'),
-                              style: TextStyle(
-                                fontSize: 13,
-                                fontWeight: FontWeight.w800,
-                                letterSpacing: 0.6,
-                                color: p.textSecondary,
-                              ),
+                          Text(
+                            label,
+                            style: TextStyle(
+                              fontSize: 13,
+                              fontWeight: FontWeight.w600,
+                              color: selected ? p.textPrimary : p.textMuted,
                             ),
                           ),
-                          if (suggestions.isNotEmpty)
-                            OutlinedButton(
-                              onPressed: () async {
-                                for (final s in suggestions) {
-                                  await c.enqueueTrack(s);
-                                }
-                              },
-                              style: OutlinedButton.styleFrom(
-                                foregroundColor: p.textPrimary,
-                                side: BorderSide(color: p.border),
-                                minimumSize: const Size(0, 28),
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 10,
-                                ),
-                              ),
-                              child: Text(
-                                tr('+ Thêm tất cả', '+ Add all'),
-                                style: TextStyle(fontSize: 13),
-                              ),
+                          const SizedBox(width: 4),
+                          Text(
+                            '$count',
+                            style: TextStyle(
+                              fontSize: 11.5,
+                              fontWeight: FontWeight.w500,
+                              color: p.textMuted,
                             ),
+                          ),
                         ],
                       ),
-                      const SizedBox(height: 10),
-                      if (featured != null) ...[
-                        Container(
-                          padding: const EdgeInsets.all(12),
-                          decoration: BoxDecoration(
-                            color: p.surfaceElevated.withValues(alpha: 0.45),
-                            borderRadius: BorderRadius.circular(18),
-                            border: Border.all(color: p.border),
+                    ),
+                  );
+                },
+              ),
+            ),
+
+            // Section label + Clear all
+            Padding(
+              padding: const EdgeInsets.fromLTRB(22, 12, 14, 4),
+              child: Row(
+                children: [
+                  Text(
+                    tr(
+                      'TIẾP THEO · ${filteredUpcoming.length}',
+                      'UP NEXT · ${filteredUpcoming.length}',
+                    ),
+                    style: TextStyle(
+                      fontSize: 11.5,
+                      fontWeight: FontWeight.w700,
+                      letterSpacing: 0.5,
+                      color: p.textMuted,
+                    ),
+                  ),
+                  const Spacer(),
+                  if (canClearQueue)
+                    TextButton(
+                      onPressed: c.clearUpcomingQueue,
+                      style: TextButton.styleFrom(
+                        foregroundColor: p.danger,
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 8,
+                          vertical: 4,
+                        ),
+                        minimumSize: Size.zero,
+                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      ),
+                      child: Text(
+                        tr('Xoá hết', 'Clear all'),
+                        style: const TextStyle(
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+
+            // Upcoming Track List (Home TIẾP THEO style)
+            Expanded(
+              child: filteredUpcoming.isEmpty
+                  ? Center(
+                      child: Padding(
+                        padding: const EdgeInsets.all(24),
+                        child: Text(
+                          _selectedSource != null
+                              ? tr(
+                                  'Không có bài nào từ nguồn ${_sourceLabel(_selectedSource!)}.',
+                                  'No songs from ${_sourceLabel(_selectedSource!)}.',
+                                )
+                              : tr(
+                                  'Chưa có bài tiếp theo. Bật Mix để chèn đề xuất Spytify.',
+                                  'No upcoming songs. Enable Mix for Spytify picks.',
+                                ),
+                          textAlign: TextAlign.center,
+                          style: TextStyle(fontSize: 13.5, color: p.textMuted),
+                        ),
+                      ),
+                    )
+                  : ReorderableListView.builder(
+                      padding: const EdgeInsets.fromLTRB(12, 2, 12, 10),
+                      buildDefaultDragHandles: false,
+                      itemCount: filteredUpcoming.length,
+                      onReorderItem: (oldIndex, newIndex) {
+                        if (_selectedSource != null || oldIndex == newIndex) {
+                          return;
+                        }
+                        final fromOrig = filteredUpcoming[oldIndex].origIndex;
+                        final toOrig = filteredUpcoming[newIndex].origIndex;
+                        c.reorderQueue(fromOrig, toOrig);
+                      },
+                      itemBuilder: (context, idx) {
+                        final entry = filteredUpcoming[idx];
+                        final track = entry.track;
+                        final isMixed = c.isMixedQueueTrack(track);
+                        return _QueueTrackRow(
+                          key: ValueKey('q-${entry.origIndex}-${track.id}'),
+                          palette: p,
+                          track: track,
+                          sourceLabel: _sourceLabel(track.source),
+                          isMixed: isMixed,
+                          dragIndex: _selectedSource == null ? idx : null,
+                          onTap: () => c.playQueueIndex(entry.origIndex),
+                          onRemove: () => c.removeFromQueue(entry.origIndex),
+                        );
+                      },
+                    ),
+            ),
+
+            // Footer (Save as album + Repeat mode)
+            Container(
+              padding: EdgeInsets.fromLTRB(
+                16,
+                10,
+                16,
+                isMobile ? 16 + MediaQuery.paddingOf(context).bottom : 14,
+              ),
+              decoration: BoxDecoration(
+                border: Border(top: BorderSide(color: p.border)),
+              ),
+              child: Row(
+                children: [
+                  TextButton.icon(
+                    onPressed: items.isEmpty
+                        ? null
+                        : () => showCreateAlbumFromQueueDialog(
+                            context,
+                            c,
+                            items,
                           ),
-                          child: Column(
-                            children: [
-                              Row(
-                                children: [
-                                  ClipRRect(
-                                    borderRadius: BorderRadius.circular(14),
-                                    child: SizedBox(
-                                      width: 48,
-                                      height: 48,
-                                      child: SpyCoverImage(
-                                        url: featured.coverArt,
-                                        assetPath:
-                                            refArtFor(featured.title) ??
-                                            refArtFor(featured.artist),
-                                        fallback: Container(
-                                          color: p.surfaceElevated,
-                                          alignment: Alignment.center,
-                                          child: Icon(
-                                            Icons.music_note_rounded,
-                                            size: 20,
-                                            color: p.accent,
-                                          ),
-                                        ),
-                                      ),
+                    style: TextButton.styleFrom(
+                      foregroundColor: p.textSecondary,
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 8,
+                      ),
+                    ),
+                    icon: const Icon(Icons.add_rounded, size: 18),
+                    label: Text(
+                      tr('Lưu thành album', 'Save as album'),
+                      style: const TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                  const Spacer(),
+                  TextButton.icon(
+                    onPressed: c.cycleRepeatMode,
+                    style: TextButton.styleFrom(
+                      foregroundColor: repeatActive
+                          ? p.accent
+                          : p.textSecondary,
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 8,
+                      ),
+                    ),
+                    icon: Icon(
+                      snap.repeatMode == 'one'
+                          ? Icons.repeat_one_rounded
+                          : Icons.repeat_rounded,
+                      size: 18,
+                    ),
+                    label: Text(
+                      repeatLabel,
+                      style: const TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        );
+
+        final heroTrack = nextEntry?.track ?? nowTrack;
+        final heroIsNext = nextEntry != null;
+
+        return Dialog(
+          alignment: isMobile ? Alignment.bottomCenter : Alignment.center,
+          insetPadding: isMobile
+              ? EdgeInsets.zero
+              : const EdgeInsets.symmetric(horizontal: 24, vertical: 24),
+          backgroundColor: p.dialogSurface,
+          shape: RoundedRectangleBorder(
+            borderRadius: isMobile
+                ? const BorderRadius.vertical(top: Radius.circular(30))
+                : BorderRadius.circular(28),
+            side: BorderSide(color: p.border),
+          ),
+          child: SizedBox(
+            width: modalWidth,
+            height: modalHeight,
+            child: isWideDesktop
+                ? Row(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      // Left column: Next Up cover art & metadata
+                      Container(
+                        width: 286,
+                        padding: const EdgeInsets.fromLTRB(22, 22, 22, 18),
+                        decoration: BoxDecoration(
+                          color: p.surfaceElevated.withValues(alpha: 0.42),
+                          borderRadius: const BorderRadius.horizontal(
+                            left: Radius.circular(28),
+                          ),
+                          border: Border(right: BorderSide(color: p.border)),
+                        ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              heroIsNext
+                                  ? tr('BÀI TIẾP THEO', 'UP NEXT')
+                                  : tr('ĐANG PHÁT', 'NOW PLAYING'),
+                              style: TextStyle(
+                                fontSize: 11.5,
+                                fontWeight: FontWeight.w700,
+                                letterSpacing: 0.7,
+                                color: p.accent,
+                              ),
+                            ),
+                            const SizedBox(height: 14),
+                            if (heroTrack != null) ...[
+                              Center(
+                                child: buildTrackArtwork(
+                                  url: heroTrack.coverArt,
+                                  palette: p,
+                                  size: 236,
+                                  radius: 20,
+                                  active: true,
+                                ),
+                              ),
+                              const SizedBox(height: 16),
+                              Text(
+                                heroTrack.title,
+                                maxLines: 2,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  fontSize: 17,
+                                  fontWeight: FontWeight.w800,
+                                  height: 1.25,
+                                  color: p.textPrimary,
+                                ),
+                              ),
+                              const SizedBox(height: 4),
+                              Text(
+                                heroTrack.artist,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  fontSize: 13.5,
+                                  fontWeight: FontWeight.w500,
+                                  color: p.textSecondary,
+                                ),
+                              ),
+                              const SizedBox(height: 4),
+                              Text(
+                                heroTrack.album.trim().isNotEmpty
+                                    ? '${heroTrack.album} · ${_sourceLabel(heroTrack.source)}'
+                                    : _sourceLabel(heroTrack.source),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  color: p.textMuted,
+                                ),
+                              ),
+                              if (heroIsNext) ...[
+                                const SizedBox(height: 12),
+                                TextButton.icon(
+                                  onPressed: () =>
+                                      c.playQueueIndex(nextEntry.origIndex),
+                                  style: TextButton.styleFrom(
+                                    foregroundColor: p.accent,
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 10,
+                                      vertical: 6,
+                                    ),
+                                    minimumSize: Size.zero,
+                                    tapTargetSize:
+                                        MaterialTapTargetSize.shrinkWrap,
+                                  ),
+                                  icon: const Icon(
+                                    Icons.play_arrow_rounded,
+                                    size: 18,
+                                  ),
+                                  label: Text(
+                                    tr('Phát ngay', 'Play now'),
+                                    style: const TextStyle(
+                                      fontSize: 13,
+                                      fontWeight: FontWeight.w700,
                                     ),
                                   ),
-                                  const SizedBox(width: 12),
+                                ),
+                              ],
+                            ] else
+                              Expanded(
+                                child: Center(
+                                  child: Text(
+                                    tr('Chưa có bài hát', 'No track queued'),
+                                    style: TextStyle(
+                                      fontSize: 13.5,
+                                      color: p.textMuted,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            const Spacer(),
+                            if (heroIsNext && nowTrack != null) ...[
+                              Divider(height: 20, color: p.border),
+                              Row(
+                                children: [
+                                  buildTrackArtwork(
+                                    url: nowTrack.coverArt,
+                                    palette: p,
+                                    size: 38,
+                                    radius: 9,
+                                    active: true,
+                                  ),
+                                  const SizedBox(width: 10),
                                   Expanded(
                                     child: Column(
                                       crossAxisAlignment:
                                           CrossAxisAlignment.start,
                                       children: [
-                                        Container(
-                                          padding: const EdgeInsets.symmetric(
-                                            horizontal: 7,
-                                            vertical: 2,
-                                          ),
-                                          decoration: BoxDecoration(
-                                            color: p.surface,
-                                            borderRadius: BorderRadius.circular(
-                                              999,
-                                            ),
-                                            border: Border.all(color: p.border),
-                                          ),
-                                          child: Text(
-                                            'Smart DJ Selection',
-                                            style: TextStyle(
-                                              fontSize: 13,
-                                              fontWeight: FontWeight.w600,
-                                              color: p.textSecondary,
-                                            ),
-                                          ),
-                                        ),
-                                        const SizedBox(height: 4),
                                         Text(
-                                          featured.title,
-                                          maxLines: 1,
-                                          overflow: TextOverflow.ellipsis,
+                                          tr('Đang phát', 'Now playing'),
                                           style: TextStyle(
-                                            fontSize: 15,
-                                            fontWeight: FontWeight.w800,
-                                            color: p.textPrimary,
+                                            fontSize: 11,
+                                            fontWeight: FontWeight.w700,
+                                            color: p.accent,
                                           ),
                                         ),
                                         Text(
-                                          featured.artist,
+                                          nowTrack.title,
                                           maxLines: 1,
                                           overflow: TextOverflow.ellipsis,
                                           style: TextStyle(
                                             fontSize: 13,
-                                            color: p.textMuted,
+                                            fontWeight: FontWeight.w600,
+                                            color: p.textPrimary,
                                           ),
                                         ),
                                       ],
@@ -713,205 +700,207 @@ class _QueueDialogState extends State<_QueueDialog> {
                                   ),
                                 ],
                               ),
-                              const SizedBox(height: 10),
-                              Row(
-                                children: [
-                                  Expanded(
-                                    child: FilledButton.icon(
-                                      onPressed: () => c.playTrack(
-                                        featured,
-                                        queue: suggestions,
-                                      ),
-                                      style: FilledButton.styleFrom(
-                                        backgroundColor: p.textPrimary,
-                                        foregroundColor: p.canvas,
-                                        shape: RoundedRectangleBorder(
-                                          borderRadius: BorderRadius.circular(
-                                            10,
-                                          ),
-                                        ),
-                                      ),
-                                      icon: const Icon(
-                                        Icons.play_arrow_rounded,
-                                        size: 16,
-                                      ),
-                                      label: Text(
-                                        tr('Phát ngay', 'Play now'),
-                                        style: TextStyle(
-                                          fontSize: 14,
-                                          fontWeight: FontWeight.w700,
-                                        ),
-                                      ),
-                                    ),
-                                  ),
-                                  const SizedBox(width: 8),
-                                  Expanded(
-                                    child: OutlinedButton(
-                                      onPressed: () => c.enqueueTrack(featured),
-                                      style: OutlinedButton.styleFrom(
-                                        foregroundColor: p.textPrimary,
-                                        side: BorderSide(color: p.border),
-                                        shape: RoundedRectangleBorder(
-                                          borderRadius: BorderRadius.circular(
-                                            10,
-                                          ),
-                                        ),
-                                      ),
-                                      child: Text(
-                                        tr(
-                                          '+ Thêm vào hàng đợi',
-                                          '+ Add to queue',
-                                        ),
-                                        style: TextStyle(fontSize: 14),
-                                      ),
-                                    ),
-                                  ),
-                                ],
-                              ),
                             ],
-                          ),
+                          ],
                         ),
-                        const SizedBox(height: 14),
-                      ],
-                      if (restSuggestions.isNotEmpty) ...[
-                        Text(
-                          tr('Hợp gu của bạn', 'Your taste'),
-                          style: TextStyle(
-                            fontSize: 13,
-                            fontWeight: FontWeight.w700,
-                            letterSpacing: 0.7,
-                            color: p.textMuted,
-                          ),
-                        ),
-                        const SizedBox(height: 8),
-                        ...restSuggestions
-                            .take(10)
-                            .map(
-                              (track) => InkWell(
-                                onTap: () =>
-                                    c.playTrack(track, queue: suggestions),
-                                borderRadius: BorderRadius.circular(14),
-                                child: Padding(
-                                  padding: const EdgeInsets.symmetric(
-                                    vertical: 6,
-                                    horizontal: 4,
-                                  ),
-                                  child: Row(
-                                    children: [
-                                      ClipRRect(
-                                        borderRadius: BorderRadius.circular(14),
-                                        child: SizedBox(
-                                          width: 34,
-                                          height: 34,
-                                          child: SpyCoverImage(
-                                            url: track.coverArt,
-                                            assetPath:
-                                                refArtFor(track.title) ??
-                                                refArtFor(track.artist),
-                                            fallback: Container(
-                                              color: p.surfaceElevated,
-                                              alignment: Alignment.center,
-                                              child: Icon(
-                                                Icons.music_note_rounded,
-                                                size: 16,
-                                                color: p.textMuted,
-                                              ),
-                                            ),
-                                          ),
-                                        ),
-                                      ),
-                                      const SizedBox(width: 10),
-                                      Expanded(
-                                        child: Column(
-                                          crossAxisAlignment:
-                                              CrossAxisAlignment.start,
-                                          children: [
-                                            Text(
-                                              track.title,
-                                              maxLines: 1,
-                                              overflow: TextOverflow.ellipsis,
-                                              style: TextStyle(
-                                                fontSize: 14,
-                                                fontWeight: FontWeight.w600,
-                                                color: p.textPrimary,
-                                              ),
-                                            ),
-                                            Text(
-                                              track.artist,
-                                              maxLines: 1,
-                                              overflow: TextOverflow.ellipsis,
-                                              style: TextStyle(
-                                                fontSize: 13,
-                                                color: p.textMuted,
-                                              ),
-                                            ),
-                                          ],
-                                        ),
-                                      ),
-                                      (track.source == TrackSource.youTube &&
-                                              track.durationSecs == BigInt.zero)
-                                          ? Container(
-                                              padding:
-                                                  const EdgeInsets.symmetric(
-                                                    horizontal: 6,
-                                                    vertical: 2,
-                                                  ),
-                                              decoration: BoxDecoration(
-                                                color: const Color(0xFFDC2626),
-                                                borderRadius:
-                                                    BorderRadius.circular(999),
-                                              ),
-                                              child: const Text(
-                                                'LIVE',
-                                                style: TextStyle(
-                                                  fontSize: 13,
-                                                  fontWeight: FontWeight.w800,
-                                                  letterSpacing: 0.4,
-                                                  color: Colors.white,
-                                                  height: 1.0,
-                                                ),
-                                              ),
-                                            )
-                                          : Text(
-                                              _fmtDuration(track.durationSecs),
-                                              style: TextStyle(
-                                                fontSize: 13,
-                                                color: p.textMuted,
-                                              ),
-                                            ),
-                                      const SizedBox(width: 8),
-                                      InkWell(
-                                        onTap: () => c.enqueueTrack(track),
-                                        customBorder: const CircleBorder(),
-                                        child: Container(
-                                          width: 24,
-                                          height: 24,
-                                          decoration: BoxDecoration(
-                                            shape: BoxShape.circle,
-                                            border: Border.all(color: p.border),
-                                          ),
-                                          alignment: Alignment.center,
-                                          child: Icon(
-                                            Icons.add_rounded,
-                                            size: 14,
-                                            color: p.textSecondary,
-                                          ),
-                                        ),
-                                      ),
-                                    ],
-                                  ),
-                                ),
-                              ),
-                            ),
-                      ],
+                      ),
+                      // Right column: Queue list
+                      Expanded(child: queueListColumn),
                     ],
-                  ),
-                ),
-              ],
-            ),
+                  )
+                : queueListColumn,
           ),
         );
       },
+    );
+  }
+}
+
+class _PlainQueueAction extends StatelessWidget {
+  const _PlainQueueAction({
+    required this.palette,
+    required this.label,
+    required this.active,
+    required this.tooltip,
+    required this.onTap,
+    this.busy = false,
+  });
+
+  final SpyPalette palette;
+  final String label;
+  final bool active;
+  final String tooltip;
+  final VoidCallback onTap;
+  final bool busy;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = palette;
+    return Tooltip(
+      message: tooltip,
+      child: InkWell(
+        onTap: busy ? null : onTap,
+        borderRadius: BorderRadius.circular(10),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (busy) ...[
+                SizedBox(
+                  width: 12,
+                  height: 12,
+                  child: CircularProgressIndicator(
+                    strokeWidth: 1.8,
+                    color: p.accent,
+                  ),
+                ),
+                const SizedBox(width: 5),
+              ],
+              Text(
+                label,
+                style: TextStyle(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w700,
+                  color: active ? p.accent : p.textSecondary,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _QueueTrackRow extends StatefulWidget {
+  const _QueueTrackRow({
+    super.key,
+    required this.palette,
+    required this.track,
+    required this.sourceLabel,
+    required this.isMixed,
+    required this.dragIndex,
+    required this.onTap,
+    required this.onRemove,
+  });
+
+  final SpyPalette palette;
+  final TrackItem track;
+  final String sourceLabel;
+  final bool isMixed;
+  final int? dragIndex;
+  final VoidCallback onTap;
+  final VoidCallback onRemove;
+
+  @override
+  State<_QueueTrackRow> createState() => _QueueTrackRowState();
+}
+
+class _QueueTrackRowState extends State<_QueueTrackRow> {
+  bool _hovered = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = widget.palette;
+    final t = widget.track;
+    return MouseRegion(
+      onEnter: (_) => setState(() => _hovered = true),
+      onExit: (_) => setState(() => _hovered = false),
+      child: InkWell(
+        onTap: widget.onTap,
+        borderRadius: BorderRadius.circular(16),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+          child: Row(
+            children: [
+              buildTrackArtwork(
+                url: t.coverArt,
+                palette: p,
+                size: 44,
+                radius: 11,
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      t.title,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 14.5,
+                        fontWeight: FontWeight.w600,
+                        color: p.textPrimary,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Row(
+                      children: [
+                        if (widget.isMixed) ...[
+                          Text(
+                            'Mix · ',
+                            style: TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w700,
+                              color: p.accent,
+                            ),
+                          ),
+                        ],
+                        Expanded(
+                          child: Text(
+                            '${t.artist} · ${widget.sourceLabel}',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: 12.5,
+                              color: p.textSecondary,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+              AnimatedOpacity(
+                duration: const Duration(milliseconds: 120),
+                opacity: _hovered ? 1.0 : 0.45,
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    if (widget.dragIndex != null)
+                      ReorderableDragStartListener(
+                        index: widget.dragIndex!,
+                        child: Padding(
+                          padding: const EdgeInsets.all(6),
+                          child: Icon(
+                            Icons.drag_indicator_rounded,
+                            size: 18,
+                            color: p.textSecondary,
+                          ),
+                        ),
+                      ),
+                    IconButton(
+                      tooltip: tr('Bỏ khỏi hàng chờ', 'Remove from queue'),
+                      onPressed: widget.onRemove,
+                      color: p.textSecondary,
+                      iconSize: 17,
+                      constraints: const BoxConstraints(
+                        minWidth: 32,
+                        minHeight: 32,
+                      ),
+                      padding: EdgeInsets.zero,
+                      icon: const Icon(Icons.close_rounded),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
     );
   }
 }
@@ -1163,7 +1152,9 @@ class _CreateAlbumFromQueueDialogState
                             ),
                             child: Text(
                               tr('Hủy', 'Cancel'),
-                              style: TextStyle(fontWeight: FontWeight.w600),
+                              style: const TextStyle(
+                                fontWeight: FontWeight.w600,
+                              ),
                             ),
                           ),
                           const SizedBox(width: 10),
@@ -1205,93 +1196,6 @@ class _CreateAlbumFromQueueDialogState
               ],
             ),
           ),
-        ),
-      ),
-    );
-  }
-}
-
-class _QueueSourceFilterChip extends StatelessWidget {
-  const _QueueSourceFilterChip({
-    required this.palette,
-    required this.iconName,
-    required this.label,
-    required this.count,
-    required this.selected,
-    required this.onTap,
-  });
-
-  final SpyPalette palette;
-  final String iconName;
-  final String label;
-  final int count;
-  final bool selected;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final p = palette;
-    final fg = selected ? p.textPrimary : p.textMuted;
-    return InkWell(
-      onTap: onTap,
-      borderRadius: BorderRadius.circular(14),
-      child: AnimatedContainer(
-        duration: const Duration(milliseconds: 140),
-        padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5.5),
-        decoration: BoxDecoration(
-          color: selected
-              ? p.surfaceElevated.withValues(alpha: 0.55)
-              : p.background.withValues(alpha: 0.35),
-          borderRadius: BorderRadius.circular(14),
-          border: Border.all(color: selected ? p.borderStrong : p.border),
-        ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            AnimatedContainer(
-              duration: const Duration(milliseconds: 140),
-              width: 14,
-              height: 14,
-              decoration: BoxDecoration(
-                color: selected
-                    ? (p.isLight ? p.textPrimary : Colors.white)
-                    : Colors.transparent,
-                borderRadius: BorderRadius.circular(4),
-                border: Border.all(
-                  color: selected
-                      ? (p.isLight ? p.textPrimary : Colors.white)
-                      : p.borderStrong,
-                ),
-              ),
-              alignment: Alignment.center,
-              child: selected
-                  ? Icon(
-                      Icons.check_rounded,
-                      size: 11,
-                      color: p.surfaceElevated,
-                    )
-                  : null,
-            ),
-            const SizedBox(width: 6),
-            SpyIcon(iconName, size: 13, color: fg),
-            const SizedBox(width: 5),
-            Text(
-              label,
-              style: TextStyle(
-                fontSize: 13,
-                fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
-                color: fg,
-              ),
-            ),
-            const SizedBox(width: 4),
-            Text(
-              '($count)',
-              style: TextStyle(
-                fontSize: 13,
-                color: selected ? p.textSecondary : p.textMuted,
-              ),
-            ),
-          ],
         ),
       ),
     );

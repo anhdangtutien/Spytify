@@ -582,22 +582,15 @@ class _AuthDialogState extends State<_AuthDialog> {
                                         ),
                                         child: Row(
                                           children: [
-                                            CircleAvatar(
-                                              radius: 16,
-                                              backgroundColor: p.accent
-                                                  .withValues(alpha: 0.2),
-                                              child: Text(
-                                                (acc.displayName.isNotEmpty
-                                                        ? acc.displayName
-                                                        : acc.identifier)
-                                                    .substring(0, 1)
-                                                    .toUpperCase(),
-                                                style: TextStyle(
-                                                  fontSize: 14,
-                                                  fontWeight: FontWeight.w800,
-                                                  color: p.accent,
-                                                ),
-                                              ),
+                                            _SavedAccountAvatar(
+                                              palette: p,
+                                              avatarUrl: acc.avatarUrl,
+                                              fallbackInitial:
+                                                  (acc.displayName.isNotEmpty
+                                                          ? acc.displayName
+                                                          : acc.identifier)
+                                                      .substring(0, 1)
+                                                      .toUpperCase(),
                                             ),
                                             const SizedBox(width: 10),
                                             Expanded(
@@ -1767,6 +1760,49 @@ class _AuthDialogState extends State<_AuthDialog> {
           ),
         );
       },
+    );
+  }
+}
+
+class _SavedAccountAvatar extends StatelessWidget {
+  const _SavedAccountAvatar({
+    required this.palette,
+    required this.avatarUrl,
+    required this.fallbackInitial,
+  });
+
+  final SpyPalette palette;
+  final String? avatarUrl;
+  final String fallbackInitial;
+
+  @override
+  Widget build(BuildContext context) {
+    final fallback = CircleAvatar(
+      radius: 16,
+      backgroundColor: palette.accent.withValues(alpha: 0.2),
+      child: Text(
+        fallbackInitial,
+        style: TextStyle(
+          fontSize: 14,
+          fontWeight: FontWeight.w800,
+          color: palette.accent,
+        ),
+      ),
+    );
+    final url = avatarUrl?.trim() ?? '';
+    if (url.isEmpty || !(url.startsWith('http://') || url.startsWith('https://'))) {
+      return fallback;
+    }
+    return ClipOval(
+      child: Image.network(
+        url,
+        width: 32,
+        height: 32,
+        fit: BoxFit.cover,
+        cacheWidth: 96,
+        cacheHeight: 96,
+        errorBuilder: (_, _, _) => fallback,
+      ),
     );
   }
 }

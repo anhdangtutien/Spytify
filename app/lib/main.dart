@@ -31,7 +31,6 @@ import 'package:spytify_ferrum/widgets/mobile_shell.dart';
 import 'package:spytify_ferrum/widgets/update_prompt.dart';
 import 'package:spytify_ferrum/widgets/player_bar.dart';
 import 'package:spytify_ferrum/widgets/shell_metrics.dart';
-import 'package:spytify_ferrum/widgets/queue_float_button.dart';
 import 'package:spytify_ferrum/widgets/radio_bot_audio_host.dart';
 import 'package:spytify_ferrum/widgets/sidebar.dart';
 import 'package:spytify_ferrum/widgets/recap_modal.dart';
@@ -451,8 +450,6 @@ class _FerrumShell extends StatelessWidget {
                             ),
                           ],
                         ),
-                        if (controller.snapshot.hasTrack)
-                          QueueFloatButton(controller: controller),
                       ],
                     ),
                   ),
