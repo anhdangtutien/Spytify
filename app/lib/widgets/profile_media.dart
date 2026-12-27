@@ -54,6 +54,7 @@ Widget buildProfileMediaImage(
       width: width,
       height: height,
       fit: BoxFit.cover,
+      gaplessPlayback: true,
       filterQuality: FilterQuality.high,
       errorBuilder: (_, _, _) => fallback,
       cacheWidth: 1024,
@@ -65,6 +66,7 @@ Widget buildProfileMediaImage(
       width: width,
       height: height,
       fit: BoxFit.cover,
+      gaplessPlayback: true,
       filterQuality: FilterQuality.high,
       errorBuilder: (_, _, _) => fallback,
       cacheWidth: 1024,
@@ -73,6 +75,7 @@ Widget buildProfileMediaImage(
   return Image.file(
     File(clean),
     width: width,
+    gaplessPlayback: true,
     height: height,
     fit: BoxFit.cover,
     filterQuality: FilterQuality.high,

@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:spytify_ferrum/l10n/tr.dart';
 import 'package:spytify_ferrum/app_version.dart';
@@ -197,6 +198,25 @@ class SpyMobileShell extends StatelessWidget {
     controller.setSection(next);
   }
 
+  static final Map<String, Uint8List> _avatarDataUriCache = {};
+
+  static Uint8List? _decodeAvatarDataUri(String raw) {
+    final cached = _avatarDataUriCache[raw];
+    if (cached != null) return cached;
+    final comma = raw.indexOf(',');
+    if (comma <= 0) return null;
+    try {
+      final bytes = base64Decode(raw.substring(comma + 1));
+      if (_avatarDataUriCache.length > 16) {
+        _avatarDataUriCache.remove(_avatarDataUriCache.keys.first);
+      }
+      _avatarDataUriCache[raw] = bytes;
+      return bytes;
+    } catch (_) {
+      return null;
+    }
+  }
+
   Widget _buildProfileAvatar(SpyPalette p, String initial) {
     final c = controller;
     final selected = c.section == NavSection.settings;
@@ -218,21 +238,19 @@ class SpyMobileShell extends StatelessWidget {
         : null;
     if (raw != null && raw.isNotEmpty) {
       if (raw.startsWith('data:image/')) {
-        final comma = raw.indexOf(',');
-        if (comma > 0) {
-          try {
-            final bytes = base64Decode(raw.substring(comma + 1));
-            content = ClipOval(
-              child: Image.memory(
-                bytes,
-                width: 32,
-                height: 32,
-                fit: BoxFit.cover,
-                errorBuilder: (_, _, _) => fallback,
-                cacheWidth: 128,
-              ),
-            );
-          } catch (_) {}
+        final bytes = _decodeAvatarDataUri(raw);
+        if (bytes != null) {
+          content = ClipOval(
+            child: Image.memory(
+              bytes,
+              width: 32,
+              height: 32,
+              fit: BoxFit.cover,
+              gaplessPlayback: true,
+              errorBuilder: (_, _, _) => fallback,
+              cacheWidth: 128,
+            ),
+          );
         }
       } else if (raw.startsWith('http://') || raw.startsWith('https://')) {
         content = ClipOval(
@@ -241,6 +259,7 @@ class SpyMobileShell extends StatelessWidget {
             width: 32,
             height: 32,
             fit: BoxFit.cover,
+            gaplessPlayback: true,
             errorBuilder: (_, _, _) => fallback,
             cacheWidth: 128,
           ),
@@ -253,6 +272,7 @@ class SpyMobileShell extends StatelessWidget {
               file,
               width: 32,
               height: 32,
+              gaplessPlayback: true,
               fit: BoxFit.cover,
               errorBuilder: (_, _, _) => fallback,
               cacheWidth: 128,

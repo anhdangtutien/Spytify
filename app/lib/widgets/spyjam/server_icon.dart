@@ -5,6 +5,25 @@ import 'package:spytify_ferrum/widgets/spy_icon.dart';
 import 'package:spytify_ferrum/widgets/spy_material.dart';
 
 /// Ảnh của một máy chủ, hoặc chữ viết tắt khi chưa có ảnh.
+final Map<String, MemoryImage> _serverIconDataUriCache = {};
+
+MemoryImage? _decodeServerIconDataUri(String clean) {
+  final cached = _serverIconDataUriCache[clean];
+  if (cached != null) return cached;
+  final comma = clean.indexOf(',');
+  if (comma <= 0) return null;
+  try {
+    final provider = MemoryImage(base64Decode(clean.substring(comma + 1)));
+    if (_serverIconDataUriCache.length > 32) {
+      _serverIconDataUriCache.remove(_serverIconDataUriCache.keys.first);
+    }
+    _serverIconDataUriCache[clean] = provider;
+    return provider;
+  } catch (_) {
+    return null;
+  }
+}
+
 class SpyServerIcon extends StatelessWidget {
   const SpyServerIcon({
     super.key,
@@ -36,12 +55,7 @@ class SpyServerIcon extends StatelessWidget {
       if (clean.startsWith('http://') || clean.startsWith('https://')) {
         resolved = NetworkImage(clean);
       } else if (clean.startsWith('data:image/')) {
-        final comma = clean.indexOf(',');
-        if (comma > 0) {
-          try {
-            resolved = MemoryImage(base64Decode(clean.substring(comma + 1)));
-          } catch (_) {}
-        }
+        resolved = _decodeServerIconDataUri(clean);
       }
     }
     final provider = resolved;
@@ -76,6 +90,7 @@ class SpyServerIcon extends StatelessWidget {
           : Image(
               image: ResizeImage.resizeIfNeeded(pixels, null, provider),
               fit: BoxFit.cover,
+              gaplessPlayback: true,
               errorBuilder: (_, _, _) => fallback,
             ),
     );
