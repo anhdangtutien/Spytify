@@ -507,12 +507,7 @@ class _SpyTopBarState extends State<SpyTopBar> {
       child: Row(mainAxisSize: MainAxisSize.min, children: children),
     );
 
-    return GestureDetector(
-      behavior: HitTestBehavior.translucent,
-      onPanStart: Win32Bridge.drawsWindowFrame
-          ? (_) => Win32Bridge.dragWindow()
-          : null,
-      onDoubleTap: Win32Bridge.drawsWindowFrame ? toggleWindowMaximized : null,
+    return SpyWindowDragArea(
       child: Padding(
         padding: const EdgeInsets.only(
           top: ShellMetrics.margin,
@@ -937,49 +932,60 @@ class _SpyTopBarState extends State<SpyTopBar> {
             onTap: _searchFocus.requestFocus,
             // Chặn kéo cửa sổ khi người dùng bôi đen chữ trong ô.
             onPanStart: (_) {},
-            child: Row(
-              children: [
-                const SizedBox(width: 12),
-                SpyIcon('search', size: 17, color: p.textPrimary),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: TextField(
-                    controller: _searchCtrl,
-                    focusNode: _searchFocus,
-                    onChanged: _onSearchTextChanged,
-                    onSubmitted: _submitSearch,
-                    style: TextStyle(fontSize: 15, color: p.textPrimary),
-                    decoration: InputDecoration(
-                      hintText: strings.searchHint,
-                      hintStyle: TextStyle(fontSize: 15, color: p.textMuted),
-                      border: InputBorder.none,
-                      isDense: true,
-                      contentPadding: EdgeInsets.zero,
+            child: LayoutBuilder(
+              builder: (context, box) => Row(
+                children: [
+                  const SizedBox(width: 12),
+                  SpyIcon('search', size: 17, color: p.textPrimary),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: TextField(
+                      controller: _searchCtrl,
+                      focusNode: _searchFocus,
+                      onChanged: _onSearchTextChanged,
+                      onSubmitted: _submitSearch,
+                      style: TextStyle(fontSize: 15, color: p.textPrimary),
+                      decoration: InputDecoration(
+                        hintText: strings.searchHint,
+                        hintStyle: TextStyle(fontSize: 15, color: p.textMuted),
+                        border: InputBorder.none,
+                        isDense: true,
+                        contentPadding: EdgeInsets.zero,
+                      ),
                     ),
                   ),
-                ),
-                ListenableBuilder(
-                  listenable: _searchCtrl,
-                  builder: (context, _) => _searchCtrl.text.isEmpty
-                      ? Padding(
-                          padding: const EdgeInsets.symmetric(horizontal: 12),
-                          child: Text(
-                            'Ctrl K',
-                            style: TextStyle(
-                              fontSize: 13,
-                              fontWeight: FontWeight.w600,
+                  ListenableBuilder(
+                    listenable: _searchCtrl,
+                    builder: (context, _) => _searchCtrl.text.isEmpty
+                        // Ô hẹp thì nhường chỗ cho chữ đang gõ.
+                        ? box.maxWidth < 200
+                              ? const SizedBox(width: 12)
+                              : Padding(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 12,
+                                  ),
+                                  child: Text(
+                                    'Ctrl K',
+                                    style: TextStyle(
+                                      fontSize: 13,
+                                      fontWeight: FontWeight.w600,
+                                      color: p.textSecondary,
+                                    ),
+                                  ),
+                                )
+                        : IconButton(
+                            tooltip: tr('Xóa ô tìm kiếm', 'Clear search'),
+                            onPressed: _clearSearch,
+                            padding: EdgeInsets.zero,
+                            icon: SpyIcon(
+                              'x',
+                              size: 16,
                               color: p.textSecondary,
                             ),
                           ),
-                        )
-                      : IconButton(
-                          tooltip: tr('Xóa ô tìm kiếm', 'Clear search'),
-                          onPressed: _clearSearch,
-                          padding: EdgeInsets.zero,
-                          icon: SpyIcon('x', size: 16, color: p.textSecondary),
-                        ),
-                ),
-              ],
+                  ),
+                ],
+              ),
             ),
           ),
         ),

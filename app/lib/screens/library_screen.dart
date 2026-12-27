@@ -1092,31 +1092,35 @@ class _TrackListPageState extends State<_TrackListPage> {
         Icons.playlist_add_rounded,
         () => showAddTracksToAlbumDialog(context, c, album),
       ),
-      IconButton(
-        tooltip: c.isAnyTrackDownloading(tracks)
-            ? tr('Đang tải album xuống...', 'Downloading album...')
-            : tr('Tải xuống album', 'Download album'),
-        onPressed: tracks.isEmpty
-            ? null
-            : () => showAlbumDownloadOptionsModal(
-                context,
-                c,
-                albumTitle: album.name,
-                tracks: tracks,
-              ),
-        color: p.textPrimary,
-        iconSize: 22,
-        constraints: const BoxConstraints(minWidth: 44, minHeight: 44),
-        icon: c.isAnyTrackDownloading(tracks)
-            ? SizedBox(
-                width: 20,
-                height: 20,
-                child: CircularProgressIndicator(
-                  strokeWidth: 2.2,
-                  color: p.accent,
-                ),
-              )
-            : const Icon(Icons.download_rounded),
+      ListenableBuilder(
+        listenable: c.downloads,
+        builder: (context, _) {
+          final batch = c.downloads.find(albumBatchKey(album.id));
+          final running = batch != null && !batch.finished;
+          return IconButton(
+            tooltip: running
+                ? tr(
+                    'Đang tải ${batch.done}/${batch.targets.length} bài',
+                    'Downloading ${batch.done}/${batch.targets.length} songs',
+                  )
+                : tr('Tải xuống album', 'Download album'),
+            onPressed: tracks.isEmpty
+                ? null
+                : () => showAlbumDownloadOptionsModal(
+                    context,
+                    c,
+                    albumId: album.id,
+                    albumTitle: album.name,
+                    tracks: tracks,
+                  ),
+            color: p.textPrimary,
+            iconSize: 22,
+            constraints: const BoxConstraints(minWidth: 44, minHeight: 44),
+            icon: running
+                ? DownloadRing(palette: p, batch: batch)
+                : const Icon(Icons.download_rounded),
+          );
+        },
       ),
       action(
         tr('Sửa album', 'Edit album'),

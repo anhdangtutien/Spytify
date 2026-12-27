@@ -11,6 +11,38 @@ Future<void> toggleWindowMaximized() async {
   _windowMaximized.value = await Win32Bridge.toggleMaximizeWindow();
 }
 
+/// Thanh trên cùng khi app tự vẽ khung cửa sổ: kéo để dời cửa sổ, nhấp đúp vào
+/// chỗ trống để phóng to.
+///
+/// Vùng nhận nhấp đúp nằm sau [child]. Nếu bọc ngoài, mọi nút bên trong phải chờ
+/// khoảng 0,3 giây để biết có cú nhấp thứ hai hay không.
+class SpyWindowDragArea extends StatelessWidget {
+  const SpyWindowDragArea({super.key, required this.child});
+
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    if (!Win32Bridge.drawsWindowFrame) return child;
+    return GestureDetector(
+      behavior: HitTestBehavior.translucent,
+      onPanStart: (_) => Win32Bridge.dragWindow(),
+      child: Stack(
+        fit: StackFit.passthrough,
+        children: [
+          Positioned.fill(
+            child: GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onDoubleTap: toggleWindowMaximized,
+            ),
+          ),
+          child,
+        ],
+      ),
+    );
+  }
+}
+
 /// Ba nút thu nhỏ, phóng to và đóng cửa sổ.
 class SpyWindowControls extends StatefulWidget {
   const SpyWindowControls({super.key, required this.controller});

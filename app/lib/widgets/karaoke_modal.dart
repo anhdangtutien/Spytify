@@ -349,12 +349,7 @@ class _KaraokeOverlayState extends State<KaraokeOverlay> {
 
   Widget _buildHeader() {
     final c = widget.controller;
-    return GestureDetector(
-      behavior: HitTestBehavior.translucent,
-      onPanStart: Win32Bridge.drawsWindowFrame
-          ? (_) => Win32Bridge.dragWindow()
-          : null,
-      onDoubleTap: Win32Bridge.drawsWindowFrame ? toggleWindowMaximized : null,
+    return SpyWindowDragArea(
       child: Padding(
         padding: const EdgeInsets.fromLTRB(24, 20, 24, 12),
         child: Row(
@@ -365,7 +360,10 @@ class _KaraokeOverlayState extends State<KaraokeOverlay> {
               onTap: c.closeKaraokeOverlay,
             ),
             const SizedBox(width: 14),
-            Expanded(child: KaraokeTitle(controller: c)),
+            // Tên bài không bấm được, nên để cú nhấp đúp đi xuyên qua.
+            Expanded(
+              child: IgnorePointer(child: KaraokeTitle(controller: c)),
+            ),
             if (Win32Bridge.drawsWindowFrame) const SizedBox(width: 14),
             if (Win32Bridge.drawsWindowFrame)
               SpyGlass(

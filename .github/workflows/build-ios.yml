@@ -58,6 +58,8 @@ jobs:
           flutter pub get
           flutter analyze 2>&1 | tee -a "$RUNNER_TEMP/build.log"
           flutter test 2>&1 | tee -a "$RUNNER_TEMP/build.log"
+          # Chạy lại với thanh tiêu đề app tự vẽ, như trên Windows.
+          SPYTIFY_WINDOW_FRAME=true flutter test 2>&1 | tee -a "$RUNNER_TEMP/build.log"
 
       - name: Build iOS app (no code signing)
         working-directory: app
