@@ -502,9 +502,202 @@ impl LibraryDb {
                     display_name TEXT NOT NULL,
                     updated_at INTEGER NOT NULL,
                     PRIMARY KEY (owner, lower_name)
-                );",
+                );
+                CREATE TABLE IF NOT EXISTS spyjam_messages (
+                    channel_key TEXT NOT NULL,
+                    id TEXT NOT NULL,
+                    created_at TEXT NOT NULL,
+                    msg_json TEXT NOT NULL,
+                    updated_at INTEGER NOT NULL,
+                    PRIMARY KEY (channel_key, id)
+                );
+                CREATE INDEX IF NOT EXISTS idx_spyjam_messages_channel_time
+                    ON spyjam_messages (channel_key, created_at);",
             )
             .map_err(|e| e.to_string())
+    }
+
+    /// Đọc các tin nhắn Spy Jam đã cache trong SQLite theo thứ tự thời gian tăng dần.
+    pub fn spyjam_list_messages(
+        &self,
+        channel_key: &str,
+        limit: usize,
+    ) -> Result<Vec<crate::spyjam::SpyJamMessageDto>, String> {
+        let key = channel_key.trim();
+        if key.is_empty() {
+            return Ok(Vec::new());
+        }
+        let lim = (limit.clamp(1, 500)) as i64;
+        let mut stmt = self
+            .conn
+            .prepare(
+                "SELECT msg_json FROM (
+                    SELECT msg_json, created_at, rowid
+                    FROM spyjam_messages
+                    WHERE channel_key = ?1
+                    ORDER BY created_at DESC, rowid DESC
+                    LIMIT ?2
+                 ) ORDER BY created_at ASC, rowid ASC",
+            )
+            .map_err(|e| e.to_string())?;
+        let rows = stmt
+            .query_map(params![key, lim], |row| row.get::<_, String>(0))
+            .map_err(|e| e.to_string())?;
+        let mut out = Vec::new();
+        for row in rows {
+            let raw = row.map_err(|e| e.to_string())?;
+            if let Ok(msg) = serde_json::from_str::<crate::spyjam::SpyJamMessageDto>(&raw) {
+                out.push(msg);
+            }
+        }
+        Ok(out)
+    }
+
+    /// Đối chiếu server-first: ghi mới / cập nhật tin từ server vào SQLite,
+    /// gỡ tin đã bị xóa trên server trong cửa sổ đồng bộ, và giữ tối đa 500 tin/kênh.
+    pub fn spyjam_sync_channel_messages(
+        &self,
+        channel_key: &str,
+        server_msgs: &[crate::spyjam::SpyJamMessageDto],
+    ) -> Result<(), String> {
+        let key = channel_key.trim();
+        if key.is_empty() {
+            return Ok(());
+        }
+        let now_ms = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_millis() as i64)
+            .unwrap_or(0);
+        let tx = self.begin()?;
+
+        if server_msgs.is_empty() {
+            tx.execute(
+                "DELETE FROM spyjam_messages WHERE channel_key = ?1",
+                params![key],
+            )
+            .map_err(|e| e.to_string())?;
+            tx.commit().map_err(|e| e.to_string())?;
+            return Ok(());
+        }
+
+        let oldest_created = server_msgs
+            .iter()
+            .map(|m| m.created_at.as_str())
+            .filter(|s| !s.is_empty())
+            .min()
+            .unwrap_or("");
+
+        let server_ids: std::collections::HashSet<&str> = server_msgs
+            .iter()
+            .map(|m| m.id.as_str())
+            .filter(|id| !id.is_empty())
+            .collect();
+
+        // Xóa các tin trong cửa sổ thời gian từ server đã bị xóa phía server.
+        let mut existing_ids: Vec<String> = Vec::new();
+        {
+            let mut stmt = tx
+                .prepare(
+                    "SELECT id FROM spyjam_messages
+                     WHERE channel_key = ?1 AND (?2 = '' OR created_at >= ?2)",
+                )
+                .map_err(|e| e.to_string())?;
+            let rows = stmt
+                .query_map(params![key, oldest_created], |row| row.get::<_, String>(0))
+                .map_err(|e| e.to_string())?;
+            for row in rows {
+                let id = row.map_err(|e| e.to_string())?;
+                if !server_ids.contains(id.as_str()) {
+                    existing_ids.push(id);
+                }
+            }
+        }
+        for stale_id in existing_ids {
+            tx.execute(
+                "DELETE FROM spyjam_messages WHERE channel_key = ?1 AND id = ?2",
+                params![key, stale_id],
+            )
+            .map_err(|e| e.to_string())?;
+        }
+
+        for msg in server_msgs {
+            if msg.id.trim().is_empty() {
+                continue;
+            }
+            let json = serde_json::to_string(msg).map_err(|e| e.to_string())?;
+            tx.execute(
+                "INSERT INTO spyjam_messages (channel_key, id, created_at, msg_json, updated_at)
+                 VALUES (?1, ?2, ?3, ?4, ?5)
+                 ON CONFLICT(channel_key, id) DO UPDATE SET
+                   created_at = excluded.created_at,
+                   msg_json = excluded.msg_json,
+                   updated_at = excluded.updated_at",
+                params![key, msg.id, msg.created_at, json, now_ms],
+            )
+            .map_err(|e| e.to_string())?;
+        }
+
+        // Giữ tối đa 500 tin gần nhất cho mỗi kênh.
+        tx.execute(
+            "DELETE FROM spyjam_messages
+             WHERE channel_key = ?1 AND id NOT IN (
+                 SELECT id FROM spyjam_messages
+                 WHERE channel_key = ?1
+                 ORDER BY created_at DESC, rowid DESC
+                 LIMIT 500
+             )",
+            params![key],
+        )
+        .map_err(|e| e.to_string())?;
+
+        tx.commit().map_err(|e| e.to_string())
+    }
+
+    pub fn spyjam_upsert_message(
+        &self,
+        channel_key: &str,
+        msg: &crate::spyjam::SpyJamMessageDto,
+    ) -> Result<(), String> {
+        let key = channel_key.trim();
+        if key.is_empty() || msg.id.trim().is_empty() {
+            return Ok(());
+        }
+        let now_ms = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_millis() as i64)
+            .unwrap_or(0);
+        let json = serde_json::to_string(msg).map_err(|e| e.to_string())?;
+        self.conn
+            .execute(
+                "INSERT INTO spyjam_messages (channel_key, id, created_at, msg_json, updated_at)
+                 VALUES (?1, ?2, ?3, ?4, ?5)
+                 ON CONFLICT(channel_key, id) DO UPDATE SET
+                   created_at = excluded.created_at,
+                   msg_json = excluded.msg_json,
+                   updated_at = excluded.updated_at",
+                params![key, msg.id, msg.created_at, json, now_ms],
+            )
+            .map_err(|e| e.to_string())?;
+        Ok(())
+    }
+
+    pub fn spyjam_delete_message(
+        &self,
+        channel_key: &str,
+        message_id: &str,
+    ) -> Result<(), String> {
+        let key = channel_key.trim();
+        let id = message_id.trim();
+        if key.is_empty() || id.is_empty() {
+            return Ok(());
+        }
+        self.conn
+            .execute(
+                "DELETE FROM spyjam_messages WHERE channel_key = ?1 AND id = ?2",
+                params![key, id],
+            )
+            .map_err(|e| e.to_string())?;
+        Ok(())
     }
 
     /// Danh sách người đã nhắn tin riêng (kể cả chưa kết bạn), mới nhất ở đầu.
@@ -1569,5 +1762,47 @@ mod tests {
         assert_eq!(albums[1].description, "Ghi chú");
         assert_eq!(albums[1].cover_art.as_deref(), Some("c.jpg"));
         assert_eq!(albums[1].track_count, 1);
+    }
+
+    #[test]
+    fn spyjam_messages_sync_upserts_edits_and_reconciles_deletes() {
+        let db = LibraryDb::open_in_memory().unwrap();
+        let make = |id: &str, body: &str, ts: &str| crate::spyjam::SpyJamMessageDto {
+            id: id.into(),
+            channel_id: "ch_general".into(),
+            sender_id: Some("usr_1".into()),
+            sender_name: "Agent".into(),
+            body: body.into(),
+            created_at: ts.into(),
+            reply_to_id: None,
+            reply_preview: None,
+            reactions: Vec::new(),
+            shared_album_title: None,
+            shared_album_count: 0,
+            image_url: None,
+            pinned_at: None,
+            edited_at: None,
+        };
+
+        let ch = "srv_1::ch_general";
+        let m1 = make("m1", "Xin chào", "2026-12-28T10:00:00Z");
+        let m2 = make("m2", "Tin sẽ xóa", "2026-12-28T10:01:00Z");
+        db.spyjam_sync_channel_messages(ch, &[m1.clone(), m2]).unwrap();
+        assert_eq!(db.spyjam_list_messages(ch, 50).unwrap().len(), 2);
+
+        // Server chỉnh sửa m1, xóa m2, và thêm m3 -> SQLite đồng bộ đúng theo server.
+        let mut m1_edited = m1;
+        m1_edited.body = "Xin chào (đã sửa)".into();
+        let m3 = make("m3", "Tin mới", "2026-12-28T10:02:00Z");
+        db.spyjam_sync_channel_messages(ch, &[m1_edited, m3]).unwrap();
+
+        let synced = db.spyjam_list_messages(ch, 50).unwrap();
+        assert_eq!(synced.len(), 2);
+        assert_eq!(synced[0].id, "m1");
+        assert_eq!(synced[0].body, "Xin chào (đã sửa)");
+        assert_eq!(synced[1].id, "m3");
+
+        db.spyjam_delete_message(ch, "m3").unwrap();
+        assert_eq!(db.spyjam_list_messages(ch, 50).unwrap().len(), 1);
     }
 }

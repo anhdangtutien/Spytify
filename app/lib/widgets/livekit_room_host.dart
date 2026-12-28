@@ -9,6 +9,7 @@ import 'package:spytify_ferrum/services/voice_room_server.dart';
 import 'package:spytify_ferrum/src/rust/api.dart' as rust;
 import 'package:spytify_ferrum/state/ferrum_controller.dart';
 import 'package:spytify_ferrum/state/voice_room.dart';
+import 'package:spytify_ferrum/widgets/native_livekit_host.dart';
 import 'package:spytify_ferrum/widgets/spy_material.dart';
 import 'package:webview_windows/webview_windows.dart';
 
@@ -27,7 +28,8 @@ WebviewPermissionDecision allowVoiceDevices(
   WebviewPermissionKind kind,
   bool _,
 ) {
-  final local = Uri.tryParse(url)?.host == 'localhost';
+  final host = Uri.tryParse(url)?.host;
+  final local = host == 'localhost' || host == '127.0.0.1';
   final device =
       kind == WebviewPermissionKind.microphone ||
       kind == WebviewPermissionKind.camera;
@@ -70,6 +72,7 @@ class _LiveKitRoomHostState extends State<LiveKitRoomHost> {
   @override
   void initState() {
     super.initState();
+    if (voiceRunsNative) return;
     c.addListener(_sync);
     c.voiceRoom.addListener(_sync);
     if (kIsWeb || !c.rustReady) return;
@@ -99,6 +102,10 @@ class _LiveKitRoomHostState extends State<LiveKitRoomHost> {
 
   @override
   void dispose() {
+    if (voiceRunsNative) {
+      super.dispose();
+      return;
+    }
     c.removeListener(_sync);
     c.voiceRoom.removeListener(_sync);
     if (c.sendToRoom == _sendToRoom) c.sendToRoom = null;
@@ -176,6 +183,10 @@ class _LiveKitRoomHostState extends State<LiveKitRoomHost> {
         radioTabEvents.value = (type: '${data['type']}', at: DateTime.now());
       case 'joined':
         c.roomBotConnected();
+      case 'reconnecting':
+        c.onVoiceRoomReconnecting();
+      case 'disconnected':
+        c.onVoiceRoomDisconnected();
       case 'room':
         c.handleRoomMessage('${data['from']}', data['message']);
     }
@@ -272,6 +283,9 @@ class _LiveKitRoomHostState extends State<LiveKitRoomHost> {
 
   @override
   Widget build(BuildContext context) {
+    if (voiceRunsNative) {
+      return NativeLiveKitRoomHost(controller: widget.controller);
+    }
     final view = _webview;
     if (view == null) return const SizedBox.shrink();
     return Positioned(
@@ -309,14 +323,13 @@ class VoiceTab {
 
 final ValueNotifier<VoiceTab?> voiceTab = ValueNotifier(null);
 
-/// macOS, Linux, iOS và Android mở phòng thoại trong một tab của trình duyệt
-/// mặc định (Safari/Chrome) nối về máy chủ cục bộ của app.
+/// iOS và Android chạy LiveKit native WebRTC trực tiếp trong app (không cần trình duyệt).
+final bool voiceRunsNative = !kIsWeb && (Platform.isIOS || Platform.isAndroid);
+
+/// macOS và Linux mở phòng thoại trong một tab của trình duyệt mặc định nối về
+/// máy chủ cục bộ của app.
 final bool voiceRunsInBrowser =
-    !kIsWeb &&
-    (Platform.isMacOS ||
-        Platform.isLinux ||
-        Platform.isIOS ||
-        Platform.isAndroid);
+    !kIsWeb && (Platform.isMacOS || Platform.isLinux);
 
 /// Thay cho khung hình khi phòng chạy trong tab trình duyệt.
 class _VoiceTabCard extends StatelessWidget {
@@ -398,12 +411,14 @@ class _VoiceRoomStageState extends State<VoiceRoomStage> {
       borderRadius: BorderRadius.circular(28),
       child: ColoredBox(
         color: Colors.black,
-        child: ValueListenableBuilder(
-          valueListenable: _roomView,
-          builder: (_, view, _) => view == null
-              ? const _VoiceTabCard()
-              : Webview(view, permissionRequested: allowVoiceDevices),
-        ),
+        child: voiceRunsNative
+            ? const NativeVoiceVideoGrid()
+            : ValueListenableBuilder(
+                valueListenable: _roomView,
+                builder: (_, view, _) => view == null
+                    ? const _VoiceTabCard()
+                    : Webview(view, permissionRequested: allowVoiceDevices),
+              ),
       ),
     );
   }

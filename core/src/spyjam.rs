@@ -10,7 +10,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-const ROOM_CACHE_TTL: Duration = Duration::from_secs(12);
+const ROOM_CACHE_TTL: Duration = Duration::from_secs(2);
 const ROOM_CACHE_MAX_ENTRIES: usize = 16;
 
 type RoomCacheEntry = (Instant, Vec<Value>, Vec<Value>);
@@ -919,7 +919,11 @@ pub async fn delete_spyjam_message(channel_id: &str, message_id: &str) -> Result
         &room_id,
         json!({ "action": "delete_message", "messageId": message_id }),
     )
-    .await
+    .await?;
+    if let Ok(db) = crate::library_db::LibraryDb::open_default() {
+        let _ = db.spyjam_delete_message(channel_id, message_id);
+    }
+    Ok(())
 }
 
 pub async fn pin_spyjam_message(
@@ -1031,7 +1035,21 @@ async fn load_room_rows(room_id: &str, is_dm: bool) -> Result<Option<RoomRows>, 
 pub async fn fetch_spyjam_messages(channel_id: &str) -> Result<Vec<SpyJamMessageDto>, String> {
     let is_dm = channel_id.starts_with("dm::");
     let (room_id, clean_channel) = split_channel_id(channel_id);
-    let Some((comm_rows, leg_rows)) = load_room_rows(&room_id, is_dm).await? else {
+    let rows_opt = match load_room_rows(&room_id, is_dm).await {
+        Ok(rows) => rows,
+        Err(err) => {
+            // Mất mạng / lỗi máy chủ -> đọc lại lịch sử đã đồng bộ trong SQLite.
+            if let Ok(db) = crate::library_db::LibraryDb::open_default() {
+                if let Ok(cached) = db.spyjam_list_messages(channel_id, 200) {
+                    if !cached.is_empty() {
+                        return Ok(cached);
+                    }
+                }
+            }
+            return Err(err);
+        }
+    };
+    let Some((comm_rows, leg_rows)) = rows_opt else {
         return Ok(Vec::new());
     };
 
@@ -1091,7 +1109,7 @@ pub async fn fetch_spyjam_messages(channel_id: &str) -> Result<Vec<SpyJamMessage
     let mut items: Vec<(i64, String, Value)> = dedup.into_values().collect();
     items.sort_by(|a, b| a.0.cmp(&b.0).then_with(|| a.1.cmp(&b.1)));
 
-    Ok(items
+    let messages: Vec<SpyJamMessageDto> = items
         .into_iter()
         .map(|(_, _, r)| {
             let raw_content = r.get("content").and_then(|v| v.as_str()).unwrap_or("");
@@ -1146,7 +1164,12 @@ pub async fn fetch_spyjam_messages(channel_id: &str) -> Result<Vec<SpyJamMessage
                 .map(str::to_string);
             decoded
         })
-        .collect())
+        .collect();
+
+    if let Ok(db) = crate::library_db::LibraryDb::open_default() {
+        let _ = db.spyjam_sync_channel_messages(channel_id, &messages);
+    }
+    Ok(messages)
 }
 
 pub async fn send_spyjam_message(
@@ -1259,6 +1282,9 @@ pub async fn send_spyjam_message(
         let status = resp.status();
         if status.is_success() {
             invalidate_room_messages_cache(&room_id);
+            if let Ok(db) = crate::library_db::LibraryDb::open_default() {
+                let _ = db.spyjam_upsert_message(channel_id, &local_msg);
+            }
             return Ok(local_msg);
         }
         if status.as_u16() == 401 && attempt == 0 {

@@ -3,6 +3,7 @@ import 'package:spytify_ferrum/state/ferrum_controller.dart';
 import 'package:spytify_ferrum/theme/spytify_theme.dart';
 import 'package:spytify_ferrum/widgets/spy_controls.dart';
 import 'package:spytify_ferrum/widgets/spy_dialog.dart';
+import 'package:spytify_ferrum/widgets/spy_glass.dart';
 import 'package:spytify_ferrum/widgets/spy_material.dart';
 
 Future<void> showImportAlbumDialog(
@@ -82,40 +83,76 @@ class ImportAlbumButton extends StatelessWidget {
     super.key,
     required this.palette,
     required this.onTap,
+    this.compact = false,
   });
 
   final SpyPalette palette;
   final VoidCallback onTap;
+  final bool compact;
 
   @override
   Widget build(BuildContext context) {
     final p = palette;
+    final h = compact ? 42.0 : 48.0;
+    final content = Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Text(
+          tr('Nhập từ', 'Import'),
+          style: TextStyle(
+            fontFamily: kSpyTextFont,
+            fontSize: compact ? 14 : 16,
+            fontWeight: FontWeight.w700,
+            color: p.textPrimary,
+          ),
+        ),
+        SizedBox(width: compact ? 2 : 4),
+        for (final service in ImportService.values)
+          Padding(
+            padding: EdgeInsets.only(left: compact ? 5 : 9),
+            child: compact
+                ? Transform.scale(scale: 0.86, child: ServiceLogo(service))
+                : ServiceLogo(service),
+          ),
+      ],
+    );
+    if (p.isLiquidGlass) {
+      return Semantics(
+        button: true,
+        child: SpyGlassPill(
+          palette: p,
+          radius: h / 2,
+          child: Material(
+            type: MaterialType.transparency,
+            child: InkWell(
+              onTap: onTap,
+              child: ConstrainedBox(
+                constraints: BoxConstraints(minHeight: h),
+                child: Padding(
+                  padding: EdgeInsets.symmetric(horizontal: compact ? 14 : 22),
+                  child: Center(widthFactor: 1.0, child: content),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+    }
     return FilledButton(
       onPressed: onTap,
       style: FilledButton.styleFrom(
         backgroundColor: p.surfaceElevated,
         foregroundColor: p.textPrimary,
-        minimumSize: const Size(0, 48),
-        padding: const EdgeInsets.symmetric(horizontal: 22),
+        minimumSize: Size(0, h),
+        padding: EdgeInsets.symmetric(horizontal: compact ? 14 : 22),
         shape: const StadiumBorder(),
-        textStyle: const TextStyle(
+        textStyle: TextStyle(
           fontFamily: kSpyTextFont,
-          fontSize: 16,
+          fontSize: compact ? 14 : 16,
           fontWeight: FontWeight.w700,
         ),
       ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Text(tr('Nhập từ', 'Import from')),
-          const SizedBox(width: 4),
-          for (final service in ImportService.values)
-            Padding(
-              padding: const EdgeInsets.only(left: 9),
-              child: ServiceLogo(service),
-            ),
-        ],
-      ),
+      child: content,
     );
   }
 }

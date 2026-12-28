@@ -232,11 +232,11 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('Tên nghệ sĩ'), findsNothing);
 
-      // Mỗi nguồn nhạc là một mục trong kho, kèm thể loại để tìm nhanh.
+      // Mỗi nguồn nhạc là một mục trong kho, gọn gàng không còn tag thể loại thừa.
       await tester.tap(find.text('YouTube').first);
       await tester.pumpAndSettle();
       expect(controller.libraryTab, 4);
-      expect(find.text('Thịnh hành YouTube'), findsOneWidget);
+      expect(find.text('Thịnh hành YouTube'), findsNothing);
       await tester.tap(find.text('Yêu thích'));
       await tester.pumpAndSettle();
       expect(controller.libraryTab, 0);

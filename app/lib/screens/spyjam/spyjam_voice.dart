@@ -192,20 +192,188 @@ class _WatchPartyPlayerCard extends StatefulWidget {
 class _WatchPartyPlayerCardState extends State<_WatchPartyPlayerCard> {
   final TextEditingController _urlCtrl = TextEditingController();
   WebviewController? _webview;
+  StreamSubscription<dynamic>? _webMsgSub;
   bool _webviewReady = false;
   bool _loading = false;
   String? _videoId;
   String? _statusMsg;
 
+  double _positionSec = 0;
+  double _durationSec = 0;
+  double? _scrubSec;
+  bool _isPlaying = true;
+  bool _isMuted = false;
+  bool _hudVisible = true;
+  Timer? _hudTimer;
+
   bool get _supportsWebview =>
       !kIsWeb && Platform.isWindows && widget.controller.rustReady;
+
+  void _pokeHud() {
+    if (!mounted) return;
+    if (!_hudVisible) setState(() => _hudVisible = true);
+    _hudTimer?.cancel();
+    _hudTimer = Timer(const Duration(milliseconds: 3500), () {
+      if (!mounted) return;
+      if (_isPlaying && _scrubSec == null) {
+        setState(() => _hudVisible = false);
+      }
+    });
+  }
 
   @override
   void initState() {
     super.initState();
-    _videoId = _currentTrackVideoId();
+    final synced = widget.controller.watchPartySync.value;
+    _videoId = synced?.videoId ?? _currentTrackVideoId();
+    if (synced != null) {
+      final elapsed = synced.playing == true
+          ? DateTime.now().difference(synced.at).inMilliseconds / 1000.0
+          : 0.0;
+      _positionSec = (synced.positionSec ?? 0.0) + elapsed;
+      _isPlaying = synced.playing ?? true;
+    }
+    widget.controller.watchPartySync.addListener(_onWatchPartySync);
     if (_supportsWebview) {
       unawaited(_initWebview());
+    }
+  }
+
+  void _onWatchPartySync() {
+    if (!mounted) return;
+    final sync = widget.controller.watchPartySync.value;
+    if (sync == null || sync.videoId.isEmpty) return;
+    if (sync.by == widget.controller.effectivePresenceUserId) return;
+    final elapsed = sync.playing == true
+        ? DateTime.now().difference(sync.at).inMilliseconds / 1000.0
+        : 0.0;
+    final targetPos = sync.positionSec != null
+        ? (sync.positionSec! + elapsed).clamp(0.0, 86400.0)
+        : null;
+    if (sync.videoId != _videoId) {
+      unawaited(
+        _loadVideo(
+          sync.videoId,
+          broadcast: false,
+          startSec: targetPos?.round() ?? 0,
+        ),
+      );
+      return;
+    }
+    setState(() {
+      if (sync.playing != null) _isPlaying = sync.playing!;
+      if (targetPos != null && _scrubSec == null) _positionSec = targetPos;
+    });
+    _applyLocalSync(
+      playing: sync.playing ?? _isPlaying,
+      positionSec: targetPos ?? _positionSec,
+      forceSeek: targetPos != null,
+    );
+  }
+
+  void _applyLocalSync({
+    required bool playing,
+    required double positionSec,
+    bool forceSeek = false,
+  }) {
+    final wv = _webview;
+    if (wv == null || !_webviewReady) return;
+    final posStr = positionSec.toStringAsFixed(2);
+    final js = forceSeek
+        ? 'if (window.__ferrumSeek) window.__ferrumSeek($posStr); '
+              'if (window.__ferrumSync) window.__ferrumSync($playing, $posStr, true);'
+        : 'if (window.__ferrumSync) window.__ferrumSync($playing, $posStr, false);';
+    unawaited(wv.executeScript(js));
+  }
+
+  void _handleWebMessage(dynamic msg) {
+    if (!mounted) return;
+    Map<String, dynamic>? data;
+    try {
+      if (msg is String) {
+        final decoded = jsonDecode(msg);
+        if (decoded is Map) data = Map<String, dynamic>.from(decoded);
+      } else if (msg is Map) {
+        data = Map<String, dynamic>.from(msg);
+      }
+    } catch (_) {
+      return;
+    }
+    if (data == null) return;
+    switch (data['type']) {
+      case 'progress':
+        final pos = (data['position'] as num?)?.toDouble();
+        final dur = (data['duration'] as num?)?.toDouble();
+        final playing = data['playing'] is bool ? data['playing'] as bool : null;
+        final muted = data['muted'] is bool ? data['muted'] as bool : null;
+        if (_scrubSec == null) {
+          setState(() {
+            if (pos != null && pos.isFinite) _positionSec = pos;
+            if (dur != null && dur.isFinite && dur > 0) _durationSec = dur;
+            if (playing != null) _isPlaying = playing;
+            if (muted != null) _isMuted = muted;
+          });
+        }
+        break;
+      case 'seekDelta':
+        final delta = (data['delta'] as num?)?.toDouble() ?? 0;
+        if (delta != 0) _seekAndBroadcast(_positionSec + delta);
+        break;
+      case 'togglePause':
+        _togglePlayAndBroadcast();
+        break;
+      case 'ready':
+        if (_loading) setState(() => _loading = false);
+        break;
+    }
+  }
+
+  void _togglePlayAndBroadcast() {
+    final vid = _videoId;
+    if (vid == null) return;
+    final nextPlaying = !_isPlaying;
+    setState(() => _isPlaying = nextPlaying);
+    _pokeHud();
+    _applyLocalSync(playing: nextPlaying, positionSec: _positionSec);
+    widget.controller.broadcastWatchPartyState(
+      videoId: vid,
+      playing: nextPlaying,
+      positionSec: _positionSec,
+    );
+  }
+
+  void _seekAndBroadcast(double targetSec) {
+    final vid = _videoId;
+    if (vid == null) return;
+    final maxSec = _durationSec > 0 ? _durationSec : 86400.0;
+    final clamped = targetSec.clamp(0.0, maxSec);
+    setState(() {
+      _positionSec = clamped;
+      _scrubSec = null;
+    });
+    _pokeHud();
+    _applyLocalSync(
+      playing: _isPlaying,
+      positionSec: clamped,
+      forceSeek: true,
+    );
+    widget.controller.broadcastWatchPartyState(
+      videoId: vid,
+      playing: _isPlaying,
+      positionSec: clamped,
+    );
+  }
+
+  void _toggleMuteLocal() {
+    final nextMuted = !_isMuted;
+    setState(() => _isMuted = nextMuted);
+    final wv = _webview;
+    if (wv != null && _webviewReady) {
+      unawaited(
+        wv.executeScript(
+          'if (window.__ferrumSetAudio) window.__ferrumSetAudio(${nextMuted ? 0 : 100}, $nextMuted);',
+        ),
+      );
     }
   }
 
@@ -216,13 +384,19 @@ class _WatchPartyPlayerCardState extends State<_WatchPartyPlayerCard> {
       await wv.initialize();
       await wv.setBackgroundColor(Colors.black);
       await wv.setPopupWindowPolicy(WebviewPopupWindowPolicy.deny);
+      _webMsgSub = wv.webMessage.listen(_handleWebMessage);
       if (!mounted) {
+        await _webMsgSub?.cancel();
         await wv.dispose();
         return;
       }
       setState(() => _webviewReady = true);
       if (_videoId != null) {
-        await _loadVideo(_videoId!);
+        await _loadVideo(
+          _videoId!,
+          broadcast: false,
+          startSec: _positionSec.round(),
+        );
       }
     } catch (e) {
       if (mounted) {
@@ -238,6 +412,9 @@ class _WatchPartyPlayerCardState extends State<_WatchPartyPlayerCard> {
 
   @override
   void dispose() {
+    _hudTimer?.cancel();
+    widget.controller.watchPartySync.removeListener(_onWatchPartySync);
+    unawaited(_webMsgSub?.cancel());
     _urlCtrl.dispose();
     final wv = _webview;
     _webview = null;
@@ -257,12 +434,27 @@ class _WatchPartyPlayerCardState extends State<_WatchPartyPlayerCard> {
             : null);
   }
 
-  Future<void> _loadVideo(String vid) async {
+  Future<void> _loadVideo(
+    String vid, {
+    bool broadcast = true,
+    int startSec = 0,
+  }) async {
     setState(() {
       _videoId = vid;
       _loading = true;
       _statusMsg = null;
+      _positionSec = startSec.toDouble();
+      _durationSec = 0;
+      _scrubSec = null;
+      _isPlaying = true;
     });
+    if (broadcast) {
+      widget.controller.broadcastWatchPartyState(
+        videoId: vid,
+        playing: true,
+        positionSec: startSec.toDouble(),
+      );
+    }
     if (!_supportsWebview) {
       await openVideoInBrowser(widget.controller, vid);
       if (!mounted) return;
@@ -283,16 +475,17 @@ class _WatchPartyPlayerCardState extends State<_WatchPartyPlayerCard> {
     try {
       final url = await YoutubeEmbedServer.instance.embedUrl(
         videoId: vid,
-        startSec: 0,
-        muted: false,
-        showControls: true,
+        startSec: startSec,
+        muted: _isMuted,
+        showControls: false,
       );
       await wv.loadUrl(url);
       if (!mounted) return;
       setState(() {
         _loading = false;
-        _statusMsg = tr('Đang phát video ($vid)', 'Playing video ($vid)');
+        _statusMsg = null;
       });
+      _pokeHud();
     } catch (e) {
       if (!mounted) return;
       setState(() {
@@ -300,6 +493,219 @@ class _WatchPartyPlayerCardState extends State<_WatchPartyPlayerCard> {
         _statusMsg = tr('Lỗi tải video: $e', "Couldn't load the video: $e");
       });
     }
+  }
+
+  static String _fmtTime(double sec) {
+    final s = sec.isFinite ? sec.clamp(0, 86400).round() : 0;
+    final h = s ~/ 3600;
+    final m = (s % 3600) ~/ 60;
+    final rem = s % 60;
+    final mm = m.toString().padLeft(2, '0');
+    final ss = rem.toString().padLeft(2, '0');
+    return h > 0 ? '$h:$mm:$ss' : '$m:$ss';
+  }
+
+  Widget _buildFloatingHud(SpyPalette p) {
+    final maxSec = _durationSec > 0 ? _durationSec : 1.0;
+    final shownSec = (_scrubSec ?? _positionSec).clamp(0.0, maxSec);
+    final show = _hudVisible || !_isPlaying || _scrubSec != null;
+
+    final fg = p.isLiquidGlass ? p.textPrimary : Colors.white;
+    final mutedFg = p.isLiquidGlass
+        ? p.textSecondary
+        : Colors.white.withValues(alpha: 0.78);
+
+    Widget sliderBar() => Row(
+      children: [
+        Text(
+          _fmtTime(shownSec),
+          style: TextStyle(
+            fontSize: 12,
+            fontWeight: FontWeight.w700,
+            color: fg,
+            fontFeatures: const [FontFeature.tabularFigures()],
+          ),
+        ),
+        const SizedBox(width: 6),
+        Expanded(
+          child: SliderTheme(
+            data: SliderTheme.of(context).copyWith(
+              trackHeight: 4,
+              activeTrackColor: p.accent,
+              inactiveTrackColor: fg.withValues(alpha: 0.22),
+              thumbColor: p.accent,
+              overlayColor: p.accent.withValues(alpha: 0.18),
+              thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 6),
+              overlayShape: const RoundSliderOverlayShape(overlayRadius: 12),
+            ),
+            child: Slider(
+              value: shownSec,
+              min: 0,
+              max: maxSec,
+              onChangeStart: (v) {
+                _hudTimer?.cancel();
+                setState(() => _scrubSec = v);
+              },
+              onChanged: (v) => setState(() => _scrubSec = v),
+              onChangeEnd: _seekAndBroadcast,
+            ),
+          ),
+        ),
+        const SizedBox(width: 6),
+        Text(
+          _durationSec > 0 ? _fmtTime(_durationSec) : '--:--',
+          style: TextStyle(
+            fontSize: 12,
+            fontWeight: FontWeight.w600,
+            color: mutedFg,
+            fontFeatures: const [FontFeature.tabularFigures()],
+          ),
+        ),
+      ],
+    );
+
+    final playBtn = Material(
+      color: p.accent,
+      shape: const CircleBorder(),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: _togglePlayAndBroadcast,
+        child: SizedBox(
+          width: 34,
+          height: 34,
+          child: Icon(
+            _isPlaying ? Icons.pause_rounded : Icons.play_arrow_rounded,
+            size: 20,
+            color: p.onAccent,
+          ),
+        ),
+      ),
+    );
+
+    final back10 = IconButton(
+      tooltip: tr('Lùi 10 giây (đồng bộ)', 'Back 10s (sync)'),
+      onPressed: () => _seekAndBroadcast(_positionSec - 10),
+      iconSize: 19,
+      padding: EdgeInsets.zero,
+      constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
+      color: fg,
+      icon: const Icon(Icons.replay_10_rounded),
+    );
+
+    final fwd10 = IconButton(
+      tooltip: tr('Tua 10 giây (đồng bộ)', 'Forward 10s (sync)'),
+      onPressed: () => _seekAndBroadcast(_positionSec + 10),
+      iconSize: 19,
+      padding: EdgeInsets.zero,
+      constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
+      color: fg,
+      icon: const Icon(Icons.forward_10_rounded),
+    );
+
+    final muteBtn = IconButton(
+      tooltip: _isMuted ? tr('Bật tiếng', 'Unmute') : tr('Tắt tiếng', 'Mute'),
+      onPressed: () {
+        _pokeHud();
+        _toggleMuteLocal();
+      },
+      iconSize: 19,
+      padding: EdgeInsets.zero,
+      constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
+      color: _isMuted ? p.danger : fg,
+      icon: Icon(_isMuted ? Icons.volume_off_rounded : Icons.volume_up_rounded),
+    );
+
+    return Positioned(
+      left: 0,
+      right: 0,
+      bottom: 0,
+      child: IgnorePointer(
+        ignoring: !show,
+        child: AnimatedOpacity(
+          opacity: show ? 1.0 : 0.0,
+          duration: const Duration(milliseconds: 240),
+          curve: Curves.easeOut,
+          child: Container(
+            padding: const EdgeInsets.fromLTRB(12, 24, 12, 12),
+            decoration: const BoxDecoration(
+              gradient: LinearGradient(
+                begin: Alignment.topCenter,
+                end: Alignment.bottomCenter,
+                colors: [Colors.transparent, Color(0xB3000000)],
+              ),
+            ),
+            child: LayoutBuilder(
+              builder: (context, constraints) {
+                final singleRow = constraints.maxWidth >= 460;
+                final radius = singleRow ? 28.0 : 22.0;
+                final inner = singleRow
+                    ? Padding(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 10,
+                          vertical: 4,
+                        ),
+                        child: Row(
+                          children: [
+                            back10,
+                            const SizedBox(width: 2),
+                            playBtn,
+                            const SizedBox(width: 2),
+                            fwd10,
+                            const SizedBox(width: 10),
+                            Expanded(child: sliderBar()),
+                            const SizedBox(width: 6),
+                            muteBtn,
+                          ],
+                        ),
+                      )
+                    : Padding(
+                        padding: const EdgeInsets.fromLTRB(10, 4, 10, 4),
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            sliderBar(),
+                            Row(
+                              children: [
+                                back10,
+                                const SizedBox(width: 4),
+                                playBtn,
+                                const SizedBox(width: 4),
+                                fwd10,
+                                const Spacer(),
+                                muteBtn,
+                              ],
+                            ),
+                          ],
+                        ),
+                      );
+                if (p.isLiquidGlass) {
+                  return SpyGlass(
+                    palette: p,
+                    radius: radius,
+                    rim: singleRow ? 5 : 4,
+                    child: Material(
+                      type: MaterialType.transparency,
+                      child: inner,
+                    ),
+                  );
+                }
+                return DecoratedBox(
+                  decoration: BoxDecoration(
+                    color: p.dialogSurface.withValues(alpha: 0.88),
+                    borderRadius: BorderRadius.circular(radius),
+                    border: Border.all(color: p.borderStrong),
+                  ),
+                  child: Material(
+                    type: MaterialType.transparency,
+                    child: inner,
+                  ),
+                );
+              },
+            ),
+          ),
+        ),
+      ),
+    );
   }
 
   void _submitUrl() {
@@ -407,36 +813,59 @@ class _WatchPartyPlayerCardState extends State<_WatchPartyPlayerCard> {
         ),
         const SizedBox(height: 12),
         Expanded(
-          child: Center(
-            child: AspectRatio(
-              aspectRatio: 16 / 9,
-              child: ClipRRect(
-                borderRadius: BorderRadius.circular(28),
-                child: ColoredBox(
-                  color: Colors.black,
-                  child: Stack(
-                    fit: StackFit.expand,
-                    children: [
-                      if (showWebview)
-                        Webview(_webview!)
-                      else
-                        _LiveNotice(
-                          icon: Icons.ondemand_video_rounded,
-                          message: _videoId != null
-                              ? tr('Video đã sẵn sàng', 'Video ready')
-                              : tr(
-                                  'Dán link YouTube hoặc chọn một chủ đề bên dưới',
-                                  'Paste a YouTube link or pick a topic below',
-                                ),
-                        ),
-                      if (_loading)
-                        ColoredBox(
-                          color: const Color(0x73000000),
-                          child: Center(
-                            child: CircularProgressIndicator(color: p.accent),
+          child: MouseRegion(
+            onEnter: (_) => _pokeHud(),
+            onHover: (_) => _pokeHud(),
+            child: Listener(
+              behavior: HitTestBehavior.translucent,
+              onPointerDown: (_) => _pokeHud(),
+              child: Container(
+                width: double.infinity,
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(24),
+                  border: Border.all(
+                    color: p.isLiquidGlass
+                        ? Colors.white.withValues(alpha: 0.24)
+                        : p.border,
+                    width: 1.2,
+                  ),
+                  boxShadow: [
+                    BoxShadow(
+                      color: Colors.black.withValues(alpha: 0.42),
+                      blurRadius: 24,
+                      offset: const Offset(0, 10),
+                    ),
+                  ],
+                ),
+                child: ClipRRect(
+                  borderRadius: BorderRadius.circular(23),
+                  child: ColoredBox(
+                    color: Colors.black,
+                    child: Stack(
+                      fit: StackFit.expand,
+                      children: [
+                        if (showWebview)
+                          Webview(_webview!)
+                        else
+                          _LiveNotice(
+                            icon: Icons.ondemand_video_rounded,
+                            message: _videoId != null
+                                ? tr('Video đã sẵn sàng', 'Video ready')
+                                : tr(
+                                    'Dán link YouTube hoặc chọn một chủ đề bên dưới',
+                                    'Paste a YouTube link or pick a topic below',
+                                  ),
                           ),
-                        ),
-                    ],
+                        if (_videoId != null) _buildFloatingHud(p),
+                        if (_loading)
+                          ColoredBox(
+                            color: const Color(0x73000000),
+                            child: Center(
+                              child: CircularProgressIndicator(color: p.accent),
+                            ),
+                          ),
+                      ],
+                    ),
                   ),
                 ),
               ),

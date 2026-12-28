@@ -494,7 +494,7 @@ class _ChatPaneState extends State<_ChatPane> {
                         8,
                         12,
                       ),
-                      itemCount: c.spyMessages.length + 1,
+                      itemCount: c.visibleSpyMessages.length + 1,
                       itemBuilder: (context, idx) {
                         if (idx == 0) {
                           return _ChannelWelcome(
@@ -511,7 +511,7 @@ class _ChatPaneState extends State<_ChatPane> {
                                   ),
                           );
                         }
-                        final m = c.spyMessages[idx - 1];
+                        final m = c.visibleSpyMessages[idx - 1];
                         final senderLower = m.senderName.trim().toLowerCase();
                         final matched = c.spyMembers
                             .where(

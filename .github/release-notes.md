@@ -1,5 +1,15 @@
 Spytify has been rebuilt from the ground up: a new look, a faster core and, for the first time, versions for Android and iPhone.
 
+### New in 0.0.8
+
+- **Native LiveKit Voice & Camera on iOS & Android.** Voice rooms and private calls on phones now run directly inside the app via native WebRTC (`livekit_client`) with live camera tiles, speaker/mic controls, auto-reconnect, and realtime call-decline sync between PC and mobile (no more switching to an external browser tab).
+- **Watch Together cinema HUD & realtime seek sync.** Redesigned Watch Together with a full-bleed video frame and a Liquid Glass floating timeline that auto-hides after 3.5s of inactivity. Seeking, `-10s / +10s`, play/pause, and late-join timestamps sync in real time across everyone in the room.
+- **SQLite chat sync & 95% lower bandwidth.** Spy Jam messages are now persisted in Rust SQLite (`spyjam_messages`) with server-first reconciliation and offline fallback. Realtime chat events in voice rooms travel over encrypted LiveKit DataChannel with zero database re-fetching, while private servers/DMs keep message bodies off shared broadcast topics.
+- **Mobile Spy Jam & DM redesign.** Mobile servers now show a clean vertical channel & listening-room list with smooth right-to-left slide-in chat and left-to-right back navigation; DM chats expand full-width on both desktop and mobile; friend filter tabs fit cleanly in one row; and mobile voice-room chat no longer jumps when the keyboard opens.
+- **Server & Bot upgrades.** Added server-wide auto-delete messages (`Off / 6h / 12h / 24h`), text channel renaming, Rhythm bot retention until the current song finishes when the last listener leaves and rejoins, full 11-prefix support for all music bots, and resilient bot avatar uploads.
+- **Spytify Artist Admin moderation.** Admin accounts can now delete tracks/albums, edit track metadata directly, or request content revisions (`changes_requested`) with notes right from Spytify Artist.
+- **Full Liquid Glass controls & mobile local folder picker.** Upgraded pill buttons, choice pills, search fields, Volume popover, and Equalizer to Liquid Glass; added native iOS folder import (`UIDocumentPickerViewController`) and Android Scoped Storage fallback; removed unused genre tag clutter and the dead `15 FPS` / visualizer switches; and added a GitHub shortcut in the landing page header.
+
 ### New in 0.0.7
 
 - **Standby Lock Screen & upgraded OS Now Playing.** New fullscreen Standby mode using your current app wave background, live clock, active synced lyrics, and the Pinned Player pixel-corner card (swipe up or double-tap to exit), plus upgraded native iOS/Android lock-screen Now Playing metadata and branded fallback artwork.

@@ -610,6 +610,7 @@ class _TrackList extends StatelessWidget {
       itemCount: tracks.length,
       itemBuilder: (context, index) {
         final track = tracks[index];
+        final isAdmin = controller.isSpytifyAdmin;
         return SpyTrackRow(
           controller: controller,
           track: track,
@@ -617,6 +618,16 @@ class _TrackList extends StatelessWidget {
           compact: compact,
           note: noteOf?.call(track),
           onPlay: () => controller.playTrack(track, queue: tracks),
+          onAdminEdit: isAdmin
+              ? () => showAdminCatalogTrackDialog(context, controller, track)
+              : null,
+          onAdminDelete: isAdmin
+              ? () => showAdminDeleteCatalogTrackConfirm(
+                    context,
+                    controller,
+                    track,
+                  )
+              : null,
         );
       },
     ),
@@ -1081,12 +1092,28 @@ class _AlbumPage extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                SpyPillButton(
-                  palette: p,
-                  label: tr('Quay lại', 'Back'),
-                  icon: Icons.arrow_back_rounded,
-                  height: 44,
-                  onTap: () => c.selectCatalogAlbum(null),
+                Row(
+                  children: [
+                    SpyPillButton(
+                      palette: p,
+                      label: tr('Quay lại', 'Back'),
+                      icon: Icons.arrow_back_rounded,
+                      height: 44,
+                      onTap: () => c.selectCatalogAlbum(null),
+                    ),
+                    if (c.isSpytifyAdmin) ...[
+                      const Spacer(),
+                      SpyPillButton(
+                        palette: p,
+                        label: tr('Xóa album', 'Delete album'),
+                        icon: Icons.delete_outline_rounded,
+                        danger: true,
+                        height: 40,
+                        onTap: () =>
+                            showAdminDeleteCatalogAlbumConfirm(context, c, album),
+                      ),
+                    ],
+                  ],
                 ),
                 const SizedBox(height: 14),
                 Row(

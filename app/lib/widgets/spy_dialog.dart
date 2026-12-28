@@ -201,19 +201,25 @@ InputDecoration spyFieldDecoration(
         borderRadius: BorderRadius.circular(18),
         borderSide: BorderSide(color: color, width: width),
       );
+  final liquid = p.isLiquidGlass;
+  final idleBorder = liquid
+      ? (p.isLight ? const Color(0x2E000000) : const Color(0x52FFFFFF))
+      : Colors.transparent;
   return InputDecoration(
     hintText: hint,
     hintStyle: TextStyle(fontSize: 15, color: p.textMuted),
     isDense: true,
     filled: true,
-    fillColor: p.surfaceElevated,
+    fillColor: liquid
+        ? (p.isLight ? const Color(0x9EFFFFFF) : const Color(0x4A181F33))
+        : p.surfaceElevated,
     contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
     prefixIcon: prefix,
     suffixIcon: suffix,
     counterText: '',
-    border: border(Colors.transparent),
-    enabledBorder: border(Colors.transparent),
-    disabledBorder: border(Colors.transparent),
+    border: border(idleBorder),
+    enabledBorder: border(idleBorder),
+    disabledBorder: border(idleBorder),
     focusedBorder: border(p.accent, 1.5),
   );
 }

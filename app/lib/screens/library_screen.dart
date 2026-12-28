@@ -94,41 +94,9 @@ enum _Shelf {
       'This album has no songs yet.',
     ),
     _ => tr(
-      'Chưa có bài nào từ $label. Chọn một thể loại để tìm nhạc.',
-      'No songs from $label yet. Pick a genre to find some.',
+      'Chưa có bài nào từ $label.',
+      'No songs from $label yet.',
     ),
-  };
-
-  /// Gợi ý tìm kiếm nhanh cho từng nguồn nhạc.
-  List<String> get genres => switch (this) {
-    youTube => [
-      tr('Thịnh hành YouTube', 'YouTube trending'),
-      tr('V-Pop Thịnh Hành', 'V-Pop trending'),
-      'US/UK Pop',
-      'K-Pop Viral',
-      'J-Pop & Anime',
-      'Lo-Fi & Chill',
-      'Hip-Hop & R&B',
-    ],
-    soundCloud => [
-      tr('Thịnh hành SoundCloud', 'SoundCloud trending'),
-      'Remix & Mashup',
-      'Indie & Chill',
-      'Rap & Underground',
-      'Lo-Fi Beats',
-      'Deep House Mix',
-      'Acoustic & Cover',
-    ],
-    audius => [
-      tr('Thịnh hành Audius', 'Audius trending'),
-      'EDM & Festival',
-      'House & Techno',
-      'Future Bass & Trap',
-      tr('Synthwave Đêm', 'Midnight Synthwave'),
-      'Phonk & Bass',
-      'Lo-Fi & Ambient',
-    ],
-    _ => const [],
   };
 }
 
@@ -576,8 +544,30 @@ class _TrackListPageState extends State<_TrackListPage> {
   }
 
   Future<void> _pickFolder() async {
+    final messenger = ScaffoldMessenger.maybeOf(context);
     final path = await Win32Bridge.pickFolder();
-    if (path != null) await widget.controller.scanLocalFolder(path);
+    if (path == null) return;
+    await widget.controller.scanLocalFolder(path);
+    if (!mounted || messenger == null) return;
+    final count = widget.controller.localTracks.length;
+    messenger
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          content: Text(
+            count > 0
+                ? tr(
+                    'Đã quét được $count bài nhạc trong thư mục.',
+                    'Found $count local songs in the folder.',
+                  )
+                : tr(
+                    'Chưa thấy file nhạc (MP3, FLAC, M4A, WAV...) trong thư mục đã chọn.',
+                    'No audio files (MP3, FLAC, M4A, WAV...) found in the selected folder.',
+                  ),
+          ),
+          duration: const Duration(seconds: 3),
+        ),
+      );
   }
 
   Future<void> _pickFile() async {
@@ -588,12 +578,6 @@ class _TrackListPageState extends State<_TrackListPage> {
   void _shuffle(List<TrackItem> tracks) {
     final queue = [...tracks]..shuffle();
     widget.controller.playTrack(queue.first, queue: queue);
-  }
-
-  void _searchGenre(String genre) {
-    widget.controller
-      ..search(genre)
-      ..setSection(NavSection.search);
   }
 
   @override
@@ -838,22 +822,6 @@ class _TrackListPageState extends State<_TrackListPage> {
           const SizedBox(height: 16),
           _localFolder(),
         ],
-        if (shelf.genres.isNotEmpty) ...[
-          const SizedBox(height: 14),
-          Wrap(
-            spacing: 8,
-            runSpacing: 8,
-            children: [
-              for (final genre in shelf.genres)
-                SpyPillButton(
-                  palette: p,
-                  label: genre,
-                  height: 44,
-                  onTap: () => _searchGenre(genre),
-                ),
-            ],
-          ),
-        ],
       ],
     );
   }
@@ -1008,23 +976,6 @@ class _TrackListPageState extends State<_TrackListPage> {
                 ),
               ],
             ),
-            if (shelf.genres.isNotEmpty) ...[
-              const SizedBox(height: 12),
-              SizedBox(
-                height: 44,
-                child: ListView.separated(
-                  scrollDirection: Axis.horizontal,
-                  itemCount: shelf.genres.length,
-                  separatorBuilder: (_, _) => const SizedBox(width: 8),
-                  itemBuilder: (context, index) => SpyPillButton(
-                    palette: p,
-                    label: shelf.genres[index],
-                    height: 44,
-                    onTap: () => _searchGenre(shelf.genres[index]),
-                  ),
-                ),
-              ),
-            ],
           ],
         );
       },
@@ -1062,65 +1013,79 @@ class _TrackListPageState extends State<_TrackListPage> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         if (folder.isNotEmpty) ...[
-          Container(
-            padding: const EdgeInsets.fromLTRB(12, 4, 4, 4),
-            decoration: BoxDecoration(
-              color: p.surfaceElevated.withValues(alpha: 0.65),
-              borderRadius: BorderRadius.circular(14),
-              border: Border.all(color: p.border),
-            ),
-            child: Row(
-              children: [
-                Icon(
-                  Icons.folder_outlined,
-                  size: 16,
-                  color: p.textSecondary,
-                ),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: Text(
-                    folder,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(fontSize: 13, color: p.textSecondary),
-                  ),
-                ),
-                const SizedBox(width: 6),
-                Material(
-                  color: p.surfaceElevated,
+          Builder(
+            builder: (context) {
+              final rescanChild = Material(
+                color: p.isLiquidGlass ? Colors.transparent : p.surfaceElevated,
+                borderRadius: BorderRadius.circular(10),
+                child: InkWell(
+                  onTap: () => c.scanLocalFolder(folder),
                   borderRadius: BorderRadius.circular(10),
-                  child: InkWell(
-                    onTap: () => c.scanLocalFolder(folder),
-                    borderRadius: BorderRadius.circular(10),
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 10,
-                        vertical: 7,
-                      ),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Icon(
-                            Icons.refresh_rounded,
-                            size: 15,
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 7,
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(
+                          Icons.refresh_rounded,
+                          size: 15,
+                          color: p.textPrimary,
+                        ),
+                        const SizedBox(width: 5),
+                        Text(
+                          tr('Quét lại', 'Rescan'),
+                          style: TextStyle(
+                            fontSize: 13,
+                            fontWeight: FontWeight.w600,
                             color: p.textPrimary,
                           ),
-                          const SizedBox(width: 5),
-                          Text(
-                            tr('Quét lại', 'Rescan'),
-                            style: TextStyle(
-                              fontSize: 13,
-                              fontWeight: FontWeight.w600,
-                              color: p.textPrimary,
-                            ),
-                          ),
-                        ],
-                      ),
+                        ),
+                      ],
                     ),
                   ),
                 ),
-              ],
-            ),
+              );
+              final row = Padding(
+                padding: const EdgeInsets.fromLTRB(12, 4, 4, 4),
+                child: Row(
+                  children: [
+                    Icon(
+                      Icons.folder_outlined,
+                      size: 16,
+                      color: p.textSecondary,
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        folder,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(fontSize: 13, color: p.textSecondary),
+                      ),
+                    ),
+                    const SizedBox(width: 6),
+                    if (p.isLiquidGlass)
+                      SpyGlassPill(palette: p, radius: 10, child: rescanChild)
+                    else
+                      rescanChild,
+                  ],
+                ),
+              );
+              if (p.isLiquidGlass) {
+                return SpyGlassPill(palette: p, radius: 16, child: row);
+              }
+              return Container(
+                decoration: BoxDecoration(
+                  color: p.surfaceElevated.withValues(alpha: 0.65),
+                  borderRadius: BorderRadius.circular(14),
+                  border: Border.all(color: p.border),
+                ),
+                child: row,
+              );
+            },
           ),
           const SizedBox(height: 8),
         ],
@@ -1346,28 +1311,51 @@ class _AlbumGrid extends StatelessWidget {
           const SizedBox(height: 12),
           AlbumSyncStatus(controller: c),
         ],
-        const SizedBox(height: 18),
+        const SizedBox(height: 16),
         Align(
           alignment: Alignment.centerLeft,
           child: TourTarget(
             spot: TourSpot.albumActions,
-            child: Wrap(
-              spacing: 10,
-              runSpacing: 10,
-              children: [
-                SpyPillButton(
-                  palette: p,
-                  label: tr('Tạo album mới', 'New album'),
-                  icon: Icons.add_rounded,
-                  primary: true,
-                  onTap: () => _createAlbum(context, c),
-                ),
-                ImportAlbumButton(
-                  palette: p,
-                  onTap: () => _importAlbum(context, c),
-                ),
-              ],
-            ),
+            child: compact
+                ? SingleChildScrollView(
+                    scrollDirection: Axis.horizontal,
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        SpyPillButton(
+                          palette: p,
+                          label: tr('Tạo mới', 'New'),
+                          icon: Icons.add_rounded,
+                          primary: true,
+                          height: 42,
+                          onTap: () => _createAlbum(context, c),
+                        ),
+                        const SizedBox(width: 8),
+                        ImportAlbumButton(
+                          palette: p,
+                          compact: true,
+                          onTap: () => _importAlbum(context, c),
+                        ),
+                      ],
+                    ),
+                  )
+                : Wrap(
+                    spacing: 10,
+                    runSpacing: 10,
+                    children: [
+                      SpyPillButton(
+                        palette: p,
+                        label: tr('Tạo album mới', 'New album'),
+                        icon: Icons.add_rounded,
+                        primary: true,
+                        onTap: () => _createAlbum(context, c),
+                      ),
+                      ImportAlbumButton(
+                        palette: p,
+                        onTap: () => _importAlbum(context, c),
+                      ),
+                    ],
+                  ),
           ),
         ),
         const SizedBox(height: 24),

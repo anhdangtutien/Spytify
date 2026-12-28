@@ -3,7 +3,6 @@ import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:spytify_ferrum/l10n/tr.dart';
 import 'package:flutter/services.dart';
-import 'package:spytify_ferrum/platform/app_paths.dart';
 
 /// Bridge to the desktop runners: `windows/runner/flutter_window.cpp`,
 /// `macos/Runner/MainFlutterWindow.swift`, `linux/runner/my_application.cc`.
@@ -126,10 +125,12 @@ class Win32Bridge {
   }
 
   static Future<String?> pickFolder() async {
-    // iOS apps only see their own files: use the Documents folder, which the
-    // user fills from the Files app or over the cable.
-    if (Platform.isIOS) return AppPaths.userFilesDir;
-    final result = await _invoke('pickFolder', spyLanguage == 'vi', true);
+    final result = await _invoke(
+      'pickFolder',
+      spyLanguage == 'vi',
+      true,
+      true,
+    );
     return result is String && result.isNotEmpty ? result : null;
   }
 

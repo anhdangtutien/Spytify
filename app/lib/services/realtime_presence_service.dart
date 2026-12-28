@@ -259,6 +259,33 @@ class RealtimePresenceService {
   /// Có người vừa nhắn riêng cho mình, kèm id người gửi.
   ValueChanged<String>? onDirectMessage;
 
+  /// Có tin nhắn mới / sửa / xóa trong kênh chat (nhận tức thì qua broadcast).
+  void Function(String chatKey, Map<String, dynamic>? delta)?
+  onChannelMessagePing;
+
+  void broadcastChannelMessagePing(
+    String chatKey, {
+    Map<String, dynamic>? delta,
+  }) {
+    if (!_joined || _socket == null || _topic.isEmpty || chatKey.isEmpty) {
+      return;
+    }
+    _sendJson({
+      'topic': _topic,
+      'event': 'broadcast',
+      'payload': {
+        'type': 'broadcast',
+        'event': 'channel_message_ping',
+        'payload': {
+          'chatKey': chatKey,
+          'senderId': _userId,
+          'delta': ?delta,
+        },
+      },
+      'ref': '${_refSeq++}',
+    });
+  }
+
   PeerPresenceState? peerPresence(String userId, {String? username}) {
     final now = DateTime.now();
     final cleanId = userId.trim();
@@ -675,6 +702,16 @@ class RealtimePresenceService {
       }
       if (bEvent == 'user_presence_sync_request') {
         _answerWithPresence();
+      } else if (bEvent == 'channel_message_ping' && inner is Map) {
+        final chatKey = inner['chatKey']?.toString().trim() ?? '';
+        final senderId = inner['senderId']?.toString().trim() ?? '';
+        final rawDelta = inner['delta'];
+        final delta = rawDelta is Map
+            ? Map<String, dynamic>.from(rawDelta)
+            : null;
+        if (chatKey.isNotEmpty && senderId != _userId) {
+          onChannelMessagePing?.call(chatKey, delta);
+        }
       } else if (bEvent == 'user_presence' && inner is Map) {
         final state = _openState(inner);
         if (state == null) return;

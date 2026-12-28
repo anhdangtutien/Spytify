@@ -2,6 +2,8 @@
 
 import 'package:spytify_ferrum/l10n/tr.dart';
 import 'package:spytify_ferrum/platform/win32_bridge.dart';
+import 'package:spytify_ferrum/src/rust/catalog.dart';
+import 'package:spytify_ferrum/src/rust/models.dart';
 import 'package:spytify_ferrum/state/ferrum_controller.dart';
 import 'package:spytify_ferrum/theme/spytify_theme.dart';
 import 'package:spytify_ferrum/widgets/pixel_portrait.dart';
@@ -799,10 +801,408 @@ class _AdminArtistReviewDialogState extends State<_AdminArtistReviewDialog> {
             height: 34,
             primary: true,
             busy: busy,
-            onTap: busy ? null : () => _reviewTrack(id, 'approved'),
+            onTap: busy ? null : () => _reviewTrack(id, 'published'),
           ),
         ],
       ),
+    );
+  }
+}
+
+/// Xác nhận xóa bài hát khỏi Spytify Artist (chỉ dành cho Admin).
+Future<bool> showAdminDeleteCatalogTrackConfirm(
+  BuildContext context,
+  FerrumController controller,
+  TrackItem track,
+) async {
+  final ok = await showSpyConfirm(
+    context,
+    palette: controller.palette,
+    title: tr('Xóa bài hát khỏi Spytify Artist?', 'Delete song from Spytify Artist?'),
+    message: tr(
+      'Bài "${track.title}" (${track.artist}) sẽ bị xóa vĩnh viễn khỏi kho nhạc và bộ nhớ lưu trữ.',
+      '"${track.title}" (${track.artist}) will be permanently removed from the catalog and storage.',
+    ),
+    confirmLabel: tr('Xóa bài hát', 'Delete song'),
+  );
+  if (!ok || !context.mounted) return false;
+  final messenger = ScaffoldMessenger.of(context);
+  final err = await controller.deleteCatalogTrack(track.id);
+  messenger
+    ..hideCurrentSnackBar()
+    ..showSnackBar(
+      SnackBar(
+        content: Text(
+          err ??
+              tr(
+                'Đã xóa bài "${track.title}".',
+                'Deleted "${track.title}".',
+              ),
+        ),
+      ),
+    );
+  return err == null;
+}
+
+/// Xác nhận xóa album khỏi Spytify Artist (chỉ dành cho Admin).
+Future<bool> showAdminDeleteCatalogAlbumConfirm(
+  BuildContext context,
+  FerrumController controller,
+  CatalogAlbumDto album,
+) async {
+  final ok = await showSpyConfirm(
+    context,
+    palette: controller.palette,
+    title: tr('Xóa album khỏi Spytify Artist?', 'Delete album from Spytify Artist?'),
+    message: tr(
+      'Album "${album.title}" (${album.artist}) và các tệp nhạc thuộc album này sẽ bị xóa vĩnh viễn.',
+      'Album "${album.title}" (${album.artist}) and its audio files will be permanently deleted.',
+    ),
+    confirmLabel: tr('Xóa album', 'Delete album'),
+  );
+  if (!ok || !context.mounted) return false;
+  final messenger = ScaffoldMessenger.of(context);
+  final err = await controller.deleteCatalogAlbum(album.id);
+  messenger
+    ..hideCurrentSnackBar()
+    ..showSnackBar(
+      SnackBar(
+        content: Text(
+          err ??
+              tr(
+                'Đã xóa album "${album.title}".',
+                'Deleted album "${album.title}".',
+              ),
+        ),
+      ),
+    );
+  return err == null;
+}
+
+/// Hộp thoại quản trị bài hát trên Spytify Artist:
+/// yêu cầu nghệ sĩ sửa nội dung, sửa trực tiếp thông tin, hoặc xóa bài hát.
+Future<void> showAdminCatalogTrackDialog(
+  BuildContext context,
+  FerrumController controller,
+  TrackItem track,
+) async {
+  final messenger = ScaffoldMessenger.of(context);
+  final result = await showDialog<String>(
+    context: context,
+    builder: (_) => _AdminCatalogTrackDialog(
+      controller: controller,
+      track: track,
+    ),
+  );
+  if (result == null || result.isEmpty) return;
+  messenger
+    ..hideCurrentSnackBar()
+    ..showSnackBar(SnackBar(content: Text(result)));
+}
+
+class _AdminCatalogTrackDialog extends StatefulWidget {
+  const _AdminCatalogTrackDialog({
+    required this.controller,
+    required this.track,
+  });
+
+  final FerrumController controller;
+  final TrackItem track;
+
+  @override
+  State<_AdminCatalogTrackDialog> createState() =>
+      _AdminCatalogTrackDialogState();
+}
+
+class _AdminCatalogTrackDialogState extends State<_AdminCatalogTrackDialog> {
+  late final TextEditingController _noteCtrl;
+  late final TextEditingController _titleCtrl;
+  late final TextEditingController _artistCtrl;
+  late final TextEditingController _albumCtrl;
+  int _tab = 0; // 0 = Yêu cầu sửa nội dung, 1 = Sửa trực tiếp
+  bool _busy = false;
+  String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    _noteCtrl = TextEditingController();
+    _titleCtrl = TextEditingController(text: widget.track.title);
+    _artistCtrl = TextEditingController(text: widget.track.artist);
+    final albumTitle = widget.controller.catalogOverview?.albums
+            .where((a) => a.id == widget.track.album)
+            .firstOrNull
+            ?.title ??
+        widget.track.album;
+    _albumCtrl = TextEditingController(text: albumTitle);
+  }
+
+  @override
+  void dispose() {
+    _noteCtrl.dispose();
+    _titleCtrl.dispose();
+    _artistCtrl.dispose();
+    _albumCtrl.dispose();
+    super.dispose();
+  }
+
+  Future<void> _submitRevisionRequest() async {
+    final note = _noteCtrl.text.trim();
+    if (note.isEmpty) {
+      setState(
+        () => _error = tr(
+          'Vui lòng nhập nội dung cần nghệ sĩ chỉnh sửa.',
+          'Please enter what the artist needs to revise.',
+        ),
+      );
+      return;
+    }
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    final err = await widget.controller.reviewCatalogTrack(
+      trackId: widget.track.id,
+      decision: 'changes_requested',
+      note: note,
+    );
+    if (!mounted) return;
+    if (err != null) {
+      setState(() {
+        _busy = false;
+        _error = err;
+      });
+      return;
+    }
+    Navigator.of(context).pop(
+      tr(
+        'Đã gửi yêu cầu sửa nội dung cho "${widget.track.title}".',
+        'Requested changes for "${widget.track.title}".',
+      ),
+    );
+  }
+
+  Future<void> _submitDirectEdit() async {
+    final title = _titleCtrl.text.trim();
+    final artist = _artistCtrl.text.trim();
+    final album = _albumCtrl.text.trim();
+    if (title.isEmpty) {
+      setState(
+        () => _error = tr(
+          'Tên bài hát không được để trống.',
+          'Song title cannot be empty.',
+        ),
+      );
+      return;
+    }
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    final err = await widget.controller.updateCatalogTrack(
+      trackId: widget.track.id,
+      title: title,
+      artist: artist.isEmpty ? null : artist,
+      album: album.isEmpty ? null : album,
+    );
+    if (!mounted) return;
+    if (err != null) {
+      setState(() {
+        _busy = false;
+        _error = err;
+      });
+      return;
+    }
+    Navigator.of(context).pop(
+      tr(
+        'Đã cập nhật bài "$title".',
+        'Updated "$title".',
+      ),
+    );
+  }
+
+  Future<void> _deleteFromDialog() async {
+    final ok = await showSpyConfirm(
+      context,
+      palette: widget.controller.palette,
+      title: tr('Xóa bài hát khỏi Spytify Artist?', 'Delete song from Spytify Artist?'),
+      message: tr(
+        'Bài "${widget.track.title}" sẽ bị xóa vĩnh viễn và không thể hoàn tác.',
+        '"${widget.track.title}" will be permanently deleted and cannot be undone.',
+      ),
+      confirmLabel: tr('Xóa bài hát', 'Delete song'),
+    );
+    if (!ok || !mounted) return;
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    final err = await widget.controller.deleteCatalogTrack(widget.track.id);
+    if (!mounted) return;
+    if (err != null) {
+      setState(() {
+        _busy = false;
+        _error = err;
+      });
+      return;
+    }
+    Navigator.of(context).pop(
+      tr(
+        'Đã xóa bài "${widget.track.title}".',
+        'Deleted "${widget.track.title}".',
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final p = widget.controller.palette;
+    final presets = [
+      tr('Sai tên bài hát / nghệ sĩ', 'Wrong title or artist name'),
+      tr('Chất lượng âm thanh chưa đạt', 'Audio quality issue'),
+      tr('Vi phạm bản quyền / nội dung', 'Copyright or content policy'),
+      tr('Thiếu ảnh bìa / thông tin album', 'Missing cover or album info'),
+    ];
+
+    return SpyDialog(
+      palette: p,
+      width: 540,
+      dismissible: !_busy,
+      title: tr('Quản trị bài hát', 'Manage song (Admin)'),
+      subtitle: '${widget.track.title} · ${widget.track.artist}',
+      body: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              SpyChoicePill(
+                palette: p,
+                label: tr('Yêu cầu sửa nội dung', 'Request changes'),
+                selected: _tab == 0,
+                onTap: () {
+                  if (_busy) return;
+                  setState(() {
+                    _tab = 0;
+                    _error = null;
+                  });
+                },
+              ),
+              SpyChoicePill(
+                palette: p,
+                label: tr('Sửa trực tiếp', 'Edit directly'),
+                selected: _tab == 1,
+                onTap: () {
+                  if (_busy) return;
+                  setState(() {
+                    _tab = 1;
+                    _error = null;
+                  });
+                },
+              ),
+            ],
+          ),
+          const SizedBox(height: 16),
+          if (_tab == 0) ...[
+            Text(
+              tr(
+                'Bài hát sẽ tạm ẩn khỏi danh mục công khai và chuyển sang trạng thái "Cần sửa" kèm ghi chú gửi cho nghệ sĩ.',
+                'The song will be temporarily hidden from public catalog and marked "Changes requested" with your note.',
+              ),
+              style: TextStyle(fontSize: 13.5, height: 1.45, color: p.textSecondary),
+            ),
+            const SizedBox(height: 12),
+            Wrap(
+              spacing: 6,
+              runSpacing: 6,
+              children: [
+                for (final preset in presets)
+                  ActionChip(
+                    label: Text(
+                      preset,
+                      style: TextStyle(fontSize: 12.5, color: p.textPrimary),
+                    ),
+                    backgroundColor: p.surfaceElevated,
+                    side: BorderSide(color: p.border),
+                    shape: const StadiumBorder(),
+                    onPressed: _busy
+                        ? null
+                        : () {
+                            final current = _noteCtrl.text.trim();
+                            _noteCtrl.text = current.isEmpty
+                                ? preset
+                                : '$current\n• $preset';
+                            setState(() => _error = null);
+                          },
+                  ),
+              ],
+            ),
+            const SizedBox(height: 12),
+            SpyField(
+              palette: p,
+              controller: _noteCtrl,
+              label: tr('Ghi chú yêu cầu chỉnh sửa', 'Revision note'),
+              hint: tr(
+                'Nhập chi tiết phần cần sửa (tên bài, nghệ sĩ, âm thanh, bản quyền...)',
+                'Describe what needs to be changed...',
+              ),
+              enabled: !_busy,
+              maxLines: 4,
+              onChanged: (_) {
+                if (_error != null) setState(() => _error = null);
+              },
+            ),
+          ] else ...[
+            SpyField(
+              palette: p,
+              controller: _titleCtrl,
+              label: tr('Tên bài hát', 'Song title'),
+              enabled: !_busy,
+            ),
+            const SizedBox(height: 12),
+            SpyField(
+              palette: p,
+              controller: _artistCtrl,
+              label: tr('Nghệ sĩ', 'Artist'),
+              enabled: !_busy,
+            ),
+            const SizedBox(height: 12),
+            SpyField(
+              palette: p,
+              controller: _albumCtrl,
+              label: 'Album',
+              enabled: !_busy,
+            ),
+          ],
+          if (_error != null) _FormError(palette: p, message: _error!),
+        ],
+      ),
+      actions: [
+        SpyPillButton(
+          palette: p,
+          label: tr('Xóa bài hát', 'Delete song'),
+          icon: Icons.delete_outline_rounded,
+          danger: true,
+          onTap: _busy ? null : _deleteFromDialog,
+        ),
+        SpyPillButton(
+          palette: p,
+          label: tr('Hủy', 'Cancel'),
+          onTap: _busy ? null : () => Navigator.of(context).pop(),
+        ),
+        SpyPillButton(
+          palette: p,
+          label: _tab == 0
+              ? tr('Gửi yêu cầu sửa', 'Send request')
+              : tr('Lưu thay đổi', 'Save changes'),
+          primary: true,
+          busy: _busy,
+          onTap: _busy
+              ? null
+              : (_tab == 0 ? _submitRevisionRequest : _submitDirectEdit),
+        ),
+      ],
     );
   }
 }

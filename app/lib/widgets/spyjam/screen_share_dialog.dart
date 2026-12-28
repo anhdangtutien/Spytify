@@ -69,7 +69,7 @@ class ScreenShareQuality extends StatelessWidget {
             Row(
               mainAxisSize: MainAxisSize.min,
               children: [
-                for (final value in const [15, 30, 60])
+                for (final value in const [30, 60])
                   SpyChoicePill(
                     palette: p,
                     label: '$value',

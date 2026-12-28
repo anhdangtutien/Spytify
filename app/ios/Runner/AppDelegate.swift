@@ -12,6 +12,7 @@ import UniformTypeIdentifiers
   private var artwork: MPMediaItemArtwork?
   private var pendingImageResult: FlutterResult?
   private var pendingAudioResult: FlutterResult?
+  private var pendingFolderResult: FlutterResult?
 
   override func application(
     _ application: UIApplication,
@@ -47,6 +48,8 @@ import UniformTypeIdentifiers
         self?.pickImageFile(result: result)
       case "pickAudioFile":
         self?.pickAudioFile(result: result)
+      case "pickFolder":
+        self?.pickFolder(result: result)
       default:
         result(FlutterMethodNotImplemented)
       }
@@ -194,7 +197,32 @@ import UniformTypeIdentifiers
     }
   }
 
+  private func pickFolder(result: @escaping FlutterResult) {
+    pendingFolderResult?(nil)
+    pendingFolderResult = result
+    let picker = UIDocumentPickerViewController(forOpeningContentTypes: [.folder])
+    picker.delegate = self
+    picker.allowsMultipleSelection = false
+    DispatchQueue.main.async {
+      guard let root = self.topViewController() else {
+        self.pendingFolderResult?(nil)
+        self.pendingFolderResult = nil
+        return
+      }
+      root.present(picker, animated: true)
+    }
+  }
+
   func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) {
+    if let folderCallback = pendingFolderResult {
+      pendingFolderResult = nil
+      guard let picked = urls.first else {
+        folderCallback(nil)
+        return
+      }
+      importFolderToDocuments(picked, callback: folderCallback)
+      return
+    }
     let callback = pendingAudioResult
     pendingAudioResult = nil
     guard let picked = urls.first else {
@@ -218,10 +246,67 @@ import UniformTypeIdentifiers
     }
   }
 
+  private func importFolderToDocuments(_ folderUrl: URL, callback: @escaping FlutterResult) {
+    DispatchQueue.global(qos: .userInitiated).async {
+      let granted = folderUrl.startAccessingSecurityScopedResource()
+      defer {
+        if granted { folderUrl.stopAccessingSecurityScopedResource() }
+      }
+      let fm = FileManager.default
+      guard let docs = fm.urls(for: .documentDirectory, in: .userDomainMask).first else {
+        DispatchQueue.main.async { callback(folderUrl.path) }
+        return
+      }
+      // If user picked a folder already inside our Documents sandbox, scan it directly.
+      let standardizedPicked = folderUrl.standardizedFileURL.path
+      let standardizedDocs = docs.standardizedFileURL.path
+      if standardizedPicked == standardizedDocs || standardizedPicked.hasPrefix(standardizedDocs + "/") {
+        DispatchQueue.main.async { callback(standardizedPicked) }
+        return
+      }
+
+      let audioExts: Set<String> = [
+        "mp3", "flac", "wav", "m4a", "aac", "ogg", "opus", "alac", "aiff", "aif", "wma",
+      ]
+      let folderName = folderUrl.lastPathComponent.isEmpty ? "Imported" : folderUrl.lastPathComponent
+      let destDir = docs
+        .appendingPathComponent("Music", isDirectory: true)
+        .appendingPathComponent(folderName, isDirectory: true)
+      try? fm.createDirectory(at: destDir, withIntermediateDirectories: true)
+
+      if let enumerator = fm.enumerator(
+        at: folderUrl,
+        includingPropertiesForKeys: [.isRegularFileKey, .fileSizeKey],
+        options: [.skipsHiddenFiles]
+      ) {
+        for case let fileUrl as URL in enumerator {
+          let ext = fileUrl.pathExtension.lowercased()
+          guard audioExts.contains(ext) else { continue }
+          let target = destDir.appendingPathComponent(fileUrl.lastPathComponent)
+          let srcSize = (try? fileUrl.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? -1
+          let dstSize = (try? target.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? -2
+          if fm.fileExists(atPath: target.path) && srcSize > 0 && srcSize == dstSize {
+            continue
+          }
+          if fm.fileExists(atPath: target.path) {
+            try? fm.removeItem(at: target)
+          }
+          try? fm.copyItem(at: fileUrl, to: target)
+        }
+      }
+      DispatchQueue.main.async { callback(destDir.path) }
+    }
+  }
+
   func documentPickerWasCancelled(_ controller: UIDocumentPickerViewController) {
-    let callback = pendingAudioResult
-    pendingAudioResult = nil
-    callback?(nil)
+    if let folderCallback = pendingFolderResult {
+      pendingFolderResult = nil
+      folderCallback(nil)
+    }
+    if let audioCallback = pendingAudioResult {
+      pendingAudioResult = nil
+      audioCallback(nil)
+    }
   }
 
   // MARK: - Lock screen and Control Center

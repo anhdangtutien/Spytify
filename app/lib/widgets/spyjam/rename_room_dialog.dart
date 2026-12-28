@@ -66,9 +66,12 @@ class _RenameRoomDialogState extends State<_RenameRoomDialog> {
   @override
   Widget build(BuildContext context) {
     final p = widget.controller.palette;
+    final isText = widget.room.kind != 'voice';
     return SpyDialog(
       palette: p,
-      title: tr('Đổi tên phòng', 'Rename room'),
+      title: isText
+          ? tr('Đổi tên kênh', 'Rename channel')
+          : tr('Đổi tên phòng', 'Rename room'),
       dismissible: !_saving,
       body: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -76,7 +79,9 @@ class _RenameRoomDialogState extends State<_RenameRoomDialog> {
           SpyField(
             palette: p,
             controller: _name,
-            label: tr('Tên phòng', 'Room name'),
+            label: isText
+                ? tr('Tên kênh', 'Channel name')
+                : tr('Tên phòng', 'Room name'),
             autofocus: true,
             maxLength: 80,
             enabled: !_saving,

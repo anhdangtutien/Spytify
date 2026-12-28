@@ -235,6 +235,7 @@ class _MessageTileState extends State<_MessageTile> {
                         child: Row(
                           children: [
                             Flexible(
+                              flex: 2,
                               child: MouseRegion(
                                 cursor: SystemMouseCursors.click,
                                 child: GestureDetector(
@@ -283,12 +284,16 @@ class _MessageTileState extends State<_MessageTile> {
                                 ),
                               ),
                             ],
-                            const SizedBox(width: 8),
-                            Text(
-                              _chatTimeLabel(message.createdAt),
-                              style: TextStyle(
-                                fontSize: 14,
-                                color: p.textSecondary,
+                            const SizedBox(width: 6),
+                            Flexible(
+                              child: Text(
+                                _chatTimeLabel(message.createdAt),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  fontSize: 13.5,
+                                  color: p.textSecondary,
+                                ),
                               ),
                             ),
                             if (message.editedAt != null) ...[

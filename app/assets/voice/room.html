@@ -36,7 +36,7 @@
 </head>
 <body>
 <div id="stage"></div>
-<div id="bar" hidden><h1></h1><p role="status"></p><button id="hear" hidden></button><button id="pick" hidden></button><button id="leave" hidden></button></div>
+<div id="bar" hidden><h1></h1><p role="status"></p><button id="hear" hidden></button><button id="cam" hidden></button><button id="pick" hidden></button><button id="leave" hidden></button></div>
 <script src="/livekit-client.js"></script>
 <script src="/devices.js"></script>
 <script>
@@ -138,9 +138,39 @@ async function switchMic(on) {
   const track = me.getTrackPublication(Track.Source.Microphone)?.track;
   if (on && track && !track.getProcessor()) await track.setProcessor(micGain);
 }
+let cameraOn = false;
 async function setCamera(on) {
-  const deviceId = on ? await SpyDevices.find('videoinput', settings.cameraLabel) : '';
-  await room.localParticipant.setCameraEnabled(on, deviceId ? { deviceId } : undefined);
+  if (!on) {
+    cameraOn = false;
+    await room.localParticipant.setCameraEnabled(false);
+    updateCamButton();
+    return;
+  }
+  const deviceId = await SpyDevices.find('videoinput', settings.cameraLabel).catch(() => '');
+  const attempts = [
+    ...(deviceId ? [{ deviceId }] : []),
+    ...(config.isMobile ? [{ facingMode: 'user' }] : []),
+    undefined,
+  ];
+  let lastError = null;
+  for (const opts of attempts) {
+    try {
+      await room.localParticipant.setCameraEnabled(true, opts);
+      cameraOn = true;
+      updateCamButton();
+      return;
+    } catch (e) {
+      lastError = e;
+    }
+  }
+  cameraOn = false;
+  updateCamButton();
+  throw lastError || new Error('Camera unavailable');
+}
+function updateCamButton() {
+  const btn = document.getElementById('cam');
+  if (!btn || !config.inBrowser) return;
+  btn.textContent = cameraOn ? 'Tắt camera' : 'Bật camera';
 }
 async function useSpeaker() {
   const deviceId = await SpyDevices.find('audiooutput', settings.speakerLabel);
@@ -266,7 +296,17 @@ room
     removeTile(participant.identity + ':' + publication.source);
   })
   .on(RoomEvent.Connected, joined)
-  .on(RoomEvent.Reconnected, joined)
+  .on(RoomEvent.Reconnecting, () => {
+    post({ type: 'reconnecting' });
+    if (config.inBrowser) status('joining');
+  })
+  .on(RoomEvent.Reconnected, () => {
+    joined();
+    if (config.inBrowser) status('joined');
+  })
+  .on(RoomEvent.Disconnected, () => {
+    if (!left) post({ type: 'disconnected' });
+  })
   .on(RoomEvent.Disconnected, () => {
     [...tiles.keys()].forEach(removeTile);
     reportState();
@@ -400,6 +440,14 @@ if (config.inBrowser) {
   hearButton.textContent = config.text.hear;
   pickButton.textContent = config.text.pick;
   const leaveButton = document.getElementById('leave');
+  const camButton = document.getElementById('cam');
+  if (camButton) {
+    camButton.hidden = false;
+    updateCamButton();
+    camButton.onclick = () => {
+      setCamera(!cameraOn).catch((e) => fail('camera', e));
+    };
+  }
   if (leaveButton && config.text.leave) {
     leaveButton.textContent = config.text.leave;
     leaveButton.hidden = false;

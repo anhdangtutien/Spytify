@@ -445,6 +445,9 @@ export default async function handler(req, res) {
     }
 
     if (action === 'delete_artist_profile') {
+      if (!isAdmin) {
+        return sendJson(res, 403, { ok: false, error: 'Admin access required' });
+      }
       const artistId = sanitizeText(body?.artistId, 96);
       if (!VALID_ID_RE.test(artistId)) {
         return sendJson(res, 400, { ok: false, error: 'Invalid artist id' });
@@ -458,6 +461,9 @@ export default async function handler(req, res) {
     }
 
     if (action === 'review_artist_profile') {
+      if (!isAdmin) {
+        return sendJson(res, 403, { ok: false, error: 'Admin access required' });
+      }
       const artistId = sanitizeText(body?.artistId, 96);
       const decision = sanitizeText(body?.decision, 32);
       const note = sanitizeText(body?.note, 1000);
@@ -489,6 +495,9 @@ export default async function handler(req, res) {
     }
 
     if (action === 'review_track') {
+      if (!isAdmin) {
+        return sendJson(res, 403, { ok: false, error: 'Admin access required' });
+      }
       const trackId = sanitizeText(body?.trackId, 96);
       const decision = sanitizeText(body?.decision, 32);
       const note = sanitizeText(body?.note, 1000);
@@ -817,6 +826,9 @@ export default async function handler(req, res) {
     }
 
     if (action === 'delete_album') {
+      if (!isAdmin) {
+        return sendJson(res, 403, { ok: false, error: 'Admin access required' });
+      }
       const albumId = sanitizeText(body?.albumId, 96);
       if (!VALID_ID_RE.test(albumId)) {
         return sendJson(res, 400, { ok: false, error: 'Invalid album id' });

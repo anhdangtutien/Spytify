@@ -53,7 +53,10 @@ class _DirectMessages extends ChangeNotifier {
 
   SpyJamMember? memberFor(String friend) {
     final clean = friend.trim().toLowerCase();
-    return controller.spyMembers
+    final pool = controller.spyAllMembers.isNotEmpty
+        ? controller.spyAllMembers
+        : controller.spyMembers;
+    return pool
         .where(
           (m) =>
               m.displayName.trim().toLowerCase() == clean ||
@@ -266,7 +269,10 @@ class _DmList extends StatelessWidget {
       addName(name);
     }
     // 2. Bạn bè còn lại giữ nguyên thứ tự, không nhảy lên đầu khi chỉ xem.
-    for (final m in controller.spyMembers) {
+    final friendPool = controller.spyAllMembers.isNotEmpty
+        ? controller.spyAllMembers
+        : controller.spyMembers;
+    for (final m in friendPool) {
       if (controller.spyFriendUsernames.contains(m.username.toLowerCase())) {
         addName(m.displayName);
       }
@@ -516,35 +522,20 @@ class _FriendsViewState extends State<_FriendsView> {
   @override
   Widget build(BuildContext context) {
     final active = widget.messages.activeFriend;
-    return LayoutBuilder(
-      builder: (context, box) {
-        final chat = active == null
-            ? null
-            : _DmConversation(
-                key: ValueKey('dm-$active'),
-                controller: widget.controller,
-                palette: widget.palette,
-                messages: widget.messages,
-                friend: active,
-              );
-        // Không đủ chỗ cho hai cột thì đoạn chat thay chỗ danh sách.
-        if (chat != null && (widget.compact || box.maxWidth < 860)) {
-          return Padding(
-            padding: widget.compact
-                ? const EdgeInsets.symmetric(horizontal: 12)
-                : const EdgeInsets.only(left: 16),
-            child: chat,
-          );
-        }
-        return Row(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Expanded(child: _buildMain(context)),
-            if (chat != null) SizedBox(width: 340, child: chat),
-          ],
-        );
-      },
-    );
+    if (active != null) {
+      final chat = _DmConversation(
+        key: ValueKey('dm-$active'),
+        controller: widget.controller,
+        palette: widget.palette,
+        messages: widget.messages,
+        friend: active,
+        compact: widget.compact,
+      );
+      return widget.compact
+          ? chat
+          : Padding(padding: const EdgeInsets.only(left: 12), child: chat);
+    }
+    return _buildMain(context);
   }
 
   Widget _buildMain(BuildContext context) {
@@ -556,8 +547,11 @@ class _FriendsViewState extends State<_FriendsView> {
     final selfName = c.authSession.authenticated
         ? c.authSession.displayName.trim().toLowerCase()
         : '';
+    final memberPool = c.spyAllMembers.isNotEmpty
+        ? c.spyAllMembers
+        : c.spyMembers;
     final others = [
-      for (final m in c.spyMembers)
+      for (final m in memberPool)
         if (!(selfId.isNotEmpty && m.id == selfId) &&
             !(selfName.isNotEmpty &&
                 (m.displayName.toLowerCase() == selfName ||
@@ -667,55 +661,123 @@ class _FriendsViewState extends State<_FriendsView> {
               ),
             ),
           const SizedBox(height: 16),
-          SingleChildScrollView(
-            scrollDirection: Axis.horizontal,
-            child: DecoratedBox(
-              decoration: BoxDecoration(
-                color: p.surfaceElevated,
-                borderRadius: BorderRadius.circular(26),
-              ),
-              child: Padding(
+          Builder(
+            builder: (context) {
+              final tabs = [
+                (
+                  _FriendTab.online,
+                  tr('Trực tuyến ${online.length}', 'Online ${online.length}'),
+                ),
+                (
+                  _FriendTab.all,
+                  tr('Tất cả ${friends.length}', 'All ${friends.length}'),
+                ),
+                (
+                  _FriendTab.requests,
+                  tr('Lời mời $requestCount', 'Requests $requestCount'),
+                ),
+                (_FriendTab.community, tr('Cộng đồng', 'Community')),
+              ];
+              void selectTab(_FriendTab tab) {
+                setState(() => _tab = tab);
+                if (tab == _FriendTab.community) {
+                  unawaited(c.loadCommunities());
+                } else if (tab == _FriendTab.requests) {
+                  unawaited(c.loadCloudFollowGraph());
+                  unawaited(c.loadJoinRequests());
+                } else {
+                  unawaited(c.loadCloudFollowGraph());
+                }
+              }
+
+              if (widget.compact) {
+                final barContent = Padding(
+                  padding: const EdgeInsets.all(3),
+                  child: Row(
+                    children: [
+                      for (final (tab, label) in tabs)
+                        Expanded(
+                          child: Semantics(
+                            button: true,
+                            selected: _tab == tab,
+                            child: Material(
+                              color: _tab == tab
+                                  ? p.textPrimary
+                                  : Colors.transparent,
+                              shape: const StadiumBorder(),
+                              clipBehavior: Clip.antiAlias,
+                              child: InkWell(
+                                onTap: () => selectTab(tab),
+                                child: SizedBox(
+                                  height: 36,
+                                  child: Padding(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 4,
+                                    ),
+                                    child: Center(
+                                      child: FittedBox(
+                                        fit: BoxFit.scaleDown,
+                                        child: Text(
+                                          label,
+                                          maxLines: 1,
+                                          style: TextStyle(
+                                            fontSize: 13,
+                                            fontWeight: FontWeight.w600,
+                                            color: _tab == tab
+                                                ? p.canvas
+                                                : p.textPrimary,
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                    ],
+                  ),
+                );
+                return p.isLiquidGlass
+                    ? SpyGlassPill(palette: p, radius: 22, child: barContent)
+                    : DecoratedBox(
+                        decoration: BoxDecoration(
+                          color: p.surfaceElevated,
+                          borderRadius: BorderRadius.circular(22),
+                        ),
+                        child: barContent,
+                      );
+              }
+
+              final row = Padding(
                 padding: const EdgeInsets.all(3),
                 child: Row(
+                  mainAxisSize: MainAxisSize.min,
                   children: [
-                    for (final (tab, label) in [
-                      (
-                        _FriendTab.online,
-                        tr(
-                          'Trực tuyến ${online.length}',
-                          'Online ${online.length}',
-                        ),
-                      ),
-                      (
-                        _FriendTab.all,
-                        tr('Tất cả ${friends.length}', 'All ${friends.length}'),
-                      ),
-                      (
-                        _FriendTab.requests,
-                        tr('Lời mời $requestCount', 'Requests $requestCount'),
-                      ),
-                      (_FriendTab.community, tr('Cộng đồng', 'Community')),
-                    ])
+                    for (final (tab, label) in tabs)
                       SpyChoicePill(
                         palette: p,
                         label: label,
                         selected: _tab == tab,
-                        onTap: () {
-                          setState(() => _tab = tab);
-                          if (tab == _FriendTab.community) {
-                            unawaited(c.loadCommunities());
-                          } else if (tab == _FriendTab.requests) {
-                            unawaited(c.loadCloudFollowGraph());
-                            unawaited(c.loadJoinRequests());
-                          } else {
-                            unawaited(c.loadCloudFollowGraph());
-                          }
-                        },
+                        onTap: () => selectTab(tab),
                       ),
                   ],
                 ),
-              ),
-            ),
+              );
+              return SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                child: p.isLiquidGlass
+                    ? SpyGlassPill(palette: p, radius: 26, child: row)
+                    : DecoratedBox(
+                        decoration: BoxDecoration(
+                          color: p.surfaceElevated,
+                          borderRadius: BorderRadius.circular(26),
+                        ),
+                        child: row,
+                      ),
+              );
+            },
           ),
         ],
         const SizedBox(height: 12),
@@ -1168,12 +1230,14 @@ class _DmConversation extends StatefulWidget {
     required this.palette,
     required this.messages,
     required this.friend,
+    this.compact = false,
   });
 
   final FerrumController controller;
   final SpyPalette palette;
   final _DirectMessages messages;
   final String friend;
+  final bool compact;
 
   @override
   State<_DmConversation> createState() => _DmConversationState();
@@ -1243,49 +1307,66 @@ class _DmConversationState extends State<_DmConversation> {
         (member != null &&
             (member.isOnline ||
                 c.isUserOnline(member.id, username: member.username)));
+    final body = Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        _buildHeader(c, p, member, listening, online, calling),
+        if (listening.isNotEmpty) ...[
+          const SizedBox(height: 10),
+          Tooltip(
+            message: tr('Phát bài $listening', 'Play $listening'),
+            child: SpyPillButton(
+              palette: p,
+              label: tr('Nghe cùng', 'Listen along'),
+              icon: Icons.graphic_eq_rounded,
+              primary: true,
+              onTap: () => unawaited(_listenAlong(context, c, listening)),
+            ),
+          ),
+        ],
+        if (calling) _buildCall(c, p, member),
+        Expanded(child: _buildLines(p, lines)),
+        for (final log in c.dmCallHistoryFor(friend).reversed.take(3))
+          Padding(
+            padding: const EdgeInsets.fromLTRB(8, 0, 8, 6),
+            child: Text(
+              '${log.text}, ${log.time}',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(fontSize: 14, color: p.textSecondary),
+            ),
+          ),
+        _buildComposer(c, p),
+      ],
+    );
+
+    if (widget.compact) {
+      return Material(
+        type: MaterialType.transparency,
+        child: Padding(
+          padding: EdgeInsets.fromLTRB(
+            8,
+            4,
+            8,
+            MediaQuery.paddingOf(context).bottom + 4,
+          ),
+          child: body,
+        ),
+      );
+    }
+
     return Padding(
       padding: EdgeInsets.only(bottom: MediaQuery.paddingOf(context).bottom),
       child: SpyGlass(
         palette: p,
         blurEnabled: !c.profile.lowPowerEffects,
-        radius: 36,
+        radius: 28,
+        rim: 5,
         child: Material(
           type: MaterialType.transparency,
           child: Padding(
-            padding: const EdgeInsets.all(10),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                _buildHeader(c, p, member, listening, online, calling),
-                if (listening.isNotEmpty) ...[
-                  const SizedBox(height: 10),
-                  Tooltip(
-                    message: tr('Phát bài $listening', 'Play $listening'),
-                    child: SpyPillButton(
-                      palette: p,
-                      label: tr('Nghe cùng', 'Listen along'),
-                      icon: Icons.graphic_eq_rounded,
-                      primary: true,
-                      onTap: () =>
-                          unawaited(_listenAlong(context, c, listening)),
-                    ),
-                  ),
-                ],
-                if (calling) _buildCall(c, p, member),
-                Expanded(child: _buildLines(p, lines)),
-                for (final log in c.dmCallHistoryFor(friend).reversed.take(3))
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(8, 0, 8, 6),
-                    child: Text(
-                      '${log.text}, ${log.time}',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(fontSize: 14, color: p.textSecondary),
-                    ),
-                  ),
-                _buildComposer(c, p),
-              ],
-            ),
+            padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
+            child: body,
           ),
         ),
       ),

@@ -38,6 +38,13 @@ List<(int, String)> get _memberLimits => [
   (100, '100'),
 ];
 
+List<(int, String)> get _autoDeleteOptions => [
+  (0, tr('Tắt', 'Off')),
+  (6, tr('6 giờ', '6h')),
+  (12, tr('12 giờ', '12h')),
+  (24, tr('24 giờ', '24h')),
+];
+
 /// Tên tag không kèm biểu tượng cảm xúc ở đầu.
 String _tagLabel(SpyJamTag tag) =>
     tag.name.replaceFirst(RegExp(r'^[^\p{L}\p{N}]+', unicode: true), '');
@@ -60,6 +67,7 @@ class _ServerSettingsDialogState extends State<_ServerSettingsDialog> {
   late final _description = TextEditingController(text: _saved.description);
   final _newTag = TextEditingController();
   late int _limit = _saved.memberLimit;
+  late int _autoDeleteHours = _saved.autoDeleteHours;
   late bool _allowInvites = _saved.allowInvites;
   late bool _public = _saved.isPublic;
   late final Set<String> _tags = _c.mySelectedTagIdsForServer(_id).toSet();
@@ -119,6 +127,7 @@ class _ServerSettingsDialogState extends State<_ServerSettingsDialog> {
         memberLimit: _limit,
         allowInvites: _allowInvites,
         isPublic: _public,
+        autoDeleteHours: _autoDeleteHours,
         iconPath: _iconPath,
       );
     },
@@ -296,6 +305,24 @@ class _ServerSettingsDialogState extends State<_ServerSettingsDialog> {
             label: label,
             selected: _limit == value,
             onTap: () => setState(() => _limit = value),
+          ),
+      ],
+    ),
+    const SizedBox(height: 16),
+    SpyFieldLabel(
+      palette: p,
+      label: tr('Tự xóa tin nhắn', 'Auto-delete messages'),
+    ),
+    Wrap(
+      spacing: 4,
+      runSpacing: 4,
+      children: [
+        for (final (value, label) in _autoDeleteOptions)
+          SpyChoicePill(
+            palette: p,
+            label: label,
+            selected: _autoDeleteHours == value,
+            onTap: () => setState(() => _autoDeleteHours = value),
           ),
       ],
     ),

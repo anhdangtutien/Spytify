@@ -125,6 +125,92 @@ class SpyGlass extends StatelessWidget {
   }
 }
 
+/// Vỏ kính lỏng dạng viên thuốc (hoặc bo tròn [radius]) cho nút bấm và thanh nhỏ.
+class SpyGlassPill extends StatelessWidget {
+  const SpyGlassPill({
+    super.key,
+    required this.palette,
+    required this.child,
+    this.tint,
+    this.radius = 999,
+    this.opacity = 1.0,
+    this.glow = false,
+  });
+
+  final SpyPalette palette;
+  final Widget child;
+  final Color? tint;
+  final double radius;
+  final double opacity;
+  final bool glow;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = palette;
+    final br = BorderRadius.circular(radius);
+    final baseTint = tint;
+    final topColor = baseTint != null
+        ? baseTint.withValues(alpha: (0.90 * opacity).clamp(0.0, 1.0))
+        : (p.isLight
+              ? Color.fromRGBO(255, 255, 255, (0.76 * opacity).clamp(0.0, 1.0))
+              : Color.fromRGBO(36, 44, 68, (0.48 * opacity).clamp(0.0, 1.0)));
+    final bottomColor = baseTint != null
+        ? baseTint.withValues(alpha: (0.72 * opacity).clamp(0.0, 1.0))
+        : (p.isLight
+              ? Color.fromRGBO(240, 244, 252, (0.58 * opacity).clamp(0.0, 1.0))
+              : Color.fromRGBO(18, 22, 36, (0.38 * opacity).clamp(0.0, 1.0)));
+    final edgeColor = baseTint != null
+        ? Colors.white.withValues(alpha: (0.62 * opacity).clamp(0.0, 1.0))
+        : (p.isLight
+              ? Colors.black.withValues(alpha: (0.20 * opacity).clamp(0.0, 1.0))
+              : Colors.white.withValues(alpha: (0.58 * opacity).clamp(0.0, 1.0)));
+
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        borderRadius: br,
+        boxShadow: [
+          BoxShadow(
+            color: (p.isLight ? Colors.black : Colors.black).withValues(
+              alpha: (p.isLight ? 0.10 : 0.34) * opacity,
+            ),
+            blurRadius: 16,
+            offset: const Offset(0, 6),
+          ),
+          if (glow && baseTint != null)
+            BoxShadow(
+              color: baseTint.withValues(alpha: 0.28 * opacity),
+              blurRadius: 20,
+              spreadRadius: -2,
+            ),
+        ],
+      ),
+      child: SpyGlassBlur(
+        enabled: true,
+        sigma: 18,
+        borderRadius: br,
+        child: DecoratedBox(
+          decoration: BoxDecoration(
+            borderRadius: br,
+            gradient: LinearGradient(
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight,
+              colors: [topColor, bottomColor],
+            ),
+          ),
+          child: CustomPaint(
+            foregroundPainter: _GlassEdgePainter(
+              radius: radius,
+              color: edgeColor,
+              chromaticTint: baseTint == null ? p.accent : null,
+            ),
+            child: ClipRRect(borderRadius: br, child: child),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 class _GlassEdgePainter extends CustomPainter {
   const _GlassEdgePainter({
     required this.radius,

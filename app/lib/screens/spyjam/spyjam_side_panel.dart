@@ -526,6 +526,7 @@ class _ChannelList extends StatelessWidget {
     required this.onSelectTextChannel,
     required this.onSelectVoiceChannel,
     required this.onOpenSettings,
+    this.showHeader = true,
   });
 
   final FerrumController controller;
@@ -535,6 +536,7 @@ class _ChannelList extends StatelessWidget {
   final ValueChanged<String> onSelectTextChannel;
   final ValueChanged<String> onSelectVoiceChannel;
   final VoidCallback onOpenSettings;
+  final bool showHeader;
 
   @override
   Widget build(BuildContext context) {
@@ -545,31 +547,32 @@ class _ChannelList extends StatelessWidget {
     return ListView(
       padding: EdgeInsets.zero,
       children: [
-        Row(
-          children: [
-            Expanded(
-              child: Tooltip(
-                message: description,
-                child: Text(
-                  server.name,
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                  style: spyDisplayStyle(p, size: 24),
+        if (showHeader)
+          Row(
+            children: [
+              Expanded(
+                child: Tooltip(
+                  message: description,
+                  child: Text(
+                    server.name,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: spyDisplayStyle(p, size: 24),
+                  ),
                 ),
               ),
-            ),
-            _RoundButton(
-              palette: p,
-              icon: Icons.settings_outlined,
-              tooltip: tr(
-                'Cài đặt máy chủ & Quản lý thành viên',
-                'Server settings and members',
+              _RoundButton(
+                palette: p,
+                icon: Icons.settings_outlined,
+                tooltip: tr(
+                  'Cài đặt máy chủ & Quản lý thành viên',
+                  'Server settings and members',
+                ),
+                onTap: onOpenSettings,
+                filled: false,
               ),
-              onTap: onOpenSettings,
-              filled: false,
-            ),
-          ],
-        ),
+            ],
+          ),
         if (c.canManageServer(server.id) &&
             c.joinRequestsForServer(server.id).isNotEmpty)
           Padding(
@@ -680,12 +683,13 @@ Future<void> _showChannelMenu(
     palette: p,
     alignRight: true,
     items: [
-      if (!text)
-        SpyPopoverItem(
-          value: 'rename',
-          label: tr('Đổi tên phòng', 'Rename room'),
-          icon: Icons.edit_outlined,
-        ),
+      SpyPopoverItem(
+        value: 'rename',
+        label: text
+            ? tr('Đổi tên kênh', 'Rename channel')
+            : tr('Đổi tên phòng', 'Rename room'),
+        icon: Icons.edit_outlined,
+      ),
       if (last)
         SpyPopoverItem.header(
           text
@@ -1065,7 +1069,6 @@ class _RoomListeners extends StatelessWidget {
     required this.serverId,
     required this.channelId,
     required this.padding,
-    this.shown = 5,
   });
 
   final FerrumController controller;
@@ -1075,7 +1078,7 @@ class _RoomListeners extends StatelessWidget {
   final EdgeInsets padding;
 
   /// Số ảnh hiện ra, còn lại gộp thành "+N".
-  final int shown;
+  static const int shown = 5;
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
@@ -1862,185 +1865,4 @@ class _VoiceProfileCardState extends State<_VoiceProfileCard> {
 }
 
 /// Phần đầu trang máy chủ trên điện thoại: tên, phòng đang mở nhạc và các kênh.
-class _CompactServerHeader extends StatelessWidget {
-  const _CompactServerHeader({
-    required this.controller,
-    required this.palette,
-    required this.server,
-    required this.onSelectTextChannel,
-    required this.onSelectVoiceChannel,
-    required this.onShowMembers,
-  });
 
-  final FerrumController controller;
-  final SpyPalette palette;
-  final SpyJamServerDto server;
-  final ValueChanged<String> onSelectTextChannel;
-  final ValueChanged<String> onSelectVoiceChannel;
-  final VoidCallback onShowMembers;
-
-  @override
-  Widget build(BuildContext context) {
-    final c = controller;
-    final p = palette;
-    final manager = c.canManageServer(server.id);
-    Widget menuFor(SpyJamChannelDto channel) => _ChannelMenuButton(
-      palette: p,
-      name: channel.name,
-      onMenu: (anchor) => _showChannelMenu(anchor, c, p, channel),
-    );
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Padding(
-          padding: const EdgeInsets.fromLTRB(16, 0, 8, 4),
-          child: Row(
-            children: [
-              Expanded(
-                child: Text(
-                  server.name,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: spyDisplayStyle(p, size: 26),
-                ),
-              ),
-              _RoundButton(
-                palette: p,
-                icon: Icons.person_add_alt_1_outlined,
-                tooltip: tr('Mời bạn', 'Invite friends'),
-                onTap: () => showSpyJamInviteDialog(
-                  context,
-                  c,
-                  p,
-                  isVoice: false,
-                  channelName: server.name,
-                ),
-                filled: false,
-              ),
-              _RoundButton(
-                palette: p,
-                icon: Icons.people_outline_rounded,
-                tooltip: tr('Thành viên', 'Member'),
-                onTap: onShowMembers,
-                filled: false,
-              ),
-              _RoundButton(
-                palette: p,
-                icon: Icons.settings_outlined,
-                tooltip: tr(
-                  'Cài đặt máy chủ & Quản lý thành viên',
-                  'Server settings and members',
-                ),
-                onTap: () => showSpyJamServerSettingsDialog(
-                  context,
-                  c,
-                  serverId: server.id,
-                ),
-                filled: false,
-              ),
-            ],
-          ),
-        ),
-        if (manager && c.joinRequestsForServer(server.id).isNotEmpty)
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 0, 16, 6),
-            child: InkWell(
-              borderRadius: BorderRadius.circular(12),
-              onTap: () => showSpyJamServerSettingsDialog(
-                context,
-                c,
-                serverId: server.id,
-              ),
-              child: Container(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 10,
-                  vertical: 7,
-                ),
-                decoration: BoxDecoration(
-                  color: p.accent.withValues(alpha: 0.14),
-                  borderRadius: BorderRadius.circular(12),
-                  border: Border.all(color: p.accent.withValues(alpha: 0.35)),
-                ),
-                child: Row(
-                  children: [
-                    Icon(
-                      Icons.person_add_alt_1_rounded,
-                      size: 15,
-                      color: p.accent,
-                    ),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: Text(
-                        tr(
-                          '${c.joinRequestsForServer(server.id).length} yêu cầu xin vào · Duyệt',
-                          '${c.joinRequestsForServer(server.id).length} join requests · Review',
-                        ),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          fontSize: 13,
-                          fontWeight: FontWeight.w700,
-                          color: p.accent,
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          ),
-        SingleChildScrollView(
-          scrollDirection: Axis.horizontal,
-          padding: const EdgeInsets.fromLTRB(12, 0, 12, 4),
-          child: Row(
-            children: [
-              for (final ch in c.spyChannels.where(
-                (ch) => ch.kind != 'voice',
-              )) ...[
-                SpyChoicePill(
-                  palette: p,
-                  label: '#${ch.name}',
-                  selected: ch.id == c.activeChannelId,
-                  onTap: () => onSelectTextChannel(ch.id),
-                ),
-                if (manager) menuFor(ch),
-              ],
-              for (final ch in c.spyChannels.where(
-                (ch) => ch.kind == 'voice',
-              )) ...[
-                SpyChoicePill(
-                  palette: p,
-                  label: ch.name,
-                  trailing: Icons.graphic_eq_rounded,
-                  selected: false,
-                  onTap: () {
-                    if (c.channelMetaFor(server.id, ch)?.isRadio ?? false) {
-                      unawaited(c.tuneIntoRadioChannel(ch));
-                    }
-                    onSelectVoiceChannel(ch.name);
-                  },
-                ),
-                _RoomListeners(
-                  controller: c,
-                  palette: p,
-                  serverId: server.id,
-                  channelId: ch.id,
-                  padding: EdgeInsets.zero,
-                  shown: 3,
-                ),
-                if (manager) menuFor(ch),
-              ],
-              _RoundButton(
-                palette: p,
-                icon: Icons.add_rounded,
-                tooltip: tr('Thêm kênh chat mới', 'Add a chat channel'),
-                onTap: () => showCreateChannelDialog(context, c, voice: false),
-                filled: false,
-              ),
-            ],
-          ),
-        ),
-      ],
-    );
-  }
-}

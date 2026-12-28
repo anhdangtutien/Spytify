@@ -169,8 +169,13 @@ class MainActivity : FlutterActivity() {
                 result.success(null)
                 return
             }
-            val resolved = resolveTreePath(treeUri) ?: musicFolder()
-            result.success(resolved)
+            thread {
+                val resolved = resolveTreePath(treeUri)
+                    ?.takeIf { File(it).canRead() }
+                    ?: copyTreeAudioToApp(treeUri)
+                    ?: musicFolder()
+                runOnUiThread { result.success(resolved) }
+            }
             return
         }
         if (requestCode != PICK_FILE) return
@@ -237,6 +242,44 @@ class MainActivity : FlutterActivity() {
         }
         val candidate = if (rel.isEmpty()) base else "$base/$rel"
         return if (File(candidate).exists()) candidate else null
+    }
+
+    /** Fallback cho Android 11+ khi thư mục nằm ngoài vùng đọc trực tiếp của Rust. */
+    private fun copyTreeAudioToApp(treeUri: Uri): String? {
+        val treeDocId = runCatching { DocumentsContract.getTreeDocumentId(treeUri) }.getOrNull()
+            ?: return null
+        val folderName = treeDocId.substringAfterLast('/').substringAfterLast(':')
+            .replace(Regex("[\\\\/:*?\"<>|]"), "_")
+            .ifBlank { "Imported" }
+        val destDir = File(filesDir, "music/$folderName").apply { mkdirs() }
+        val audioExts = setOf("mp3", "flac", "wav", "m4a", "aac", "ogg", "opus", "wma", "aiff")
+        val childrenUri = DocumentsContract.buildChildDocumentsUriUsingTree(treeUri, treeDocId)
+        val projection = arrayOf(
+            DocumentsContract.Document.COLUMN_DOCUMENT_ID,
+            DocumentsContract.Document.COLUMN_DISPLAY_NAME,
+            DocumentsContract.Document.COLUMN_SIZE,
+        )
+        runCatching {
+            contentResolver.query(childrenUri, projection, null, null, null)?.use { cursor ->
+                while (cursor.moveToNext()) {
+                    val docId = cursor.getString(0) ?: continue
+                    val rawName = cursor.getString(1) ?: continue
+                    val size = if (cursor.isNull(2)) -1L else cursor.getLong(2)
+                    val ext = rawName.substringAfterLast('.', "").lowercase()
+                    if (ext !in audioExts) continue
+                    val safeName = rawName.replace(Regex("[\\\\/:*?\"<>|]"), "_")
+                    val target = File(destDir, safeName)
+                    if (target.exists() && size > 0L && target.length() == size) continue
+                    val docUri = DocumentsContract.buildDocumentUriUsingTree(treeUri, docId)
+                    runCatching {
+                        contentResolver.openInputStream(docUri)?.use { input ->
+                            target.outputStream().use { input.copyTo(it) }
+                        }
+                    }
+                }
+            }
+        }
+        return destDir.path
     }
 
     override fun onRequestPermissionsResult(

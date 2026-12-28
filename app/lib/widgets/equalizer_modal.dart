@@ -3,6 +3,7 @@ import 'dart:ui' as ui;
 import 'package:spytify_ferrum/l10n/tr.dart';
 import 'package:spytify_ferrum/state/ferrum_controller.dart';
 import 'package:spytify_ferrum/theme/spytify_theme.dart';
+import 'package:spytify_ferrum/widgets/spy_glass.dart';
 import 'package:spytify_ferrum/widgets/spy_material.dart';
 
 const List<String> _kBandLabels = [
@@ -280,41 +281,6 @@ class _EqualizerDialogState extends State<_EqualizerDialog> {
                             ),
                           ),
                         ),
-                    ],
-                  ),
-                  const SizedBox(height: 10),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              tr('Sóng nhạc động', 'Moving sound wave'),
-                              style: TextStyle(
-                                fontSize: 14,
-                                fontWeight: FontWeight.w700,
-                                color: p.textPrimary,
-                              ),
-                            ),
-                            Text(
-                              tr(
-                                'Kiểu: ${c.visualizerStyle}',
-                                'Style: ${c.visualizerStyle}',
-                              ),
-                              style: TextStyle(
-                                fontSize: 13,
-                                color: p.textMuted,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                      Switch(
-                        value: c.visualizerStyle != 'off',
-                        activeThumbColor: p.accent,
-                        onChanged: (_) => c.cycleVisualizerStyle(),
-                      ),
                     ],
                   ),
                 ],
@@ -681,18 +647,9 @@ class _EqualizerDialogState extends State<_EqualizerDialog> {
           ],
         );
 
-        return Dialog(
-          insetPadding: compact
-              ? const EdgeInsets.all(16)
-              : const EdgeInsets.symmetric(horizontal: 40, vertical: 24),
-          backgroundColor: p.dialogSurface,
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(28),
-            side: BorderSide(color: p.borderStrong),
-          ),
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 960, maxHeight: 700),
-            child: Column(
+        final modalBody = ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 960, maxHeight: 700),
+          child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
                 Padding(
@@ -866,7 +823,33 @@ class _EqualizerDialogState extends State<_EqualizerDialog> {
                 ),
               ],
             ),
+        );
+
+        final inset = compact
+            ? const EdgeInsets.all(16)
+            : const EdgeInsets.symmetric(horizontal: 40, vertical: 24);
+        if (p.isLiquidGlass) {
+          return Dialog(
+            insetPadding: inset,
+            backgroundColor: Colors.transparent,
+            child: SpyGlass(
+              palette: p,
+              blurEnabled: !c.profile.lowPowerEffects,
+              radius: 28,
+              rim: 6,
+              child: Material(type: MaterialType.transparency, child: modalBody),
+            ),
+          );
+        }
+
+        return Dialog(
+          insetPadding: inset,
+          backgroundColor: p.dialogSurface,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(28),
+            side: BorderSide(color: p.borderStrong),
           ),
+          child: modalBody,
         );
       },
     );

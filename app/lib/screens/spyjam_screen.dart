@@ -218,6 +218,7 @@ class _SpyJamScreenState extends State<SpyJamScreen> {
   String _draft = '';
   bool? _showMembers;
   bool _watchPartyOpen = false;
+  bool _compactChatOpen = false;
   late final _DirectMessages _directMessages;
 
   @override
@@ -373,6 +374,7 @@ class _SpyJamScreenState extends State<SpyJamScreen> {
     // Vừa được duyệt vào thì máy chủ chưa có trong danh sách đã tải.
     if (!c.spyServers.any((server) => server.id == id)) await c.loadSpyJam();
     if (!mounted || !c.spyServers.any((server) => server.id == id)) return;
+    if (_compactChatOpen) setState(() => _compactChatOpen = false);
     c
       ..setSpyJamShowFriends(false)
       ..setListeningRoomOpen(false)
@@ -505,7 +507,60 @@ class _SpyJamScreenState extends State<SpyJamScreen> {
     );
   }
 
-  /// Bản điện thoại: mọi thứ trong bảng bên trái chuyển thành các hàng ngang.
+  void _showCompactMembersSheet(
+    BuildContext context,
+    FerrumController c,
+    SpyPalette p,
+  ) {
+    showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: p.isLiquidGlass ? Colors.transparent : p.dialogSurface,
+      showDragHandle: !p.isLiquidGlass,
+      builder: (sheet) => ListenableBuilder(
+        listenable: c,
+        builder: (_, _) {
+          final sp = c.palette;
+          final body = _buildMembers(
+            c,
+            sp,
+            fullWidth: true,
+            beforeMessage: () => Navigator.pop(sheet),
+          );
+          if (!sp.isLiquidGlass) return body;
+          return Padding(
+            padding: const EdgeInsets.fromLTRB(8, 0, 8, 8),
+            child: SpyGlass(
+              palette: sp,
+              blurEnabled: !c.profile.lowPowerEffects,
+              radius: 28,
+              rim: 6,
+              child: Material(
+                type: MaterialType.transparency,
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Container(
+                      width: 38,
+                      height: 4,
+                      margin: const EdgeInsets.only(top: 10, bottom: 4),
+                      decoration: BoxDecoration(
+                        color: sp.borderStrong,
+                        borderRadius: BorderRadius.circular(999),
+                      ),
+                    ),
+                    Expanded(child: body),
+                  ],
+                ),
+              ),
+            ),
+          );
+        },
+      ),
+    );
+  }
+
+  /// Bản điện thoại: danh sách kênh/phòng xếp dọc; bấm vào kênh trượt đoạn chat
+  /// từ phải sang trái, bấm quay lại trượt từ trái sang phải.
   Widget _buildCompact(
     BuildContext context,
     FerrumController c,
@@ -515,10 +570,197 @@ class _SpyJamScreenState extends State<SpyJamScreen> {
     SpyJamChannelDto? channel,
     bool showFriends,
   ) {
-    final chatting = showFriends && _directMessages.activeFriend != null;
+    final chattingDm = showFriends && _directMessages.activeFriend != null;
+    final inServer = !showFriends && server != null;
+    final showServerChat = inServer && _compactChatOpen;
+
+    if (inServer) {
+      final channelsPage = Column(
+        key: ValueKey('compact-channels-${server.id}'),
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
+            child: serverRow,
+          ),
+          if (c.inVoiceCall)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+              child: _ConnectedVoiceCard(
+                controller: c,
+                palette: p,
+                onOpen: _openCurrentRoom,
+              ),
+            ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 0, 8, 2),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    server.name,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: spyDisplayStyle(p, size: 24),
+                  ),
+                ),
+                _RoundButton(
+                  palette: p,
+                  icon: Icons.person_add_alt_1_outlined,
+                  tooltip: tr('Mời bạn', 'Invite friends'),
+                  onTap: () => showSpyJamInviteDialog(
+                    context,
+                    c,
+                    p,
+                    isVoice: false,
+                    channelName: server.name,
+                  ),
+                  filled: false,
+                ),
+                _RoundButton(
+                  palette: p,
+                  icon: Icons.people_outline_rounded,
+                  tooltip: tr('Thành viên', 'Member'),
+                  onTap: () => _showCompactMembersSheet(context, c, p),
+                  filled: false,
+                ),
+                _RoundButton(
+                  palette: p,
+                  icon: Icons.settings_outlined,
+                  tooltip: tr(
+                    'Cài đặt máy chủ & Quản lý thành viên',
+                    'Server settings and members',
+                  ),
+                  onTap: () => showSpyJamServerSettingsDialog(
+                    context,
+                    c,
+                    serverId: server.id,
+                  ),
+                  filled: false,
+                ),
+              ],
+            ),
+          ),
+          Expanded(
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
+              child: _ChannelList(
+                controller: c,
+                palette: p,
+                server: server,
+                screenSharing: c.screenSharing,
+                showHeader: false,
+                onSelectTextChannel: _openTextChannel,
+                onSelectVoiceChannel: _openVoiceRoom,
+                onOpenSettings: () => showSpyJamServerSettingsDialog(
+                  context,
+                  c,
+                  serverId: server.id,
+                ),
+              ),
+            ),
+          ),
+        ],
+      );
+
+      final chatPage = Column(
+        key: ValueKey('compact-chat-${server.id}'),
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(6, 2, 8, 4),
+            child: Row(
+              children: [
+                _RoundButton(
+                  palette: p,
+                  icon: Icons.arrow_back_rounded,
+                  tooltip: tr('Danh sách phòng', 'Channels & rooms'),
+                  onTap: () => setState(() => _compactChatOpen = false),
+                  filled: false,
+                ),
+                const SizedBox(width: 2),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        channel != null ? '#${channel.name}' : server.name,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: spyDisplayStyle(p, size: 22),
+                      ),
+                      Text(
+                        server.name,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(fontSize: 12.5, color: p.textSecondary),
+                      ),
+                    ],
+                  ),
+                ),
+                _RoundButton(
+                  palette: p,
+                  icon: Icons.people_outline_rounded,
+                  tooltip: tr('Thành viên', 'Member'),
+                  onTap: () => _showCompactMembersSheet(context, c, p),
+                  filled: false,
+                ),
+                _RoundButton(
+                  palette: p,
+                  icon: Icons.settings_outlined,
+                  tooltip: tr(
+                    'Cài đặt máy chủ & Quản lý thành viên',
+                    'Server settings and members',
+                  ),
+                  onTap: () => showSpyJamServerSettingsDialog(
+                    context,
+                    c,
+                    serverId: server.id,
+                  ),
+                  filled: false,
+                ),
+              ],
+            ),
+          ),
+          if (c.inVoiceCall)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 0, 16, 6),
+              child: _ConnectedVoiceCard(
+                controller: c,
+                palette: p,
+                onOpen: _openCurrentRoom,
+              ),
+            ),
+          Expanded(
+            child: _buildChatPane(context, c, p, server, channel, false),
+          ),
+        ],
+      );
+
+      return ClipRect(
+        child: AnimatedSwitcher(
+          duration: const Duration(milliseconds: 240),
+          switchInCurve: Curves.easeOutCubic,
+          switchOutCurve: Curves.easeInCubic,
+          transitionBuilder: (child, animation) {
+            final isChat = child.key.toString().contains('compact-chat-');
+            final begin = isChat
+                ? const Offset(1.0, 0.0)
+                : const Offset(-0.28, 0.0);
+            return SlideTransition(
+              position: Tween<Offset>(
+                begin: begin,
+                end: Offset.zero,
+              ).animate(animation),
+              child: child,
+            );
+          },
+          child: showServerChat ? chatPage : channelsPage,
+        ),
+      );
+    }
+
     return Column(
       children: [
-        if (!chatting)
+        if (!chattingDm)
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
             child: serverRow,
@@ -532,75 +774,15 @@ class _SpyJamScreenState extends State<SpyJamScreen> {
               onOpen: _openCurrentRoom,
             ),
           ),
-        if (showFriends || server == null)
-          Expanded(
-            child: _FriendsView(
-              controller: c,
-              palette: p,
-              messages: _directMessages,
-              onOpenServer: _openServer,
-              compact: true,
-            ),
-          )
-        else ...[
-          _CompactServerHeader(
+        Expanded(
+          child: _FriendsView(
             controller: c,
             palette: p,
-            server: server,
-            onSelectTextChannel: _openTextChannel,
-            onSelectVoiceChannel: _openVoiceRoom,
-            onShowMembers: () => showModalBottomSheet<void>(
-              context: context,
-              backgroundColor: p.isLiquidGlass
-                  ? Colors.transparent
-                  : p.dialogSurface,
-              showDragHandle: !p.isLiquidGlass,
-              builder: (sheet) => ListenableBuilder(
-                listenable: c,
-                builder: (_, _) {
-                  final sp = c.palette;
-                  final body = _buildMembers(
-                    c,
-                    sp,
-                    fullWidth: true,
-                    beforeMessage: () => Navigator.pop(sheet),
-                  );
-                  if (!sp.isLiquidGlass) return body;
-                  return Padding(
-                    padding: const EdgeInsets.fromLTRB(8, 0, 8, 8),
-                    child: SpyGlass(
-                      palette: sp,
-                      blurEnabled: !c.profile.lowPowerEffects,
-                      radius: 28,
-                      rim: 6,
-                      child: Material(
-                        type: MaterialType.transparency,
-                        child: Column(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Container(
-                              width: 38,
-                              height: 4,
-                              margin: const EdgeInsets.only(top: 10, bottom: 4),
-                              decoration: BoxDecoration(
-                                color: sp.borderStrong,
-                                borderRadius: BorderRadius.circular(999),
-                              ),
-                            ),
-                            Expanded(child: body),
-                          ],
-                        ),
-                      ),
-                    ),
-                  );
-                },
-              ),
-            ),
+            messages: _directMessages,
+            onOpenServer: _openServer,
+            compact: true,
           ),
-          Expanded(
-            child: _buildChatPane(context, c, p, server, channel, false),
-          ),
-        ],
+        ),
       ],
     );
   }
@@ -608,6 +790,9 @@ class _SpyJamScreenState extends State<SpyJamScreen> {
   void _openTextChannel(String id) {
     widget.controller.setListeningRoomOpen(false);
     widget.controller.selectChannel(id);
+    if (widget.compact && !_compactChatOpen) {
+      setState(() => _compactChatOpen = true);
+    }
   }
 
   /// Mở phòng đang nghe từ thẻ cuộc gọi.

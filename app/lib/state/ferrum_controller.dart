@@ -290,6 +290,7 @@ typedef SpyJamServerSettings = ({
   int memberLimit,
   bool allowInvites,
   bool isPublic,
+  int autoDeleteHours,
 });
 
 class SpyJamMember {
@@ -392,6 +393,7 @@ class FerrumController extends ChangeNotifier {
     _presenceService.onVoiceInviteReceived = _handleIncomingVoiceInvite;
     _presenceService.onVoiceInviteCancelled = _handleIncomingVoiceCancel;
     _presenceService.onDirectMessage = _handleDirectMessage;
+    _presenceService.onChannelMessagePing = _handleChannelMessagePing;
     if (!rustReady && initError != null && initError.isNotEmpty) {
       statusNotice = tr(
         'Chế độ xem trước (chưa nạp được lõi Rust): $initError',
@@ -592,6 +594,21 @@ class FerrumController extends ChangeNotifier {
   List<SpyJamServerDto> spyServers = [];
   List<SpyJamChannelDto> spyChannels = [];
   List<SpyJamMessageDto> spyMessages = [];
+
+  /// Danh sách tin nhắn còn hiệu lực theo cấu hình tự xóa của máy chủ (6h/12h/24h).
+  List<SpyJamMessageDto> get visibleSpyMessages {
+    final sid = activeServerId;
+    if (sid == null) return spyMessages;
+    final hours = spyJamServerSettings(sid).autoDeleteHours;
+    if (hours <= 0) return spyMessages;
+    final cutoff = DateTime.now().subtract(Duration(hours: hours));
+    return [
+      for (final m in spyMessages)
+        if (m.pinnedAt != null ||
+            (DateTime.tryParse(m.createdAt)?.isAfter(cutoff) ?? true))
+          m,
+    ];
+  }
   List<SpyJamMember> spyMembers = [];
   final Set<String> spyFriendUsernames = {};
 
@@ -5176,6 +5193,7 @@ class FerrumController extends ChangeNotifier {
       memberLimit: (data['max_members'] as num?)?.toInt() ?? 50,
       allowInvites: data['allow_member_invites'] != false,
       isPublic: data['is_public'] == true,
+      autoDeleteHours: (data['auto_delete_hours'] as num?)?.toInt() ?? 0,
     );
   }
 
@@ -5187,6 +5205,7 @@ class FerrumController extends ChangeNotifier {
     required int memberLimit,
     required bool allowInvites,
     required bool isPublic,
+    int? autoDeleteHours,
     String? iconPath,
   }) async {
     final cleanName = name.trim();
@@ -5210,9 +5229,19 @@ class FerrumController extends ChangeNotifier {
           data['max_members'] = memberLimit;
           data['allow_member_invites'] = allowInvites;
           data['is_public'] = isPublic;
+          if (autoDeleteHours != null) {
+            data['auto_delete_hours'] = autoDeleteHours;
+          }
           if (iconUrl != null) data['icon'] = iconUrl;
         });
     if (ok) {
+      if (autoDeleteHours != null) {
+        final raw = _rawServerDataById.putIfAbsent(
+          serverId,
+          () => <String, dynamic>{},
+        );
+        raw['auto_delete_hours'] = autoDeleteHours;
+      }
       spyServerDescriptions[serverId] = description.trim();
       spyServers = [
         for (final s in spyServers)
@@ -6299,8 +6328,9 @@ class FerrumController extends ChangeNotifier {
   bool _hasCachedFollowGraph = false;
 
   void _applyFollowGraphToMembers() {
-    if (!_hasCachedFollowGraph || spyMembers.isEmpty) return;
-    for (final m in spyMembers) {
+    final pool = spyAllMembers.isNotEmpty ? spyAllMembers : spyMembers;
+    if (!_hasCachedFollowGraph || pool.isEmpty) return;
+    for (final m in pool) {
       final handle = m.username.toLowerCase();
       final iFollow = _cachedFollowingIds.contains(m.id);
       final followsMe = _cachedFollowerIds.contains(m.id);
@@ -6317,7 +6347,7 @@ class FerrumController extends ChangeNotifier {
 
   Future<void> loadCloudFollowGraph() async {
     if (!rustReady || !authSession.authenticated) return;
-    if (spyMembers.isEmpty) {
+    if (spyAllMembers.isEmpty) {
       await loadSpyJamMembers(serverId: 'srv_spytify_official');
     }
     final res = await _postSignedApi('/api/community', {
@@ -6337,6 +6367,44 @@ class FerrumController extends ChangeNotifier {
             .map((m) => m['followerId']?.toString().trim() ?? '')
             .where((e) => e.isNotEmpty),
     };
+    // Nếu có bạn bè / lời mời không nằm trong top 500 hồ sơ vừa tải, tải bổ sung đúng ID đó.
+    final knownIds = {
+      for (final m in (spyAllMembers.isNotEmpty ? spyAllMembers : spyMembers))
+        m.id,
+    };
+    final missingIds = <String>{...followingIds, ...followerIds}
+        .where((id) => id.isNotEmpty && !knownIds.contains(id))
+        .take(50)
+        .toList();
+    if (missingIds.isNotEmpty) {
+      try {
+        final safeIds = missingIds
+            .where((id) => RegExp(r'^[A-Za-z0-9_-]+$').hasMatch(id))
+            .join(',');
+        if (safeIds.isNotEmpty) {
+          final extraBody = await rust.supabaseGetProfiles(
+            query:
+                'select=id,username,display_name,avatar,banner,banner_color,bio,thought,updated_at&id=in.($safeIds)',
+          );
+          final extraDecoded = jsonDecode(extraBody);
+          if (extraDecoded is List && extraDecoded.isNotEmpty) {
+            final merged = <String, Map<String, dynamic>>{
+              for (final p in (_cachedRawProfiles ?? const []))
+                if ((p['id'] as String?)?.isNotEmpty == true)
+                  p['id'] as String: p,
+            };
+            for (final raw in extraDecoded.whereType<Map>()) {
+              final map = Map<String, dynamic>.from(raw);
+              final id = (map['id'] as String?)?.trim() ?? '';
+              if (id.isNotEmpty) merged[id] = map;
+            }
+            _cachedRawProfiles = merged.values.toList();
+            _cachedRawProfilesAt = DateTime.now();
+            await loadSpyJamMembers(serverId: 'srv_spytify_official');
+          }
+        }
+      } catch (_) {}
+    }
     final declined = await _loadDeclinedRequests();
     _cachedFollowingIds = followingIds;
     _cachedFollowerIds = followerIds;
@@ -6654,15 +6722,26 @@ class FerrumController extends ChangeNotifier {
 
   bool get isSpytifyAdmin {
     if (!authSession.authenticated) return false;
+    final uid = authSession.userId.trim();
     final email = authSession.email.trim().toLowerCase();
     final user = profileUsername.trim().toLowerCase();
     final name = authSession.displayName.trim().toLowerCase();
-    return email == 'lenguyenminhtriet2077@gmail.com' ||
+    return uid == 'usr_ea9b7b2f6f64c38be1' ||
+        uid == 'usr_9481e0971887170122' ||
+        email == 'lenguyenminhtriet2077@gmail.com' ||
         email == 'spytifycorp@gmail.com' ||
         user == 'anhdangtutien' ||
         user == 'spytifycorp' ||
+        user == 'spytifyadminstration' ||
+        user == 'spytifyadministration' ||
         name == 'anhdangtutien' ||
-        name == 'spytify administration';
+        name == 'spytify administration' ||
+        name == 'spytifyadminstration';
+  }
+
+  String _rawCatalogTrackId(String trackId) {
+    final clean = trackId.trim();
+    return clean.startsWith('cat_') ? clean.substring(4) : clean;
   }
 
   Future<
@@ -6683,7 +6762,7 @@ class FerrumController extends ChangeNotifier {
       );
     }
     final res = await _postSignedApi('/api/catalog', {
-      'action': 'list',
+      'action': 'list_catalog',
       'includeDrafts': true,
     });
     if (res == null) {
@@ -6750,13 +6829,73 @@ class FerrumController extends ChangeNotifier {
   }) async {
     final res = await _postSignedApi('/api/catalog', {
       'action': 'review_track',
-      'trackId': trackId,
+      'trackId': _rawCatalogTrackId(trackId),
       'decision': decision,
       if (note.trim().isNotEmpty) 'note': note.trim(),
     });
     if (res == null || res['_httpError'] == true || res['ok'] != true) {
       return res?['error']?.toString() ??
-          tr('Chưa duyệt được bài hát.', "Couldn't review track.");
+          tr('Chưa cập nhật được trạng thái bài hát.', "Couldn't review track.");
+    }
+    unawaited(loadCatalog());
+    return null;
+  }
+
+  Future<String?> updateCatalogTrack({
+    required String trackId,
+    String? title,
+    String? artist,
+    String? album,
+  }) async {
+    if (!rustReady || !authSession.authenticated) {
+      return tr('Vui lòng đăng nhập tài khoản Admin.', 'Please sign in as an Admin.');
+    }
+    final res = await _postSignedApi('/api/catalog', {
+      'action': 'update_track',
+      'trackId': _rawCatalogTrackId(trackId),
+      if (title != null && title.trim().isNotEmpty) 'title': title.trim(),
+      if (artist != null && artist.trim().isNotEmpty) 'artist': artist.trim(),
+      if (album != null && album.trim().isNotEmpty) 'album': album.trim(),
+    });
+    if (res == null || res['_httpError'] == true || res['ok'] != true) {
+      return res?['error']?.toString() ??
+          tr('Chưa cập nhật được thông tin bài hát.', "Couldn't update track.");
+    }
+    unawaited(loadCatalog());
+    return null;
+  }
+
+  Future<String?> deleteCatalogTrack(String trackId) async {
+    if (!rustReady || !authSession.authenticated) {
+      return tr('Vui lòng đăng nhập tài khoản Admin.', 'Please sign in as an Admin.');
+    }
+    final res = await _postSignedApi('/api/catalog', {
+      'action': 'delete_track',
+      'trackId': _rawCatalogTrackId(trackId),
+    });
+    if (res == null || res['_httpError'] == true || res['ok'] != true) {
+      return res?['error']?.toString() ??
+          tr('Chưa xóa được bài hát.', "Couldn't delete track.");
+    }
+    unawaited(loadCatalog());
+    return null;
+  }
+
+  Future<String?> deleteCatalogAlbum(String albumId) async {
+    if (!rustReady || !authSession.authenticated) {
+      return tr('Vui lòng đăng nhập tài khoản Admin.', 'Please sign in as an Admin.');
+    }
+    final res = await _postSignedApi('/api/catalog', {
+      'action': 'delete_album',
+      'albumId': albumId.trim(),
+    });
+    if (res == null || res['_httpError'] == true || res['ok'] != true) {
+      return res?['error']?.toString() ??
+          tr('Chưa xóa được album.', "Couldn't delete album.");
+    }
+    if (selectedCatalogAlbumId == albumId.trim()) {
+      selectedCatalogAlbumId = null;
+      notifyListeners();
     }
     unawaited(loadCatalog());
     return null;
@@ -6906,9 +7045,109 @@ class FerrumController extends ChangeNotifier {
     _syncPresenceActivity();
   }
 
+  /// Giữ trạng thái bot Rythm trong phòng cho đến khi phát hết bài hiện tại,
+  /// tránh trường hợp chỉ có 1 người nghe thoát ra vào lại là mất bot ngay.
+  final Map<
+    String,
+    ({
+      String botId,
+      String botName,
+      String? botAvatar,
+      String serverId,
+      String channelId,
+      String roomName,
+      String title,
+      String url,
+      DateTime? startedAt,
+      Duration? pausedAt,
+      List<TrackItem> queue,
+      int queueIndex,
+      DateTime expiresAt,
+    })
+  >
+  _retainedRoomBots = {};
+
+  String? _roomBotRetentionKey(String? serverId, String? channelId) {
+    final sid = serverId?.trim() ?? '';
+    final cid = channelId?.trim() ?? '';
+    if (sid.isEmpty || cid.isEmpty) return null;
+    return '$sid::$cid';
+  }
+
+  void _retainRoomBotIfPlaying({
+    required String? serverId,
+    required String? channelId,
+    required String roomName,
+  }) {
+    if (!isRoomBotActive) return;
+    final botId = activeRadioBotId;
+    final url = activeRadioStreamUrl;
+    final key = _roomBotRetentionKey(serverId, channelId);
+    if (botId == null || url == null || url.isEmpty || key == null) return;
+    final currentTrack =
+        (radioBotQueueIndex >= 0 && radioBotQueueIndex < radioBotQueue.length)
+        ? radioBotQueue[radioBotQueueIndex]
+        : null;
+    final durSec =
+        (currentTrack != null && currentTrack.durationSecs > BigInt.zero)
+        ? currentTrack.durationSecs.toInt()
+        : 240;
+    final elapsedSec = activeRadioStartedAt == null
+        ? 0
+        : DateTime.now().difference(activeRadioStartedAt!).inSeconds;
+    final remainingSec = _radioBotPausedAt != null
+        ? 300
+        : (durSec - elapsedSec).clamp(15, 3600);
+    _retainedRoomBots[key] = (
+      botId: botId,
+      botName: activeRadioBotName ?? 'Rhythm',
+      botAvatar: activeRadioBotAvatar,
+      serverId: serverId!,
+      channelId: channelId!,
+      roomName: roomName,
+      title: activeRadioStreamTitle ?? '',
+      url: url,
+      startedAt: activeRadioStartedAt,
+      pausedAt: _radioBotPausedAt,
+      queue: List<TrackItem>.from(radioBotQueue),
+      queueIndex: radioBotQueueIndex,
+      expiresAt: DateTime.now().add(Duration(seconds: remainingSec)),
+    );
+  }
+
+  void _restoreRetainedRoomBot(String? serverId, String? channelId) {
+    final key = _roomBotRetentionKey(serverId, channelId);
+    if (key == null) return;
+    final saved = _retainedRoomBots[key];
+    if (saved == null) return;
+    if (DateTime.now().isAfter(saved.expiresAt)) {
+      _retainedRoomBots.remove(key);
+      return;
+    }
+    activeRadioChannelId = saved.channelId;
+    activeRadioServerId = saved.serverId;
+    activeRadioBotName = saved.botName;
+    activeRadioBotId = saved.botId;
+    _musicBotServerId = saved.serverId;
+    activeRadioBotAvatar = saved.botAvatar;
+    activeRadioStreamTitle = saved.title;
+    activeRadioStreamUrl = saved.url;
+    activeRadioIsStation = false;
+    activeRadioVoiceRoomName = saved.roomName;
+    activeRadioStartedAt = saved.startedAt;
+    _radioBotPausedAt = saved.pausedAt;
+    radioBotQueue
+      ..clear()
+      ..addAll(saved.queue);
+    radioBotQueueIndex = saved.queueIndex;
+    _syncPresenceActivity();
+  }
+
   /// Dừng bot. Bot theo yêu cầu thì dừng cho cả phòng.
   void _stopRoomBot() {
     final shared = activeRadioBotId != null;
+    final key = _roomBotRetentionKey(_voiceServerId, voiceChannelId);
+    if (key != null) _retainedRoomBots.remove(key);
     _clearRadioBotState();
     if (shared) _shareRoomBot();
   }
@@ -7032,11 +7271,96 @@ class FerrumController extends ChangeNotifier {
     _sendRoomBot();
   }
 
+  /// Sự kiện đồng bộ Xem YouTube cùng nhau trong phòng thoại qua LiveKit DataChannel.
+  final ValueNotifier<
+    ({
+      String videoId,
+      bool? playing,
+      double? positionSec,
+      String by,
+      DateTime at,
+    })?
+  >
+  watchPartySync = ValueNotifier(null);
+
+  void broadcastWatchPartyVideo(String videoId) =>
+      broadcastWatchPartyState(videoId: videoId, playing: true, positionSec: 0);
+
+  void broadcastWatchPartyState({
+    required String videoId,
+    bool? playing,
+    double? positionSec,
+  }) {
+    final clean = videoId.trim();
+    if (clean.isEmpty || !inVoiceCall) return;
+    watchPartySync.value = (
+      videoId: clean,
+      playing: playing,
+      positionSec: positionSec,
+      by: effectivePresenceUserId,
+      at: DateTime.now(),
+    );
+    sendToRoom?.call({
+      'type': 'watchParty',
+      'videoId': clean,
+      'playing': ?playing,
+      'positionSec': ?positionSec,
+    });
+  }
+
   /// Tin của một người cùng phòng, đã qua LiveKit nên [from] là thật.
   void handleRoomMessage(String from, Object? message) {
     if (message is! Map || !inVoiceCall) return;
+    if (message['type'] == 'chatDelta') {
+      final chatKey = (message['chatKey'] as String?)?.trim() ?? '';
+      final rawDelta = message['delta'];
+      if (chatKey.isNotEmpty && rawDelta is Map) {
+        _applyIncomingChatDelta(
+          chatKey,
+          Map<String, dynamic>.from(rawDelta),
+          verifiedFrom: from,
+        );
+      }
+      return;
+    }
+    if (message['type'] == 'watchParty') {
+      final vid = (message['videoId'] as String?)?.trim() ?? '';
+      if (vid.isNotEmpty) {
+        final playing = message['playing'] is bool
+            ? message['playing'] as bool
+            : null;
+        final pos = message['positionSec'] is num
+            ? (message['positionSec'] as num).toDouble()
+            : null;
+        watchPartySync.value = (
+          videoId: vid,
+          playing: playing,
+          positionSec: pos,
+          by: from,
+          at: DateTime.now(),
+        );
+        notifyListeners();
+      }
+      return;
+    }
     if (message['type'] == 'botAsk') {
       _sendRoomBot(to: from);
+      final wp = watchPartySync.value;
+      if (wp != null && wp.videoId.isNotEmpty) {
+        final elapsed = wp.playing == true
+            ? DateTime.now().difference(wp.at).inMilliseconds / 1000.0
+            : 0.0;
+        final livePos = (wp.positionSec ?? 0.0) + elapsed;
+        sendToRoom?.call(
+          {
+            'type': 'watchParty',
+            'videoId': wp.videoId,
+            if (wp.playing != null) 'playing': wp.playing,
+            'positionSec': livePos,
+          },
+          to: from,
+        );
+      }
       return;
     }
     if (message['type'] != 'bot') return;
@@ -7227,7 +7551,7 @@ class FerrumController extends ChangeNotifier {
     final cleanName = name.trim();
     if (cleanName.isNotEmpty) customBotName = cleanName;
     final cleanPrefix = prefix.trim();
-    if (cleanPrefix == '/' || cleanPrefix == '!' || cleanPrefix == '.') {
+    if (cleanPrefix == '/' || SpyMusicBot.extraPrefixes.contains(cleanPrefix)) {
       customBotPrefix = cleanPrefix;
     }
     if (avatarUrl != null && avatarUrl.trim().isNotEmpty) {
@@ -7689,6 +8013,10 @@ class FerrumController extends ChangeNotifier {
     }
   }
 
+  /// Toàn bộ hồ sơ người dùng đã tải (không bị lọc theo máy chủ riêng), dùng cho
+  /// danh sách bạn bè, lời mời kết bạn và "Bạn bè đang nghe".
+  List<SpyJamMember> spyAllMembers = [];
+
   Future<void> loadSpyJamMembers({
     String? serverId,
     bool forceRefresh = false,
@@ -7705,8 +8033,14 @@ class FerrumController extends ChangeNotifier {
     if (!forceRefresh &&
         activeSrv != null &&
         _spyServerMembersCache.containsKey(activeSrv)) {
-      spyMembers = _spyServerMembersCache[activeSrv]!;
-      notifyListeners();
+      if (spyJamShowFriends && spyAllMembers.isNotEmpty) {
+        spyMembers = spyAllMembers;
+        notifyListeners();
+      } else if (!spyJamShowFriends &&
+          (activeServerId == activeSrv || activeServerId == null)) {
+        spyMembers = _spyServerMembersCache[activeSrv]!;
+        notifyListeners();
+      }
       if (cacheFresh) return;
     }
 
@@ -7720,7 +8054,7 @@ class FerrumController extends ChangeNotifier {
     } else {
       try {
         final body = await rust.supabaseGetProfiles(
-          query: 'select=id,username,display_name,avatar,banner,banner_color,bio,thought,updated_at&order=updated_at.desc&limit=100',
+          query: 'select=id,username,display_name,avatar,banner,banner_color,bio,thought,updated_at&order=updated_at.desc&limit=500',
         );
         final decoded = jsonDecode(body);
         if (decoded is! List) return;
@@ -7742,6 +8076,7 @@ class FerrumController extends ChangeNotifier {
           ? authSession.displayName.trim().toLowerCase()
           : '';
       final parsed = <SpyJamMember>[];
+      final allParsed = <SpyJamMember>[];
 
       final roles = activeSrv == null ? null : _serverRolesById[activeSrv];
       final isPrivateServer =
@@ -7795,13 +8130,12 @@ class FerrumController extends ChangeNotifier {
             profileBannerPath!.trim().isNotEmpty) {
           bannerUrl = profileBannerPath!.trim();
         }
-        if (isPrivateServer &&
+        final excludedFromPrivate =
+            isPrivateServer &&
             id != roles.ownerId &&
             !roles.modIds.contains(id) &&
             !roles.memberIds.contains(id) &&
-            !isSelf) {
-          continue;
-        }
+            !isSelf;
         final peer = _presenceService.peerPresence(id, username: username);
         final isOnline =
             (isSelf && spyPresenceStatus != 'invisible') || peer != null;
@@ -7845,25 +8179,27 @@ class FerrumController extends ChangeNotifier {
             ? const <SpyJamTag>[]
             : srvTags.where((tag) => assignedTagIds.contains(tag.id)).toList();
 
-        parsed.add(
-          SpyJamMember(
-            id: id,
-            username: username.isNotEmpty
-                ? username
-                : displayName.toLowerCase().replaceAll(RegExp(r'\s+'), ''),
-            displayName: displayName,
-            avatarUrl: avatarUrl,
-            bannerUrl: bannerUrl,
-            bannerColor: rawBannerColor.isEmpty ? null : rawBannerColor,
-            bio: (bio == null || bio.isEmpty) ? null : bio,
-            thought: (mergedThought == null || mergedThought.isEmpty)
-                ? null
-                : mergedThought,
-            roleLabel: roleLabel,
-            isOnline: isOnline,
-            tags: memberTags,
-          ),
+        final memberObj = SpyJamMember(
+          id: id,
+          username: username.isNotEmpty
+              ? username
+              : displayName.toLowerCase().replaceAll(RegExp(r'\s+'), ''),
+          displayName: displayName,
+          avatarUrl: avatarUrl,
+          bannerUrl: bannerUrl,
+          bannerColor: rawBannerColor.isEmpty ? null : rawBannerColor,
+          bio: (bio == null || bio.isEmpty) ? null : bio,
+          thought: (mergedThought == null || mergedThought.isEmpty)
+              ? null
+              : mergedThought,
+          roleLabel: roleLabel,
+          isOnline: isOnline,
+          tags: memberTags,
         );
+        allParsed.add(memberObj);
+        if (!excludedFromPrivate) {
+          parsed.add(memberObj);
+        }
       }
 
       int rolePriority(String? r) {
@@ -7875,7 +8211,7 @@ class FerrumController extends ChangeNotifier {
         };
       }
 
-      parsed.sort((a, b) {
+      int compareMembers(SpyJamMember a, SpyJamMember b) {
         if (a.isOnline != b.isOnline) return a.isOnline ? -1 : 1;
         final rp = rolePriority(a.roleLabel)
             .compareTo(rolePriority(b.roleLabel));
@@ -7883,15 +8219,26 @@ class FerrumController extends ChangeNotifier {
         return a.displayName.toLowerCase().compareTo(
           b.displayName.toLowerCase(),
         );
-      });
+      }
+
+      parsed.sort(compareMembers);
+      allParsed.sort(compareMembers);
+      spyAllMembers = allParsed;
 
       if (activeSrv != null) {
         _spyServerMembersCache[activeSrv] = parsed;
       }
-      if (activeSrv == null || activeServerId == activeSrv) {
+      _spyServerMembersCache['srv_spytify_official'] = allParsed;
+      if (spyJamShowFriends) {
+        spyMembers = allParsed;
+        _applyFollowGraphToMembers();
+        notifyListeners();
+      } else if (activeSrv == null || activeServerId == activeSrv) {
         spyMembers = parsed;
         _applyFollowGraphToMembers();
         notifyListeners();
+      } else {
+        _applyFollowGraphToMembers();
       }
     } catch (_) {}
   }
@@ -8085,9 +8432,12 @@ class FerrumController extends ChangeNotifier {
   /// Đổi tên phòng nghe. Mã phòng giữ nguyên nên người đang nghe không bị ngắt
   /// và đoạn chat của phòng vẫn còn. Trả về lỗi, hoặc `null` khi đã đổi xong.
   Future<String?> renameVoiceRoom(SpyJamChannelDto channel, String name) async {
+    final isText = channel.kind != 'voice';
     final clean = name.trim();
     if (clean.isEmpty) {
-      return tr('Tên phòng không được để trống.', 'Enter a room name.');
+      return isText
+          ? tr('Tên kênh không được để trống.', 'Enter a channel name.')
+          : tr('Tên phòng không được để trống.', 'Enter a room name.');
     }
     final serverId = channel.serverId;
     // Lấy bản mới nhất trước, để không ghi đè kênh người khác vừa thêm.
@@ -8097,20 +8447,27 @@ class FerrumController extends ChangeNotifier {
         ? saved
         : _spyServerChannelsCache[serverId] ?? spyChannels;
     if (!current.any((ch) => ch.id == channel.id)) {
-      return tr('Phòng này vừa bị xóa.', 'This room has just been deleted.');
+      return isText
+          ? tr('Kênh này vừa bị xóa.', 'This channel has just been deleted.')
+          : tr('Phòng này vừa bị xóa.', 'This room has just been deleted.');
     }
-    // Vào phòng theo tên, nên hai phòng trùng tên sẽ dẫn nhầm chỗ.
+    // Không trùng tên giữa các kênh/phòng cùng loại trong máy chủ.
     final taken = current.any(
       (ch) =>
           ch.id != channel.id &&
-          ch.kind != 'text' &&
+          (ch.kind != 'voice') == isText &&
           ch.name.toLowerCase() == clean.toLowerCase(),
     );
     if (taken) {
-      return tr(
-        'Máy chủ đã có phòng tên "$clean".',
-        'This server already has a room named "$clean".',
-      );
+      return isText
+          ? tr(
+              'Máy chủ đã có kênh tên "#$clean".',
+              'This server already has a channel named "#$clean".',
+            )
+          : tr(
+              'Máy chủ đã có phòng tên "$clean".',
+              'This server already has a room named "$clean".',
+            );
     }
 
     if (rustReady) {
@@ -8258,11 +8615,28 @@ class FerrumController extends ChangeNotifier {
 
   void _handleIncomingVoiceCancel(String callId) {
     final current = pendingIncomingInvite;
-    if (current == null) return;
-    if (callId.isNotEmpty && current.callId != callId) return;
-    pendingIncomingInvite = null;
-    stopCallRingtone();
-    notifyListeners();
+    if (current != null && (callId.isEmpty || current.callId == callId)) {
+      pendingIncomingInvite = null;
+      stopCallRingtone();
+      notifyListeners();
+      return;
+    }
+    // Đối phương từ chối cuộc gọi đi -> dừng chuông và thoát trạng thái đang gọi ngay.
+    if (_outgoingCallId != null &&
+        (callId.isEmpty || _outgoingCallId == callId)) {
+      _outgoingCallTargetUserId = null;
+      _outgoingCallId = null;
+      stopCallRingtone();
+      statusNotice = tr(
+        'Đối phương đã từ chối cuộc gọi.',
+        'The call was declined.',
+      );
+      if (inVoiceCall && !dmCallAccepted) {
+        toggleVoiceCall();
+      } else {
+        notifyListeners();
+      }
+    }
   }
 
   Future<void> acceptIncomingInvite() async {
@@ -8311,9 +8685,181 @@ class FerrumController extends ChangeNotifier {
   }
 
   void declineIncomingInvite() {
-    if (pendingIncomingInvite == null) return;
+    final invite = pendingIncomingInvite;
+    if (invite == null) return;
     pendingIncomingInvite = null;
     stopCallRingtone();
+    if (rustReady &&
+        authSession.authenticated &&
+        invite.fromUserId.trim().isNotEmpty) {
+      unawaited(
+        _postSignedApi('/api/community', {
+          'action': 'cancel_voice_invite',
+          'targetUserId': invite.fromUserId.trim(),
+          'roomId': _ringRoomId(invite.fromUserId.trim()),
+          'callId': invite.callId,
+        }),
+      );
+    }
+    notifyListeners();
+  }
+
+  bool _isPublicChatServer(String? serverId) {
+    final sid = serverId?.trim() ?? '';
+    if (sid.isEmpty) return false;
+    if (sid == 'srv_official' || sid == 'official') return true;
+    return spyJamServerSettings(sid).isPublic;
+  }
+
+  void _emitChannelChatDelta(String chatKey, Map<String, dynamic> delta) {
+    // Đang trong phòng thoại -> đẩy thẳng qua LiveKit DataChannel (đã mã hóa
+    // DTLS & cách ly theo đúng phòng, 0 bytes băng thông Supabase!).
+    if (inVoiceCall && sendToRoom != null && _listeningRoomOpen) {
+      sendToRoom?.call({
+        'type': 'chatDelta',
+        'chatKey': chatKey,
+        'delta': delta,
+      });
+      return;
+    }
+    // Ngoài phòng thoại: chỉ đính kèm nội dung delta cho máy chủ công khai;
+    // máy chủ riêng tư chỉ bắn ping rỗng để không bao giờ lộ nội dung tin nhắn
+    // ra topic broadcast chung.
+    final isPublic = !chatKey.startsWith('dm::') &&
+        _isPublicChatServer(activeServerId);
+    _presenceService.broadcastChannelMessagePing(
+      chatKey,
+      delta: isPublic ? delta : null,
+    );
+  }
+
+  void _applyIncomingChatDelta(
+    String chatKey,
+    Map<String, dynamic> delta, {
+    String? verifiedFrom,
+  }) {
+    if (chatKey != _activeChatKey) return;
+    final op = delta['op']?.toString() ?? '';
+    final id = delta['id']?.toString().trim() ?? '';
+    if (id.isEmpty) return;
+
+    bool canMutateExisting(SpyJamMessageDto existing) {
+      if (verifiedFrom == null || verifiedFrom.isEmpty) return true;
+      if (existing.senderId != null && existing.senderId == verifiedFrom) {
+        return true;
+      }
+      final sid = activeServerId;
+      if (sid != null) {
+        final roles = _serverRolesById[sid];
+        if (roles != null &&
+            (roles.ownerId == verifiedFrom ||
+                roles.modIds.contains(verifiedFrom))) {
+          return true;
+        }
+        if (_officialAdminIds.contains(verifiedFrom)) return true;
+      }
+      return false;
+    }
+
+    if (op == 'delete') {
+      final existing = spyMessages.where((m) => m.id == id).firstOrNull;
+      if (existing != null && !canMutateExisting(existing)) {
+        unawaited(_chat.refresh(chatKey));
+        return;
+      }
+      _changeChat(chatKey, () => _chat.removeMessage(chatKey, id));
+      return;
+    }
+    if (op == 'add') {
+      if (spyMessages.any((m) => m.id == id)) return;
+      final incoming = SpyJamMessageDto(
+        id: id,
+        channelId: delta['channelId']?.toString() ?? chatKey,
+        senderId: (verifiedFrom != null && verifiedFrom.isNotEmpty)
+            ? verifiedFrom
+            : delta['senderId']?.toString(),
+        senderName: delta['senderName']?.toString() ?? 'Agent',
+        body: delta['body']?.toString() ?? '',
+        createdAt:
+            delta['createdAt']?.toString() ??
+            DateTime.now().toUtc().toIso8601String(),
+        replyToId: delta['replyToId']?.toString(),
+        replyPreview: delta['replyPreview']?.toString(),
+        reactions: const [],
+        sharedAlbumTitle: delta['sharedAlbumTitle']?.toString(),
+        sharedAlbumCount: (delta['sharedAlbumCount'] as num?)?.toInt() ?? 0,
+        imageUrl: delta['imageUrl']?.toString(),
+      );
+      _changeChat(chatKey, () => _chat.addLocal(chatKey, incoming));
+      return;
+    }
+    if (op == 'replace') {
+      final existing = spyMessages.where((m) => m.id == id).firstOrNull;
+      if (existing == null) return;
+      if (!canMutateExisting(existing)) {
+        unawaited(_chat.refresh(chatKey));
+        return;
+      }
+      final updated = copySpyMessage(
+        existing,
+        body: delta['body']?.toString(),
+        editedAt: delta['editedAt']?.toString(),
+        pinnedAt: delta.containsKey('pinnedAt')
+            ? () => delta['pinnedAt']?.toString()
+            : null,
+      );
+      _changeChat(chatKey, () => _chat.replace(chatKey, id, updated));
+    }
+  }
+
+  void _handleChannelMessagePing(String chatKey, Map<String, dynamic>? delta) {
+    if (!rustReady || chatKey.isEmpty) return;
+    if (chatKey != _activeChatKey) return;
+    if (delta != null && delta.isNotEmpty) {
+      _applyIncomingChatDelta(chatKey, delta);
+      return;
+    }
+    unawaited(_chat.refresh(chatKey));
+  }
+
+  int _voiceReconnectAttempts = 0;
+
+  void onVoiceRoomReconnecting() {
+    if (!inVoiceCall) return;
+    livekitStatus = tr(
+      'Đang nối lại phòng thoại...',
+      'Reconnecting to voice room...',
+    );
+    notifyListeners();
+  }
+
+  void onVoiceRoomDisconnected() {
+    if (!inVoiceCall || !rustReady) return;
+    voiceRoom.value = const VoiceRoomState();
+    if (_voiceReconnectAttempts < 2) {
+      _voiceReconnectAttempts++;
+      livekitStatus = tr(
+        'Mất kết nối — đang tự nối lại...',
+        'Disconnected — reconnecting...',
+      );
+      notifyListeners();
+      final dmPeer = _activeDmPeerId;
+      final room = (dmPeer != null && dmPeer.isNotEmpty)
+          ? _ringRoomId(dmPeer)
+          : voiceRoomName;
+      final srvId = (dmPeer != null && dmPeer.isNotEmpty)
+          ? null
+          : _voiceServerId;
+      Future<void>.delayed(const Duration(seconds: 2), () {
+        if (_disposed || !inVoiceCall || voiceRoom.value.connected) return;
+        _connectVoiceRoom(room, srvId);
+      });
+      return;
+    }
+    livekitStatus = tr(
+      'Mất kết nối phòng thoại.',
+      'Disconnected from voice room.',
+    );
     notifyListeners();
   }
 
@@ -8710,6 +9256,24 @@ class FerrumController extends ChangeNotifier {
 
   List<PeerPresenceState> get onlinePeers => _presenceService.onlinePeers;
 
+  /// Những người đang ở cùng phòng thoại hiện tại theo Supabase Realtime Presence.
+  List<RoomListener> get currentVoicePresencePeers {
+    final serverId = _voiceServerId;
+    final channelId = voiceChannelId;
+    if (!inVoiceCall || serverId == null || channelId == null) return const [];
+    final key = listeningRoomKey(serverId, channelId);
+    final selfId = effectivePresenceUserId;
+    return [
+      for (final peer in onlinePeers)
+        if (peer.roomKey == key && peer.id != selfId)
+          RoomListener(
+            id: peer.id,
+            name: peer.displayName,
+            avatarUrl: peer.avatarUrl,
+          ),
+    ];
+  }
+
   /// Người đang ở trong một phòng nghe, mình đứng đầu nếu cũng ở đó.
   List<RoomListener> listenersIn(String serverId, String channelId) {
     final here =
@@ -8721,35 +9285,44 @@ class FerrumController extends ChangeNotifier {
         ? authSession.displayName.trim()
         : '';
     final key = listeningRoomKey(serverId, channelId);
-    return [
+    final pool = spyAllMembers.isNotEmpty ? spyAllMembers : spyMembers;
+    final seen = <String>{if (here && selfId.isNotEmpty) selfId};
+    final list = <RoomListener>[
       if (here)
         RoomListener(
           id: selfId,
           name: name.isEmpty ? tr('Khách', 'Guest') : name,
           avatarUrl: profileAvatarPath,
         ),
-      // Đã vào phòng thì phòng thoại biết chính xác ai còn ở đó.
-      if (here && voiceRoom.value.connected)
-        for (final person in voiceRoom.value.people)
-          RoomListener(
-            id: person.id,
-            name: person.name,
-            avatarUrl:
-                spyMembers
-                    .where((m) => m.id == person.id)
-                    .firstOrNull
-                    ?.avatarUrl ??
-                peerPresenceFor(person.id)?.avatarUrl,
-          )
-      else
-        for (final peer in onlinePeers)
-          if (peer.roomKey == key)
+    ];
+    if (here && voiceRoom.value.connected) {
+      for (final person in voiceRoom.value.people) {
+        if (person.id.isNotEmpty && seen.add(person.id)) {
+          list.add(
+            RoomListener(
+              id: person.id,
+              name: person.name,
+              avatarUrl:
+                  pool.where((m) => m.id == person.id).firstOrNull?.avatarUrl ??
+                  peerPresenceFor(person.id)?.avatarUrl,
+            ),
+          );
+        }
+      }
+    } else {
+      for (final peer in onlinePeers) {
+        if (peer.roomKey == key && peer.id.isNotEmpty && seen.add(peer.id)) {
+          list.add(
             RoomListener(
               id: peer.id,
               name: peer.displayName,
               avatarUrl: peer.avatarUrl,
             ),
-    ];
+          );
+        }
+      }
+    }
+    return list;
   }
 
   void _syncPresenceRoom() {
@@ -9323,6 +9896,13 @@ class FerrumController extends ChangeNotifier {
     return _chat.write(key, () async {
       try {
         await save(key);
+        _emitChannelChatDelta(key, {
+          'op': 'replace',
+          'id': next.id,
+          'body': next.body,
+          'editedAt': ?next.editedAt,
+          'pinnedAt': next.pinnedAt,
+        });
         return true;
       } catch (_) {
         _changeChat(key, () => _chat.replace(key, old.id, old));
@@ -9374,11 +9954,63 @@ class FerrumController extends ChangeNotifier {
       try {
         await rust.spyjamDeleteMessage(channelId: key, messageId: message.id);
         remove();
+        _emitChannelChatDelta(key, {'op': 'delete', 'id': message.id});
         return true;
       } catch (_) {
         return false;
       }
     });
+  }
+
+  String _channelCacheStoreKey(String chatKey) =>
+      'spy_ch_msgs_${chatKey.replaceAll(RegExp(r'[^a-zA-Z0-9_-]'), '_')}';
+
+  List<SpyJamMessageDto> _readCachedChannelMessages(String chatKey) {
+    final raw = _store.read(_channelCacheStoreKey(chatKey));
+    if (raw is! List) return const [];
+    final out = <SpyJamMessageDto>[];
+    for (final item in raw.whereType<Map>()) {
+      final id = (item['id'] as String?) ?? '';
+      final sender = (item['s'] as String?) ?? '';
+      if (id.isEmpty || sender.isEmpty) continue;
+      out.add(
+        SpyJamMessageDto(
+          id: id,
+          channelId: (item['c'] as String?) ?? chatKey,
+          senderName: sender,
+          body: (item['b'] as String?) ?? '',
+          createdAt: (item['t'] as String?) ?? '',
+          replyToId: item['r'] as String?,
+          replyPreview: item['rp'] as String?,
+          editedAt: item['e'] as String?,
+          pinnedAt: item['p'] as String?,
+          sharedAlbumCount: (item['ac'] as num?)?.toInt() ?? 0,
+          reactions: const [],
+        ),
+      );
+    }
+    return out;
+  }
+
+  void _saveCachedChannelMessages(String chatKey, List<SpyJamMessageDto> msgs) {
+    if (msgs.isEmpty) return;
+    final tail = msgs.length > 30 ? msgs.sublist(msgs.length - 30) : msgs;
+    unawaited(
+      _store.write(_channelCacheStoreKey(chatKey), [
+        for (final m in tail)
+          {
+            'id': m.id,
+            'c': m.channelId,
+            's': m.senderName,
+            'b': m.body,
+            't': m.createdAt,
+            if (m.replyToId != null) 'r': m.replyToId,
+            if (m.replyPreview != null) 'rp': m.replyPreview,
+            if (m.editedAt != null) 'e': m.editedAt,
+            if (m.pinnedAt != null) 'p': m.pinnedAt,
+          },
+      ]),
+    );
   }
 
   Future<void> selectChannel(String channelId) async {
@@ -9398,14 +10030,25 @@ class FerrumController extends ChangeNotifier {
       _syncSpyJamPollTimer();
       notifyListeners();
     } else if (rustReady) {
-      spyMessages = [];
-      spyMessagesLoading = true;
+      // Hiện ngay tin nhắn gần nhất đã cache cục bộ trong lúc tải tin mới ở nền.
+      final diskCached = _readCachedChannelMessages(key);
+      if (diskCached.isNotEmpty) {
+        _chat[key] = diskCached;
+        spyMessages = diskCached;
+        spyMessagesLoading = false;
+      } else {
+        spyMessages = [];
+        spyMessagesLoading = true;
+      }
       notifyListeners();
     }
 
     if (rustReady) {
       try {
         await _chat.refresh(key);
+        if (_chat.contains(key)) {
+          _saveCachedChannelMessages(key, _chat[key]);
+        }
       } finally {
         if (activeChannelId == channelId) {
           spyMessagesLoading = false;
@@ -9485,6 +10128,20 @@ class FerrumController extends ChangeNotifier {
   ) => _chat.write(key, () async {
     try {
       final sent = await send();
+      _emitChannelChatDelta(key, {
+        'op': 'add',
+        'id': sent.id,
+        'channelId': sent.channelId,
+        'senderId': ?sent.senderId,
+        'senderName': sent.senderName,
+        'body': sent.body,
+        'createdAt': sent.createdAt,
+        'replyToId': ?sent.replyToId,
+        'replyPreview': ?sent.replyPreview,
+        'sharedAlbumTitle': ?sent.sharedAlbumTitle,
+        'sharedAlbumCount': sent.sharedAlbumCount,
+        'imageUrl': ?sent.imageUrl,
+      });
       _changeChat(
         key,
         () => _chat.replace(
@@ -10115,6 +10772,9 @@ class FerrumController extends ChangeNotifier {
         _activeDmCallFriend = null;
         _activeDmCallStartedAt = null;
       }
+      final prevServerId = _voiceServerId;
+      final prevChannelId = voiceChannelId;
+      final prevRoomName = voiceRoomName;
       inVoiceCall = false;
       _listeningRoomOpen = false;
       voiceRoomName = '';
@@ -10138,7 +10798,12 @@ class FerrumController extends ChangeNotifier {
           }
         });
       }
-      // Người còn trong phòng vẫn giữ bot; vào lại thì nhận từ họ.
+      // Giữ bot Rythm đến khi phát hết bài hiện tại nếu người nghe cuối rời đi.
+      _retainRoomBotIfPlaying(
+        serverId: prevServerId,
+        channelId: prevChannelId,
+        roomName: prevRoomName,
+      );
       _clearRadioBotState();
       _roomBotClock.reset();
       if (rustReady) {
@@ -10158,6 +10823,9 @@ class FerrumController extends ChangeNotifier {
       _voiceServerId = cleanDmPeer.isEmpty ? activeServerId : null;
       _clearRadioBotState();
       _roomBotClock.reset();
+      if (cleanDmPeer.isEmpty) {
+        _restoreRetainedRoomBot(_voiceServerId, voiceChannelId);
+      }
       livekitStatus = rustReady
           ? tr('Đang lấy token LiveKit...', 'Getting a LiveKit token...')
           : 'Preview';

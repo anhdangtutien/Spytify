@@ -39,7 +39,7 @@ Future<void> enqueueWithNotice(
     );
 }
 
-enum _TrackAction { queue, album, download, remove }
+enum _TrackAction { queue, album, download, remove, adminEdit, adminDelete }
 
 /// Bài đã tải vẫn mở được hộp tải xuống, để lấy thêm video hoặc bản không lời.
 String downloadLabel(FerrumController controller, TrackItem track) =>
@@ -57,6 +57,8 @@ class SpyTrackRow extends StatelessWidget {
     required this.onPlay,
     this.compact = false,
     this.onRemove,
+    this.onAdminEdit,
+    this.onAdminDelete,
     this.note,
   });
 
@@ -68,6 +70,12 @@ class SpyTrackRow extends StatelessWidget {
 
   /// Bỏ bài khỏi album đang mở; để trống ở những danh sách khác.
   final VoidCallback? onRemove;
+
+  /// Hành động quản trị Spytify Artist: sửa hoặc yêu cầu sửa nội dung bài hát.
+  final VoidCallback? onAdminEdit;
+
+  /// Hành động quản trị Spytify Artist: xóa bài hát khỏi danh mục.
+  final VoidCallback? onAdminDelete;
 
   /// Chữ thay cho tên nguồn nhạc, ví dụ tên album.
   final String? note;
@@ -102,6 +110,26 @@ class SpyTrackRow extends StatelessWidget {
             label: tr('Bỏ khỏi album này', 'Remove from this album'),
             icon: Icons.playlist_remove_rounded,
           ),
+        if (onAdminEdit != null || onAdminDelete != null) ...[
+          const SpyPopoverItem.divider(),
+          const SpyPopoverItem.header('Admin'),
+          if (onAdminEdit != null)
+            SpyPopoverItem(
+              value: _TrackAction.adminEdit,
+              label: tr(
+                'Sửa / Yêu cầu sửa nội dung',
+                'Edit / Request changes',
+              ),
+              icon: Icons.edit_note_rounded,
+            ),
+          if (onAdminDelete != null)
+            SpyPopoverItem(
+              value: _TrackAction.adminDelete,
+              label: tr('Xóa bài hát', 'Delete song'),
+              icon: Icons.delete_outline_rounded,
+              danger: true,
+            ),
+        ],
       ],
     );
     if (action == null || !context.mounted) return;
@@ -114,6 +142,10 @@ class SpyTrackRow extends StatelessWidget {
         await showDownloadOptionsModal(context, controller, track);
       case _TrackAction.remove:
         onRemove?.call();
+      case _TrackAction.adminEdit:
+        onAdminEdit?.call();
+      case _TrackAction.adminDelete:
+        onAdminDelete?.call();
     }
   }
 

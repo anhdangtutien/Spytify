@@ -177,69 +177,85 @@ class _PlayerBarState extends State<PlayerBar> {
                 final p = widget.controller.palette;
                 final vol = widget.controller.snapshot.volume.clamp(0.0, 1.0);
                 final pct = (vol * 100).round();
+                final popContent = Padding(
+                  padding: const EdgeInsets.symmetric(
+                    vertical: 10,
+                    horizontal: 4,
+                  ),
+                  child: Column(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Text(
+                        '$pct%',
+                        style: TextStyle(
+                          fontSize: 10,
+                          fontWeight: FontWeight.w800,
+                          color: p.textSecondary,
+                        ),
+                      ),
+                      _VerticalVolumeSlider(
+                        palette: p,
+                        value: vol,
+                        onChanged: widget.controller.setVolume,
+                      ),
+                      IconButton(
+                        tooltip: vol <= 0.01
+                            ? tr('Bật tiếng (M)', 'Unmute (M)')
+                            : tr('Tắt tiếng (M)', 'Mute (M)'),
+                        onPressed: widget.controller.toggleMute,
+                        style: IconButton.styleFrom(
+                          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                          minimumSize: const Size(26, 26),
+                          padding: EdgeInsets.zero,
+                        ),
+                        icon: Icon(
+                          vol <= 0.01
+                              ? Icons.volume_off_rounded
+                              : (vol < 0.5
+                                    ? Icons.volume_down_rounded
+                                    : Icons.volume_up_rounded),
+                          size: 16,
+                          color: vol <= 0.01 ? p.accent : p.textSecondary,
+                        ),
+                      ),
+                    ],
+                  ),
+                );
                 return Material(
                   color: Colors.transparent,
                   child: SpyGrainEntrance(
                     grain: p.textPrimary,
                     front: p.accent,
-                    child: Container(
-                      width: popW,
-                      height: popH,
-                      padding: const EdgeInsets.symmetric(
-                        vertical: 10,
-                        horizontal: 4,
-                      ),
-                      decoration: BoxDecoration(
-                        color: p.dialogSurface,
-                        borderRadius: BorderRadius.circular(14),
-                        border: Border.all(color: p.borderStrong),
-                        boxShadow: const [
-                          BoxShadow(
-                            color: Color(0x99000000),
-                            blurRadius: 24,
-                            offset: Offset(0, 10),
-                          ),
-                        ],
-                      ),
-                      child: Column(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                        children: [
-                          Text(
-                            '$pct%',
-                            style: TextStyle(
-                              fontSize: 10,
-                              fontWeight: FontWeight.w800,
-                              color: p.textSecondary,
+                    child: p.isLiquidGlass
+                        ? SizedBox(
+                            width: popW,
+                            height: popH,
+                            child: SpyGlass(
+                              palette: p,
+                              blurEnabled:
+                                  !widget.controller.profile.lowPowerEffects,
+                              radius: 16,
+                              rim: 5,
+                              child: popContent,
                             ),
-                          ),
-                          _VerticalVolumeSlider(
-                            palette: p,
-                            value: vol,
-                            onChanged: widget.controller.setVolume,
-                          ),
-                          IconButton(
-                            tooltip: vol <= 0.01
-                                ? tr('Bật tiếng (M)', 'Unmute (M)')
-                                : tr('Tắt tiếng (M)', 'Mute (M)'),
-                            onPressed: widget.controller.toggleMute,
-                            style: IconButton.styleFrom(
-                              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                              minimumSize: const Size(26, 26),
-                              padding: EdgeInsets.zero,
+                          )
+                        : Container(
+                            width: popW,
+                            height: popH,
+                            decoration: BoxDecoration(
+                              color: p.dialogSurface,
+                              borderRadius: BorderRadius.circular(14),
+                              border: Border.all(color: p.borderStrong),
+                              boxShadow: const [
+                                BoxShadow(
+                                  color: Color(0x99000000),
+                                  blurRadius: 24,
+                                  offset: Offset(0, 10),
+                                ),
+                              ],
                             ),
-                            icon: Icon(
-                              vol <= 0.01
-                                  ? Icons.volume_off_rounded
-                                  : (vol < 0.5
-                                        ? Icons.volume_down_rounded
-                                        : Icons.volume_up_rounded),
-                              size: 16,
-                              color: vol <= 0.01 ? p.accent : p.textSecondary,
-                            ),
+                            child: popContent,
                           ),
-                        ],
-                      ),
-                    ),
                   ),
                 );
               },

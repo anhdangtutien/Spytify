@@ -93,12 +93,23 @@ void main() {
       final controller = await openSpyJam(tester, size);
 
       expect(find.text('Hội Cú Đêm'), findsOneWidget);
+      if (size.width < 600) {
+        final firstTextChannel = controller.spyChannels.firstWhere(
+          (ch) => ch.kind != 'voice',
+        );
+        await tester.tap(find.text(firstTextChannel.name).first);
+        await tester.pumpAndSettle();
+      }
       expect(find.text('Bản tin tuần'), findsOneWidget);
       await tester.ensureVisible(find.text('Xem đầy đủ'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Xem đầy đủ'));
       await tester.pumpAndSettle();
       expect(find.text('Thu gọn'), findsOneWidget);
+      if (size.width < 600) {
+        await tester.tap(find.byTooltip('Danh sách phòng'));
+        await tester.pumpAndSettle();
+      }
 
       await tester.tap(find.byKey(const ValueKey('spyjam-toggle-friends')));
       await tester.pumpAndSettle();
@@ -471,6 +482,13 @@ void main() {
       tester,
     ) async {
       final controller = await openSpyJam(tester, size);
+      if (size.width < 600) {
+        final firstTextChannel = controller.spyChannels.firstWhere(
+          (ch) => ch.kind != 'voice',
+        );
+        await tester.tap(find.text(firstTextChannel.name).first);
+        await tester.pumpAndSettle();
+      }
       await controller.sendSpyJamMessage('Tin gốc');
       await tester.pumpAndSettle();
       Future<void> choose(String text, String item) async {

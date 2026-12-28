@@ -1,3 +1,6 @@
+import 'dart:convert';
+import 'dart:io';
+
 import 'package:spytify_ferrum/l10n/tr.dart';
 import 'package:spytify_ferrum/platform/win32_bridge.dart';
 import 'package:spytify_ferrum/state/ferrum_controller.dart';
@@ -43,13 +46,7 @@ class _BotDialogState extends State<_BotDialog> {
   /// Chỉ những ký tự chưa bot nào khác trong máy chủ dùng.
   List<String> get _prefixes {
     final free = _c.freeBotPrefixes(widget.serverId, botId: _bot?.id);
-    return _isBase
-        ? [
-            '/',
-            for (final item in free)
-              if (item == '!' || item == '.') item,
-          ]
-        : free;
+    return _isBase ? ['/', ...free] : free;
   }
 
   late final _name = TextEditingController(text: _bot?.name ?? '');
@@ -67,6 +64,27 @@ class _BotDialogState extends State<_BotDialog> {
     super.dispose();
   }
 
+  Future<String?> _localImageFallback(String path) async {
+    if (_isBase) return path;
+    try {
+      final file = File(path);
+      if (!await file.exists()) return null;
+      final bytes = await file.readAsBytes();
+      if (bytes.isEmpty || bytes.length > 350 * 1024) return null;
+      final lower = path.toLowerCase();
+      final mime = lower.endsWith('.png')
+          ? 'image/png'
+          : lower.endsWith('.webp')
+          ? 'image/webp'
+          : lower.endsWith('.gif')
+          ? 'image/gif'
+          : 'image/jpeg';
+      return 'data:$mime;base64,${base64Encode(bytes)}';
+    } catch (_) {
+      return null;
+    }
+  }
+
   Future<void> _pickPicture() async {
     final path = await Win32Bridge.pickImageFile();
     if (path == null || path.isEmpty || !mounted) return;
@@ -75,17 +93,23 @@ class _BotDialogState extends State<_BotDialog> {
       _error = null;
     });
     final url = await _c.uploadImageToR2(
-      folder: 'avatars',
-      scope: 'bot_custom',
+      folder: 'bots',
+      scope: widget.serverId.isNotEmpty ? widget.serverId : 'bot_custom',
       filePath: path,
     );
+    final resolved = url ?? await _localImageFallback(path);
     if (!mounted) return;
     setState(() {
       _uploading = false;
-      if (url == null) {
-        _error = _c.uploadError;
+      if (resolved == null) {
+        _error = _c.uploadError.isNotEmpty
+            ? _c.uploadError
+            : tr(
+                'Không tải được ảnh lên máy chủ. Hãy chọn ảnh nhỏ hơn 350KB hoặc thử lại.',
+                'Could not upload picture. Try an image under 350KB or retry.',
+              );
       } else {
-        _avatar = url;
+        _avatar = resolved;
       }
     });
   }

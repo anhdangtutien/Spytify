@@ -795,7 +795,7 @@ $hideVideoControlsCss
         } else {
           if (!v.paused) v.pause();
         }
-        if (allowSeek && targetPos > 0 && isFinite(v.duration) && v.duration > 0) {
+        if (allowSeek && targetPos >= 0 && isFinite(v.duration) && v.duration > 0) {
           if (Math.abs(v.currentTime - targetPos) > 1.25) {
             try { v.currentTime = targetPos; } catch (_) {}
           }
@@ -831,7 +831,7 @@ $hideVideoControlsCss
             lastSyncPlayState = false;
           }
         }
-        if (allowSeek && targetPos > 0 && typeof player.getCurrentTime === 'function' && typeof player.seekTo === 'function') {
+        if (allowSeek && targetPos >= 0 && typeof player.getCurrentTime === 'function' && typeof player.seekTo === 'function') {
           const cur = Number(player.getCurrentTime() || 0);
           if (Math.abs(cur - targetPos) > 1.25) {
             player.seekTo(targetPos, true);
@@ -839,6 +839,50 @@ $hideVideoControlsCss
         }
       } catch (_) {}
     };
+
+    window.__ferrumSeek = function(targetPos) {
+      const pos = Math.max(0, Number(targetPos) || 0);
+      if (usingDirect) {
+        const v = document.getElementById('direct-video');
+        if (v && isFinite(v.duration) && v.duration > 0) {
+          try { v.currentTime = Math.min(pos, v.duration); } catch (_) {}
+        }
+        return;
+      }
+      if (player && playerReady && typeof player.seekTo === 'function') {
+        try { player.seekTo(pos, true); } catch (_) {}
+      }
+    };
+
+    setInterval(function() {
+      if (usingDirect) {
+        const v = document.getElementById('direct-video');
+        if (!v || !isFinite(v.duration) || v.duration <= 0) return;
+        postToHost({
+          type: 'progress',
+          position: Number(v.currentTime || 0),
+          duration: Number(v.duration || 0),
+          playing: !v.paused && !v.ended,
+          muted: Boolean(v.muted || v.volume === 0),
+        });
+        return;
+      }
+      if (player && playerReady) {
+        try {
+          const cur = Number(player.getCurrentTime ? player.getCurrentTime() : 0) || 0;
+          const dur = Number(player.getDuration ? player.getDuration() : 0) || 0;
+          const st = player.getPlayerState ? player.getPlayerState() : -1;
+          const muted = player.isMuted ? Boolean(player.isMuted()) : false;
+          postToHost({
+            type: 'progress',
+            position: cur,
+            duration: dur,
+            playing: st === 1 || st === 3,
+            muted: muted,
+          });
+        } catch (_) {}
+      }
+    }, 300);
 
     window.__ferrumSetAudio = function(volPct, muted) {
       const v = Math.max(0, Math.min(100, Number(volPct) || 0));

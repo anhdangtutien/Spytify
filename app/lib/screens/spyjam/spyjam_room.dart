@@ -47,6 +47,7 @@ class _ListeningRoom extends StatefulWidget {
 
 class _ListeningRoomState extends State<_ListeningRoom> {
   _RoomTab _tab = _RoomTab.chat;
+  final GlobalKey _panelKey = GlobalKey();
 
   FerrumController get c => widget.controller;
   SpyPalette get p => widget.palette;
@@ -133,35 +134,51 @@ class _ListeningRoomState extends State<_ListeningRoom> {
       ),
       child: LayoutBuilder(
         builder: (context, box) {
-          // Khi bàn phím mở thì chỉ giữ lại phần trò chuyện.
-          final roomy = box.maxHeight >= 520;
+          // Khi bàn phím mở thì chỉ ẩn phần trên/dưới bằng Offstage để không
+          // hủy và dựng lại _ChatPane (tránh mất focus làm bàn phím nhảy đóng).
+          final typing = MediaQuery.viewInsetsOf(context).bottom > 0;
+          final roomy = !typing && box.maxHeight >= 520;
           final stage = _buildStage();
           return Column(
             children: [
               _buildHeader(),
-              if (roomy) ...[
-                const SizedBox(height: 12),
-                if (stage != null)
-                  SizedBox(
-                    height: widget.watchPartyOpen
-                        ? box.maxWidth * 9 / 16 + 160
-                        : box.maxWidth * 9 / 16,
-                    child: stage,
-                  )
-                else ...[
-                  _RoomHero(
-                    controller: c,
-                    palette: p,
-                    compact: true,
-                    onFindMusic: _findMusic,
-                  ),
-                  const SizedBox(height: 14),
-                  _buildPeople(avatarSize: 50),
-                ],
-                const SizedBox(height: 12),
-              ],
-              Expanded(child: _buildPanel()),
-              if (roomy) ...[const SizedBox(height: 10), _buildControls()],
+              Offstage(
+                offstage: !roomy,
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    const SizedBox(height: 12),
+                    if (stage != null)
+                      SizedBox(
+                        height: widget.watchPartyOpen
+                            ? box.maxWidth * 9 / 16 + 116
+                            : box.maxWidth * 9 / 16,
+                        child: stage,
+                      )
+                    else ...[
+                      _RoomHero(
+                        controller: c,
+                        palette: p,
+                        compact: true,
+                        onFindMusic: _findMusic,
+                      ),
+                      const SizedBox(height: 14),
+                      _buildPeople(avatarSize: 50),
+                    ],
+                    const SizedBox(height: 12),
+                  ],
+                ),
+              ),
+              Expanded(
+                child: KeyedSubtree(key: _panelKey, child: _buildPanel()),
+              ),
+              Offstage(
+                offstage: !roomy,
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [const SizedBox(height: 10), _buildControls()],
+                ),
+              ),
             ],
           );
         },
@@ -257,6 +274,34 @@ class _ListeningRoomState extends State<_ListeningRoom> {
     final room = c.voiceRoom.value;
     final botName = c.activeRadioBotName ?? 'DJ Bot';
     final gap = SizedBox(width: widget.compact ? 8 : 24);
+    final memberPool = c.spyAllMembers.isNotEmpty
+        ? c.spyAllMembers
+        : c.spyMembers;
+    final selfId = c.effectivePresenceUserId;
+    final seenPeerIds = <String>{if (selfId.isNotEmpty) selfId};
+    final mergedPeople = <VoicePerson>[];
+    if (room.connected) {
+      for (final person in room.people) {
+        if (person.id.isNotEmpty && seenPeerIds.add(person.id)) {
+          mergedPeople.add(person);
+        }
+      }
+    } else {
+      // Khi LiveKit chưa nối (ví dụ trên điện thoại lúc tab trình duyệt đang mở/nối lại),
+      // hiển thị người trong phòng từ Realtime Presence để điện thoại và PC thấy nhau ngay.
+      for (final peer in c.currentVoicePresencePeers) {
+        if (peer.id.isNotEmpty && seenPeerIds.add(peer.id)) {
+          mergedPeople.add(
+            VoicePerson(
+              id: peer.id,
+              name: peer.name,
+              micOn: true,
+              speaking: false,
+            ),
+          );
+        }
+      }
+    }
     final row = SingleChildScrollView(
       scrollDirection: Axis.horizontal,
       child: Row(
@@ -278,7 +323,7 @@ class _ListeningRoomState extends State<_ListeningRoom> {
                 : tr('Đang mở mic', 'Mic on'),
             ringed: room.selfSpeaking,
           ),
-          for (final person in room.people) ...[
+          for (final person in mergedPeople) ...[
             gap,
             GestureDetector(
               onSecondaryTapDown: (d) =>
@@ -289,10 +334,12 @@ class _ListeningRoomState extends State<_ListeningRoom> {
                 palette: p,
                 avatarSize: avatarSize,
                 name: person.name,
-                url: c.spyMembers
-                    .where((m) => m.id == person.id)
-                    .firstOrNull
-                    ?.avatarUrl,
+                url:
+                    memberPool
+                        .where((m) => m.id == person.id)
+                        .firstOrNull
+                        ?.avatarUrl ??
+                    c.peerPresenceFor(person.id)?.avatarUrl,
                 status: c.isPeerMuted(person.id)
                     ? tr('Bạn đã tắt tiếng', 'You muted this')
                     : !person.micOn
