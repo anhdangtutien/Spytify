@@ -59,19 +59,30 @@ class _ServerRow extends StatelessWidget {
                   Material(type: MaterialType.transparency, child: child),
               itemBuilder: (context, idx) {
                 final server = c.spyServers[idx];
-                return ReorderableDelayedDragStartListener(
-                  key: ValueKey('srv-drag-${server.id}-$idx'),
-                  index: idx,
-                  child: Padding(
-                    padding: const EdgeInsets.only(right: 8),
-                    child: _ServerButton(
-                      controller: c,
-                      palette: p,
-                      server: server,
-                      showFriends: showFriends,
-                      onSelect: () => onSelectServer(server.id),
-                    ),
+                final itemKey = ValueKey('srv-drag-${server.id}');
+                final child = Padding(
+                  padding: const EdgeInsets.only(right: 8),
+                  child: _ServerButton(
+                    controller: c,
+                    palette: p,
+                    server: server,
+                    showFriends: showFriends,
+                    onSelect: () => onSelectServer(server.id),
                   ),
+                );
+                final isTouch =
+                    !kIsWeb && (Platform.isAndroid || Platform.isIOS);
+                if (isTouch) {
+                  return ReorderableDelayedDragStartListener(
+                    key: itemKey,
+                    index: idx,
+                    child: child,
+                  );
+                }
+                return ReorderableDragStartListener(
+                  key: itemKey,
+                  index: idx,
+                  child: child,
                 );
               },
               footer: spyJamGlassTooltip(
