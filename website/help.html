@@ -1,0 +1,130 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Spytify help</title>
+<meta name="claude:search" content="Spytify help page: send a support ticket with screenshots, or find the TikTok channel, install guide and release notes.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="icon" href="assets/logo.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Phudu:wght@700;800&family=Be+Vietnam+Pro:wght@500;600;700&display=swap">
+<link rel="stylesheet" href="assets/site.css">
+<style>
+:root{color-scheme:light;--pink:#ff4163;--ink:#0b0b0b;--head:Phudu,"Be Vietnam Pro",Impact,sans-serif}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:#fff;color:var(--ink);font:500 17px/1.55 "Be Vietnam Pro",system-ui,sans-serif}
+h1,h2{font-family:var(--head);font-weight:800;line-height:1.08;margin:0;text-wrap:balance}
+p{margin:0;text-wrap:pretty}a{color:inherit;text-underline-offset:4px}img,svg{display:block}svg{flex:none}
+button{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:pointer}
+:focus-visible{outline:3px solid var(--ink);outline-offset:3px}
+[hidden]{display:none!important}
+main{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.25fr);min-height:100svh}
+.side{background:var(--pink) radial-gradient(#d11c40 2.5px,transparent 3px) 0 0/14px 14px;padding:76px clamp(18px,4vw,64px) 0 max(24px,(100vw - 1280px)/2);display:flex;flex-direction:column}
+.side h1{font-size:clamp(44px,5.4vw,84px);color:#fff;margin:clamp(24px,5vh,56px) 0 24px}
+.links{list-style:none;margin:0;padding:0;border:3px solid var(--ink);border-radius:22px;background:#fff;overflow:hidden}
+.links li+li{border-top:2px solid var(--ink)}
+.links a{display:flex;align-items:center;gap:14px;padding:12px 18px;text-decoration:none;line-height:1.4;font-size:15px}
+.links a:hover{background:#ffe3e8}
+.links b{display:block;font-size:17px}
+.side>img{width:min(100%,430px);height:auto;margin:auto auto 0;padding-top:24px}
+.main{padding:clamp(104px,9vw,120px) clamp(18px,5vw,80px) 60px}
+.main>*{max-width:620px}
+h2{font-size:clamp(34px,3.6vw,52px)}
+.main>p{margin:10px 0 26px}
+form{display:grid;gap:20px}
+label,.lab{font-weight:700;display:block;margin-bottom:6px}
+label small{font-weight:500;font-size:15px;color:#5c5c5c}
+input,select,textarea{width:100%;font:inherit;color:inherit;background:#fff;border:2px solid var(--ink);border-radius:16px;padding:11px 15px;min-height:52px}
+textarea{min-height:170px;resize:vertical;display:block}
+input:focus,select:focus,textarea:focus{outline:3px solid var(--pink);outline-offset:0}
+[aria-invalid=true]{border-color:#c00f34;background:#fff2f4}
+.err{color:#b00d2e;font-size:15px;font-weight:600;margin-top:5px}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:20px 14px}
+input[type=file]{padding:12px;font-size:15px}
+input::file-selector-button{font:700 15px "Be Vietnam Pro",sans-serif;border:0;border-radius:12px;background:var(--ink);color:#fff;padding:6px 14px;margin-right:12px;cursor:pointer}
+#pics{display:flex;gap:10px;margin-top:10px}
+#pics button{position:relative;width:92px;height:68px;border:2px solid var(--ink);border-radius:12px;overflow:hidden}
+#pics img{width:100%;height:100%;object-fit:cover}
+#pics span{position:absolute;top:3px;right:3px;width:22px;height:22px;border-radius:50%;background:var(--ink);color:#fff;font:700 15px/21px sans-serif}
+.send{min-height:60px;border-radius:30px;background:var(--pink);font-weight:700;font-size:18px;padding:8px 34px;justify-self:start}
+.send:hover{background:var(--ink);color:#fff}.send:disabled{opacity:.55;cursor:default}
+#out{border:3px solid var(--ink);border-radius:18px;padding:14px 18px;font-weight:600}
+#out.ok{background:#ffe3e8}
+@media(max-width:900px){main{display:block}.main{padding-top:32px}.side{padding:76px 24px 28px}.side h1{margin:26px 0 18px}.side>img{display:none}}
+@media(max-width:800px){.side{padding-inline:18px}}
+@media(max-width:480px){.two{grid-template-columns:1fr}.send{width:100%}}
+</style>
+</head>
+<body>
+<header id="head"></header>
+<main>
+<section class="side">
+ <h1 data-vi="Bạn cần giúp gì?">What do you need?</h1>
+ <ul class="links">
+  <li><a href="https://www.tiktok.com/@spytify_corpo" target="_blank" rel="noopener"><span><b>TikTok</b>@spytify_corpo</span></a></li>
+  <li><a href="index.html#get"><span><b data-vi="Cách cài">Install guide</b><span data-vi="Windows, macOS, Linux, iPhone và Android.">Windows, macOS, Linux, iPhone and Android.</span></span></a></li>
+  <li><a href="https://github.com/anhdangtutien/Spytify/releases" target="_blank" rel="noopener"><span><b data-vi="Có gì mới">What’s new</b><span data-vi="Ghi chú từng bản trên GitHub.">Notes for every version, on GitHub.</span></span></a></li>
+   <li><a href="#v-ask" data-chat><span><b data-vi="Hỏi Vesper">Ask Vesper</b><span data-vi="Trả lời ngay câu hỏi thường gặp.">Quick answers to common questions.</span></span></a></li>
+ </ul>
+ <img src="assets/vesper-help.webp" width="644" height="701" alt="Vesper-07, the Spytify mascot">
+</section>
+<section class="main">
+ <h2 data-vi="Gửi ticket">Send a ticket</h2>
+ <p data-vi="Tụi mình trả lời qua email bạn điền bên dưới.">We reply to the email address you enter below.</p>
+ <form id="f" novalidate>
+  <div class="two">
+   <div><label for="t-kind" data-vi="Về chuyện gì">What it’s about</label><select id="t-kind"><option value="bug" data-vi="Lỗi trong app">Something is broken</option><option value="account" data-vi="Tài khoản, mã đăng nhập">Account or sign-in code</option><option value="feature" data-vi="Đề xuất tính năng">Feature idea</option><option value="security" data-vi="Bảo mật">Security</option><option value="other" data-vi="Chuyện khác">Something else</option></select></div>
+   <div><label for="t-device" data-vi="Bạn dùng máy gì">Your device</label><select id="t-device"><option>Windows</option><option>macOS</option><option>Linux</option><option>iPhone</option><option>Android</option></select></div>
+  </div>
+  <div><label for="t-mail">Email</label><input id="t-mail" type="email" autocomplete="email" maxlength="160" aria-describedby="e-mail"><p class="err" id="e-mail" hidden></p></div>
+  <div><label for="t-title" data-vi="Tóm tắt">Summary</label><input id="t-title" maxlength="120" aria-describedby="e-title"><p class="err" id="e-title" hidden></p></div>
+  <div><label for="t-text" data-vi="Chi tiết">Details</label><textarea id="t-text" maxlength="3000" aria-describedby="e-text"></textarea><p class="err" id="e-text" hidden></p></div>
+  <div><label for="t-file" data-vi="Ảnh chụp màn hình <small>(không bắt buộc, tối đa 3)</small>">Screenshots <small>(optional, up to 3)</small></label><input id="t-file" type="file" accept="image/png,image/jpeg,image/webp" multiple><div id="pics"></div><p class="err" id="e-file" hidden></p></div>
+  <button class="send" id="send"></button>
+  <div id="out" role="status" hidden></div>
+ </form>
+</section>
+</main>
+<footer id="foot"></footer>
+<script src="assets/site.js"></script>
+<script>
+{
+const $=s=>document.querySelector(s),$$=s=>[...document.querySelectorAll(s)];
+let lang='en',shots=[],busy=false;const L=a=>a[lang==='vi'?1:0];
+/* Chỉ trang thật mới có máy chủ nhận ticket */
+const LIVE=/(^|\.)spytify\.stream$/.test(location.hostname),MAIL='spytifycorp@gmail.com';
+const label=()=>{$('#send').textContent=busy?L(['Sending…','Đang gửi…']):L(['Send ticket','Gửi ticket']);$('#send').disabled=busy};
+const words=()=>{lang=document.documentElement.lang;document.title=L(['Spytify help','Trợ giúp Spytify']);label();for(const k in RULE)if(!$('#e-'+k).hidden)fail(k,RULE[k]())};addEventListener('spytify-lang',words);
+const ua=navigator.userAgent;$('#t-device').value=/iPhone|iPad|iPod/.test(ua)?'iPhone':/Android/.test(ua)?'Android':/Mac/.test(ua)?'macOS':/Linux/.test(ua)?'Linux':'Windows';
+
+/* Câu hỏi chatbot chưa trả lời được thì điền sẵn vào ticket */
+const fill=()=>{try{const q=sessionStorage.getItem('spytify_ask');if(q&&!$('#t-text').value){$('#t-text').value=q;sessionStorage.removeItem('spytify_ask')}}catch{}};fill();addEventListener('spytify-ask',fill);
+
+const fail=(id,msg)=>{const e=$('#e-'+id),i=$('#t-'+id);e.hidden=!msg;e.textContent=msg||'';if(msg)i.setAttribute('aria-invalid',true);else i.removeAttribute('aria-invalid');return !msg};
+const RULE={mail:()=>/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test($('#t-mail').value.trim())?'':L(['Enter an email address like name@example.com.','Nhập email dạng ten@example.com.']),
+ title:()=>$('#t-title').value.trim().length>=4?'':L(['Write at least 4 characters.','Viết ít nhất 4 ký tự.']),
+ text:()=>$('#t-text').value.trim().length>=10?'':L(['Tell us a little more, at least 10 characters.','Kể thêm một chút, ít nhất 10 ký tự.'])};
+words();
+for(const k in RULE)$('#t-'+k).addEventListener('input',()=>{if(!$('#e-'+k).hidden)fail(k,RULE[k]())});
+
+/* Thu nhỏ ảnh cho vừa giới hạn của máy chủ: 900 KB mỗi ảnh, 2,2 MB tổng */
+async function shrink(file){const b=await createImageBitmap(file);for(const[side,q]of[[1920,.85],[1600,.75],[1200,.65],[900,.5]]){const k=Math.min(1,side/Math.max(b.width,b.height)),c=document.createElement('canvas');c.width=Math.round(b.width*k);c.height=Math.round(b.height*k);const g=c.getContext('2d');g.fillStyle='#fff';g.fillRect(0,0,c.width,c.height);g.drawImage(b,0,0,c.width,c.height);const u=c.toDataURL('image/jpeg',q);if(u.length*.75<7e5)return u}throw 0}
+function pics(){$('#pics').replaceChildren(...shots.map((s,i)=>{const b=document.createElement('button'),m=new Image,x=document.createElement('span');b.type='button';b.setAttribute('aria-label',L(['Remove image ','Bỏ ảnh '])+(i+1));m.src=s.dataUrl;m.alt='';x.textContent='×';b.append(m,x);b.onclick=()=>{shots.splice(i,1);fail('file','');pics()};return b}))}
+$('#t-file').addEventListener('change',async e=>{let msg='';for(const f of [...e.target.files]){if(shots.length>=3){msg=L(['Only 3 images fit in one ticket.','Mỗi ticket chỉ gửi được 3 ảnh.']);break}try{shots.push({name:'screenshot-'+(shots.length+1)+'.jpg',dataUrl:await shrink(f)})}catch{msg=L(['One file couldn’t be read as an image.','Có file không đọc được dưới dạng ảnh.'])}}e.target.value='';fail('file',msg);pics()});
+
+const out=(msg,ok)=>{const o=$('#out');o.hidden=!msg;o.className=ok?'ok':'';o.textContent=msg};
+$('#f').addEventListener('submit',async e=>{e.preventDefault();if(busy)return;out('');const bad=Object.keys(RULE).filter(k=>!fail(k,RULE[k]()));if(bad.length)return $('#t-'+bad[0]).focus();
+ if(!LIVE)return out(L(['This is a preview, so nothing was sent. The form works once the page is on spytify.stream.','Đây là bản xem thử nên ticket chưa được gửi. Form sẽ hoạt động khi trang lên spytify.stream.']));
+ busy=true;label();let r,d={};
+ try{r=await fetch('/api/support-ticket',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({email:$('#t-mail').value.trim(),category:$('#t-kind').value,title:$('#t-title').value.trim(),description:$('#t-text').value.trim(),platform:$('#t-device').value,appVersion:'web',attachments:shots})});d=await r.json()}catch{}
+ busy=false;label();
+ if(r?.ok&&d.ok){out(L(['Sent. Your ticket number is ','Đã gửi. Mã ticket của bạn là '])+d.ticketId+'.',true);$('#t-title').value=$('#t-text').value='';shots=[];pics()}
+ else if(r?.status===429)out(L(['You’ve sent several tickets. Wait 10 minutes, then try again.','Bạn vừa gửi nhiều ticket. Đợi 10 phút rồi thử lại nhé.']));
+ else out(L(['The ticket didn’t go through. Try again, or email ','Chưa gửi được ticket. Thử lại, hoặc gửi email tới '])+MAIL+'.')});
+}
+</script>
+<script src="assets/faq.js"></script>
+<script src="assets/chat.js"></script>
+</body>
+</html>

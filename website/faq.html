@@ -1,0 +1,63 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Spytify FAQ</title>
+<meta name="claude:search" content="Frequently asked questions about Spytify: installing, iPhone and Android, music sources, accounts and privacy, in an accordion.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="icon" href="assets/logo.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Phudu:wght@700;800&family=Be+Vietnam+Pro:wght@500;600;700&display=swap">
+<link rel="stylesheet" href="assets/site.css">
+<style>
+:root{color-scheme:light;--pink:#ff4163;--ink:#0b0b0b;--head:Phudu,"Be Vietnam Pro",Impact,sans-serif}
+*{box-sizing:border-box;min-width:0}html{scroll-behavior:smooth}
+body{margin:0;background:#fff;color:var(--ink);font:500 17px/1.6 "Be Vietnam Pro",system-ui,sans-serif}
+h1,h2,h3{font-family:var(--head);font-weight:800;line-height:1.08;margin:0;text-wrap:balance}
+p{margin:0;text-wrap:pretty}a{color:inherit;text-underline-offset:4px}button{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:pointer}
+[hidden]{display:none!important}:focus-visible{outline:3px solid var(--ink);outline-offset:3px}
+.wrap{width:min(1280px,100% - 48px);margin-inline:auto}
+.btn{display:inline-flex;align-items:center;justify-content:center;min-height:56px;padding:8px 28px;border-radius:28px;background:var(--ink);color:#fff;font-weight:700;font-size:17px;text-decoration:none;text-align:center}
+.btn:hover{background:var(--pink);color:var(--ink)}
+@media(max-width:800px){.wrap{width:calc(100% - 36px)}}
+.faq{padding:120px 0 100px;background:var(--pink) radial-gradient(#d11c40 2.5px,transparent 3px) 0 0/14px 14px}
+.faq .wrap{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,2fr);gap:clamp(28px,5vw,80px);align-items:start}
+.lead{position:sticky;top:32px}
+h1{font-size:clamp(48px,6vw,92px);color:#fff}
+.lead div{background:#fff;border:3px solid var(--ink);border-radius:22px;padding:18px 20px;margin-top:22px;max-width:380px}
+.lead .btn{margin-top:14px;width:100%}
+.set{background:#fff;border:3px solid var(--ink);border-radius:24px;overflow:hidden;margin-bottom:22px}
+.set h2{font-size:27px;padding:20px 22px 14px}
+details{border-top:2px solid var(--ink)}
+summary{list-style:none;cursor:pointer;display:flex;justify-content:space-between;align-items:center;gap:16px;min-height:60px;padding:12px 22px;font-weight:700;font-size:18px;line-height:1.4}
+summary::-webkit-details-marker{display:none}summary:hover{background:#ffe3e8}
+summary::after{content:"";width:14px;height:14px;flex:none;background:linear-gradient(var(--ink),var(--ink)) 50%/100% 3px no-repeat,linear-gradient(var(--ink),var(--ink)) 50%/3px 100% no-repeat}
+details[open] summary::after{background-size:100% 3px,0 0}
+summary:focus-visible{outline-offset:-5px}
+.ans{padding:0 22px 20px;max-width:680px}.ans a{font-weight:700;display:inline-block;margin:10px 18px 0 0}
+@media(max-width:900px){.faq{padding-top:96px}.faq .wrap{grid-template-columns:1fr}.lead{position:static}.lead div{max-width:none}}
+</style>
+</head>
+<body>
+<header id="head"></header>
+<main class="faq"><div class="wrap">
+ <div class="lead"><h1 data-vi="Hỏi đáp">Questions</h1><div><p data-vi="Không thấy câu của bạn? Hỏi Vesper, hoặc &lt;a href=&quot;help.html&quot;&gt;gửi ticket&lt;/a&gt; để có người trả lời qua email.">Don’t see yours? Ask Vesper, or <a href="help.html">send a ticket</a> and a person will reply by email.</p><button type="button" class="btn" data-chat data-vi="Hỏi Vesper">Ask Vesper</button></div></div>
+ <div id="list"></div>
+</div></main>
+<footer id="foot"></footer>
+<script src="assets/site.js"></script>
+<script src="assets/faq.js"></script>
+<script>
+{
+/* Câu hỏi lấy từ assets/faq.js, dùng chung với chatbot. Mỗi câu có link riêng, ví dụ faq.html#ios7 */
+const box=document.querySelector('#list'),el=(t,c,x)=>{const e=document.createElement(t);if(c)e.className=c;if(x!=null)e.textContent=x;return e};
+function draw(){const vi=document.documentElement.lang==='vi',L=a=>a[vi?1:0],open=new Set([...box.querySelectorAll('details[open]')].map(d=>d.id));document.title=L(['Spytify FAQ','Hỏi đáp Spytify']);
+ box.replaceChildren(...SPYTIFY_FAQ_GROUPS.map(([name,ids])=>{const s=el('section','set');s.append(el('h2','',L(name)));for(const id of ids){const f=SPYTIFY_FAQ.find(f=>f.id===id),d=el('details'),a=el('div','ans');d.id=id;d.open=open.has(id);d.append(el('summary','',L(f.q)),a);a.append(el('p','',L(f.a)));for(const k of f.go||[]){const l=el('a','',L(SPYTIFY_LINKS[k][0]));l.href=SPYTIFY_LINKS[k][1];if(/^https/.test(SPYTIFY_LINKS[k][1])){l.target='_blank';l.rel='noopener'}a.append(l)}s.append(d)}return s}))}
+const jump=()=>{const d=location.hash&&document.getElementById(location.hash.slice(1));if(d?.tagName==='DETAILS'){d.open=true;d.scrollIntoView({block:'center'})}};
+draw();jump();addEventListener('spytify-lang',draw);addEventListener('hashchange',jump);
+}
+</script>
+<script src="assets/chat.js"></script>
+</body>
+</html>

@@ -1,0 +1,28 @@
+/* Đầu trang, menu và chân trang dùng chung cho mọi trang */
+#head{position:absolute;z-index:5;inset:14px 0 auto;font:500 17px/1.55 "Be Vietnam Pro",system-ui,sans-serif;color:#0b0b0b}
+.hd{position:relative;display:flex;align-items:center;gap:8px;width:min(1280px,100% - 48px);margin-inline:auto}
+#head button{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:pointer}
+.brand{display:flex;align-items:center;gap:10px;font:800 25px/1 Phudu,"Be Vietnam Pro",Impact,sans-serif;text-decoration:none;color:inherit;text-transform:uppercase;min-height:48px;margin-right:auto}
+.brand img{width:38px;height:38px;border-radius:10px;display:block}
+.nav,.lang{display:flex;background:#0b0b0b;color:#fff;border-radius:24px;padding:2px}
+#head .nav>*{min-height:44px;display:flex;align-items:center;gap:7px;padding:0 17px;border-radius:22px;font-size:15px;font-weight:700;text-decoration:none;color:#fff}
+#head .nav>*:hover,#head .nav>[aria-expanded=true],#head .nav>[aria-current]{background:#ff4163;color:#0b0b0b}
+.nav svg{transition:transform .15s}.nav [aria-expanded=true] svg{transform:rotate(180deg)}
+.hd .round{width:48px;height:48px;border-radius:50%;display:grid;place-items:center;background:#0b0b0b;color:#fff;flex:none}
+.hd .round:hover{background:#fff;color:#0b0b0b}#head #burger{display:none;background:#0b0b0b;color:#fff}
+#head .lang button{width:44px;height:44px;border-radius:22px;font-size:15px;font-weight:700}
+#head .lang button[aria-pressed=true]{background:#fff;color:#0b0b0b}
+.menu{position:absolute;top:58px;right:0;width:min(580px,100%);max-height:calc(100dvh - 90px);overflow-y:auto;background:#fff;color:#0b0b0b;border:3px solid #0b0b0b;border-radius:24px}
+.menu[hidden]{display:none}
+.menu>div{display:grid;grid-template-columns:1fr 1fr;gap:4px;padding:18px 12px 12px}
+.menu h2{font:600 14px/1.4 "Be Vietnam Pro",sans-serif;margin:0;padding:0 12px 4px;color:#5c5c5c;text-transform:none}
+.menu a{display:block;color:inherit;text-decoration:none;font-size:15px;line-height:1.4;padding:9px 12px;border-radius:14px}
+.menu a:hover{background:#ffe3e8}
+.menu a b{display:block;font-size:17px}
+.menu>a{border-radius:0;background:#0b0b0b;color:#fff;padding:14px 24px;display:flex;justify-content:space-between;gap:12px;font-weight:700}
+.menu>a:hover{background:#ff4163;color:#0b0b0b}
+#foot{background:#000;color:#fff;padding:34px 0 40px;font:500 16px/1.55 "Be Vietnam Pro",system-ui,sans-serif}
+.ft{display:flex;flex-wrap:wrap;gap:4px 26px;align-items:center;width:min(1280px,100% - 48px);margin-inline:auto}
+.ft span{margin-right:auto}.ft a{color:inherit;padding:10px 0;text-underline-offset:4px}
+@media(max-width:800px){.hd,.ft{width:calc(100% - 36px)}#head .nav{display:none}#head #burger{display:grid}.ft span{width:100%}#foot{padding-bottom:88px}}
+@media(max-width:360px){.hd a.round{display:none}}

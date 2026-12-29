@@ -21,664 +21,369 @@
 <meta name="description" content="A free music player for your files, YouTube, SoundCloud and Audius, with no ads. Open Spy Jam to talk, share your screen and watch YouTube with friends.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Phudu:wght@600;700;800&family=Be+Vietnam+Pro:wght@400;500;600;700&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Phudu:wght@700;800&family=Be+Vietnam+Pro:wght@500;600;700&display=swap">
+<link rel="stylesheet" href="assets/site.css">
 <style>
-:root{color-scheme:dark;--bg:#000;--ink:#fff;--dim:#b4b4b4;--line:rgba(255,255,255,.2);--rim:rgba(255,255,255,.34);--glass:rgba(18,18,18,.66);--well:rgba(255,255,255,.08);--shade:0 18px 44px rgba(0,0,0,.5);--acc:#ff4163;--on:#000;--head:Phudu,"Be Vietnam Pro",Impact,sans-serif}
-:root[data-mode=light]{color-scheme:light;--bg:#fff;--ink:#000;--dim:#555;--line:rgba(0,0,0,.18);--rim:rgba(0,0,0,.13);--glass:rgba(255,255,255,.72);--well:rgba(0,0,0,.06);--shade:0 18px 44px rgba(0,0,0,.13)}
+:root{color-scheme:light;--pink:#ff4163;--ink:#0b0b0b;--paper:#fff;--head:Phudu,"Be Vietnam Pro",Impact,sans-serif}
 *{box-sizing:border-box;min-width:0}
-html{scroll-behavior:smooth;scroll-padding-top:104px;-webkit-text-size-adjust:100%}
-body{margin:0;background:var(--bg);color:var(--ink);font:500 17px/1.6 "Be Vietnam Pro",system-ui,sans-serif;overflow-x:clip}
-h1,h2,h3{font-family:var(--head);font-weight:700;line-height:1.08;margin:0;text-wrap:balance}
-h1{font-weight:800;font-size:clamp(50px,7.4vw,112px);line-height:1.03}
-h2{font-size:clamp(38px,5vw,68px)}
-h3{font-size:26px}
-p{margin:0;max-width:62ch;text-wrap:pretty}
-a{color:inherit;text-underline-offset:4px}
-button,input{font:inherit;color:inherit}
-button{background:none;border:0;padding:0;cursor:pointer}
-canvas,img,svg{display:block}
-img{max-width:100%}
-:focus-visible{outline:3px solid var(--acc);outline-offset:3px}
+html{scroll-behavior:smooth;-webkit-text-size-adjust:100%}
+body{margin:0;background:#000;color:var(--ink);font:500 17px/1.55 "Be Vietnam Pro",system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3{font-family:var(--head);font-weight:800;line-height:1.08;margin:0;text-wrap:balance}
+p,ol{margin:0}p{text-wrap:pretty}
+a{color:inherit;text-underline-offset:4px;text-decoration-thickness:2px}
+button{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:pointer}
+canvas,img,svg{display:block}svg{flex:none}
+:focus-visible{outline:3px solid currentColor;outline-offset:3px}
 [hidden]{display:none!important}
-.dim{color:var(--dim)}
-.wrap{width:min(1240px,100% - 40px);margin-inline:auto;position:relative}
-#wave{position:fixed;inset:0;width:100%;height:100%;z-index:-1}
+code{font:600 .92em ui-monospace,Consolas,monospace;overflow-wrap:anywhere}
+.wrap{width:min(1280px,100% - 48px);margin-inline:auto}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:12px;min-height:60px;padding:8px 28px;border-radius:30px;background:var(--ink);color:#fff;font-weight:700;font-size:18px;text-decoration:none;white-space:nowrap;transition:transform .18s cubic-bezier(.2,1.6,.4,1)}
+.btn:hover{transform:translateY(-3px)}.btn:active{transform:none}
 
-.glass{background:var(--glass);border:1px solid var(--rim);box-shadow:inset 0 0 0 5px var(--well),var(--shade);backdrop-filter:blur(20px) saturate(1.3);-webkit-backdrop-filter:blur(20px) saturate(1.3)}
-.btn{display:inline-flex;align-items:center;justify-content:center;gap:12px;min-height:56px;padding:8px 26px;border-radius:28px;font-weight:700;text-decoration:none;white-space:nowrap}
-.btn.fill{background:var(--acc);color:var(--on)}
-.btn.inv{background:var(--ink);color:var(--bg)}
-.btn:not(.fill,.inv):hover{background:var(--well)}
-.btn.fill:hover,.btn.inv:hover{filter:brightness(1.1)}
-.round{width:48px;height:48px;border-radius:50%;display:grid;place-items:center;flex:none}
-.round:hover{background:var(--well)}
-.round.fill{background:var(--acc);color:var(--on)}
-.seg{display:inline-flex;padding:5px;border-radius:29px;gap:2px;flex-wrap:wrap}
-.seg button{min-height:46px;padding:0 20px;border-radius:23px;font-weight:700;font-size:16px}
-.seg button[aria-pressed=true]{background:var(--ink);color:var(--bg)}
+/* Vesper trên nền hồng */
+.hero{position:relative;height:clamp(620px,100svh,980px);background:var(--pink);overflow:hidden;isolation:isolate}
+.hero canvas{position:absolute;inset:0;width:100%;height:100%}
+#dots{z-index:-3}
+.word{position:absolute;z-index:-2;left:0;right:0;top:clamp(74px,9svh,96px);text-align:center;font:800 min(28.6vw,58svh)/.8 var(--head);color:#fff;letter-spacing:-.01em;user-select:none;pointer-events:none}
+#fig{z-index:-1}
+.low{position:absolute;z-index:1;bottom:clamp(84px,11svh,104px);left:0;right:0;pointer-events:none}
+.low .wrap{display:flex;justify-content:space-between;align-items:end;gap:24px}
+.low .wrap>*{pointer-events:auto}
+.low h1{font-size:clamp(36px,3.5vw,52px);width:min(31%,9.2em)}
+.act{display:grid;gap:12px;width:min(27%,290px)}
+.act p{font-weight:600;font-size:16px;text-align:right}
+#beat{background:#fff;color:var(--ink)}
+#beat i{display:flex;align-items:end;gap:3px;height:20px}
+#beat u{width:5px;height:8px;background:var(--pink);transform-origin:bottom}
+#beat u:nth-child(2){height:18px}#beat u:nth-child(3){height:13px}
+#beat[aria-pressed=true] u{animation:eq .714s infinite alternate ease-in-out}
+#beat[aria-pressed=true] u:nth-child(2){animation-delay:-.4s}#beat[aria-pressed=true] u:nth-child(3){animation-delay:-.2s}
+@keyframes eq{to{height:4px}}
+.say{position:absolute;max-width:240px;background:#fff;border:3px solid var(--ink);border-radius:22px 22px 22px 4px;padding:11px 16px;font-weight:600;font-size:16px;line-height:1.35;opacity:0;transform:scale(.8);transform-origin:0 100%;transition:opacity .16s,transform .26s cubic-bezier(.2,1.6,.4,1);pointer-events:none;color:var(--ink)}
+.say.on{opacity:1;transform:none}
+#say1{left:calc(50% + min(26svh,19vw));top:52svh}
 
-header.wrap{position:sticky;top:14px;z-index:20;margin-top:14px}
-.bar{display:flex;align-items:center;gap:6px;border-radius:34px;padding:8px 10px 8px 20px}
-.brand{display:flex;align-items:center;gap:10px;font:800 25px/1 var(--head);text-decoration:none;margin-right:auto;min-height:48px}
-nav{display:flex}
-nav a{padding:12px 13px;border-radius:24px;text-decoration:none;font-size:15px;font-weight:600;white-space:nowrap}
-nav a:hover{background:var(--well)}
-.lang button{width:42px;height:44px;border-radius:22px;font-size:15px;font-weight:700;color:var(--dim)}
-.lang button[aria-pressed=true]{color:var(--ink);background:var(--well)}
-.look{position:absolute;right:0;top:calc(100% + 10px);width:min(310px,100%);border-radius:30px;padding:22px;display:grid;gap:16px;background:var(--bg)}
-.look nav{display:none;flex-direction:column;margin:0 -10px}
-.look b{font:700 21px/1 var(--head)}
-.look .seg{display:grid;grid-template-columns:1fr 1fr;background:var(--well)}
-.sw{display:flex;gap:6px;margin-inline:-6px}
-.sw button{width:44px;height:44px;border-radius:50%;display:grid;place-items:center}
-.sw button::before{content:"";width:28px;height:28px;border-radius:50%;background:var(--c);border:1px solid var(--rim)}
-.sw button[aria-pressed=true]{box-shadow:inset 0 0 0 2px var(--ink)}
-.row{display:flex;align-items:center;justify-content:space-between;gap:12px;font-size:15px;min-height:44px}
-input[type=color]{width:54px;height:44px;padding:0;border:0;background:none}
-input[type=checkbox]{width:24px;height:24px;accent-color:var(--acc)}
+/* Trong app */
+#wave{position:absolute;inset:0;width:100%;height:100%;z-index:-1}
+.app{position:relative;isolation:isolate;overflow:hidden;background:#000;color:#fff;padding:clamp(215px,24vw,300px) 0 clamp(70px,9vw,120px)}
+.app .wrap{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.75fr);gap:clamp(28px,4.5vw,72px);align-items:end}
+.pick{display:grid}
+.pick button{text-align:left;font:800 clamp(40px,4.6vw,66px)/1.02 var(--head);padding:9px 0;color:#a3a3a3;transition:color .2s}
+.pick button:hover{color:#fff}
+.pick button[aria-expanded=true]{color:var(--pink)}
+.pick p{font-size:18px;padding:4px 0 14px;max-width:26em;min-height:calc(3*1.55em + 18px)}
+.pick i{display:block;height:3px;width:120px;margin-bottom:16px;background:var(--pink);transform:scaleX(0);transform-origin:0}
+#spy{position:absolute;top:clamp(34px,3.4vw,54px);left:max(0px,(100vw - 1280px)/2 - 26px);z-index:-1}
+.win{position:relative}
+.win .peek{position:absolute;right:6%;bottom:calc(100% - 3px);width:clamp(150px,20vw,270px);aspect-ratio:1/.72}
+.peek canvas{width:100%;height:100%}
+#say2{right:calc(6% + clamp(140px,19vw,255px));bottom:calc(100% + 26px);max-width:min(250px,44vw);border-radius:22px 22px 4px 22px;transform-origin:100% 100%}
+.shot{border:3px solid #fff;border-radius:22px;overflow:hidden;background:#0d0d0d;aspect-ratio:1440/900;display:grid}
+.shot>*{grid-area:1/1;opacity:0;transition:opacity .25s;visibility:hidden}
+.shot>.on{opacity:1;visibility:visible}
+.shot>img{width:100%;height:100%;object-fit:cover}
+.duo{display:flex;justify-content:center;gap:5%;background:var(--pink);padding-top:3.5%;overflow:hidden}
+.duo img{width:35%;height:auto;align-self:start;border:3px solid var(--ink);border-radius:26px}
+.cap{color:#d0d0d0;font-size:14px;margin-top:12px}
 
-.hero{min-height:min(860px,calc(100svh - 190px));display:grid;grid-template-columns:minmax(0,1.12fr) minmax(0,1fr);align-items:center;gap:24px;padding:24px 0 20px}
-.hero .txt{display:grid;gap:26px;justify-items:start}
-.hero p{font-size:19px;max-width:34em}
-#logo{justify-self:center;margin-inline:-20px;touch-action:pan-y}
-.pick{width:100%;max-width:640px;border-radius:32px;padding:12px;display:grid;gap:12px}
-.pick .seg{display:grid;grid-template-columns:repeat(5,1fr);background:var(--well);flex-wrap:nowrap}
-.pick .seg button{padding:0 6px;font-size:15px}
-.pick .go{display:flex;align-items:center;gap:18px;flex-wrap:wrap}
-.pick .btn svg{width:22px;height:22px;flex:none}
-.pick .about{font-size:15px;color:var(--dim);line-height:1.45}
-.pick .about b{display:block;color:var(--ink)}
-.v1,[data-rel=old] .v2{display:none!important}
-[data-rel=old] span.v1{display:inline!important}
-[data-rel=old] details.v1:not([hidden]){display:block!important}
-.facts{font-size:15px;color:var(--dim)}
-.facts strong{color:var(--ink)}
-details.lin{font-size:15px;color:var(--dim);max-width:62ch}
-summary{cursor:pointer}
-details.lin summary{padding:8px 0;color:var(--ink);font-weight:600}
-code{font:600 .93em ui-monospace,Consolas,monospace;color:var(--ink);overflow-wrap:anywhere}
-
-.dock{height:78px;position:relative}
-.play{height:78px;border-radius:39px;display:flex;align-items:center;gap:8px;padding:0 22px 0 14px;width:100%}
-.dock.float .play{position:fixed;z-index:19;bottom:14px;left:50%;translate:-50% 0;width:min(1240px,100% - 24px)}
-.play .t{width:220px;flex:none;line-height:1.3;padding-left:8px}
-.play .t b,.play .t span{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.play .t span{font-size:14px;color:var(--dim)}
-.time{font-size:15px;font-variant-numeric:tabular-nums;flex:none}
-input[type=range]{-webkit-appearance:none;appearance:none;background:none;height:44px;margin:0;cursor:pointer;width:100%}
-input[type=range]::-webkit-slider-runnable-track{height:6px;border-radius:3px;background:linear-gradient(90deg,var(--ink) var(--v,0%),var(--line) var(--v,0%))}
-input[type=range]::-moz-range-track{height:6px;border-radius:3px;background:linear-gradient(90deg,var(--ink) var(--v,0%),var(--line) var(--v,0%))}
-input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:18px;height:18px;margin-top:-6px;border-radius:50%;background:var(--ink)}
-input[type=range]::-moz-range-thumb{width:18px;height:18px;border:0;border-radius:50%;background:var(--ink)}
-.vol{margin-left:14px;display:flex;align-items:center;gap:10px;width:150px;flex:none}
-
-section{padding-block:clamp(64px,8vw,112px)}
-.head{display:grid;gap:18px;margin-bottom:clamp(30px,4vw,54px)}
-.two{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,6fr);gap:clamp(30px,6vw,90px);align-items:center}
-.stack{display:grid;gap:22px;justify-items:start}
-
-.queue{border-radius:38px;padding:16px;list-style:none;margin:0}
-.queue button{width:100%;display:grid;grid-template-columns:44px minmax(0,1fr) auto;align-items:center;gap:14px;text-align:left;padding:13px 18px 13px 10px;border-radius:24px}
-.queue button:hover{background:var(--well)}
-.queue b{display:block;font-size:19px;line-height:1.35}
-.queue span span{font-size:15px;color:var(--dim)}
-.queue i{display:grid;place-items:center}
-.queue [aria-current=true]{background:var(--acc)!important;color:var(--on)}
-.queue [aria-current=true] span span{color:inherit}
-
-.eq{border-radius:42px;padding:clamp(16px,2.6vw,34px)}
-#spec{width:100%;height:200px}
-.bands{display:grid;grid-template-columns:repeat(10,minmax(0,1fr));margin-top:12px}
-.bands label{display:grid;justify-items:center;gap:6px;font-size:14px;color:var(--dim);font-variant-numeric:tabular-nums}
-.bands input{writing-mode:vertical-lr;direction:rtl;width:34px;height:150px;touch-action:none}
-.bands input::-webkit-slider-runnable-track{width:6px;height:100%;background:var(--line)}
-.bands input::-moz-range-track{width:6px;height:100%;background:var(--line)}
-.bands input::-webkit-slider-thumb{margin:0 0 0 -8px;width:22px;height:22px;background:var(--acc)}
-.bands input::-moz-range-thumb{width:22px;height:22px;background:var(--acc)}
-.eqb{display:flex;justify-content:space-between;align-items:center;gap:14px;flex-wrap:wrap;margin-top:20px}
-.eqb .seg{background:var(--well)}
-.tri{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:clamp(24px,4vw,60px);margin-top:clamp(34px,4vw,56px)}
-.tri h3{margin-bottom:10px}
-.tri p{color:var(--dim)}
-
-.lyr{font:800 clamp(37px,7.6vw,112px)/1.12 var(--head);margin:0 0 34px;padding:0;list-style:none}
-.lyr li{color:color-mix(in srgb,var(--ink) 34%,var(--bg))}
-.lyr .on span{color:transparent;background:linear-gradient(90deg,var(--acc) var(--p),var(--ink) var(--p));-webkit-background-clip:text;background-clip:text}
-.kar{display:flex;align-items:center;gap:22px 34px;flex-wrap:wrap}
-.kar p{flex:1 1 340px}
-
-.party{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px}
-.party figure{margin:0;border-radius:32px;padding:12px}
-.party canvas{width:100%;aspect-ratio:16/9;border-radius:22px;background:#000}
-.party figcaption{padding:10px 12px 4px;display:flex;justify-content:space-between;font-weight:700;font-size:16px}
-.party figcaption span{font-weight:500;color:var(--dim);font-variant-numeric:tabular-nums}
-.scrub{border-radius:36px;padding:8px 26px 8px 12px;display:flex;align-items:center;gap:14px;margin-top:14px}
-
-.shot{border-radius:34px;padding:12px;margin-top:20px}
-.shot img{border-radius:23px;width:100%;height:auto}
-.shot p{max-width:none;padding:12px 12px 4px;font-size:15px;color:var(--dim)}
-[data-mode=light] .d,:root:not([data-mode=light]) .l{display:none}
-.top{display:flex;justify-content:space-between;align-items:end;gap:20px;flex-wrap:wrap}
-
-.phone{width:min(330px,100%);border-radius:54px;padding:26px 22px 30px;margin-inline:auto;display:grid;gap:16px;text-align:center}
-.phone canvas{width:100%;aspect-ratio:1;border-radius:32px;background:#000}
-.phone b{font:700 27px/1.1 var(--head)}
-.phone .c{display:flex;justify-content:center;align-items:center;gap:16px}
-.phone .c .fill{width:68px;height:68px}
-.phone .vol{width:100%;margin:0}
-ol.steps{margin:0;padding:0;list-style:none;counter-reset:s;width:100%;border-top:1px solid var(--line);font-size:16px}
-ol.steps li{counter-increment:s;display:grid;grid-template-columns:clamp(46px,5vw,76px) minmax(0,1fr);align-items:start;padding:20px 0;border-bottom:1px solid var(--line)}
-ol.steps li::before{content:counter(s);font:800 40px/1 var(--head)}
-ol.steps li.key::before{color:var(--acc)}
-.steps strong{display:block;font-size:19px;line-height:1.35;margin-bottom:4px}
-.steps li>span{color:var(--dim)}.steps li>span b,.steps li>span strong,.steps li>span a{color:var(--ink)}
-.renew{display:grid;gap:18px;width:100%}
-.renew h3{margin:0}
-.link{display:grid;grid-template-columns:auto 1fr auto;align-items:center;gap:14px;font-size:14px;font-weight:600;text-align:center}
-.link i{display:grid;place-items:center;width:72px;height:72px;border-radius:22px;background:var(--well);margin:0 auto 8px}
-.link i svg{width:30px;height:30px}
-.link .wv{display:flex;align-items:center;justify-content:center;gap:3px;height:44px;margin-bottom:26px}
-.link .wv u{flex:0 1 5px;background:var(--ink)}.link .wv u.a{background:var(--acc)}
-.week{display:grid;grid-template-columns:repeat(7,1fr);gap:5px}.week u{height:8px;background:var(--acc)}
-.renew details summary,.know summary{padding:8px 0;font-weight:700;cursor:pointer}
-.know{width:100%;font-size:16px}.know ul{padding:6px 0 4px}
-
-.guide{display:grid;grid-template-columns:minmax(0,7fr) minmax(0,5fr);gap:clamp(30px,5vw,80px);align-items:start}
-.steps b{font-weight:700}
-.note{border-radius:36px;padding:32px 30px;display:grid;gap:18px;justify-items:start}
-.note ul{margin:0;padding:0;list-style:none;display:grid;gap:14px}
-.note .btn{width:100%}
-.note code{overflow-wrap:anywhere}
-.note .btn:not([href]){background:var(--well);color:var(--dim)}
-.how{display:grid;gap:30px;justify-items:start}
-.fix{border-radius:28px;padding:10px 26px;width:100%;font-size:17px}
-.fix summary{padding:12px 0;font-weight:700;cursor:pointer}
-.fix ol{margin:4px 0 16px;padding-left:22px;display:grid;gap:12px}
-.vs{margin:0;border-top:1px solid var(--line)}
-.vs div{display:grid;grid-template-columns:minmax(0,4fr) minmax(0,6fr);gap:6px 40px;padding:24px 0;border-bottom:1px solid var(--line);align-items:baseline}
-.vs dt{color:var(--dim);font-size:19px}
-.vs dd{margin:0;font:700 clamp(27px,3.3vw,44px)/1.12 var(--head)}
-
-.faq details{border-bottom:1px solid var(--line)}
-.faq details:first-child{border-top:1px solid var(--line)}
-.faq summary{list-style:none;display:flex;justify-content:space-between;align-items:center;gap:16px;padding:22px 0;font-weight:700;font-size:19px;line-height:1.4}
-.faq summary::-webkit-details-marker{display:none}
-.faq summary svg{flex:none;transition:rotate .2s}
-.faq [open] summary svg{rotate:45deg}
-.faq p{padding:0 40px 26px 0;color:var(--dim)}
-
-.end{text-align:left;padding-bottom:60px}
-.mail{font:800 clamp(27px,5.4vw,76px)/1.1 var(--head);text-decoration-thickness:4px;overflow-wrap:anywhere}
-.acts{display:flex;flex-wrap:wrap;gap:10px}
-.acts .btn:not(.fill){border:1px solid var(--rim);background:var(--glass)}
-footer{border-top:1px solid var(--line);padding:26px 0 120px;font-size:15px}
-footer .wrap{display:flex;flex-wrap:wrap;gap:4px 26px;align-items:center}
-footer a{padding:11px 0;text-decoration:none}
-footer a:hover{text-decoration:underline}
-footer span{margin-right:auto}
-
-@media(max-width:1080px){.bar nav{display:none}.look nav{display:flex}}
-@media(max-width:820px){
- .hero{grid-template-columns:1fr;gap:6px;padding-top:8px;min-height:0}
- #logo{order:-1}
- .two,.guide{grid-template-columns:1fr}
- .tri{grid-template-columns:1fr}
- .play .time,.play .vol{display:none}.play .t{flex:1 0 200px;width:auto}
- .party{grid-template-columns:1fr 1fr}.party figure:first-child{grid-column:1/-1}
- .vs div{grid-template-columns:1fr}
+/* Tải app */
+.get{background:#fff;overflow:hidden}
+.get .wrap{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(0,1fr);gap:clamp(24px,5vw,80px)}
+.get .txt{padding:clamp(64px,8vw,110px) 0}
+.get h2{font-size:clamp(44px,5.2vw,76px)}
+.os{display:flex;flex-wrap:wrap;gap:6px;margin:28px 0 26px}
+.os button{min-height:48px;padding:0 20px;border-radius:24px;border:2px solid var(--ink);font-weight:700;font-size:16px}
+.os button:hover{background:#ffe3e8}
+.os button[aria-pressed=true]{background:var(--ink);color:#fff}
+.go{display:flex;flex-wrap:wrap;align-items:center;gap:14px 20px}
+.go .btn{background:var(--pink);color:var(--ink)}
+.go p{font-size:16px}
+.how{list-style:none;padding:0;margin-top:30px;counter-reset:n;max-width:640px;min-height:210px}
+.how li{counter-increment:n;display:grid;grid-template-columns:48px 1fr;padding:14px 0;border-top:2px solid var(--ink)}
+.how li::before{content:counter(n);font:800 30px/1 var(--head);color:#d11c40}
+.how b{display:block}
+details{max-width:640px;border-top:2px solid var(--ink)}
+summary{min-height:52px;padding:13px 0;font-weight:700;cursor:pointer}
+details p,details ul{margin:0 0 16px}details ul{padding-left:20px;display:grid;gap:8px}
+.full{position:relative;min-height:640px;margin-right:calc((100vw - min(1280px,100vw - 48px))/-2);background:var(--pink)}
+.full canvas{position:absolute;inset:0;width:100%;height:100%}
+#say3{left:18px;top:120px;max-width:min(210px,42%);border-radius:22px 22px 4px 22px;transform-origin:100% 100%}
+@media(max-width:1000px){
+ .app{padding-top:270px}#spy{left:0;top:26px}
+ .app .wrap{grid-template-columns:1fr;gap:150px}
+ .win .peek{width:200px}
+ .win{order:2}
 }
-@media(max-width:560px){
- body{font-size:16px}.wrap{width:calc(100% - 32px)}
- .bar .btn,.bar .lang{display:none}
- .hero p{font-size:17px}
- .pick .btn{width:100%}.pick .go{gap:10px}.pick .about{width:100%;text-align:center}.pick .about b{display:inline}
- .play{padding-right:16px}.play #seek,.play .prev{display:none}.play .t{flex:1 1 0}
- .bands input{width:26px;height:130px}.bands label{font-size:13px}#spec{height:140px}
- .queue{padding:10px}.queue button{gap:8px;padding-right:12px}.queue b{font-size:17px}
- .party figcaption{font-size:15px;padding-inline:6px}
- .seg button{padding:0 13px;font-size:15px}.pick .seg{display:flex}.pick .seg button{flex:1 1 auto;padding:0 5px;font-size:clamp(11.5px,3.4vw,14px)}
- .btn{white-space:normal;text-align:center;line-height:1.3}
+@media(max-width:800px),(max-aspect-ratio:1/1){
+ .hero{height:clamp(640px,100svh,900px)}
+ .word{top:82px;font-size:min(28vw,40svh)}
+ .low{bottom:0;background:var(--pink);padding:18px 0 24px;border-top:3px solid var(--ink)}
+ .low .wrap{display:grid;gap:14px}
+ .low h1{width:auto;font-size:clamp(32px,8.6vw,46px)}
+ .act{width:auto;grid-template-columns:1fr auto}.act p{grid-column:1/-1;font-size:15px;text-align:left}
+ .btn{padding-inline:20px;font-size:17px}
+ #say1{left:auto;right:16px;top:calc(82px + min(24vw,34svh));max-width:180px;font-size:15px}
 }
-@media(min-width:561px){.look .lang{display:none}}
-@media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}*{transition:none!important}}
+@media(max-width:800px){
+ .wrap{width:calc(100% - 36px)}
+ .app .wrap{gap:120px}
+ .win .peek{width:150px}
+ .get .wrap{grid-template-columns:1fr;gap:0}
+ .get .txt{padding-bottom:40px}
+ .full{min-height:560px;margin-inline:-18px}
+ .duo img{border-radius:14px}
+}
+@media(prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}html{scroll-behavior:auto}}
 </style>
 </head>
 <body>
-<canvas id="wave" aria-hidden="true"></canvas>
-
-<header class="wrap">
- <div class="bar glass">
-  <a class="brand" href="#dau-trang"><canvas id="mark" width="44" height="47" style="width:40px;height:43px" aria-hidden="true"></canvas>Spytify</a>
-  <nav id="nav" aria-label="Menu">
-   <a href="#tinh-nang" data-vi="Tính năng">Features</a>
-   <a href="#spy-jam">Spy Jam</a>
-   <a href="#dien-thoai" data-vi="Trên điện thoại">On your phone</a>
-   <a href="#hoi-dap" data-vi="Hỏi đáp">FAQ</a>
-   <a href="#bao-mat" data-vi="Bảo mật">Privacy</a>
-   <a href="#lien-he" data-vi="Liên hệ">Contact</a>
-  </nav>
-  <div class="lang" role="group" aria-label="Language / Ngôn ngữ"><button data-lang="en">EN</button><button data-lang="vi">VI</button></div>
-  <a class="round" href="https://github.com/anhdangtutien/Spytify" target="_blank" rel="noopener" aria-label="GitHub" title="GitHub"><svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor" aria-hidden="true"><path d="M12 2C6.48 2 2 6.58 2 12.23c0 4.52 2.87 8.35 6.84 9.7.5.1.68-.22.68-.49 0-.24-.01-.88-.01-1.73-2.78.62-3.37-1.37-3.37-1.37-.45-1.18-1.11-1.5-1.11-1.5-.91-.64.07-.63.07-.63 1 .07 1.53 1.06 1.53 1.06.9 1.57 2.35 1.12 2.92.86.09-.67.35-1.12.64-1.38-2.22-.26-4.56-1.14-4.56-5.06 0-1.12.39-2.03 1.03-2.75-.1-.26-.45-1.3.1-2.71 0 0 .84-.28 2.75 1.05A9.38 9.38 0 0 1 12 6.84c.85 0 1.71.12 2.51.35 1.91-1.33 2.75-1.05 2.75-1.05.55 1.41.2 2.45.1 2.71.64.72 1.03 1.63 1.03 2.75 0 3.93-2.34 4.8-4.57 5.05.36.32.68.94.68 1.9 0 1.37-.01 2.48-.01 2.82 0 .27.18.6.69.49A10.22 10.22 0 0 0 22 12.23C22 6.58 17.52 2 12 2Z"/></svg></a>
-  <button class="round" id="lookBtn" aria-expanded="false" aria-controls="look" aria-label="Appearance" data-vil="Giao diện"><svg data-i="look" width="24"></svg></button>
-  <a class="btn inv" style="min-height:48px;padding-inline:20px;font-size:15px" href="#tai" data-vi="Tải Spytify">Download</a>
- </div>
- <div class="look glass" id="look" hidden>
-  <nav aria-label="Menu"></nav>
-  <b data-vi="Giao diện">Appearance</b>
-  <div class="seg"><button data-mode-btn="dark" data-vi="Đen">Black</button><button data-mode-btn="light" data-vi="Trắng">White</button></div>
-  <div class="sw" id="sw" role="group" aria-label="Accent colour" data-vil="Màu nhấn"></div>
-  <label class="row"><span data-vi="Tự chọn màu">Pick a colour</span><input type="color" id="pick" value="#ff4163"></label>
-  <label class="row"><span data-vi="Hạt chuyển động">Moving pixels</span><input type="checkbox" id="motion" checked></label>
-  <div class="row lang"><span data-vi="Ngôn ngữ">Language</span><span><button data-lang="en">EN</button><button data-lang="vi">VI</button></span></div>
- </div>
-</header>
-
-<main>
-<div class="wrap" id="dau-trang">
- <div class="hero">
-  <div class="txt">
-   <h1 data-vi="Nghe nhạc,<br>gọi thoại,<br>xem chung">Play music,<br>talk, watch<br>together</h1>
-   <p data-vi="Nhạc trên máy, YouTube, SoundCloud và Audius nằm chung một app, không quảng cáo. Muốn có bạn nghe cùng thì mở Spy Jam.">Files on your computer, YouTube, SoundCloud and Audius in one app with no ads. Open Spy Jam when you want friends listening too.</p>
-   <div class="pick glass" id="tai">
-    <div class="seg" id="osSeg" role="group" aria-label="Your device" data-vil="Máy của bạn"><button data-os="win">Windows</button><button data-os="mac">macOS</button><button data-os="linux">Linux</button><button data-os="ios">iPhone</button><button data-os="apk">Android</button></div>
-    <div class="go"><a class="btn fill" id="getBtn" href="https://github.com/anhdangtutien/Spytify/releases"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11m-5-5 5 5 5-5M5 20h14"/></svg><span id="getTxt">Download</span></a>
-     <div class="about"><b id="getVer"></b> <span id="getNeed"></span></div></div>
-   </div>
-   <div class="facts"><span id="soon" hidden data-vi="Bản mới với giao diện bên dưới sắp phát hành.">A new version with the look below is coming soon.</span>
-    <details class="lin v1" data-for="linux"><summary data-vi="Cách cài trên Linux">How to install on Linux</summary><span data-vi="Bản portable: giải nén file .tar.gz rồi chạy <code>Spytify.sh</code>, không cần cài. Bản AppImage cần <code>sudo apt install libfuse2</code>, hoặc chạy kèm <code>--appimage-extract-and-run</code>. Bản .deb cần <code>sudo apt install libwebkit2gtk-4.1-0</code>.">Portable: extract the .tar.gz and run <code>Spytify.sh</code>, nothing to install. AppImage needs <code>sudo apt install libfuse2</code>, or run it with <code>--appimage-extract-and-run</code>. The .deb needs <code>sudo apt install libwebkit2gtk-4.1-0</code>.</span></details>
-    <details class="lin v2" data-for="win"><summary data-vi="Windows chặn khi mở file cài?">Windows blocks the installer?</summary><span data-vi="Bộ cài chưa có chữ ký số nên Windows có thể hiện bảng cảnh báo màu xanh. Nếu bạn tải từ trang này, bấm <b>More info</b> rồi <b>Run anyway</b>.">The installer isn’t signed, so Windows may show a blue warning. If you downloaded it from this page, click <b>More info</b>, then <b>Run anyway</b>.</span></details>
-    <details class="lin v2" data-for="mac"><summary data-vi="Cách mở lần đầu trên macOS">First launch on macOS</summary><span data-vi="Mở file .dmg và kéo Spytify vào Applications. App chưa được Apple ký nên lần đầu macOS sẽ chặn. Vào <b>Cài đặt hệ thống, Quyền riêng tư & Bảo mật</b>, bấm <b>Vẫn mở</b>.">Open the .dmg and drag Spytify to Applications. The app isn’t signed with Apple, so macOS blocks it the first time. Go to <b>System Settings, Privacy & Security</b> and click <b>Open Anyway</b>.</span></details>
-    <details class="lin v2" data-for="linux"><summary data-vi="Cách cài trên Linux">How to install on Linux</summary><span data-vi="Giải nén file .tar.gz rồi chạy <code>Spytify.sh</code>, không cần cài. Muốn cài hẳn vào máy thì lấy file .deb ở <a href=&quot;https://github.com/anhdangtutien/Spytify/releases/latest&quot;>trang phát hành</a>, rồi chạy <code>sudo apt install ./Spytify_*_amd64.deb</code>.">Extract the .tar.gz and run <code>Spytify.sh</code>, nothing to install. To install it properly, get the .deb from the <a href="https://github.com/anhdangtutien/Spytify/releases/latest">release page</a> and run <code>sudo apt install ./Spytify_*_amd64.deb</code>.</span></details>
-   </div>
+<section class="hero" id="top">
+ <canvas id="dots" aria-hidden="true"></canvas>
+ <div class="word" aria-hidden="true">SPYTIFY</div>
+ <canvas id="fig" role="img" aria-label="Vesper-07, the Spytify mascot: black hair with a red streak, round pink glasses and a white jacket"></canvas>
+ <header id="head"></header>
+ <div class="say" id="say1" aria-live="polite"></div>
+ <div class="low"><div class="wrap">
+  <h1 data-vi="Nghe nhạc, gọi&nbsp;thoại, xem&nbsp;chung trong một&nbsp;app">Music, calls and watch parties in one app</h1>
+  <div class="act">
+   <a class="btn" id="top-get" href="#get"></a>
+   <button class="btn" id="beat" aria-pressed="false"><i aria-hidden="true"><u></u><u></u><u></u></i><span></span></button>
+   <p data-vi="Miễn phí, không quảng cáo.">Free, with no ads.</p>
   </div>
-  <canvas id="logo" role="img" aria-label="Spytify logo"></canvas>
- </div>
- <div class="dock" id="dock">
-  <div class="play glass">
-   <button class="round prev" data-act="prev" aria-label="Previous" data-vil="Bài trước"><svg data-i="prev" width="24"></svg></button>
-   <button class="round fill" data-act="play" aria-label="Play" data-vil="Phát"><svg data-i="play" width="24"></svg></button>
-   <button class="round" data-act="next" aria-label="Next" data-vil="Bài tiếp"><svg data-i="next" width="24"></svg></button>
-   <div class="t"><b data-title></b><span id="hint"></span></div>
-   <span class="time" id="cur">0:00</span>
-   <input type="range" id="seek" min="0" max="1000" value="0" aria-label="Seek" data-vil="Tua">
-   <span class="time" id="dur">0:00</span>
-   <label class="vol"><svg data-i="vol" width="24"></svg><input type="range" data-vol id="vol1" min="0" max="100" value="70" aria-label="Volume" data-vil="Âm lượng"></label>
+ </div></div>
+</section>
+
+<section class="app" id="app"><canvas id="wave" aria-hidden="true"></canvas><canvas id="spy" aria-hidden="true"></canvas><div class="wrap">
+ <div class="pick" id="pick"></div>
+ <div class="win">
+  <div class="peek"><canvas id="peek" aria-hidden="true"></canvas></div>
+  <div class="say" id="say2"></div>
+  <div class="shot" id="shot">
+   <img src="assets/home.webp" width="1440" height="900" alt="Spytify home screen with mixes and friends listening">
+   <img src="assets/karaoke.webp" width="1440" height="900" alt="Spytify karaoke screen with large lyrics" loading="lazy">
+   <img src="assets/jam.webp" width="1440" height="900" alt="A Spy Jam server with chat, listening rooms and members" loading="lazy">
+   <div class="duo"><img src="assets/phone.webp" width="390" height="844" alt="Spytify home on a phone" loading="lazy"><img src="assets/phone-karaoke.webp" width="390" height="844" alt="Karaoke on a phone" loading="lazy"></div>
   </div>
- </div>
-</div>
-
-<section id="tinh-nang"><div class="wrap two">
- <div class="stack">
-  <h2 data-vi="Bốn nguồn, một hàng chờ">Four sources, one queue</h2>
-  <p data-vi="Xếp file FLAC trong máy sau một bài YouTube, rồi tới SoundCloud hay Audius. Không phải đổi tab, không có quảng cáo chen giữa hai bài.">Line up a FLAC from your drive after a YouTube song, then something from SoundCloud or Audius. No switching tabs, no ad breaks between tracks.</p>
-  <p data-vi="App đọc được .mp3, .flac, .m4a và .mp4. Bạn có thể tải nhạc hoặc video MP4 về máy, và tick chọn từng bài khi tải cả album.">It reads .mp3, .flac, .m4a and .mp4. You can save audio or MP4 video to your computer and tick which songs of an album to download.</p>
-  <p class="dim" data-vi="Bấm một bài để nghe. Bốn bài này là nhạc thử, tạo ngay trong trình duyệt của bạn.">Pick a track to hear it. These four are demo beats made in your browser.</p>
- </div>
- <ul class="queue glass" id="queue"></ul>
-</div></section>
-
-<section><div class="wrap">
- <div class="head"><h2 data-vi="Chỉnh âm theo tai bạn">Tune the sound your way</h2>
- <p data-vi="Spytify có equalizer 10 dải. Bấm phát rồi kéo thử, bạn sẽ nghe bài nhạc đổi theo.">Spytify has a ten-band equalizer. Press play and drag the bands to hear the beat change.</p></div>
- <div class="eq glass">
-  <canvas id="spec" aria-hidden="true"></canvas>
-  <div class="bands" id="bands"></div>
-  <div class="eqb"><div class="seg" id="presets"></div><button class="btn fill" data-act="play"><svg data-i="play" width="24"></svg><span data-lab></span></button></div>
- </div>
- <div class="tri">
-  <div><h3>Smart DJ</h3><p data-vi="Trang chủ dựng sẵn Daily Mix, Weekly Mix và mix theo nghệ sĩ bạn hay nghe.">Home builds a Daily Mix, a Weekly Mix and mixes from the artists you play most.</p></div>
-  <div><h3 data-vi="Crossfade 12 giây">12-second crossfade</h3><p data-vi="Bài này tan dần vào bài sau, kể cả khi bạn lặp lại một bài.">One song melts into the next, even when you repeat a single track.</p></div>
-  <div><h3 data-vi="Video khung nổi">Floating video</h3><p data-vi="Giữ MV hoặc file MP4 trong cửa sổ nhỏ khi bạn làm việc khác.">Keep an MV or MP4 in a small window while you do something else.</p></div>
+  <p class="cap" data-vi="Ảnh giao diện app, dùng dữ liệu mẫu.">App screens, shown with sample data.</p>
  </div>
 </div></section>
 
-<section><div class="wrap">
- <h2 style="position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden">Karaoke</h2>
- <ul class="lyr" id="lyr"></ul>
- <div class="kar">
-  <button class="btn fill" id="vox" aria-pressed="false"><svg data-i="mic" width="24"></svg><span></span></button>
-  <p data-vi="Karaoke chạy lời theo bài và hạ giọng ca sĩ để bạn hát thay. Thử đi: trong bài nhạc thử, tiếng giai điệu đóng vai ca sĩ.">Karaoke follows the lyrics and lowers the singer so you can take over. Try it: in the demo, the lead melody plays the singer.</p>
+<section class="get" id="get"><div class="wrap">
+ <div class="txt">
+  <h2 data-vi="Tải Spytify">Get Spytify</h2>
+  <div class="os" id="os" role="group" aria-label="Your device"><button data-os="win">Windows</button><button data-os="mac">macOS</button><button data-os="linux">Linux</button><button data-os="ios">iPhone</button><button data-os="apk">Android</button></div>
+  <div class="go"><a class="btn" id="dl" target="_blank" rel="noopener"></a><p id="need"></p></div>
+  <ol class="how" id="how"></ol>
+  <details id="more" hidden><summary data-vi="Gia hạn, cập nhật và lỗi hay gặp">Renewing, updating and common problems</summary><ul id="notes"></ul></details>
  </div>
+ <div class="full"><canvas id="full" role="img" aria-label="Vesper-07 standing"></canvas><div class="say" id="say3"></div></div>
 </div></section>
 
-<section id="spy-jam"><div class="wrap">
- <div class="head"><h2 data-vi="Trong Spy Jam, cả nhóm xem cùng một giây">In Spy Jam, everyone sees the same second</h2>
- <p data-vi="Mở video YouTube trong phòng thoại hoặc cuộc gọi 1-1. Một người tua hay dừng thì máy ai cũng theo. Kéo thanh bên dưới để xem.">Open a YouTube video in a voice room or a one-to-one call. When one person seeks or pauses, it happens for everyone. Drag the bar to see.</p></div>
- <div class="party" id="party"></div>
- <div class="scrub glass"><button class="round fill" id="wpBtn" aria-label="Pause video" data-vil="Dừng video"><svg data-i="pause" width="24"></svg></button><input type="range" id="wp" min="0" max="1000" value="380" aria-label="Seek for the whole room" data-vil="Tua video của cả phòng"></div>
- <div class="tri">
-  <div><h3 data-vi="Chia sẻ màn hình 1080p 60fps">Screen sharing at 1080p, 60 fps</h3><p data-vi="Miễn phí. Trên Windows, kèm luôn âm thanh của máy.">Free. On Windows, your computer’s sound is included.</p></div>
-  <div><h3 data-vi="Bot mở nhạc theo lệnh">A bot that takes requests</h3><p data-vi="Gõ <code>/play</code> kèm tên bài, cả phòng cùng nghe.">Type <code>/play</code> and a song name, and the whole room hears it.</p></div>
-  <div><h3 data-vi="Nhắn tin đủ dùng">Chat that keeps up</h3><p data-vi="Ghim tin, xem lịch sử sửa tin, dán ảnh chụp bằng Ctrl+V, trong máy chủ lẫn tin nhắn riêng.">Pin messages, check edit history, and paste screenshots with Ctrl+V, in servers and private chats.</p></div>
- </div>
-</div></section>
+<footer id="foot"></footer>
 
-<section><div class="wrap">
- <div class="top"><h2 data-vi="Bên trong Spytify">Inside Spytify</h2>
- <div class="seg glass" id="tabs"><button data-tab="home" aria-pressed="true" data-vi="Trình phát">Player</button><button data-tab="jam" aria-pressed="false">Spy Jam</button><button data-tab="kar" aria-pressed="false">Karaoke</button></div></div>
- <div class="shot glass">
-  <div data-pane="home"><img class="d" width="1440" height="900" src="assets/landing-home-d.webp" alt="Spytify home screen, black theme"><img class="l" width="1440" height="900" src="assets/landing-home-l.webp" alt="Spytify home screen, light theme"></div>
-  <div data-pane="jam" hidden><img class="d" width="1440" height="900" src="assets/landing-jam-d.webp" alt="Spytify community server in Spy Jam, black theme"><img class="l" width="1440" height="900" src="assets/landing-jam-l.webp" alt="Spytify community server in Spy Jam, light theme"></div>
-  <div data-pane="kar" hidden><img class="d" width="1440" height="900" src="assets/landing-kar-d.webp" alt="Spytify karaoke screen, black theme"><img class="l" width="1440" height="900" src="assets/landing-kar-l.webp" alt="Spytify karaoke screen, light theme"></div>
-  <p data-vi="Ảnh giao diện app, dùng dữ liệu mẫu.">The app interface, shown with sample data.</p>
- </div>
-</div></section>
-
-<section id="dien-thoai"><div class="wrap two">
- <div class="phone glass">
-  <canvas id="cover" aria-hidden="true"></canvas>
-  <div><b data-title></b><br><span class="dim" data-vi="Đang phát trên máy tính">Playing on your computer</span></div>
-  <div class="c"><button class="round" data-act="prev" aria-label="Previous" data-vil="Bài trước"><svg data-i="prev" width="24"></svg></button><button class="round fill" data-act="play" aria-label="Play" data-vil="Phát"><svg data-i="play" width="24"></svg></button><button class="round" data-act="next" aria-label="Next" data-vil="Bài tiếp"><svg data-i="next" width="24"></svg></button></div>
-  <label class="vol"><svg data-i="vol" width="24"></svg><input type="range" data-vol id="vol2" min="0" max="100" value="70" aria-label="Volume" data-vil="Âm lượng"></label>
- </div>
- <div class="stack">
-  <h2 data-vi="Điện thoại là điều khiển từ xa">Your phone is the remote</h2>
-  <p data-vi="Nghe nhạc ngay trên điện thoại, tắt màn hình vẫn phát. Hoặc dùng nó điều khiển máy tính: chuyển bài, xem hàng chờ, chỉnh âm lượng khi hai máy chung Wi-Fi.">Play music on your phone with the screen off, or use the phone to run your computer: skip songs, browse the queue and set the volume while both are on the same Wi-Fi.</p>
-  <a class="btn inv" href="#cai-dien-thoai" data-vi="Xem cách cài">How to install it</a>
- </div>
-</div></section>
-
-<section id="cai-dien-thoai"><div class="wrap">
- <div class="top" style="margin-bottom:clamp(30px,4vw,54px)"><div><h2 id="phT"></h2><p id="phS" style="color:var(--dim);margin-top:10px"></p></div>
- <div class="seg glass" id="ph"><button data-p="0">iPhone, iPad</button><button data-p="1">Android</button></div></div>
- <div class="guide">
-  <div class="how"><div class="seg glass" id="way" hidden role="group" aria-label="How to install" data-vil="Cách cài"><button data-vi="Dùng máy tính (Sideloadly)">Use a computer (Sideloadly)</button><button data-vi="Tự gia hạn (SideStore)">Self-renewing (SideStore)</button></div>
-   <ol class="steps" id="steps"></ol>
-   <details class="fix glass" id="fix"><summary data-vi="Máy tính không nhận iPhone?">Computer not finding your iPhone?</summary><ol data-vi="<li>Mở khoá iPhone, rút cáp rồi cắm lại. Bấm <b>Tin cậy</b> và nhập mật mã máy.</li><li>iPhone không hỏi gì thì đổi cổng USB hoặc đổi cáp. Có loại cáp chỉ sạc, không truyền dữ liệu.</li><li>Trên Windows, mở iTunes. Nếu iTunes thấy iPhone, tắt hẳn Sideloadly hoặc iloader rồi mở lại.</li><li>Nếu iTunes cũng không thấy, gỡ iTunes và iCloud bản Microsoft Store, cài <a href=&quot;https://www.apple.com/itunes/download/win64&quot; target=&quot;_blank&quot; rel=&quot;noopener&quot;>iTunes</a> và <a href=&quot;https://updates.cdn-apple.com/2020/windows/001-39935-20200911-1A70AA56-F448-11EA-8CC0-99D41950005E/iCloudSetup.exe&quot; target=&quot;_blank&quot; rel=&quot;noopener&quot;>iCloud</a> từ trang của Apple, khởi động lại máy tính rồi cắm lại.</li>"><li>Unlock the iPhone, unplug the cable and plug it back in. Tap <b>Trust</b> and enter your passcode.</li><li>If the iPhone asks nothing, try another USB port or cable. Some cables only charge and carry no data.</li><li>On Windows, open iTunes. If it shows the iPhone, quit Sideloadly or iloader completely and open it again.</li><li>If iTunes can’t see it either, uninstall the Microsoft Store versions of iTunes and iCloud, install <a href="https://www.apple.com/itunes/download/win64" target="_blank" rel="noopener">iTunes</a> and <a href="https://updates.cdn-apple.com/2020/windows/001-39935-20200911-1A70AA56-F448-11EA-8CC0-99D41950005E/iCloudSetup.exe" target="_blank" rel="noopener">iCloud</a> from Apple’s website, restart the computer and plug the iPhone in again.</li></ol></details></div>
-  <aside class="note glass"><div class="renew" id="renew"><h3 data-vi="Tự gia hạn<br>qua Wi-Fi">Renews itself<br>over Wi-Fi</h3>
-    <div class="link" aria-hidden="true"><span><i><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round"><path d="M5 5h14v10H5zM2 19h20"/></svg></i><span data-vi="Máy tính">Computer</span></span><span class="wv"><u style="height:6px"></u><u style="height:6px"></u><u class=a style="height:14px"></u><u class=a style="height:24px"></u><u class=a style="height:38px"></u><u class=a style="height:30px"></u><u class=a style="height:44px"></u><u class=a style="height:34px"></u><u class=a style="height:40px"></u><u class=a style="height:22px"></u><u class=a style="height:12px"></u><u style="height:6px"></u><u style="height:6px"></u></span><span><i><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round"><path d="M7 2.5h10v19H7zM11 18h2"/></svg></i><span>iPhone</span></span></div>
-    <p data-vi="App cài bằng Apple ID miễn phí dùng được 7 ngày. Khi máy tính đang mở và chung Wi-Fi với iPhone, Sideloadly tự làm mới.">Apps installed with a free Apple ID last 7 days. While your computer is on and shares Wi-Fi with the iPhone, Sideloadly renews them.</p>
-    <div class="week" aria-hidden="true"><u></u><u></u><u></u><u></u><u></u><u></u><u></u></div>
-    <details open><summary data-vi="Bật một lần trên máy tính">Turn it on once on your computer</summary><span data-vi="Cắm iPhone, mở <b>iTunes</b> trên Windows hoặc <b>Finder</b> trên Mac. Bấm biểu tượng iPhone ở góc trên trái, cuộn xuống <b>Options</b>, tick <b>Sync with this iPhone over Wi-Fi</b>, rồi bấm <b>Apply</b> và <b>Done</b>. Nếu iTunes tự tải bản cập nhật iOS, bấm dấu × để huỷ trước.">Plug in the iPhone and open <b>iTunes</b> on Windows or <b>Finder</b> on Mac. Click the iPhone icon near the top left, scroll to <b>Options</b>, check <b>Sync with this iPhone over Wi-Fi</b>, then click <b>Apply</b> and <b>Done</b>. If iTunes starts downloading an iOS update, cancel it first.</span></details></div>
-   <a class="btn fill" id="file"></a>
-   <details class="know" id="know"><summary data-vi="Cần biết trước">Before you start</summary><ul id="pnote"></ul></details>
-   <p id="src" hidden data-vi="Nút không mở được SideStore? Trong SideStore, vào Sources, bấm + và dán <code>https://www.spytify.stream/sidestore.json</code>">Button not opening SideStore? In SideStore, go to Sources, tap + and paste <code>https://www.spytify.stream/sidestore.json</code></p>
-   <p id="web" data-vi="Trong lúc chờ, bạn dùng <a href=&quot;app/&quot;>Spy Jam Web</a> trên trình duyệt điện thoại.">Until the file is ready, use <a href="app/">Spy Jam Web</a> in your phone’s browser.</p></aside>
- </div>
-</div></section>
-
-<section><div class="wrap">
- <div class="head"><h2 data-vi="Những việc bạn khỏi phải làm nữa">What you can stop doing</h2></div>
- <dl class="vs">
-  <div><dt data-vi="Mở cùng lúc app nhạc, app gọi thoại và tab YouTube">A music app, a call app and a YouTube tab, all open</dt><dd data-vi="Một cửa sổ là đủ">One window does it all</dd></div>
-  <div><dt data-vi="Trả phí để chia sẻ màn hình cho nét">Paying to share a sharp screen</dt><dd data-vi="1080p 60fps, miễn phí">1080p at 60 fps, free</dd></div>
-  <div><dt data-vi="Chờ quảng cáo giữa hai bài">Sitting through ads between songs</dt><dd data-vi="Không có quảng cáo">No ads at all</dd></div>
-  <div><dt data-vi="Quay lại bàn chỉ để chuyển bài">Walking back to the desk to skip a song</dt><dd data-vi="Bấm trên điện thoại">Skip it from your phone</dd></div>
- </dl>
-</div></section>
-
-<section id="hoi-dap"><div class="wrap two" style="align-items:start">
- <h2 data-vi="Hỏi đáp">Common questions</h2>
- <div class="faq">
-  <details open><summary><span data-vi="Windows báo “Windows protected your PC”, có sao không?">Windows says “Windows protected your PC”. Is that normal?</span><svg data-i="plus" width="24"></svg></summary><p data-vi="Spytify do một cá nhân làm và chưa mua chứng chỉ ký số của Microsoft nên Windows cảnh báo. Bấm <b>More info</b>, rồi chọn <b>Run anyway</b> để cài.">Spytify is made by one person and has no paid Microsoft signing certificate yet, so Windows warns you. Choose <b>More info</b>, then <b>Run anyway</b>.</p></details>
-  <details><summary><span data-vi="Chia sẻ màn hình và xem chung có mất phí không?">Do screen sharing and watch parties cost anything?</span><svg data-i="plus" width="24"></svg></summary><p data-vi="Không. Nghe nhạc, gọi thoại, chia sẻ màn hình 1080p 60fps và xem YouTube chung đều miễn phí.">No. Playing music, voice calls, 1080p 60 fps sharing and watching YouTube together are all free.</p></details>
-  <details><summary><span data-vi="Có cần tạo tài khoản không?">Do I need an account?</span><svg data-i="plus" width="24"></svg></summary><p data-vi="Chỉ cần khi bạn muốn vào Spy Jam, hoặc đồng bộ hồ sơ và album sang máy khác.">Only to join Spy Jam, or to sync your profile and albums to another computer.</p></details>
-  <details class="v2"><summary><span data-vi="Phòng thoại có chạy trên mọi máy không?">Do voice rooms work on every device?</span><svg data-i="plus" width="24"></svg></summary><p data-vi="Trên Windows, phòng thoại nằm ngay trong app. Trên macOS và Linux, phòng thoại, radio và video mở trong một tab trình duyệt. Bản điện thoại chưa có phòng thoại.">On Windows they run inside the app. On macOS and Linux, voice rooms, radio and video open in a browser tab. The phone versions don’t have voice rooms yet.</p></details>
- </div>
-</div></section>
-
-<section id="bao-mat"><div class="wrap">
- <div class="head"><h2 data-vi="Kho nhạc là của riêng bạn">Your library stays with you</h2></div>
- <div class="tri" style="margin-top:0">
-  <div><h3 data-vi="Nằm trên máy bạn">Kept on your computer</h3><p data-vi="Kho nhạc và album lưu trong một file trên máy. Khi đăng nhập, bài yêu thích, album và 30 bài nghe gần nhất được đồng bộ lên tài khoản. Spytify không bán dữ liệu cá nhân, không theo dõi để quảng cáo.">Your library and albums are stored in a file on your computer. If you sign in, favourites, albums and your last 30 plays sync to your account. Personal data is not sold, and there are no ad trackers.</p></div>
-  <div><h3 data-vi="Đăng nhập được khoá kỹ">Locked sign-in</h3><p data-vi="Trên Windows, phiên đăng nhập và mật khẩu đã lưu được mã hoá bằng DPAPI. Có xác thực 2 bước, và bản cập nhật phải khớp mã SHA-256 mới được cài.">On Windows, your session and saved passwords are encrypted with DPAPI. Two-step sign-in is available, and app updates are checked against SHA-256 before they install.</p></div>
-  <div><h3 data-vi="Muốn rời lúc nào cũng được">Leave when you like</h3><p data-vi="Rời máy chủ, đổi mật khẩu, hoặc yêu cầu xoá tài khoản cùng dữ liệu trên đám mây.">Leave any server, change your password, or ask for your account and cloud data to be deleted.</p></div>
- </div>
- <p style="margin-top:36px"><a href="terms.html" data-vi="Đọc đầy đủ điều khoản và chính sách bảo mật">Read the full terms and privacy policy</a></p>
-</div></section>
-
-<section class="end" id="lien-he"><div class="wrap stack">
- <h2 data-vi="Gặp lỗi hay có ý tưởng?">Found a bug or have an idea?</h2>
- <p data-vi="Nhắn cho mình, anhdangtutien. Mình tự làm Spytify.">Write to me, anhdangtutien. I build Spytify myself.</p>
- <a class="mail" href="mailto:spytifycorp@gmail.com">spytifycorp@gmail.com</a>
- <div class="acts"><button class="btn" id="copy" data-vi="Sao chép email">Copy email</button><a class="btn" href="https://github.com/anhdangtutien/Spytify/issues" data-vi="Báo lỗi trên GitHub">Report a bug on GitHub</a><a class="btn fill" href="#tai" data-vi="Tải Spytify">Download Spytify</a></div>
-</div></section>
-</main>
-<footer><div class="wrap"><span data-vi="Spytify, làm bởi anhdangtutien">Spytify, made by anhdangtutien</span><a href="terms.html" data-vi="Điều khoản và bảo mật">Privacy and terms</a><a href="https://github.com/anhdangtutien/Spytify">GitHub</a></div></footer>
-
+<script src="assets/site.js"></script>
 <script>
 {
-const $=s=>document.querySelector(s),$$=s=>[...document.querySelectorAll(s)],root=document.documentElement;
-const store={get(k){try{return localStorage.getItem(k)}catch{return null}},set(k,v){try{localStorage.setItem(k,v)}catch{}}};
-const clamp=(v,a,b)=>Math.min(b,Math.max(a,v)),{sin,cos,exp,floor,ceil,max,min,PI,round,sqrt,abs}=Math;
-const fmt=s=>floor(s/60)+':'+String(floor(s%60)).padStart(2,'0');
+const $=s=>document.querySelector(s),$$=s=>[...document.querySelectorAll(s)],{sin,cos,min,max,abs,PI,floor,round,exp,hypot}=Math;
+const clamp=(v,a,b)=>min(b,max(a,v)),still=matchMedia('(prefers-reduced-motion:reduce)').matches;
+let lang='en';const L=a=>a[+(lang==='vi')];
 
-/* Icon pixel 12x12: mỗi hàng là 3 chữ số hex */
-const ICON={look:'606606666f66f6666f66f6f66f6666666066',play:'0003003c03f03fc3fe3fe3fc3f03c0300000',pause:'00039c39c39c39c39c39c39c39c39c39c000',prev:'00060661e67e6fe7fe7fe6fe67e61e606000',next:'0006067867e67f67fe7fe7f67e6786606000',mic:'0f00f00f00f00f04f24f26063fc0600601f8',vol:'0600e21e1fe5fe3fe3fe3fe3fe51e10e2060',plus:'0000600600600607fe7fe060060060060000'};
-function icon(el,n){let d='';for(let y=0;y<12;y++){const r=parseInt(ICON[n].substr(y*3,3),16);for(let x=0;x<12;x++)if(r>>(11-x)&1)d+=`M${x} ${y}h1v1h-1z`}
- el.setAttribute('viewBox','0 0 12 12');el.setAttribute('height',24);el.setAttribute('fill','currentColor');el.setAttribute('shape-rendering','crispEdges');el.setAttribute('aria-hidden','true');el.innerHTML=`<path d="${d}"/>`}
-$$('svg[data-i]').forEach(e=>icon(e,e.dataset.i));
+/* ---- Vesper: dựng lại từ bộ chuyển động trong app ---- */
+const ART={};
+const ready=Promise.all(['head','body','torso','arms','atlas'].map(n=>{const i=new Image;i.src=`assets/${n}.webp`;return i.decode().then(()=>ART[n]=i)}));
+const MOOD={ //        mở mắt, nghiêng, nảy, giữ, miệng, má, mắt cười
+ calm:[1,0,0,0,0,0],surprised:[1.22,0,1,1.1,3,.2],happy:[1,4,.6,1.9,2,.8,1],wink:[1,7,.5,1.5,5,.6],cool:[.62,-5,.3,1.8,0,0],shy:[.8,-7,.4,1.9,4,1],groove:[1,0,.3,0,2,.4],sleepy:[.16,6,0,0,0,.2],annoyed:[.6,-3,.8,1.7,4,.5]};
+const SAY={
+ face:[['Caught you looking at me.','Bắt được cậu nhìn tớ rồi nha.'],['That close? I’m getting shy.','Nhìn gần vậy, ngại đó.'],['Hehe, this song suits you.','Hì hì, bài này hợp cậu ghê.']],
+ hat:[['Not the hat, the signal is strong!','Đừng đụng mũ, tín hiệu đang mạnh!'],['This sticker is a rare one.','Sticker này hiếm lắm đó.']],
+ hair:[['Hey, I just brushed that.','Ê, tóc mới chải mà.'],['This strand picks up radio.','Cọng tóc này bắt sóng được đó.']],
+ coat:[['This coat hides 14 tapes.','Áo này giấu 14 cuộn băng.'],['Careful, those wires are live.','Cẩn thận, dây đang cắm điện.']],
+ shoes:[['These shoes are made for escapes.','Giày này chạy trốn nhanh lắm.'],['Watch me jump!','Nhảy một cái nè!']]};
+const spring=(k,d,x=0)=>({x,v:0,to(t,h){this.v+=((t-this.x)*k-this.v*d)*h;return this.x+=this.v*h}});
+const tmp=document.createElement('canvas');tmp.width=232;tmp.height=184;const tg=tmp.getContext('2d');
+let dancing=false;const TEMPO=84/60,all=[];
 
-/* Ngôn ngữ */
-let lang='en';const L=(v,e)=>lang==='en'?e:v;
-$('#look nav').innerHTML=$('#nav').innerHTML;
-$$('[data-vi]').forEach(e=>e._en=e.innerHTML);$$('[data-vil]').forEach(e=>e._el=e.getAttribute('aria-label'));const TITLE=document.title;
-
-/* Bốn bài nhạc thử */
-const TR=[
- {vi:'Mưa trên mái tôn',en:'Rain on a tin roof',src:['File trên máy, FLAC','On your computer, FLAC'],bpm:86,root:57,ch:[0,-4,3,-2],wave:'triangle',mel:[7,,10,,12,,10,7,,,5,,3,,,,7,,10,,12,,15,12,,,10,,7,,,,]},
- {vi:'Phố lúc hai giờ',en:'Two in the morning',src:['YouTube','YouTube'],bpm:100,root:55,ch:[0,3,-2,-4],wave:'sawtooth',mel:[12,,,10,,7,,,10,,,7,,5,,,3,,,5,,7,,,10,,7,,5,,3,]},
- {vi:'Chuyến xe cuối',en:'Last bus',src:['SoundCloud','SoundCloud'],bpm:112,root:52,ch:[0,-2,-4,-5],wave:'square',mel:[0,,3,,7,,,,10,,7,,3,,,,0,,3,,7,,12,,10,,,,7,,,,]},
- {vi:'Tín hiệu đêm',en:'Night signal',src:['Audius','Audius'],bpm:92,root:54,ch:[0,5,-4,-2],wave:'triangle',mel:[15,,12,,,10,,,12,,,7,,,,,10,,7,,,5,,,7,,3,,,,,,]}
-];
-const STEPS=256,len=i=>STEPS/4*60/TR[i].bpm;
-let cur=0,step=0,nextT=0,playing=false,ac,master,vox,an,filt=[],noise,vol=.7,voxOff=false,bins;
-const FREQ=[32,64,125,250,500,1000,2000,4000,8000,16000],gain=FREQ.map(()=>0);
-function boot(){
- if(ac)return;ac=new(window.AudioContext||window.webkitAudioContext)();
- master=ac.createGain();vox=ac.createGain();vox.gain.value=voxOff?0:1;const bus=ac.createGain();bus.gain.value=.55;vox.connect(bus);boot.bus=bus;
- let n=bus;filt=FREQ.map((f,i)=>{const b=ac.createBiquadFilter();b.type='peaking';b.frequency.value=f;b.Q.value=1.1;b.gain.value=gain[i];n.connect(b);return n=b});
- const c=ac.createDynamicsCompressor();n.connect(c);an=ac.createAnalyser();an.fftSize=1024;an.smoothingTimeConstant=.72;bins=new Uint8Array(512);c.connect(an);c.connect(master);master.gain.value=vol*vol;master.connect(ac.destination);
- noise=ac.createBuffer(1,ac.sampleRate*.5,ac.sampleRate);const d=noise.getChannelData(0);for(let i=0;i<d.length;i++)d[i]=Math.random()*2-1;
+class Vesper{
+ constructor(cv,kind,bubble){this.cv=cv;this.g=cv.getContext('2d');this.kind=kind;this.bubble=bubble;this.t=0;this.mood='calm';this.since=0;this.queue=[];this.look=[0,0];this.beat=0;this.last=0;this.blinkAt=2;this.taps=[];this.n={};this.line=null;this.talk=0;this.hide=0;
+  Object.assign(this,{ex:spring(420,34),ey:spring(420,34),hx:spring(60,11),hy:spring(60,11),tilt:spring(80,10),sq:spring(230,13),lid:spring(520,38,1),lean:spring(60,9),blush:spring(260,20),rise:spring(95,12.5),hop:spring(230,15)});
+  new IntersectionObserver(e=>{const was=this.on;this.on=e[0].isIntersecting;if(this.on&&!was&&!this.met){this.met=true;this.enter()}},{threshold:kind==='full'?.35:.1}).observe(cv);
+  new ResizeObserver(()=>this.fit()).observe(cv);all.push(this)}
+ fit(){const r=this.cv.getBoundingClientRect(),d=min(2,devicePixelRatio||1);this.w=r.width;this.h=r.height;this.cv.width=round(r.width*d);this.cv.height=round(r.height*d);this.d=d}
+ enter(){if(!still){this.rise.x=1;this.sq.x=.09}this.act('surprised',['wink',.8]);if(this.hello)setTimeout(()=>this.say(this.hello()),500)}
+ act(m,...then){this.queue=[[m,this.t+.11],...then.map(([a,b])=>[a,this.t+.11+b])]}
+ say(s){this.line=s;this.talk=this.t;this.hide=this.t+s.length*.042+2.8;this.bubble.textContent=s;this.bubble.classList.add('on')}
+ wake(){const z=this.mood==='sleepy';this.last=this.t;if(z){this.act('surprised',['happy',.9]);this.say(L(['Huh? I wasn’t sleeping!','Hả? Tớ có ngủ đâu!']))}return z}
+ tap(z){if(this.wake()||this.mood==='annoyed')return;this.taps=this.taps.filter(a=>this.t-a<2.6);this.taps.push(this.t);
+  if(this.taps.length>4){this.taps=[];this.act('annoyed',['happy',1.8]);this.hx.v+=160;return this.say(L(['Stop poking! I’m sulking… fine, you’re forgiven.','Chọc hoài! Dỗi luôn… mà thôi, tha cho đó.']))}
+  const n=this.n[z]=(this.n[z]??-1)+1;
+  if(z==='hat')this.act('surprised',['cool',1]);else if(z==='hair')this.act('shy');else if(z==='coat'){this.act('cool');this.sq.v+=1.6;this.lean.v+=26}else if(z==='shoes'){this.act('happy');if(!still)this.hop.v+=26}else this.act(['wink','shy','happy'][n%3]);
+  this.say(L(SAY[z][n%SAY[z].length]))}
+ step(h){this.t+=h;this.since+=h;const t=this.t,mv=+!still;if(dancing){this.last=max(this.last,t-4.5)}
+  if(this.line&&t>this.hide){this.line=null;this.bubble.classList.remove('on')}
+  if(this.queue.length){if(t>=this.queue[0][1]){this.mood=this.queue.shift()[0];this.since=0;if(!still)this.sq.v-=2.3*MOOD[this.mood][2]}}
+  else{const rest=dancing?'groove':'calm',H=MOOD[this.mood][3];if(this.mood!==rest&&(H?this.since>H:this.mood!=='sleepy'||dancing))this.act(rest);else if(this.mood==='calm'&&t-this.last>16)this.act('sleepy')}
+  const M=MOOD[this.mood],zz=this.mood==='sleepy',sway=mv*(dancing?sin(this.beat*PI):sin(t*.9)*.25);this.pulse=dancing&&!still?(1-this.beat%1)**3:0;
+  let bl=1;if(t>this.blinkAt){const p=(t-this.blinkAt)/.17;if(p<1)bl=abs(p*2-1);else this.blinkAt=t+1.6+(sin(t*91.7)+1)*1.8}
+  const to=this.mood==='shy'?[-.8,.6]:this.mood==='annoyed'?[-.9,0]:zz?[0,.5]:t-this.last>4&&!still?[clamp(sin(t*.37)*1.7,-.7,.7),sin(t*.23)*.2]:this.look;
+  this.ex.to(to[0]*12,h);this.ey.to(to[1]*7,h);this.hx.to(to[0]*15*mv,h);this.hy.to((to[1]*11+this.pulse*13)*mv+(zz?16+sin(t*1.4)*9*mv:0),h);
+  this.tilt.to(M[1]+to[0]*2.2*mv+sway*(dancing?4:1),h);this.sq.to(this.pulse*.022,h);this.lid.to(max(.04,M[0]*bl),h);this.lean.to(to[0]*1.1*mv+sway*(dancing?1.4:.3),h);this.blush.to(M[5],h);this.rise.to(0,h);this.hop.to(0,h)}
+ /* Khung nhìn: gốc và tỉ lệ của ảnh */
+ stage(){const{w,h}=this;if(this.kind==='bust'){const tall=w<=800||w<=h,low=$('.low').offsetHeight,s=tall?min(w/1330,(h-low-82-w*.17)/1400):min(h*.8/1840,w*.47/1728),y=tall?h-low-1560*s:h-1840*s;return{s,x:w/2-840*s,y}}
+  if(this.kind==='peek'){const s=w/1500;return{s,x:-100*s,y:h-1130*s}}
+  const s=min((h-60)/2650,w/1000);return{s,x:w*(w<h?.56:.5)-760*s,y:h-2660*s}}
+ draw(){const g=this.g,{s,x,y}=this.stage(),k=this.d;g.setTransform(1,0,0,1,0,0);g.clearRect(0,0,this.cv.width,this.cv.height);g.imageSmoothingQuality='high';
+  g.setTransform(k*s,0,0,k*s,k*x,k*(y+this.rise.x*this.h*(this.kind==='peek'?1:.8)));
+  const sx=clamp(this.hx.x*.55,-26,26),sy=clamp(this.hy.x*.6,-16,20),nod=clamp(this.tilt.x*.5,-9,9)*PI/180,sq=clamp(this.sq.x,-.09,.09);
+  if(this.kind==='full'){const hop=max(0,this.hop.x),st=dancing&&!still?sin(this.beat*PI):0,F=2560;
+   g.fillStyle='rgba(0,0,0,.25)';g.beginPath();g.ellipse(760,F+20,430-hop*80,45,0,0,7);g.fill();
+   g.translate(0,F-hop*90);g.transform(1,0,-(this.lean.x*9+sx*.5+st*14)/1900,1,0,0);g.scale(1,1-sq*.35);g.translate(0,-F);
+   [[540,-200],[1010,760]].forEach(([a,l],i)=>{g.save();g.beginPath();g.rect(l,0,960,2688);g.clip();g.translate(a,760);g.rotate(st*.024+this.lean.x*.003+(i?-hop:hop)*.05);g.translate(-a,-760);g.drawImage(ART.arms,0,0,1512,2688);g.restore()});
+   g.drawImage(ART.torso,0,0,1512,2688);g.translate(761+sx*.3,646.7+sy*.3);g.rotate(16.1*PI/180+nod);g.scale(.3886,.3886)}
+  else{if(this.kind==='bust'){g.translate(900,2000);g.rotate(this.lean.x*.6*PI/180);g.scale(1+sq*.35,1-sq*.7);g.translate(-900,-2000);g.drawImage(ART.body,0,0,1728,2000)}
+   g.translate(900+sx*.45,1330+sy*.6);g.rotate(nod)}
+  g.translate(-900,-1330);this.head(g)}
+ cell(g,c,row,x,y,w,h){g.drawImage(ART.atlas,(c*236+2)/2,(row+2)/2,w/2,h/2,x,y,w,h)}
+ head(g){g.drawImage(ART.head,0,0,1728,2000);const b=clamp(this.blush.x,0,1);
+  if(b>.02)for(const[x,y,w]of[[700,1118,52],[955,1040,38]]){g.save();g.globalCompositeOperation='multiply';g.translate(x,y);g.rotate(-.295);g.scale(1,.4);const q=g.createRadialGradient(0,0,0,0,0,w*1.15);q.addColorStop(0,`rgba(255,148,153,${b})`);q.addColorStop(.6,`rgba(255,148,153,${b*.7})`);q.addColorStop(1,'rgba(255,148,153,0)');g.fillStyle=q;g.beginPath();g.arc(0,0,w*1.15,0,7);g.fill();g.restore()}
+  const arc=MOOD[this.mood][6]||(this.mood==='groove'&&this.beat%16>=12),o=this.lid.x,lid=o<.24?6:clamp(round((1-min(1,o))*6.4),0,6);
+  [[480,876,232,160],[838,740,208,184]].forEach(([x,y,w,h],i)=>{const c=arc||(this.mood==='wink'&&i)?8:1+lid,row=i*164;
+   if(c<7){tg.globalCompositeOperation='source-over';tg.clearRect(0,0,232,184);this.cell(tg,0,row,0,0,w,h);tg.globalCompositeOperation='source-atop';this.cell(tg,0,row,this.ex.x,this.ey.x,w,h);g.drawImage(tmp,0,0,w,h,x,y,w,h)}
+   this.cell(g,c,row,x,y,w,h)});
+  let m=MOOD[this.mood][4];if(this.line&&this.t-this.talk<this.line.length*.042)m=this.line[floor((this.t-this.talk)/.042)]===' '?0:[1,3,1,2][floor((this.t-this.talk)/.11)%4];else if(this.mood==='groove'&&!arc)m=0;
+  this.cell(g,m,352,728,1064,220,140)}
+ zone(px,py){const{s,x,y}=this.stage();let u=(px-x)/s,v=(py-y)/s;const inn=(a,b,rx,ry)=>((u-a)/rx)**2+((v-b)/ry)**2<1;
+  if(this.kind==='full'){if(u<330||u>1180||v<130||v>2620)return;if(v>=620)return v>2150?'shoes':v>1590?null:'coat';const a=u-761,b=v-646.7,c=cos(.281),d=-sin(.281);u=900+(a*c-b*d)/.3886;v=1330+(a*d+b*c)/.3886}
+  else if(this.kind==='bust'&&(u<90||u>1700||v<220||(v<1150&&!inn(760,760,620,620))))return;
+  return inn(430,450,270,260)?'hat':inn(800,990,330,270)?'face':v<1230?'hair':this.kind==='bust'?'coat':null}
+ face(){const{s,x,y}=this.stage();return this.kind==='full'?[x+745*s,y+500*s]:[x+800*s,y+960*s]}
 }
-const hz=m=>440*2**((m-69)/12);
-function tone(t,m,type,g,dur,cut,out,vib){const o=ac.createOscillator(),f=ac.createBiquadFilter(),a=ac.createGain();o.type=type;o.frequency.value=hz(m);f.frequency.value=cut;a.gain.setValueAtTime(0,t);a.gain.linearRampToValueAtTime(g,t+.012);a.gain.exponentialRampToValueAtTime(.001,t+dur);
- if(vib){const l=ac.createOscillator(),q=ac.createGain();l.frequency.value=5.2;q.gain.value=hz(m)*.008;l.connect(q).connect(o.frequency);l.start(t);l.stop(t+dur)}
- o.connect(f).connect(a).connect(out);o.start(t);o.stop(t+dur+.02)}
-function hit(t,type,fq,g,dur){const s=ac.createBufferSource(),f=ac.createBiquadFilter(),a=ac.createGain();s.buffer=noise;f.type=type;f.frequency.value=fq;a.gain.setValueAtTime(g,t);a.gain.exponentialRampToValueAtTime(.001,t+dur);s.connect(f).connect(a).connect(boot.bus);s.start(t);s.stop(t+dur)}
-function kick(t){const o=ac.createOscillator(),a=ac.createGain();o.frequency.setValueAtTime(150,t);o.frequency.exponentialRampToValueAtTime(44,t+.11);a.gain.setValueAtTime(.95,t);a.gain.exponentialRampToValueAtTime(.001,t+.32);o.connect(a).connect(boot.bus);o.start(t);o.stop(t+.34)}
-function note(s,t){const T=TR[cur],b=s%16,bar=floor(s/16),r=T.root+T.ch[bar%4],full=bar>1;
- if(b===0||b===8||(b===10&&bar%2))kick(t);if(full&&(b===4||b===12))hit(t,'bandpass',1800,.42,.16);if(b%2===0)hit(t,'highpass',8000,b%4?.16:.09,.05);
- if(b===0||b===6||b===10)tone(t,r-24,'sawtooth',.42,.34,420,boot.bus);
- if(b===2||b===7||b===12)[0,T.ch[bar%4]===0||T.ch[bar%4]===5?3:4,7].forEach(i=>tone(t,r+i,'triangle',.13,.55,2600,boot.bus));
- const m=T.mel[s%32];if(m!==undefined&&bar>0)tone(t,T.root+12+m,T.wave,T.wave==='triangle'?.36:.17,.42,2400,vox,true)}
-function sched(){if(!playing)return;const ahead=document.hidden?1.4:.14;while(nextT<ac.currentTime+ahead){note(step,nextT);nextT+=15/TR[cur].bpm;if(++step>=STEPS){step=0;cur=(cur+1)%TR.length;ui()}}}
-const pos=()=>{if(!ac)return step/STEPS;return clamp((step-max(0,(nextT-ac.currentTime)*TR[cur].bpm/15))/STEPS,0,1)};
-setInterval(sched,45);
-function play(on=!playing){boot();playing=on;if(on){ac.resume();if(nextT<ac.currentTime)nextT=ac.currentTime+.06}else ac.suspend();ui();dock()}
-function go(i){cur=(i+TR.length)%TR.length;step=0;if(ac)nextT=ac.currentTime+.06;ui()}
 
-/* Giao diện điều khiển */
-const LY=[['Mưa gõ nhịp đều','Rain keeps the time'],['Em bỏ quên câu hát','You left a song behind'],['Trong chiếc tai nghe','Inside these headphones'],['Đêm cứ thế trôi','And the night rolls on']];
-$('#queue').innerHTML=TR.map((t,i)=>`<li><button data-q="${i}"><i><svg width="24"></svg></i><span><b></b><span></span></span><em style="font-style:normal" class="time">${fmt(len(i))}</em></button></li>`).join('');
-$('#lyr').innerHTML=LY.map(()=>'<li><span></span></li>').join('');
-function ui(){
- $$('[data-title]').forEach(e=>e.textContent=TR[cur][lang]);
- $('#hint').textContent=playing?TR[cur].src[+(lang==='en')]:L('Bấm phát, hạt sẽ nhảy theo','Press play, pixels follow');
- $$('[data-act=play]').forEach(b=>{icon(b.querySelector('svg'),playing?'pause':'play');const s=b.querySelector('[data-lab]'),w=playing?L('Dừng','Pause'):L('Phát thử','Play demo');if(s)s.textContent=w;else b.setAttribute('aria-label',playing?L('Dừng','Pause'):L('Phát','Play'))});
- $$('#queue button').forEach((b,i)=>{b.setAttribute('aria-current',i===cur);icon(b.querySelector('svg'),i===cur&&playing?'pause':'play');b.querySelector('b').textContent=TR[i][lang];b.querySelector('span span').textContent=TR[i].src[+(lang==='en')]});
- $('#dur').textContent=fmt(len(cur));$$('#lyr span').forEach((e,i)=>e.textContent=LY[i][+(lang==='en')]);
- $('#vox span').textContent=voxOff?L('Bật lại giọng hát','Bring the singer back'):L('Tắt giọng hát','Mute the singer');$('#vox').setAttribute('aria-pressed',voxOff);
- $$('#presets button').forEach((b,i)=>b.textContent=PRE[i][+(lang==='en')]);tick();
+/* ---- Nền chấm in báo, chạm vào là tỏa sóng ---- */
+class Dots{
+ constructor(cv){this.cv=cv;this.g=cv.getContext('2d');this.waves=[];new ResizeObserver(()=>{const r=cv.getBoundingClientRect(),d=min(2,devicePixelRatio||1);this.w=r.width;this.h=r.height;this.d=d;cv.width=r.width*d;cv.height=r.height*d;this.draw(0,0)}).observe(cv)}
+ draw(t,pulse){const{g,w,h}=this;if(!w)return;g.setTransform(this.d,0,0,this.d,0,0);g.clearRect(0,0,w,h);g.fillStyle='#d11c40';g.beginPath();const S=w<700?9:12,ramp=(a,b,x)=>{const p=clamp((x-a)/(b-a),0,1);return p*p*(3-2*p)};this.waves=this.waves.filter(a=>t-a[2]<1.3);
+  for(let r=0;r*S<h+S;r++)for(let c=0;c*S*2<w+S;c++){const x=c*S*2+(r&1?S:0),y=r*S,X=x/w,Y=y/h;let v=ramp(.75,-.15,(Y+1-X)*.55)+ramp(.6,1.25,(Y+1-X)*.7)*.9+.07*sin(X*7+t*.7+sin(Y*5-t*.5));v*=1+pulse*.16;
+   for(const[a,b,s]of this.waves){const q=hypot(x-a,y-b)-(t-s)*max(w,h)*.75;v+=exp(-q*q/1500)*(1-(t-s)/1.3)*.8}
+   if(v<.06)continue;const R=min(v,1.2)*.79*S;g.moveTo(x+R,y);g.arc(x,y,R,0,6.3)}
+  g.fill()}
 }
-function setV(e){e.style.setProperty('--v',(e.value-e.min)/(e.max-e.min)*100+'%')}
-let seeking=false;
-function tick(){const p=pos();if(!seeking){$('#seek').value=p*1000;setV($('#seek'))}$('#cur').textContent=fmt(p*len(cur));
- const s=(ac&&(playing||p>0))?p*STEPS:47,k=floor(s/32)%4;$$('#lyr li').forEach((l,i)=>{l.className=i===k?'on':'';if(i===k)l.style.setProperty('--p',(s%32/32*100).toFixed(1)+'%')})}
-document.addEventListener('click',e=>{const a=e.target.closest('[data-act]'),q=e.target.closest('[data-q]');
- if(a){const k=a.dataset.act;if(k==='play')play();else{go(cur+(k==='next'?1:-1));play(true)}}
- if(q){const i=+q.dataset.q;if(i===cur)play();else{go(i);play(true)}}});
-$('#seek').addEventListener('input',e=>{seeking=true;setV(e.target)});
-$('#seek').addEventListener('change',e=>{step=floor(e.target.value/1000*(STEPS-1));if(ac)nextT=ac.currentTime+.05;seeking=false;tick()});
-$$('[data-vol]').forEach(v=>{setV(v);v.addEventListener('input',()=>{vol=v.value/100;$$('[data-vol]').forEach(o=>{o.value=v.value;setV(o)});if(ac)master.gain.setTargetAtTime(vol*vol,ac.currentTime,.02)})});
-$('#vox').addEventListener('click',()=>{voxOff=!voxOff;boot();vox.gain.setTargetAtTime(voxOff?0:1,ac.currentTime,.03);ui();if(!playing)play(true)});
-let heroIn=true;const dock=()=>$('#dock').classList.toggle('float',playing&&!heroIn);
-const io=new IntersectionObserver(e=>{heroIn=e[0].isIntersecting;dock()});io.observe($('#dock'));
-
-/* Equalizer */
-const PRE=[['Phẳng','Flat',[0,0,0,0,0,0,0,0,0,0]],['Dày bass','Bass',[9,8,6,3,0,0,0,0,1,2]],['Rõ giọng','Vocal',[-5,-4,-2,0,3,6,6,3,0,-2]],['Sáng','Bright',[-2,-2,-1,0,0,1,3,6,8,9]]];
-$('#bands').innerHTML=FREQ.map((f,i)=>`<label><input type="range" id="eq${i}" min="-12" max="12" step="1" value="0" aria-label="${f} Hz"><span>${f<1000?f:f/1000+'k'}</span></label>`).join('');
-$('#presets').innerHTML=PRE.map((p,i)=>`<button data-pre="${i}" aria-pressed="${i===1}"></button>`).join('');
-const setG=(i,v)=>{gain[i]=v;$('#eq'+i).value=v;if(ac)filt[i].gain.setTargetAtTime(v,ac.currentTime,.03)};
-$$('#bands input').forEach((e,i)=>e.addEventListener('input',()=>{setG(i,+e.value);$$('#presets button').forEach(b=>b.setAttribute('aria-pressed',false));paint()}));
-$$('#presets button').forEach((b,i)=>b.addEventListener('click',()=>{PRE[i][2].forEach((v,j)=>setG(j,v));$$('#presets button').forEach(o=>o.setAttribute('aria-pressed',o===b));paint()}));
-PRE[1][2].forEach((v,j)=>setG(j,v));
-
-/* ---- Hạt pixel ---- */
+/* ---- Sóng hạt của trang cũ, nằm sau phần trong app ---- */
 const BAY=[0,8,2,10,12,4,14,6,3,11,1,9,15,7,13,5];
-const grid=(src,pad)=>{const R=src.split(' '),c=R[0].length,r=R.length,fc=c+pad*2,fr=r+pad*2,cov=new Float32Array(c*r),halo=new Float32Array(fc*fr);
- R.forEach((s,y)=>{for(let x=0;x<c;x++)cov[y*c+x]=parseInt(s[x],16)/15});
- for(let y=0;y<r;y++)for(let x=0;x<c;x++){const v=cov[y*c+x];if(v<.5)continue;for(let j=-pad;j<=pad;j++)for(let i=-pad;i<=pad;i++){const k=(y+pad+j)*fc+x+pad+i,f=v*max(0,1-sqrt(i*i+j*j)/pad);if(f>halo[k])halo[k]=f}}
- return{c,r,pad,fc,fr,halo,at:(x,y)=>x<0||y<0||x>=c||y>=r?0:cov[y*c+x]}};
-const SM=grid('0000000000000000000000169b910000000000000000 0000000000026764100003effff80000000000000000 00000000008ffffffc518efffffe1000000000000000 0000000006fffffeb68effffffff4000000000000000 000000000dfffffeefffffffffff8000000000000000 000000001fffffffffffffffffffc000000000000000 000000000effffffffffffffffffe100000000000000 000000000cfffffffffffffffffff500000000000000 000000000afffffffffffffffffff900000000000000 0000000008fffffffffffffffffffe00000000000000 0000000008ffffffffffffffffffff20000000000000 0000000008ffffffffffffffffffff50000000000000 000000000bffffffffffffffffffff80000000000000 000000001fffffffffffffffffffffc5531000000000 000000005ffffffffffffffffffffffffffb50000000 00000001dfffffffffffffffffffec97644461000000 0000001bfffffffffffffffffe940000000000000000 000003bfffffffffffffffd840000000000000000000 0135555bffffffffffffd60000000000001110000000 8ffffffffffffffffd9400000000000018cffdb84000 05cfffffffffffd940000000000000000003bffffd30 0002478998864200000587200000000000005ffffff8 000000000000000001cfffe2000000000003fffffe71 000000000463000008fffffd10000000000bffff9200 00000000bfff90000dffffff50000000006ffff60000 0000000afffff8677fffffff8000000002efff600000 0000003fffffffffffffffff8000000008fff9000000 0000007fffffff713effffff600000001effe2000000 0000007fffffff400affffff200000006fff50000000 0000006fffffff2003efffe600000001dffb00000000 0000002ffffffc00001aed400000001dfff400000000 00000007fffff50000000000000003cfffb000000000 000000004ac93000000000000004affffe1000000000 00015200000000000000000027dffffff80000000000 0000bfecb9876554445678bdffffffffc10000000000 00006ffffffffffffffffffffffffffb100000000000 00001effffffffffffffffffffffea40000000000000 000007ffffffffffffffffffffc71000000000000000 000001dffffabbccccbba97631000000000000000000 0000008fffd000000000000000000000000000000000 0000003fffc000000000000000000000000000000000 0000000bffa000000000000000000000000000000000 00000003ff8000000000000000000000000000000000 00000000bf6000000000000000000000000000000000 000000006f4000000000000000000000000000000000 000000001e2000000000000000000000000000000000 00000000061000000000000000000000000000000000',8),LG=grid('000000000000000000000000000000004689400000000000000000000000 0000000000000000000000000000006dfffff50000000000000000000000 0000000000000028ceeedb8510002cfffffffb0000000000000000000000 00000000000001dfffffffffe302efffffffff1000000000000000000000 00000000000009fffffffffc549effffffffff4000000000000000000000 0000000000002ffffffffdaadfffffffffffff9000000000000000000000 0000000000006fffffffffffffffffffffffffd000000000000000000000 0000000000008ffffffffffffffffffffffffff200000000000000000000 0000000000008ffffffffffffffffffffffffff600000000000000000000 0000000000006ffffffffffffffffffffffffffa00000000000000000000 0000000000004ffffffffffffffffffffffffffd00000000000000000000 0000000000002fffffffffffffffffffffffffff10000000000000000000 0000000000001fffffffffffffffffffffffffff50000000000000000000 0000000000001fffffffffffffffffffffffffff80000000000000000000 0000000000001fffffffffffffffffffffffffffc0000000000000000000 0000000000001ffffffffffffffffffffffffffff2000000000000000000 0000000000003ffffffffffffffffffffffffffff8000000000000000000 0000000000005ffffffffffffffffffffffffffffc000000000000000000 0000000000008fffffffffffffffffffffffffffff655320000000000000 000000000000dffffffffffffffffffffffffffffffffffda50000000000 00000000000afffffffffffffffffffffffffffffffffeeeef7000000000 00000000007fffffffffffffffffffffffffffec96421000012000000000 0000000005fffffffffffffffffffffffffc841000000000000000000000 000000007ffffffffffffffffffffffea620000000000000000000000000 00000008ffffffffffffffffffffffb20000000000000000000000000000 0023555548efffffffffffffffffb4000000000000000011110000000000 7dffffffffeffffffffffffffb6200000000000000003aefffeca6100000 29efffffffffffffffffffb6200000000000000000000016befffffb5100 00148cefffffffffeca84100000000000000000000000000019ffffffe70 000000124566654210000000038bda40000000000000000002effffffff9 0000000000000000000000005ffffff700000000000000000cfffffffb40 000000000000011000000003ffffffff5000000000000001cffffff82000 0000000000006efb10000009ffffffffb000000000000007ffffff700000 00000000003cffffd300000dffffffffe20000000000001dfffff8000000 0000000002effffffe30343ffffffffff70000000000008fffff90000000 0000000009ffffffffedfffffffffffff9000000000001effffb00000000 000000001effffffffffb9dffffffffff8000000000009ffffe200000000 000000003ffffffffffc000dfffffffff200000000002fffff7000000000 000000004ffffffffffb0007ffffffffa000000000009ffffc0000000000 000000003ffffffffffa0001ffffffff400000000001fffff60000000000 000000001ffffffffff800007ffffff9000000000009ffffd10000000000 000000000bfffffffff3000004adec6000000000007ffffe100000000000 0000000003ffffffff60000000000000000000002bfffff6000000000000 00000000005effffe50000000000000000000007efffffd0000000000000 0000000000005ab82000000000000000000016dfffffff50000000000000 000004520000000000000000000000000249effffffffc00000000000000 000005ffd95310000000000000000016cffffffffffff300000000000000 000001efffffedca98777666789abdffffffffffffff8000000000000000 0000008fffffffffffffffffffffffffffffffffffe50000000000000000 0000002fffffffffffffffffffffffffffffffffc7100000000000000000 0000000afffffffffffffffffffffffffffffea400000000000000000000 00000003ffffffffffffffffffffffffedb7400000000000000000000000 00000000cffffff7899aaaaaa99875420000000000000000000000000000 000000007fffffd000000000000000000000000000000000000000000000 000000002fffffc000000000000000000000000000000000000000000000 000000000affffa000000000000000000000000000000000000000000000 0000000003ffff7000000000000000000000000000000000000000000000 0000000000cfff5000000000000000000000000000000000000000000000 00000000005fff3000000000000000000000000000000000000000000000 00000000000bff1000000000000000000000000000000000000000000000 000000000002fe0000000000000000000000000000000000000000000000 000000000000bc0000000000000000000000000000000000000000000000 0000000000004a0000000000000000000000000000000000000000000000 000000000000050000000000000000000000000000000000000000000000',12);
-let time=0,bass=0,ink='#fff',acc='#ff4163',light=false,motion=!matchMedia('(prefers-reduced-motion:reduce)').matches;
-const fit=(c,w,h)=>{const d=min(2,devicePixelRatio||1),W=round(w*d),H=round(h*d);if(c.width!==W||c.height!==H){c.width=W;c.height=H}const g=c.getContext('2d');g.setTransform(d,0,0,d,0,0);g.clearRect(0,0,w,h);return g};
-const rib=(y,a,w,f,s,p,al,lf=1)=>({y,a,w,f,s,p,al,lf});
-function wave(){
- const c=$('#wave'),W=innerWidth,H=innerHeight,g=fit(c,W,H),ph=W<820,k=clamp(1-scrollY/(H*.8),0,1),P=6,sw=1+bass*.5;
- const dimA=light?.09:.12,rs=[rib(ph?.24:.36,ph?.05:.1,ph?.07:.115,1.15,.55,.6,(light?.3:.42)*(ph?.6:1)*k+dimA*(1-k),ph?.6:.07+.93*(1-k)),rib(.68,.08,.09,.9,-.4,2.4,(light?.07:.09)+.08*k),rib(.98,.04,.08,1.4,.5,4.1,(light?.09:.12)+.14*k)];
- g.fillStyle=ink;const cols=ceil(W/P),rows=ceil(H/P);
- for(const r of rs){g.globalAlpha=r.al;for(let x=0;x<cols;x++){const u=x*P/W,th=PI*2*u*r.f,mid=r.y+r.a*(.7*sin(th+r.p+time*r.s)+.3*sin(th*2.6-r.p+time*r.s*1.7)),w=r.w*sw*(.75+.35*sin(th*1.7-time*.8+r.p)),env=r.lf+(1-r.lf)*clamp((u-.36)/.16,0,1),rx=.1*sin(x*.31+time*2.2);
-  const a=max(0,floor((mid-w*2.1)*H/P)),b=min(rows,ceil((mid+w*2.1)*H/P));
-  for(let y=a;y<b;y++){const d=(y*P/H-mid)/w,s=(exp(-d*d*1.5)*1.12+rx*sin(y*.37-time*1.6))*env;if(s<.06+BAY[(y&3)*4+(x&3)]/30)continue;const z=s>.86?5:s>.62?4:s>.36?3:2;g.fillRect(x*P,y*P,z,z)}}}
- g.globalAlpha=1}
+class Wave{
+ constructor(cv){this.cv=cv;this.g=cv.getContext('2d');this.time=0;this.bass=0;this.last=0;new ResizeObserver(()=>{const r=cv.getBoundingClientRect(),d=min(2,devicePixelRatio||1);this.w=r.width;this.h=r.height;this.d=d;cv.width=round(r.width*d);cv.height=round(r.height*d);this.draw()}).observe(cv);new IntersectionObserver(e=>this.on=e[0].isIntersecting).observe(cv)}
+ tick(now,pulse){if(!this.on||now-this.last<48)return;const dt=min(.1,(now-this.last)/1000);this.last=now;this.time+=dt*(dancing?1:.4);this.bass=max(pulse,this.bass*.8);this.draw()}
+ draw(){const{g,w:W,h:H,time}=this;if(!W)return;g.setTransform(this.d,0,0,this.d,0,0);g.clearRect(0,0,W,H);g.fillStyle='#fff';const ph=W<820,P=6,cols=Math.ceil(W/P),rows=Math.ceil(H/P),sw=1+this.bass*.5;
+  /* y, biên độ, bề dày, tần số, tốc độ, pha, độ đậm, độ hiện bên trái */
+  for(const[ry,ra,rw,f,sp,p,al,lf]of ph?[[.6,.035,.05,1.15,.55,.6,.34,.7],[.08,.03,.035,.9,-.4,2.4,.16,1],[.95,.025,.04,1.4,.5,4.1,.24,1]]:[[.27,.09,.11,1.15,.55,.6,.44,.1],[.66,.07,.08,.9,-.4,2.4,.15,1],[.95,.04,.07,1.4,.5,4.1,.26,1]]){g.globalAlpha=al;
+   for(let x=0;x<cols;x++){const u=x*P/W,th=PI*2*u*f,mid=ry+ra*(.7*sin(th+p+time*sp)+.3*sin(th*2.6-p+time*sp*1.7)),w=rw*sw*(.75+.35*sin(th*1.7-time*.8+p)),env=lf+(1-lf)*clamp((u-.36)/.16,0,1),rx=.1*sin(x*.31+time*2.2),a=max(0,floor((mid-w*2.1)*H/P)),b=min(rows,Math.ceil((mid+w*2.1)*H/P));
+    for(let y=a;y<b;y++){const d=(y*P/H-mid)/w,s=(exp(-d*d*1.5)*1.12+rx*sin(y*.37-time*1.6))*env;if(s<.06+BAY[(y&3)*4+(x&3)]/30)continue;const z=s>.86?5:s>.62?4:s>.36?3:2;g.fillRect(x*P,y*P,z,z)}}}
+  g.globalAlpha=1;spy(time,this.bass)}
+}
+/* Logo điệp viên bằng hạt của trang cũ */
+const LOGO='000000000000000000000000000000004689400000000000000000000000 0000000000000000000000000000006dfffff50000000000000000000000 0000000000000028ceeedb8510002cfffffffb0000000000000000000000 00000000000001dfffffffffe302efffffffff1000000000000000000000 00000000000009fffffffffc549effffffffff4000000000000000000000 0000000000002ffffffffdaadfffffffffffff9000000000000000000000 0000000000006fffffffffffffffffffffffffd000000000000000000000 0000000000008ffffffffffffffffffffffffff200000000000000000000 0000000000008ffffffffffffffffffffffffff600000000000000000000 0000000000006ffffffffffffffffffffffffffa00000000000000000000 0000000000004ffffffffffffffffffffffffffd00000000000000000000 0000000000002fffffffffffffffffffffffffff10000000000000000000 0000000000001fffffffffffffffffffffffffff50000000000000000000 0000000000001fffffffffffffffffffffffffff80000000000000000000 0000000000001fffffffffffffffffffffffffffc0000000000000000000 0000000000001ffffffffffffffffffffffffffff2000000000000000000 0000000000003ffffffffffffffffffffffffffff8000000000000000000 0000000000005ffffffffffffffffffffffffffffc000000000000000000 0000000000008fffffffffffffffffffffffffffff655320000000000000 000000000000dffffffffffffffffffffffffffffffffffda50000000000 00000000000afffffffffffffffffffffffffffffffffeeeef7000000000 00000000007fffffffffffffffffffffffffffec96421000012000000000 0000000005fffffffffffffffffffffffffc841000000000000000000000 000000007ffffffffffffffffffffffea620000000000000000000000000 00000008ffffffffffffffffffffffb20000000000000000000000000000 0023555548efffffffffffffffffb4000000000000000011110000000000 7dffffffffeffffffffffffffb6200000000000000003aefffeca6100000 29efffffffffffffffffffb6200000000000000000000016befffffb5100 00148cefffffffffeca84100000000000000000000000000019ffffffe70 000000124566654210000000038bda40000000000000000002effffffff9 0000000000000000000000005ffffff700000000000000000cfffffffb40 000000000000011000000003ffffffff5000000000000001cffffff82000 0000000000006efb10000009ffffffffb000000000000007ffffff700000 00000000003cffffd300000dffffffffe20000000000001dfffff8000000 0000000002effffffe30343ffffffffff70000000000008fffff90000000 0000000009ffffffffedfffffffffffff9000000000001effffb00000000 000000001effffffffffb9dffffffffff8000000000009ffffe200000000 000000003ffffffffffc000dfffffffff200000000002fffff7000000000 000000004ffffffffffb0007ffffffffa000000000009ffffc0000000000 000000003ffffffffffa0001ffffffff400000000001fffff60000000000 000000001ffffffffff800007ffffff9000000000009ffffd10000000000 000000000bfffffffff3000004adec6000000000007ffffe100000000000 0000000003ffffffff60000000000000000000002bfffff6000000000000 00000000005effffe50000000000000000000007efffffd0000000000000 0000000000005ab82000000000000000000016dfffffff50000000000000 000004520000000000000000000000000249effffffffc00000000000000 000005ffd95310000000000000000016cffffffffffff300000000000000 000001efffffedca98777666789abdffffffffffffff8000000000000000 0000008fffffffffffffffffffffffffffffffffffe50000000000000000 0000002fffffffffffffffffffffffffffffffffc7100000000000000000 0000000afffffffffffffffffffffffffffffea400000000000000000000 00000003ffffffffffffffffffffffffedb7400000000000000000000000 00000000cffffff7899aaaaaa99875420000000000000000000000000000 000000007fffffd000000000000000000000000000000000000000000000 000000002fffffc000000000000000000000000000000000000000000000 000000000affffa000000000000000000000000000000000000000000000 0000000003ffff7000000000000000000000000000000000000000000000 0000000000cfff5000000000000000000000000000000000000000000000 00000000005fff3000000000000000000000000000000000000000000000 00000000000bff1000000000000000000000000000000000000000000000 000000000002fe0000000000000000000000000000000000000000000000 000000000000bc0000000000000000000000000000000000000000000000 0000000000004a0000000000000000000000000000000000000000000000 000000000000050000000000000000000000000000000000000000000000'.split(' ').map(r=>[...r].map(c=>parseInt(c,16)/15)),PAD=12,LC=LOGO[0].length,LR=LOGO.length,FC=LC+PAD*2,FR=LR+PAD*2,at=(x,y)=>LOGO[y]?.[x]||0;
+const halo=new Float32Array(FC*FR);LOGO.forEach((R,y)=>R.forEach((v,x)=>{if(v<.5)return;for(let j=-PAD;j<=PAD;j++)for(let i=-PAD;i<=PAD;i++){const k=(y+PAD+j)*FC+x+PAD+i,f=v*max(0,1-hypot(i,j)/PAD);if(f>halo[k])halo[k]=f}}));
 let mx=-99,my=-99;
-function spy(c,G,cell){const w=G.fc*cell,h=G.fr*cell,g=fit(c,w,h);g.fillStyle=acc;c.style.width=w+'px';c.style.height=h+'px';
- for(let x=0;x<G.fc;x++){const off=1.3*sin(x*.15-time*1.9)*(1+bass);for(let y=0;y<G.fr;y++){const Y=y-G.pad+off,y0=floor(Y),v=G.at(x-G.pad,y0)*(1-Y+y0)+G.at(x-G.pad,y0+1)*(Y-y0);let l=-1;
+function spy(time,bass){const c=$('#spy'),cell=max(2,innerWidth>1000?round(230/FR*min(1.25,innerWidth/1440)):round(210/FR)),w=FC*cell,h=FR*cell,d=min(2,devicePixelRatio||1),g=c.getContext('2d');if(c.width!==round(w*d)){c.width=round(w*d);c.height=round(h*d);c.style.width=w+'px';c.style.height=h+'px'}
+ g.setTransform(d,0,0,d,0,0);g.clearRect(0,0,w,h);g.fillStyle='#ff4163';
+ for(let x=0;x<FC;x++){const off=1.3*sin(x*.15-time*1.9)*(1+bass);for(let y=0;y<FR;y++){const Y=y-PAD+off,y0=floor(Y),v=at(x-PAD,y0)*(1-Y+y0)+at(x-PAD,y0+1)*(Y-y0);let l=-1;
   if(v>.3)l=clamp(round(min(1,v*1.15)*(.86+.24*sin(x*.19+y*.12-time*2.6)+.3*bass)*5),1,5)-1;
-  else{const q=G.halo[y*G.fc+x];if(q<.86&&q*(.62+.3*sin(x*.24-y*.17-time*2)+.3*bass)>.12+BAY[(y&3)*4+(x&3)]/17)l=0}
-  if(l<0)continue;const dx=x-mx,dy=y-my,m=sqrt(dx*dx+dy*dy);if(m<11)l=max(0,l-round((11-m)/2.6));
-  const z=clamp(round(cell*(.26+l*.145)),1,cell-1);g.fillRect(x*cell,y*cell,z,z)}}}
-const lg=$('#logo');lg.addEventListener('pointermove',e=>{const r=lg.getBoundingClientRect();mx=(e.clientX-r.left)/r.width*LG.fc;my=(e.clientY-r.top)/r.height*LG.fr;if(!motion)paint()});lg.addEventListener('pointerleave',()=>mx=my=-99);
-function mark(){const c=$('#mark'),d=2;c.width=SM.c*d;c.height=SM.r*d;const g=c.getContext('2d');g.fillStyle=ink;for(let y=0;y<SM.r;y++)for(let x=0;x<SM.c;x++){g.globalAlpha=SM.at(x,y);g.fillRect(x*d,y*d,d,d)}}
-function spec(){const c=$('#spec'),W=c.clientWidth,H=c.clientHeight;if(!W)return;const g=fit(c,W,H),P=8,n=floor(W/P),rows=floor(H/P);
- for(let x=0;x<n;x++){const u=x/(n-1)*9,i=min(8,floor(u)),f=u-i,s=f*f*(3-2*f),db=gain[i]*(1-s)+gain[i+1]*s;let live=0;
-  if(an&&playing){const hzv=32*2**(x/(n-1)*9),b=clamp(round(hzv/ac.sampleRate*1024),1,511);live=bins[b]/255}
-  const top=.44+db/34,h=an&&playing?clamp(live*1.02,.04,1):top*(.82+.12*sin(x*.35+time*1.6));
-  const cy=floor((1-top)*rows);
-  for(let y=0;y<rows;y++){const v=1-y/rows;if(y===cy){g.fillStyle=acc;g.globalAlpha=1;g.fillRect(x*P,y*P,7,7);continue}
-   if(v<h){g.fillStyle=ink;const e=(h-v)/h;if(e*1.6<BAY[(y&3)*4+(x&3)]/16)continue;g.globalAlpha=.75;g.fillRect(x*P,y*P,e>.5?6:e>.25?5:3,e>.5?6:e>.25?5:3)}}}
- g.globalAlpha=1}
+  else{const q=halo[y*FC+x];if(q<.86&&q*(.62+.3*sin(x*.24-y*.17-time*2)+.3*bass)>.12+BAY[(y&3)*4+(x&3)]/17)l=0}
+  if(l<0)continue;const m=hypot(x-mx,y-my);if(m<11)l=max(0,l-round((11-m)/2.6));
+  const z=clamp(cell*(.26+l*.145),1,cell-.6);g.fillRect(x*cell,y*cell,z,z)}}}
+$('.app').addEventListener('pointermove',e=>{const r=$('#spy').getBoundingClientRect();mx=(e.clientX-r.left)/r.width*FC;my=(e.clientY-r.top)/r.height*FR});
+const wave=new Wave($('#wave')),dots=new Dots($('#dots')),hero=new Vesper($('#fig'),'bust',$('#say1')),peek=new Vesper($('#peek'),'peek',$('#say2')),full=new Vesper($('#full'),'full',$('#say3'));
+hero.hello=()=>L(['Vesper-07 here. What are we playing?','Vesper-07 đây. Tối nay nghe gì?']);
+full.hello=()=>L(['Pick your device. I’ll wait here.','Chọn máy của cậu đi, tớ đợi.']);
 
-/* Xem chung: ba màn hình vẽ từ cùng một mốc thời gian */
-const WHO=[['Bạn','You'],['Mèo Mun','Mèo Mun'],['Cáo Đêm','Cáo Đêm']];
-$('#party').innerHTML=WHO.map(()=>'<figure class="glass"><canvas aria-hidden="true"></canvas><figcaption><b></b><span></span></figcaption></figure>').join('');
-let wp=.38,wpOn=motion;
-function scene(c,p){const W=c.clientWidth;if(!W)return;const N=72,P=W/N,R=ceil(N*9/16),g=fit(c,W,W*9/16),t=p*40;const mX=8+p*56,mY=20-sin(p*PI)*12,bx=66-p*58;
- for(let y=0;y<R;y++)for(let x=0;x<N;x++){let s=0,a=false;const d=sqrt((x-mX)**2+(y-mY)**2);
-  s=d<6?1.1:max(0,.62-(d-6)/20);const h1=24+2.2*sin(x*.13+1)+1.4*sin(x*.31);if(y>h1)s=.2;
-  const w=30+1.2*sin(x*.35+t);if(y>w)s=.34+.45*sin(x*.5-y*.9+t*1.3)+max(0,.5-abs(x-mX)/9);
-  const by=30+1.2*sin(bx*.35+t),dx=x-bx,dy=y-by;if(dy<=1.5&&dy>-1.5&&abs(dx)<6-(dy+1.5)*.7||(dy<=-1.5&&dy>-10&&dx>=0&&dx<(dy+10)*.55)){a=true;s=1}
-  if(s<.1+BAY[(y&3)*4+(x&3)]/18)continue;const z=P*(s>.8?.86:s>.5?.66:.45);g.fillStyle=a?acc==='#000000'?'#fff':acc:'#fff';g.globalAlpha=a?1:.92;g.fillRect(x*P,y*P,z,z)}g.globalAlpha=1}
-function party(){$$('#party canvas').forEach(c=>scene(c,wp));$$('#party figcaption span').forEach(e=>e.textContent=fmt(wp*252));const s=$('#wp');if(document.activeElement!==s||wpOn)s.value=wp*1000;setV(s)}
-$('#wp').addEventListener('input',e=>{wp=e.target.value/1000;party()});
-const wpUi=()=>{const b=$('#wpBtn');icon(b.firstElementChild,wpOn?'pause':'play');b.setAttribute('aria-label',wpOn?L('Dừng video','Pause video'):L('Phát video','Play video'))};
-$('#wpBtn').addEventListener('click',()=>{wpOn=!wpOn;wpUi()});
-/* Bìa trên điện thoại: mỗi bài một hình sóng tròn */
-function cover(){const c=$('#cover'),W=c.clientWidth;if(!W)return;const g=fit(c,W,W),N=46,P=W/N,q=N/2;for(let y=0;y<N;y++)for(let x=0;x<N;x++){const dx=x-q+.5,dy=y-q+.5,d=sqrt(dx*dx+dy*dy),an2=Math.atan2(dy,dx),s=.55+.5*sin(d*(.5+cur*.16)-time*2+an2*(cur+1))*(1+bass)-max(0,d-15)/7;if(s<.12+BAY[(y&3)*4+(x&3)]/20)continue;const z=P*(s>.8?.86:s>.5?.66:.42);g.fillStyle=d<7+bass*3?(acc==='#000000'?'#fff':acc):'#fff';g.fillRect(x*P,y*P,z,z)}}
+addEventListener('pointermove',e=>{for(const v of all){if(!v.on)continue;const r=v.cv.getBoundingClientRect(),[a,b]=v.face();if(v.mood==='sleepy'){if(e.clientY>r.top&&e.clientY<r.bottom)v.wake()}else v.last=v.t;v.look=[clamp((e.clientX-r.left-a)/420,-1,1),clamp((e.clientY-r.top-b)/320,-1,1)]}},{passive:true});
+$('.hero').addEventListener('click',e=>{if(e.target.closest('a,button'))return;const r=$('.hero').getBoundingClientRect(),x=e.clientX-r.left,y=e.clientY-r.top;if(!still){dots.waves.push([x,y,hero.t]);if(dots.waves.length>4)dots.waves.shift()}const z=hero.zone(x,y);if(z)hero.tap(z)});
+for(const v of[peek,full])v.cv.addEventListener('click',e=>{const z=v.zone(e.offsetX,e.offsetY);if(z)v.tap(z)});
+for(const v of all)v.cv.addEventListener('pointermove',e=>v.cv.style.cursor=v.zone(e.offsetX,e.offsetY)?'pointer':'');
 
-const seen={};const vis=new IntersectionObserver(es=>es.forEach(e=>{seen[e.target.id]=e.isIntersecting;if(e.isIntersecting&&!motion)paint()}));['logo','spec','party','cover'].forEach(i=>vis.observe($('#'+i)));
-function paint(){wave();if(seen.logo!==false)spy(lg,LG,cell);if(seen.spec!==false)spec();if(seen.party!==false)party();if(seen.cover!==false)cover()}
-let cell=6;const size=()=>{const w=innerWidth;cell=clamp(floor((w<=820?min(w-40,400):min(w*.44,600))/LG.fc),3,7);paint()};
-addEventListener('resize',size);let sq=false;addEventListener('scroll',()=>{if(!motion&&!sq){sq=true;requestAnimationFrame(()=>{sq=false;paint()})}},{passive:true});
-let last=0;function loop(now){requestAnimationFrame(loop);if(document.hidden||now-last<48)return;const dt=min(.1,(now-last)/1000);last=now;
- let tb=0;if(playing&&an){an.getByteFrequencyData(bins);tb=clamp((bins[1]+bins[2]+bins[3])/3/255*1.5-.55,0,1)}bass+=(tb-bass)*(tb>bass?.6:.2);
- if(playing)tick();if(wpOn&&seen.party){wp=(wp+dt/60)%1;if(!motion)party()}
- if(motion){time+=dt*(playing?1:.4);paint()}else if(playing&&seen.spec)spec()}
+let prev=0,odd=0;ready.then(()=>{requestAnimationFrame(function loop(now){let dt=min(.1,(now-prev)/1000);prev=now;follow(now);for(const v of all){if(!v.on||!v.w)continue;for(let a=dt;a>1e-5;a-=1/120)v.step(min(a,1/120));v.draw()}if(hero.on&&!still&&(odd^=1))dots.draw(hero.t,hero.pulse||0);if(!still){wave.tick(now,dancing?peek.pulse||0:0);turn(dt)}requestAnimationFrame(loop)})});
 
-/* Nền, màu nhấn */
-const SW=['#ff4163','#38b6ff','#34d399','#fbbf24','#a78bfa','ink'];let accent='#ff4163';
-$('#sw').innerHTML=SW.map(c=>`<button data-c="${c}" style="--c:${c==='ink'?'var(--ink)':c}" aria-label="${c==='ink'?'Black and white':c}"></button>`).join('');
-function look(){light=root.dataset.mode==='light';ink=light?'#000000':'#ffffff';acc=accent==='ink'?ink:accent;const n=parseInt(acc.slice(1),16),lum=(n>>16)*.299+(n>>8&255)*.587+(n&255)*.114;
- root.style.setProperty('--acc',acc);root.style.setProperty('--on',lum>105?'#000':'#fff');if(accent!=='ink')$('#pick').value=accent;
- $$('[data-mode-btn]').forEach(b=>b.setAttribute('aria-pressed',(b.dataset.modeBtn==='light')===light));$$('#sw button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.c===accent));mark();paint()}
-$$('[data-mode-btn]').forEach(b=>b.addEventListener('click',()=>{root.dataset.mode=b.dataset.modeBtn;store.set('spytify_mode',root.dataset.mode);look()}));
-$$('#sw button').forEach(b=>b.addEventListener('click',()=>{accent=b.dataset.c;store.set('spytify_accent',accent);look()}));
-$('#pick').addEventListener('input',e=>{accent=e.target.value;store.set('spytify_accent',accent);look()});
-$('#motion').checked=motion;$('#motion').addEventListener('change',e=>{motion=e.target.checked;paint()});
-const lookP=$('#look'),lookB=$('#lookBtn'),show=o=>{lookP.hidden=!o;lookB.setAttribute('aria-expanded',o)};
-lookB.addEventListener('click',()=>show(lookP.hidden));document.addEventListener('keydown',e=>{if(e.key==='Escape'&&!lookP.hidden){show(false);lookB.focus()}});
-document.addEventListener('pointerdown',e=>{if(!e.target.closest('header'))show(false)});lookP.querySelector('nav').addEventListener('click',()=>show(false));
+/* ---- Nhạc thử ----
+   Dùng thẻ audio thay cho Web Audio, vì iPhone tắt tiếng Web Audio khi gạt nút im lặng.
+   play() phải gọi ngay trong cú chạm, đừng chờ gì trước nó. Đổi bài thì sửa cả TEMPO theo nhịp bài mới. */
+const song=new Audio();song.preload='none';song.loop=true;song.src='assets/beat.mp3';
+let failed=false;
+function beat(on){failed=false;if(!on)return song.pause();if(hero.on)hero.say(L(['Now that’s a signal.','Đúng tần số rồi đó.']));song.currentTime=0;song.play().catch(e=>{if(e.name==='AbortError')return;failed=true;setDance(false)})}
+function setDance(on){dancing=on;$('#beat').setAttribute('aria-pressed',on);beatText()}
+song.addEventListener('playing',()=>setDance(true));song.addEventListener('pause',()=>setDance(false));song.addEventListener('error',()=>{failed=true;setDance(false)});
+/* Vesper lắc theo vị trí thật của bài, nên không lệch khi mạng chậm */
+let heard=0,heardAt=0;
+function follow(now){if(!dancing)return;if(song.currentTime!==heard){heard=song.currentTime;heardAt=now}const b=(heard+min(.3,(now-heardAt)/1000))*TEMPO;for(const v of all)v.beat=b}
+const beatText=()=>$('#beat span').textContent=dancing?L(['Stop the music','Tắt nhạc']):failed?L(['Tap to try again','Bấm để thử lại']):L(['Play music','Bật nhạc thử']);
+$('#beat').addEventListener('click',()=>beat(song.paused));document.addEventListener('visibilitychange',()=>{if(document.hidden&&dancing)beat(false)});
 
-/* Ảnh app, hướng dẫn điện thoại */
-$$('#tabs button').forEach(b=>b.addEventListener('click',()=>{$$('#tabs button').forEach(o=>o.setAttribute('aria-pressed',o===b));$$('[data-pane]').forEach(p=>p.hidden=p.dataset.pane!==b.dataset.tab)}));
-/* 0: Sideloadly, 1: SideStore, 2: Android */
-const PH=[
- {ext:'IPA',s:[
-  ['Cài Sideloadly trên máy tính','Install Sideloadly on your computer','Tải <a href="https://sideloadly.io" target="_blank" rel="noopener">Sideloadly</a> cho Windows hoặc Mac. Windows cần thêm <a href="https://www.apple.com/itunes/download/win64" target="_blank" rel="noopener">iTunes</a> và <a href="https://updates.cdn-apple.com/2020/windows/001-39935-20200911-1A70AA56-F448-11EA-8CC0-99D41950005E/iCloudSetup.exe" target="_blank" rel="noopener">iCloud</a> tải thẳng từ Apple. Gỡ bản Microsoft Store nếu có, rồi khởi động lại máy tính.','Get <a href="https://sideloadly.io" target="_blank" rel="noopener">Sideloadly</a> for Windows or Mac. Windows also needs <a href="https://www.apple.com/itunes/download/win64" target="_blank" rel="noopener">iTunes</a> and <a href="https://updates.cdn-apple.com/2020/windows/001-39935-20200911-1A70AA56-F448-11EA-8CC0-99D41950005E/iCloudSetup.exe" target="_blank" rel="noopener">iCloud</a> straight from Apple. Uninstall the Microsoft Store versions first, then restart the computer.'],
-  ['Tải file .ipa từ trang này','Download the .ipa from this page','Lưu vào máy tính, đừng mở trên iPhone.','Save it on the computer. Don’t open it on the iPhone.'],
-  ['Cắm iPhone và bấm Tin cậy','Plug in the iPhone and tap Trust','Mở khoá máy trước khi cắm cáp, rồi nhập mật mã khi iPhone hỏi.','Unlock it before connecting the cable, then enter your passcode when asked.'],
-  ['Kéo file vào Sideloadly, bấm Start','Drag the file into Sideloadly and click Start','Chọn iPhone ở mục <b>iDevice</b> và nhập Apple ID. Giữ nút mũi tên xoay màu xanh <b>Auto Refresh</b> cạnh <b>Start</b> đang bật. Nhập mã 6 số nếu Apple yêu cầu.','Pick the iPhone under <b>iDevice</b> and enter your Apple ID. Keep the blue circular <b>Auto Refresh</b> icon next to <b>Start</b> on. Enter the 6-digit code if Apple asks.'],
-  ['Cho phép rồi mở Spytify trên iPhone','Allow it, then open Spytify on the iPhone','Vào <b>Cài đặt → Cài đặt chung → VPN & Quản lý thiết bị</b>, chọn Apple ID của bạn và bấm <b>Tin cậy</b> (từ iOS 18 là <b>Cho phép & Khởi động lại</b>). Từ iOS 16, bật thêm <b>Quyền riêng tư & Bảo mật → Chế độ nhà phát triển</b>.','Go to <b>Settings → General → VPN & Device Management</b>, tap your Apple ID and choose <b>Trust</b> (on iOS 18 and later, <b>Allow & Restart</b>). From iOS 16, also turn on <b>Privacy & Security → Developer Mode</b>.']],
-  n:[['Bản 0.0.8 beta nâng cấp gọi thoại & camera Native LiveKit trên iOS/Android, toàn bộ nút Liquid Glass, Watch Together tua đồng bộ realtime và lưu tin nhắn SQLite.','0.0.8 beta brings native LiveKit voice & camera on iOS/Android, full Liquid Glass controls, realtime Watch Together seek sync, and SQLite chat sync.'],
-  ['App cài bằng Apple ID miễn phí có hạn 7 ngày, nhưng khi bật <b>Wi-Fi Auto Refresh</b> thì Sideloadly tự gia hạn ngầm qua Wi-Fi. Nếu quá 7 ngày không mở máy tính, chỉ cần làm lại bước 3 và 4.','Free Apple ID apps expire after 7 days, and <b>Wi-Fi Auto Refresh</b> renews them automatically over Wi-Fi. If your PC stays off for over 7 days, just repeat steps 3 and 4.'],
-  ['Muốn cập nhật bản Spytify mới (không cần cắm cáp lại): tải file <b>.ipa</b> mới nhất từ trang này về máy tính → mở Sideloadly → chọn iPhone có đuôi <b>@WiFi</b> → kéo file <b>.ipa</b> mới vào rồi bấm <b>Start</b> bằng đúng Apple ID cũ (đừng xoá app cũ để giữ nguyên dữ liệu).','To update to a new Spytify release (no cable needed): download the latest <b>.ipa</b> from this page on your PC → open Sideloadly → select your <b>@WiFi</b> iPhone → drop the new <b>.ipa</b> and click <b>Start</b> with the same Apple ID (don’t delete the old app first).'],
-  ['Cần iOS 15 trở lên. Apple ID miễn phí giữ được tối đa 3 app cài ngoài.','Requires iOS 15 or later. A free Apple ID allows up to 3 sideloaded apps.'],
-  ['Sideloadly là phần mềm của bên khác. Bạn nên dùng một Apple ID phụ nếu muốn yên tâm hơn.','Sideloadly is third-party software. Using a spare Apple ID is optional but recommended.']]},
- {ext:'IPA',s:[
-  ['Trên iPhone đã đặt mật mã và nối Wi-Fi, cài <a href="https://apps.apple.com/app/wireguard/id1441195209" target="_blank" rel="noopener">WireGuard</a> từ App Store và tải file cấu hình <a href="https://github.com/SideStore/SideStore/releases/download/0.1.1/SideStore.conf" target="_blank" rel="noopener">SideStore.conf</a>. Mở WireGuard → bấm <b>+</b> → <b>Create from file or archive</b> → chọn <code>SideStore.conf</code> → cho phép thêm VPN và bật công tắc lên.','On an iPhone with a passcode and Wi-Fi, install <a href="https://apps.apple.com/app/wireguard/id1441195209" target="_blank" rel="noopener">WireGuard</a> from the App Store and download <a href="https://github.com/SideStore/SideStore/releases/download/0.1.1/SideStore.conf" target="_blank" rel="noopener">SideStore.conf</a>. In WireGuard, tap <b>+</b> → <b>Create from file or archive</b> → pick <code>SideStore.conf</code> → allow VPN and toggle it on.'],
-  ['Trên máy tính, cài <a href="https://github.com/nab138/iloader/releases" target="_blank" rel="noopener">iloader</a> (hoặc theo hướng dẫn chính thức tại <a href="https://sidestore.io" target="_blank" rel="noopener">sidestore.io</a>). Máy Windows cài thêm <a href="https://www.apple.com/itunes/download/win64" target="_blank" rel="noopener">iTunes</a> và <a href="https://updates.cdn-apple.com/2020/windows/001-39935-20200911-1A70AA56-F448-11EA-8CC0-99D41950005E/iCloudSetup.exe" target="_blank" rel="noopener">iCloud</a> bản trực tiếp từ Apple.','On a computer, install <a href="https://github.com/nab138/iloader/releases" target="_blank" rel="noopener">iloader</a> (or follow <a href="https://sidestore.io" target="_blank" rel="noopener">sidestore.io</a>). On Windows, also install <a href="https://www.apple.com/itunes/download/win64" target="_blank" rel="noopener">iTunes</a> and <a href="https://updates.cdn-apple.com/2020/windows/001-39935-20200911-1A70AA56-F448-11EA-8CC0-99D41950005E/iCloudSetup.exe" target="_blank" rel="noopener">iCloud</a> directly from Apple.'],
-  ['Cắm iPhone bằng cáp và bấm <b>Tin cậy</b>. Trong iloader, đăng nhập Apple ID, chọn iPhone rồi bấm <b>Install SideStore (Stable)</b>.','Connect the iPhone with a cable and tap <b>Trust</b>. In iloader, sign in with your Apple ID, pick the iPhone and choose <b>Install SideStore (Stable)</b>.'],
-  ['Trên iPhone, mở <b>Cài đặt, Cài đặt chung, VPN & Quản lý thiết bị</b>, chọn Apple ID của bạn và bấm <b>Tin cậy</b>. Từ iOS 18, nút này là <b>Cho phép & Khởi động lại</b>. Sau đó bật <b>Quyền riêng tư & Bảo mật, Chế độ nhà phát triển</b> (từ iOS 16). iPhone sẽ khởi động lại.','On the iPhone, open <b>Settings, General, VPN & Device Management</b>, choose your Apple ID and tap <b>Trust</b>. On iOS 18 and later, tap <b>Allow & Restart</b>. Then turn on <b>Privacy & Security, Developer Mode</b> (iOS 16 and later). The iPhone restarts.'],
-  ['Bật tunnel <b>SideStore</b> trong <b>WireGuard</b> (khi đang dùng Wi-Fi), mở <b>SideStore</b>, đăng nhập cùng Apple ID đó, vào <b>My Apps</b> và bấm vào số <b>7 DAYS</b> để gia hạn lần đầu. <i>(Nếu báo lỗi kết nối, vào SideStore → Settings → User Customizations → bật <b>EMProxy (WireGuard)</b> rồi khởi động lại SideStore.)</i> Từ đây không cần cáp máy tính nữa.','Turn on the <b>SideStore</b> tunnel in <b>WireGuard</b> (on Wi-Fi), open <b>SideStore</b>, sign in with the same Apple ID, go to <b>My Apps</b> and tap <b>7 DAYS</b> once. <i>(If you see a connection error, open SideStore → Settings → User Customizations → enable <b>EMProxy (WireGuard)</b> and restart SideStore.)</i> You can put the cable away now.'],
-  ['Mở trang này trên iPhone, bấm <b>Thêm vào SideStore</b> (hoặc dán <code>https://www.spytify.stream/sidestore.json</code> vào mục <b>Sources</b>), rồi cài Spytify.','Open this page on the iPhone, tap <b>Add to SideStore</b> (or paste <code>https://www.spytify.stream/sidestore.json</code> into <b>Sources</b>), then install Spytify.'],
-  ['<i>Mẹo tự gia hạn 7 ngày:</i> Mở app <b>Phím tắt (Shortcuts) → Tự động hóa</b>, tạo lịch chạy mỗi đêm (chọn <b>Chạy ngay lập tức</b>): <b>Bật WireGuard (SideStore) → SideStore: Refresh All Apps → Tắt WireGuard</b>.','<i>Auto-renew tip:</i> In Apple <b>Shortcuts → Automation</b>, add a daily schedule (set to <b>Run Immediately</b>): <b>Enable WireGuard (SideStore) → SideStore: Refresh All Apps → Disable WireGuard</b>.']],
-  n:[['Bản 0.0.8 beta nâng cấp gọi thoại & camera Native LiveKit trên iOS/Android, toàn bộ nút Liquid Glass, Watch Together tua đồng bộ realtime và lưu tin nhắn SQLite.','0.0.8 beta brings native LiveKit voice & camera on iOS/Android, full Liquid Glass controls, realtime Watch Together seek sync, and SQLite chat sync.'],
-  ['App cài kiểu này hết hạn sau 7 ngày. SideStore tự gia hạn trước đó, nhưng iPhone có thể bỏ lỡ. Mỗi tuần nên mở SideStore một lần khi có Wi-Fi và WireGuard đang bật.','Apps installed this way expire after 7 days. SideStore renews them before that, but the iPhone can miss it. Open SideStore once a week with Wi-Fi and WireGuard on.'],
-  ['Có bản Spytify mới, SideStore sẽ hiện nút cập nhật trong My Apps.','When a new Spytify is out, SideStore shows an update button in My Apps.'],
-  ['Cần iOS 15 trở lên. Apple ID miễn phí giữ được 3 app kiểu này, tính cả SideStore.','You need iOS 15 or later. A free Apple ID allows 3 apps like this, SideStore included.'],
-  ['SideStore, iloader và WireGuard là phần mềm của bên khác. Bạn nên dùng một Apple ID phụ.','SideStore, iloader and WireGuard are made by other people. A spare Apple ID is a good idea.']]},
- {ext:'APK',s:[
-  ['Tải file .apk trên điện thoại','Download the .apk on your phone','Mở trang này bằng điện thoại rồi bấm nút tải.','Open this page on the phone and tap the download button.'],
-  ['Cho phép cài từ trình duyệt','Allow installs from your browser','Mở file vừa tải. Android hỏi quyền thì bấm <b>Cài đặt</b>, rồi bật <b>Cho phép từ nguồn này</b>.','Open the file. When Android asks, tap <b>Settings</b> and turn on <b>Allow from this source</b>.'],
-  ['Quay lại và bấm Cài đặt','Go back and tap Install','Nếu Play Protect muốn quét, cứ để nó quét.','If Play Protect offers to scan the app, let it.'],
-  ['Tắt lại quyền vừa bật','Turn that permission off again','Tắt <b>Cho phép từ nguồn này</b> để máy an toàn hơn.','Switch <b>Allow from this source</b> off to keep the phone safer.']],
-  n:[['Bản 0.0.8 beta nâng cấp gọi thoại & camera Native LiveKit trên iOS/Android, toàn bộ nút Liquid Glass, Watch Together tua đồng bộ realtime và lưu tin nhắn SQLite.','0.0.8 beta brings native LiveKit voice & camera on iOS/Android, full Liquid Glass controls, realtime Watch Together seek sync, and SQLite chat sync.'],
-  ['Cần Android 8 trở lên. Không cần máy tính hay cáp.','You need Android 8 or later. No computer or cable needed.'],
-  ['Muốn cập nhật thì tải file .apk mới và cài đè lên.','To update, download the new .apk and install it over the old one.'],
-  ['Tên nút có thể khác một chút tuỳ hãng điện thoại.','Button names vary a little between phone brands.']]}];
-const FILE=['',''];
-const ua=navigator.userAgent,ipad=/iPad/.test(ua)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1),andr=/Android/.test(ua),ios=/iPhone|iPod/.test(ua)||ipad;let pw=andr?1:0,way=0;
-function guide(){const e=+(lang==='en'),P=PH[pw?2:way],side=!pw&&way===1,f=$('#file');$('#steps').innerHTML=P.s.map((s,i)=>s.length>2?`<li${!pw&&i===3?' class="key"':''}><span><strong>${s[e]}</strong>${s[2+e]}</span></li>`:`<li><span>${s[e]}</span></li>`).join('');$('#pnote').innerHTML=P.n.map(s=>`<li>${s[e]}</li>`).join('');
- if(FILE[pw]){const st=side&&ios;f.href=st?'sidestore://source?url=https://www.spytify.stream/sidestore.json':FILE[pw];f.textContent=st?L('Thêm vào SideStore','Add to SideStore'):L(`Tải file ${P.ext} (bản thử)`,`Download the ${P.ext} (test)`)}else{f.removeAttribute('href');f.textContent=L(`File ${P.ext} sắp có`,`${P.ext} file coming soon`)}
- $('#web').hidden=!!FILE[pw];$('#src').hidden=!side||!FILE[0];$('#way').hidden=true;$('#fix').hidden=!!pw;$('#renew').hidden=!!pw||side;$('#know').open=!!pw;$('#phT').textContent=pw?L('Cài trên Android','Install on Android'):L('Cài trên iPhone','Install on iPhone');$('#phS').textContent=pw?L('Không cần máy tính hay cáp.','No computer or cable needed.'):L('Làm một lần với máy tính.','Done once, with a computer.');$$('#way button').forEach((b,i)=>b.setAttribute('aria-pressed',i===way));$$('#ph button').forEach((b,i)=>b.setAttribute('aria-pressed',i===pw))}
-$$('#ph button').forEach((b,i)=>b.addEventListener('click',()=>{pw=i;guide()}));$$('#way button').forEach((b,i)=>b.addEventListener('click',()=>{way=i;guide()}));
-/* Thẻ chọn hệ điều hành: tự chọn đúng máy đang xem, một nút tải duy nhất */
-const REL='https://github.com/anhdangtutien/Spytify/releases',OS={win:['Windows',L=>L('Windows 10 trở lên','Windows 10 or later')],mac:['macOS',L=>L('macOS 12 trở lên','macOS 12 or later')],linux:['Linux',L=>L('Ubuntu 22.04, Mint 21 trở lên','Ubuntu 22.04, Mint 21 or later')],ios:['iPhone',L=>L('iOS 15 trở lên, cần máy tính để cài','iOS 15 or later, needs a computer to install')],apk:['Android',L=>L('Android 8 trở lên','Android 8 or later')]},GET={};
-let os=ios?'ios':andr?'apk':/Mac/.test(ua)?'mac':/Linux/.test(ua)?'linux':'win',ver='';
-function pick(){const g=GET[os]||{},apk=os==='apk'&&FILE[1],b=$('#getBtn'),n=OS[os][0],step=os==='ios'||(os==='apk'&&!apk);
- b.href=step?'#cai-dien-thoai':apk||g.url||REL;$('#getTxt').textContent=step?L(`Xem cách cài ${n}`,`How to install on ${n}`):L(`Tải cho ${n}`,`Download for ${n}`);
- $('#getVer').textContent=ver?[L('Bản ','Version ')+ver,g.size&&(g.size/1048576).toFixed(1).replace('.',L(',','.'))+' MB'].filter(Boolean).join(', ')+'.':'';$('#getNeed').textContent=L('Miễn phí, ','Free, ')+OS[os][1](L)+'.';
- $$('#osSeg button').forEach(x=>x.setAttribute('aria-pressed',x.dataset.os===os));$$('[data-for]').forEach(x=>x.hidden=x.dataset.for!==os)}
-$$('#osSeg button').forEach(b=>b.addEventListener('click',()=>{os=b.dataset.os;if(os==='ios'||os==='apk'){pw=os==='apk'?1:0;guide()}pick()}));
+/* ---- Bốn phần của app ---- */
+const PART=[
+ [['Listen','Nghe'],['Your own files, YouTube, SoundCloud and Audius share one queue. No ads between songs.','File trên máy, YouTube, SoundCloud và Audius chung một hàng chờ. Không có quảng cáo giữa hai bài.'],['I found your next song.','Tìm ra bài tiếp theo rồi nè.'],'happy'],
+ [['Sing','Hát'],['Lyrics follow the song. Turn the vocals down and take over.','Lời chạy theo bài. Hạ giọng ca sĩ xuống rồi hát thay.'],['Go on, I’m listening.','Hát đi, tớ nghe nè.'],'wink'],
+ [['Hang out','Tụ tập'],['Spy Jam has chat, voice rooms, screen sharing and YouTube in sync. This is the only part that needs an account.','Spy Jam có chat, phòng thoại, chia sẻ màn hình và YouTube chạy cùng lúc. Chỉ phần này mới cần tài khoản.'],['Room for one more agent?','Còn chỗ cho một điệp viên không?'],'surprised'],
+ [['Take it along','Mang theo'],['Play on your phone, or use the phone as a remote for your computer on the same Wi-Fi.','Nghe trên điện thoại, hoặc dùng nó điều khiển máy tính khi chung Wi-Fi.'],['Fits in my pocket.','Bỏ vừa túi áo tớ luôn.'],'cool']];
+let part=0;
+let hold=0,seen=false;new IntersectionObserver(e=>{seen=e[0].isIntersecting;hold=0},{threshold:.4}).observe($('.win'));
+/* Tự chuyển mục sau 6 giây, chỉ khi đang nhìn thấy và không điều khiển bằng bàn phím */
+function turn(dt){if(!seen||$('#pick :focus-visible'))return;hold+=dt;if(hold>=6){part=(part+1)%PART.length;parts(true)}else $('#pick i').style.transform=`scaleX(${hold/6})`}
+function parts(talk){hold=0;$('#pick').innerHTML=PART.map((p,i)=>`<div><button aria-expanded="${i===part}" data-i="${i}">${L(p[0])}</button><p ${i===part?'':'hidden'}>${L(p[1])}</p>${i===part&&!still?'<i></i>':''}</div>`).join('');[...$('#shot').children].forEach((e,i)=>{e.classList.toggle('on',i===part)});
+ if(talk){peek.last=peek.t;peek.act(PART[part][3]);peek.say(L(PART[part][2]))}}
+$('#pick').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;part=+b.dataset.i;parts(true);$(`#pick [data-i="${part}"]`).focus({preventScroll:true})});
+peek.hello=()=>L(PART[part][2]);
 
-let ct;$('#copy').addEventListener('click',async e=>{const b=e.currentTarget;let ok=true;try{await navigator.clipboard.writeText('spytifycorp@gmail.com')}catch{ok=false}b.textContent=ok?L('Đã sao chép','Copied'):L('Chưa sao chép được','Could not copy');clearTimeout(ct);ct=setTimeout(()=>b.textContent=L('Sao chép email','Copy email'),2000)});
+/* ---- Tải app ---- */
+const REL='https://github.com/anhdangtutien/Spytify/releases/',V=REL+'download/v2.0.8/';
+const OS={
+ win:{n:'Windows',u:V+'Spytify_2.0.8_x64-setup.exe',m:23.4,need:['Windows 10 or later','Windows 10 trở lên'],s:[
+  [['Open the installer','Mở file cài'],['Run the .exe you just downloaded.','Chạy file .exe vừa tải.']],
+  [['If Windows shows a blue warning','Nếu Windows hiện bảng xanh'],['The installer isn’t signed yet. If it came from this page, click <b style="display:inline">More info</b>, then <b style="display:inline">Run anyway</b>.','Bộ cài chưa có chữ ký số. Nếu bạn tải từ trang này, bấm <b style="display:inline">More info</b> rồi <b style="display:inline">Run anyway</b>.']]]},
+ mac:{n:'macOS',u:V+'Spytify_2.0.8_universal.dmg',m:52.8,need:['macOS 12 or later','macOS 12 trở lên'],s:[
+  [['Drag Spytify to Applications','Kéo Spytify vào Applications'],['Open the .dmg first.','Mở file .dmg trước.']],
+  [['Allow the first launch','Cho phép mở lần đầu'],['The app isn’t signed with Apple. Go to <b style="display:inline">System Settings, Privacy & Security</b> and click <b style="display:inline">Open Anyway</b>.','App chưa được Apple ký. Vào <b style="display:inline">Cài đặt hệ thống, Quyền riêng tư & Bảo mật</b>, bấm <b style="display:inline">Vẫn mở</b>.']]]},
+ linux:{n:'Linux',u:V+'Spytify_2.0.8_linux-x64-portable.tar.gz',m:29.4,need:['Ubuntu 22.04, Mint 21 or later','Ubuntu 22.04, Mint 21 trở lên'],s:[
+  [['Extract and run','Giải nén rồi chạy'],['Extract the .tar.gz and run <code>Spytify.sh</code>. Nothing to install.','Giải nén file .tar.gz rồi chạy <code>Spytify.sh</code>, không cần cài.']],
+  [['Prefer a package?','Muốn cài hẳn vào máy?'],[`Get the .deb from the <a href="${REL}latest" target="_blank" rel="noopener">release page</a> and run <code>sudo apt install ./Spytify_*_amd64.deb</code>`,`Lấy file .deb ở <a href="${REL}latest" target="_blank" rel="noopener">trang phát hành</a> rồi chạy <code>sudo apt install ./Spytify_*_amd64.deb</code>`]]]},
+ ios:{n:'iPhone',u:V+'Spytify-iOS-2.0.8%2B11-unsigned.ipa',m:22.1,need:['iOS 15 or later, and a computer to install it','iOS 15 trở lên, cần máy tính để cài'],s:[
+  [['Install Sideloadly on your computer','Cài Sideloadly trên máy tính'],['Get it from <a href="https://sideloadly.io" target="_blank" rel="noopener">sideloadly.io</a>. Windows also needs <a href="https://www.apple.com/itunes/download/win64" target="_blank" rel="noopener">iTunes</a> and <a href="https://updates.cdn-apple.com/2020/windows/001-39935-20200911-1A70AA56-F448-11EA-8CC0-99D41950005E/iCloudSetup.exe" target="_blank" rel="noopener">iCloud</a> from Apple, not the Microsoft Store.','Tải ở <a href="https://sideloadly.io" target="_blank" rel="noopener">sideloadly.io</a>. Windows cần thêm <a href="https://www.apple.com/itunes/download/win64" target="_blank" rel="noopener">iTunes</a> và <a href="https://updates.cdn-apple.com/2020/windows/001-39935-20200911-1A70AA56-F448-11EA-8CC0-99D41950005E/iCloudSetup.exe" target="_blank" rel="noopener">iCloud</a> từ Apple, không dùng bản Microsoft Store.']],
+  [['Download the .ipa above','Tải file .ipa ở trên'],['Save it on the computer.','Lưu vào máy tính.']],
+  [['Plug in the iPhone and tap Trust','Cắm iPhone và bấm Tin cậy'],['Unlock it before you connect the cable.','Mở khoá máy trước khi cắm cáp.']],
+  [['Drag the file in and click Start','Kéo file vào, bấm Start'],['Pick your iPhone, enter your Apple ID and keep <b style="display:inline">Auto Refresh</b> on.','Chọn iPhone, nhập Apple ID và để <b style="display:inline">Auto Refresh</b> bật.']],
+  [['Trust it on the iPhone','Cho phép trên iPhone'],['Settings, General, VPN & Device Management: tap your Apple ID, then <b style="display:inline">Trust</b>. From iOS 16, also turn on Developer Mode under Privacy & Security.','Cài đặt, Cài đặt chung, VPN & Quản lý thiết bị: chọn Apple ID rồi bấm <b style="display:inline">Tin cậy</b>. Từ iOS 16, bật thêm Chế độ nhà phát triển trong Quyền riêng tư & Bảo mật.']]],
+  more:[['With a free Apple ID the app lasts 7 days. Sideloadly renews it while the computer is on and shares Wi-Fi with the iPhone.','Apple ID miễn phí dùng được 7 ngày. Sideloadly tự gia hạn khi máy tính đang mở và chung Wi-Fi với iPhone.'],['To update, drag the new .ipa in with the same Apple ID. Don’t delete the old app first.','Muốn cập nhật, kéo file .ipa mới vào với đúng Apple ID cũ. Đừng xoá app cũ trước.'],['iPhone not found? Reconnect it, tap Trust, then try another cable. Some cables only charge.','Máy tính không nhận iPhone? Cắm lại, bấm Tin cậy, rồi thử cáp khác. Có loại cáp chỉ sạc.']]},
+ apk:{n:'Android',u:V+'Spytify_2.0.8_android.apk',m:110.1,need:['Android 8 or later','Android 8 trở lên'],s:[
+  [['Open this page on your phone','Mở trang này trên điện thoại'],['Tap the button to download the .apk.','Bấm nút để tải file .apk.']],
+  [['Allow the install','Cho phép cài'],['When Android asks, tap <b style="display:inline">Settings</b> and turn on <b style="display:inline">Allow from this source</b>.','Khi Android hỏi, bấm <b style="display:inline">Cài đặt</b> rồi bật <b style="display:inline">Cho phép từ nguồn này</b>.']],
+  [['Go back and tap Install','Quay lại và bấm Cài đặt'],['Then switch that permission off again.','Xong thì tắt lại quyền vừa bật.']]]}};
+const ua=navigator.userAgent;let os=/iPhone|iPad|iPod/.test(ua)?'ios':/Android/.test(ua)?'apk':/Mac/.test(ua)?'mac':/Linux/.test(ua)?'linux':'win';
+const ICON='<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11m-5-5 5 5 5-5M5 20h14"/></svg>';
+let verLabel='0.0.8 beta';
+function get(){const o=OS[os];$$('#os button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.os===os));$('#dl').href=o.u;$('#dl').innerHTML=ICON+L(['Download for ','Tải cho '])+o.n;
+ $('#need').innerHTML=L([`Version ${verLabel}, `,`Bản ${verLabel}, `])+String(o.m).replace('.',lang==='vi'?',':'.')+' MB<br>'+L(o.need);
+ $('#how').innerHTML=o.s.map(([a,b])=>`<li><div><b>${L(a)}</b>${L(b)}</div></li>`).join('');$('#more').hidden=!o.more;$('#notes').innerHTML=(o.more||[]).map(n=>`<li>${L(n)}</li>`).join('');
+ $('#top-get').innerHTML=ICON+L(['Download','Tải app'])}
+$('#os').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;os=b.dataset.os;get();full.last=full.t;full.act(os==='ios'?'cool':'happy');if(os!=='ios'&&!still)full.hop.v+=16;
+ full.say(os==='ios'?L(['Five steps. Bring a cable.','Năm bước thôi, nhớ mang cáp.']):os==='apk'?L(['No cable needed.','Khỏi cần cáp.']):L(['Good choice.','Chọn chuẩn đó.']))});
 
-function setLang(l,save){lang=l==='vi'?'vi':'en';root.lang=lang;document.title=L('Spytify: nghe nhạc, gọi thoại, xem chung',TITLE);$$('[data-vi]').forEach(e=>e.innerHTML=lang==='vi'?e.dataset.vi:e._en);$$('[data-vil]').forEach(e=>e.setAttribute('aria-label',lang==='vi'?e.dataset.vil:e._el));
- $$('[data-lang]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.lang===lang));$$('#party b').forEach((e,i)=>e.textContent=WHO[i][+(lang==='en')]);if(save)store.set('spytify_lang',lang);wpUi();guide();pick();ui()}
-$$('[data-lang]').forEach(b=>b.addEventListener('click',()=>setLang(b.dataset.lang,true)));
-
+/* ---- Ngôn ngữ và menu nằm trong assets/site.js ---- */
+function words(){lang=document.documentElement.lang==='vi'?'vi':'en';beatText();parts();get()}
+addEventListener('spytify-lang',()=>{words();if(hero.on&&hero.met)hero.say(hero.hello())});words();
+/* Menu tính năng mở đúng mục */
+document.addEventListener('click',e=>{const a=e.target.closest('[data-part]');if(a){part=+a.dataset.part;parts(true)}});
+const want=/^#app-([0-3])$/.exec(location.hash);if(want){part=+want[1];parts();$('#app').scrollIntoView()}
+/* Link cũ #download, #tai, #cai-dien-thoai đều trỏ tới phần tải app */
+const jumpGet=()=>{if(['#download','#tai','#cai-dien-thoai'].includes(location.hash))$('#get').scrollIntoView()};
+jumpGet();addEventListener('hashchange',jumpGet);
 /* Gỡ service worker của bản web cũ từng đăng ký ở trang chủ */
 navigator.serviceWorker?.getRegistrations().then(a=>a.forEach(x=>{if(x.scope===location.origin+'/')x.unregister()})).catch(()=>{});
-
-/* Chỉ lấy file từ bản phát hành mới nhất, để không lẫn sang bản cũ. Hệ máy nào bản đó không có file thì ẩn khỏi thẻ chọn.
-   Bản 1.x là app cũ nên ghi đúng số của file tải về. Bản mới lấy số từ tên bản phát hành, ví dụ "Spytify 0.0.2 beta",
-   vì tag và tên file có thể mang số khác. */
+/* Lấy bản phát hành mới nhất từ GitHub API và IPA từ /sidestore.json (giữ số ghi cứng làm dự phòng) */
 (async()=>{try{const r=await fetch('https://api.github.com/repos/anhdangtutien/Spytify/releases/latest');if(!r.ok)return;const R=await r.json(),A=R.assets||[];if(!A.length)return;
- const old=/^v?(1\.[\d.]+)/.exec(R.tag_name||'');ver=old?old[1]:(R.name||R.tag_name||'').replace(/^Spytify\s+|^v(?=\d)/i,'');$('#soon').hidden=!old;root.dataset.rel=old?'old':'new';
- const find=x=>A.find(a=>x.test(a.name)),put=(k,a)=>{if(a&&/^https:\/\/github\.com\//.test(a.browser_download_url)){GET[k]={url:a.browser_download_url,size:a.size};return}if(k===os)os='ios';$(`#osSeg [data-os=${k}]`).hidden=true;$('#osSeg').style.gridTemplateColumns=`repeat(${$$('#osSeg button:not([hidden])').length},1fr)`};
- const k=A.find(a=>a.name.endsWith('.apk'));if(k&&/^https:\/\/github\.com\//.test(k.browser_download_url)){FILE[1]=k.browser_download_url;GET.apk={size:k.size};guide()}
- put('win',find(/\.exe$/));put('mac',find(/\.dmg$/));put('linux',find(/linux-x64-portable\.tar\.gz$/)||find(/\.AppImage$/)||find(/\.deb$/));pick()}catch{}})();
-
-root.dataset.mode=store.get('spytify_mode')||(root.dataset.theme==='light'?'light':'dark');
-const sa=store.get('spytify_accent');if(sa&&/^(ink|#[0-9a-f]{6})$/i.test(sa))accent=sa;
-/* Mặc định là tiếng Anh. Không đọc khoá spytify_landing_lang vì trang cũ tự ghi vào đó, không phải khách chọn. */
-setLang((/[?&]lang=(vi|en)\b/.exec(location.search)||[])[1]||store.get('spytify_lang'));look();size();requestAnimationFrame(loop);
-/* File IPA lấy từ nguồn SideStore, do .github/workflows/sidestore-source.yml cập nhật */
-fetch('/sidestore.json').then(r=>r.json()).then(j=>{const u=j.apps?.[0]?.versions?.[0]?.downloadURL;if(/^https:\/\/github\.com\//.test(u||'')){FILE[0]=u;guide()}}).catch(()=>{});
-/* App 1.5.9 gắn link /#download trên Discord */
-if(location.hash==='#download')$('#tai').scrollIntoView();
+ const v=(R.name||R.tag_name||'').replace(/^Spytify\s+|^v(?=\d)/i,'').trim();if(v)verLabel=v;
+ const find=x=>A.find(a=>x.test(a.name)),set=(k,a)=>{if(a&&/^https:\/\/github\.com\//.test(a.browser_download_url)){OS[k].u=a.browser_download_url;OS[k].m=Number((a.size/1048576).toFixed(1))}};
+ set('win',find(/\.exe$/));set('mac',find(/\.dmg$/));set('linux',find(/linux-x64-portable\.tar\.gz$/)||find(/\.AppImage$/)||find(/\.deb$/));set('apk',find(/\.apk$/));set('ios',find(/\.ipa$/));get()}catch{}})();
+fetch('/sidestore.json').then(r=>r.json()).then(j=>{const v=j.apps?.[0]?.versions?.[0];if(v&&/^https:\/\/github\.com\//.test(v.downloadURL||'')){OS.ios.u=v.downloadURL;if(v.size)OS.ios.m=Number((v.size/1048576).toFixed(1));get()}}).catch(()=>{});
 }
 </script>
+<script src="assets/faq.js"></script>
+<script src="assets/chat.js"></script>
 </body>
 </html>
