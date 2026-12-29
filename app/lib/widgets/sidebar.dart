@@ -67,25 +67,30 @@ class SpySidebar extends StatelessWidget {
         1,
         c.history.length,
       ),
-      _LibraryEntry('spytify_mark', s.catalog, null, 0),
-      _LibraryEntry('youtube', s.youTube, 4, 0),
-      _LibraryEntry('soundcloud', s.soundCloud, 5, 0),
-      _LibraryEntry('audius', s.audius, 6, 0),
+      _LibraryEntry('spytify_mark', s.catalog, 7, 0),
     ];
   }
 
-  bool _isSelected(_LibraryEntry entry) => entry.tab == null
-      ? controller.section == NavSection.catalog
-      : controller.section == NavSection.library &&
-            controller.libraryTab == entry.tab;
+  bool _isSelected(_LibraryEntry entry) =>
+      controller.section == NavSection.library &&
+      controller.libraryTab == entry.tab;
 
   void _openEntry(_LibraryEntry entry) {
     final tab = entry.tab;
     if (tab == null) {
-      controller.setSection(NavSection.catalog);
-    } else {
-      controller.setLibraryTab(tab);
+      controller.setLibraryTab(7);
+      return;
     }
+    if (tab == 3 &&
+        controller.section == NavSection.library &&
+        controller.libraryTab == 3) {
+      controller.closeAlbum();
+    } else if (tab == 1 &&
+        controller.section == NavSection.library &&
+        controller.libraryTab == 1) {
+      controller.closeRecentBucket();
+    }
+    controller.setLibraryTab(tab);
   }
 
   Widget _buildRail(SpyPalette p) {

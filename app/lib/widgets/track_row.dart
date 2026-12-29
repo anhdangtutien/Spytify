@@ -59,6 +59,7 @@ class SpyTrackRow extends StatelessWidget {
     this.onRemove,
     this.onAdminEdit,
     this.onAdminDelete,
+    this.reorderIndex,
     this.note,
   });
 
@@ -76,6 +77,9 @@ class SpyTrackRow extends StatelessWidget {
 
   /// Hành động quản trị Spytify Artist: xóa bài hát khỏi danh mục.
   final VoidCallback? onAdminDelete;
+
+  /// Cho phép kéo thả đổi vị trí bài hát khi khác null.
+  final int? reorderIndex;
 
   /// Chữ thay cho tên nguồn nhạc, ví dụ tên album.
   final String? note;
@@ -159,7 +163,7 @@ class SpyTrackRow extends StatelessWidget {
     final source = note ?? trackSourceName(track.source);
     final muted = TextStyle(fontSize: 14, color: p.textSecondary);
 
-    return Material(
+    final row = Material(
       type: MaterialType.transparency,
       child: InkWell(
         onTap: onPlay,
@@ -332,5 +336,12 @@ class SpyTrackRow extends StatelessWidget {
         ),
       ),
     );
+    if (reorderIndex != null) {
+      return ReorderableDelayedDragStartListener(
+        index: reorderIndex!,
+        child: row,
+      );
+    }
+    return row;
   }
 }

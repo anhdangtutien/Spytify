@@ -1,5 +1,6 @@
 import 'package:spytify_ferrum/l10n/tr.dart';
 import 'package:spytify_ferrum/platform/win32_bridge.dart';
+import 'package:spytify_ferrum/screens/catalog_screen.dart';
 import 'package:spytify_ferrum/src/rust/library_db.dart';
 import 'package:spytify_ferrum/src/rust/models.dart';
 import 'package:spytify_ferrum/state/ferrum_controller.dart';
@@ -23,9 +24,7 @@ enum _Shelf {
   favorites(0, 'Bài hát yêu thích', 'heart'),
   local(2, 'Nhạc trên máy', 'hard-drive'),
   history(1, 'Nghe gần đây', 'audio-lines'),
-  youTube(4, 'YouTube', 'youtube'),
-  soundCloud(5, 'SoundCloud', 'soundcloud'),
-  audius(6, 'Audius', 'audius');
+  artist(7, 'Spytify Artist', 'spytify_mark');
 
   const _Shelf(this.tab, this._viLabel, this.icon);
 
@@ -38,22 +37,18 @@ enum _Shelf {
     history => tr(_viLabel, 'Recently played'),
     local => tr(_viLabel, 'Local music'),
     albums => tr(_viLabel, 'Your albums'),
-    _ => _viLabel,
+    artist => 'Spytify Artist',
   };
 
   static _Shelf ofTab(int tab) =>
       values.firstWhere((s) => s.tab == tab, orElse: () => favorites);
 
-  TrackSource? get source => switch (this) {
-    youTube => TrackSource.youTube,
-    soundCloud => TrackSource.soundCloud,
-    audius => TrackSource.audius,
-    _ => null,
-  };
-
   String get note => switch (this) {
     favorites => tr('Những bài bạn đã thả tim.', 'Songs you liked.'),
-    history => tr('Những bài bạn nghe gần đây.', 'Songs you played recently.'),
+    history => tr(
+      'Lịch sử nghe nhạc tổng hợp và theo từng nguồn phát.',
+      'Your listening history across all sources and by platform.',
+    ),
     local => tr(
       'Nhạc lấy từ thư mục trên máy của bạn.',
       'Music from folders on your device.',
@@ -62,17 +57,9 @@ enum _Shelf {
       'Những danh sách bạn tự tạo hoặc nhập từ link.',
       'Lists you made or imported from a link.',
     ),
-    youTube => tr(
-      'Những bài YouTube bạn đã nghe hoặc thả tim.',
-      'YouTube songs you played or liked.',
-    ),
-    soundCloud => tr(
-      'Những bài SoundCloud bạn đã nghe hoặc thả tim.',
-      'SoundCloud songs you played or liked.',
-    ),
-    audius => tr(
-      'Những bài Audius bạn đã nghe hoặc thả tim.',
-      'Audius songs you played or liked.',
+    artist => tr(
+      'Nhạc độc quyền từ nghệ sĩ của Spytify.',
+      'Exclusive music from Spytify artists.',
     ),
   };
 
@@ -93,40 +80,133 @@ enum _Shelf {
       'Album này chưa có bài hát nào.',
       'This album has no songs yet.',
     ),
-    _ => tr(
-      'Chưa có bài nào từ $label.',
-      'No songs from $label yet.',
+    artist => tr(
+      'Chưa có bài hát nào từ Spytify Artist.',
+      'No songs from Spytify Artist yet.',
     ),
   };
 }
 
-List<TrackItem> _shelfTracks(FerrumController c, _Shelf shelf) {
-  final source = shelf.source;
-  if (source == null) {
-    return switch (shelf) {
-      _Shelf.history => c.history,
-      _Shelf.local => c.localTracks,
-      _Shelf.albums => c.selectedAlbumTracks,
-      _ => c.favorites,
-    };
+/// 4 thẻ album trong mục Nghe gần đây: tổng hợp và 3 nguồn YouTube / SoundCloud / Audius.
+enum _RecentBucket {
+  all('all', 'Nghe gần đây', 'Recently played', 'audio-lines', null, null),
+  youTube(
+    'youtube',
+    'YouTube',
+    'YouTube',
+    'youtube',
+    TrackSource.youTube,
+    Color(0xFFFF2D55),
+  ),
+  soundCloud(
+    'soundcloud',
+    'SoundCloud',
+    'SoundCloud',
+    'soundcloud',
+    TrackSource.soundCloud,
+    Color(0xFFFF6A00),
+  ),
+  audius(
+    'audius',
+    'Audius',
+    'Audius',
+    'audius',
+    TrackSource.audius,
+    Color(0xFFCC0FE0),
+  );
+
+  const _RecentBucket(
+    this.id,
+    this._viLabel,
+    this._enLabel,
+    this.icon,
+    this.source,
+    this.brandColor,
+  );
+
+  final String id;
+  final String _viLabel;
+  final String _enLabel;
+  final String icon;
+  final TrackSource? source;
+  final Color? brandColor;
+
+  String get label => tr(_viLabel, _enLabel);
+
+  static _RecentBucket? ofId(String? id) {
+    if (id == null) return null;
+    for (final b in values) {
+      if (b.id == id) return b;
+    }
+    return null;
   }
+
+  String get note => switch (this) {
+    all => tr(
+      'Toàn bộ lịch sử nghe nhạc từ tất cả các nguồn.',
+      'Your complete listening history across all sources.',
+    ),
+    youTube => tr(
+      'Những bài YouTube bạn đã nghe gần đây.',
+      'YouTube songs you played recently.',
+    ),
+    soundCloud => tr(
+      'Những bài SoundCloud bạn đã nghe gần đây.',
+      'SoundCloud songs you played recently.',
+    ),
+    audius => tr(
+      'Những bài Audius bạn đã nghe gần đây.',
+      'Audius songs you played recently.',
+    ),
+  };
+
+  String get emptyText => switch (this) {
+    all => tr(
+      'Chưa có gì ở đây. Nghe một bài là bài đó sẽ hiện ra.',
+      'Nothing here yet. Play a song and it shows up.',
+    ),
+    _ => tr(
+      'Chưa có bài nghe gần đây nào từ $label.',
+      'No recently played songs from $label yet.',
+    ),
+  };
+}
+
+List<TrackItem> _recentBucketTracks(FerrumController c, _RecentBucket bucket) {
+  final source = bucket.source;
+  if (source == null) return c.history;
   final seen = <String>{};
-  List<TrackItem> pick(Iterable<TrackItem> tracks) => [
-    for (final t in tracks)
+  return [
+    for (final t in c.history)
       if (t.source == source && seen.add(t.id)) t,
   ];
-  final own = pick([...c.favorites, ...c.history]);
-  return own.isNotEmpty ? own : pick([...c.smartDjTracks, ...c.searchResults]);
 }
+
+List<TrackItem> _shelfTracks(FerrumController c, _Shelf shelf) => switch (shelf) {
+  _Shelf.history => c.history,
+  _Shelf.local => c.localTracks,
+  _Shelf.albums => c.selectedAlbumTracks,
+  _Shelf.artist => c.catalogOverview?.tracks ?? const <TrackItem>[],
+  _Shelf.favorites => c.favorites,
+};
 
 AlbumSummary? _openedAlbum(FerrumController c) => c.selectedAlbumId == null
     ? null
     : c.albums.where((a) => a.id == c.selectedAlbumId).firstOrNull;
 
-void _openShelf(FerrumController c, _Shelf shelf, {bool resetAlbum = false}) {
+void _openShelf(
+  FerrumController c,
+  _Shelf shelf, {
+  bool resetAlbum = false,
+  bool resetRecent = false,
+}) {
   if (shelf == _Shelf.albums &&
       (resetAlbum || c.libraryTab == _Shelf.albums.tab)) {
     c.closeAlbum();
+  }
+  if (shelf == _Shelf.history &&
+      (resetRecent || c.libraryTab == _Shelf.history.tab)) {
+    c.closeRecentBucket();
   }
   c.setLibraryTab(shelf.tab);
 }
@@ -180,16 +260,26 @@ class _LibraryScreenState extends State<LibraryScreen> {
     final c = widget.controller;
     final shelf = _Shelf.ofTab(c.libraryTab);
     final album = shelf == _Shelf.albums ? _openedAlbum(c) : null;
+    final recentBucket = shelf == _Shelf.history
+        ? _RecentBucket.ofId(c.selectedRecentBucket)
+        : null;
     final compact = widget.compact;
 
-    final Widget page = shelf == _Shelf.albums && album == null
+    final Widget page = shelf == _Shelf.artist
+        ? CatalogScreen(controller: c, compact: compact, embedded: true)
+        : shelf == _Shelf.albums && album == null
         ? _AlbumGrid(controller: c, compact: compact)
+        : shelf == _Shelf.history && recentBucket == null
+        ? _RecentlyPlayedGrid(controller: c, compact: compact)
         : _TrackListPage(
             // Mỗi danh sách có ô tìm và vị trí cuộn riêng.
-            key: ValueKey('library-${shelf.name}-${album?.id ?? ''}'),
+            key: ValueKey(
+              'library-${shelf.name}-${album?.id ?? recentBucket?.id ?? ''}',
+            ),
             controller: c,
             shelf: shelf,
             album: album,
+            recentBucket: recentBucket,
             compact: compact,
           );
 
@@ -252,14 +342,31 @@ class _ShelfPanel extends StatelessWidget {
           onTap: () => _openShelf(c, item),
         );
       }
+      if (item == _Shelf.artist) {
+        final artistCount = c.catalogOverview?.albums
+            .map((a) => a.artist)
+            .toSet()
+            .length;
+        return _ShelfRow(
+          palette: p,
+          label: item.label,
+          note: artistCount != null && artistCount > 0
+              ? tr(
+                  '$artistCount nghệ sĩ',
+                  '$artistCount ${artistCount == 1 ? 'artist' : 'artists'}',
+                )
+              : tr('Nghệ sĩ độc quyền', 'Exclusive artists'),
+          leading: _IconTile(palette: p, icon: item.icon),
+          selected: shelf == item,
+          onTap: () => _openShelf(c, item),
+        );
+      }
       final tracks = _shelfTracks(c, item);
       return _ShelfRow(
         palette: p,
         label: item.label,
-        note: item.source == null
-            ? tr('${tracks.length} bài', '${tracks.length} songs')
-            : null,
-        leading: item.source == null && tracks.isNotEmpty
+        note: tr('${tracks.length} bài', '${tracks.length} songs'),
+        leading: tracks.isNotEmpty
             ? SpyArt(
                 palette: p,
                 url: tracks.first.coverArt,
@@ -305,33 +412,7 @@ class _ShelfPanel extends StatelessWidget {
                     padding: const EdgeInsets.fromLTRB(8, 2, 8, 8),
                     child: AlbumSyncStatus(controller: c),
                   ),
-                for (final item in const [
-                  _Shelf.albums,
-                  _Shelf.favorites,
-                  _Shelf.local,
-                  _Shelf.history,
-                ])
-                  shelfRow(item),
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(8, 16, 8, 6),
-                  child: Text(
-                    tr('Nguồn nhạc', 'Sources'),
-                    style: spyDisplayStyle(p, size: 20),
-                  ),
-                ),
-                for (final item in const [
-                  _Shelf.youTube,
-                  _Shelf.soundCloud,
-                  _Shelf.audius,
-                ])
-                  shelfRow(item),
-                _ShelfRow(
-                  palette: p,
-                  label: 'Spytify Artist',
-                  leading: _IconTile(palette: p, icon: 'spytify_mark'),
-                  selected: false,
-                  onTap: () => c.setSection(NavSection.catalog),
-                ),
+                for (final item in _Shelf.values) shelfRow(item),
               ],
             ),
           ),
@@ -492,12 +573,6 @@ class _CompactShelves extends StatelessWidget {
                   selected: shelf == item,
                   onTap: () => _openShelf(c, item),
                 ),
-              SpyChoicePill(
-                palette: p,
-                label: 'Spytify Artist',
-                selected: false,
-                onTap: () => c.setSection(NavSection.catalog),
-              ),
             ],
           ),
         ),
@@ -513,12 +588,14 @@ class _TrackListPage extends StatefulWidget {
     required this.controller,
     required this.shelf,
     required this.album,
+    this.recentBucket,
     required this.compact,
   });
 
   final FerrumController controller;
   final _Shelf shelf;
   final AlbumSummary? album;
+  final _RecentBucket? recentBucket;
   final bool compact;
 
   @override
@@ -587,7 +664,10 @@ class _TrackListPageState extends State<_TrackListPage> {
     final compact = widget.compact;
     final shelf = widget.shelf;
     final album = widget.album;
-    final all = _shelfTracks(c, shelf);
+    final recentBucket = widget.recentBucket;
+    final all = recentBucket != null
+        ? _recentBucketTracks(c, recentBucket)
+        : _shelfTracks(c, shelf);
     final query = _searchCtrl.text.trim().toLowerCase();
     final visible = query.isEmpty
         ? all
@@ -602,7 +682,9 @@ class _TrackListPageState extends State<_TrackListPage> {
     final playerSpace = compact ? MediaQuery.paddingOf(context).bottom : 0.0;
 
     return CustomScrollView(
-      key: PageStorageKey('library-scroll-${shelf.name}-${album?.id ?? ''}'),
+      key: PageStorageKey(
+        'library-scroll-${shelf.name}-${album?.id ?? recentBucket?.id ?? ''}',
+      ),
       slivers: [
         SliverPadding(
           padding: EdgeInsets.fromLTRB(side, compact ? 14 : 8, side, 0),
@@ -618,7 +700,7 @@ class _TrackListPageState extends State<_TrackListPage> {
                         'Không có bài nào khớp với "${_searchCtrl.text.trim()}".',
                         'Nothing matches "${_searchCtrl.text.trim()}".',
                       )
-                    : shelf.emptyText,
+                    : (recentBucket?.emptyText ?? shelf.emptyText),
                 style: TextStyle(fontSize: 16, color: p.textSecondary),
               ),
             ),
@@ -631,30 +713,72 @@ class _TrackListPageState extends State<_TrackListPage> {
               compact ? 6 : side - 12,
               24 + playerSpace,
             ),
-            sliver: SliverList.builder(
-              itemCount: visible.length,
-              itemBuilder: (context, index) {
-                final track = visible[index];
-                return SpyTrackRow(
-                  controller: c,
-                  track: track,
-                  number: index + 1,
-                  compact: compact,
-                  onPlay: () => c.playTrack(track, queue: visible),
-                  onRemove: album == null
-                      ? null
-                      : () => c.removeTrackFromAlbum(album.id, track.id),
-                );
-              },
-            ),
+            sliver: (query.isEmpty &&
+                    (album != null ||
+                        shelf == _Shelf.favorites ||
+                        shelf == _Shelf.local))
+                ? SliverReorderableList(
+                    itemCount: visible.length,
+                    onReorderItem: (oldIndex, newIndex) {
+                      if (album != null) {
+                        c.reorderAlbumTracks(album.id, oldIndex, newIndex);
+                      } else if (shelf == _Shelf.favorites) {
+                        c.reorderFavorites(oldIndex, newIndex);
+                      } else if (shelf == _Shelf.local) {
+                        c.reorderLocalTracks(oldIndex, newIndex);
+                      }
+                    },
+                    proxyDecorator: (child, index, animation) => Material(
+                      color: p.surfaceElevated.withValues(alpha: 0.92),
+                      elevation: 8,
+                      borderRadius: BorderRadius.circular(16),
+                      clipBehavior: Clip.antiAlias,
+                      child: child,
+                    ),
+                    itemBuilder: (context, index) {
+                      final track = visible[index];
+                      return SpyTrackRow(
+                        key: ValueKey(
+                          'lib-drag-${shelf.name}-${album?.id ?? ''}-${track.id}',
+                        ),
+                        controller: c,
+                        track: track,
+                        number: index + 1,
+                        compact: compact,
+                        reorderIndex: index,
+                        onPlay: () => c.playTrack(track, queue: visible),
+                        onRemove: album == null
+                            ? null
+                            : () => c.removeTrackFromAlbum(album.id, track.id),
+                      );
+                    },
+                  )
+                : SliverList.builder(
+                    itemCount: visible.length,
+                    itemBuilder: (context, index) {
+                      final track = visible[index];
+                      return SpyTrackRow(
+                        controller: c,
+                        track: track,
+                        number: index + 1,
+                        compact: compact,
+                        onPlay: () => c.playTrack(track, queue: visible),
+                        onRemove: album == null
+                            ? null
+                            : () => c.removeTrackFromAlbum(album.id, track.id),
+                      );
+                    },
+                  ),
           ),
       ],
     );
   }
 
-  Widget _backToAlbumsButton() {
-    final c = widget.controller;
-    final p = c.palette;
+  Widget _backToParentButton({
+    required String label,
+    required VoidCallback onTap,
+  }) {
+    final p = widget.controller.palette;
     return Align(
       alignment: Alignment.centerLeft,
       child: Padding(
@@ -663,7 +787,7 @@ class _TrackListPageState extends State<_TrackListPage> {
           color: p.surfaceElevated.withValues(alpha: 0.72),
           borderRadius: BorderRadius.circular(18),
           child: InkWell(
-            onTap: () => _openShelf(c, _Shelf.albums, resetAlbum: true),
+            onTap: onTap,
             borderRadius: BorderRadius.circular(18),
             child: Padding(
               padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
@@ -677,7 +801,7 @@ class _TrackListPageState extends State<_TrackListPage> {
                   ),
                   const SizedBox(width: 6),
                   Text(
-                    tr('Quay lại Album', 'Back to Albums'),
+                    label,
                     style: TextStyle(
                       fontSize: 13.5,
                       fontWeight: FontWeight.w600,
@@ -693,20 +817,40 @@ class _TrackListPageState extends State<_TrackListPage> {
     );
   }
 
+  Widget? _maybeBackButton() {
+    final c = widget.controller;
+    if (widget.album != null) {
+      return _backToParentButton(
+        label: tr('Quay lại Album', 'Back to Albums'),
+        onTap: () => _openShelf(c, _Shelf.albums, resetAlbum: true),
+      );
+    }
+    if (widget.recentBucket != null) {
+      return _backToParentButton(
+        label: tr('Quay lại Nghe gần đây', 'Back to Recently played'),
+        onTap: () => _openShelf(c, _Shelf.history, resetRecent: true),
+      );
+    }
+    return null;
+  }
+
   Widget _header(List<TrackItem> tracks) {
     final c = widget.controller;
     final p = c.palette;
     final compact = widget.compact;
     final shelf = widget.shelf;
     final album = widget.album;
+    final recentBucket = widget.recentBucket;
     final minutes =
         tracks.fold<int>(0, (sum, t) => sum + t.durationSecs.toInt()) ~/ 60;
     final count = tr(
       '${tracks.length} bài, $minutes phút',
       '${tracks.length} songs, $minutes min',
     );
-    final note = album == null ? shelf.note : c.albumDescription(album.id);
-    final title = album?.name ?? shelf.label;
+    final note = album != null
+        ? c.albumDescription(album.id)
+        : (recentBucket?.note ?? shelf.note);
+    final title = album?.name ?? recentBucket?.label ?? shelf.label;
     if (!compact && MediaQuery.sizeOf(context).height < _denseBelow) {
       return _denseHeader(tracks, title: title, note: note, count: count);
     }
@@ -757,7 +901,7 @@ class _TrackListPageState extends State<_TrackListPage> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        if (album != null) _backToAlbumsButton(),
+        ?_maybeBackButton(),
         LayoutBuilder(
           builder: (context, constraints) {
             final roomy = !compact && constraints.maxWidth >= 640;
@@ -856,7 +1000,7 @@ class _TrackListPageState extends State<_TrackListPage> {
         return Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            if (album != null) _backToAlbumsButton(),
+            ?_maybeBackButton(),
             Row(
               children: [
                 SizedBox.square(
@@ -1266,6 +1410,206 @@ class AlbumSyncStatus extends StatelessWidget {
             child: Text(tr('Thử lại', 'Retry')),
           ),
       ],
+    );
+  }
+}
+
+/// Lưới 4 thẻ Nghe gần đây (giống bố cục Album): tổng hợp + YouTube, SoundCloud, Audius.
+class _RecentlyPlayedGrid extends StatelessWidget {
+  const _RecentlyPlayedGrid({required this.controller, required this.compact});
+
+  final FerrumController controller;
+  final bool compact;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = controller;
+    final p = c.palette;
+    final side = compact ? 16.0 : 28.0;
+    return ListView(
+      key: const PageStorageKey('library-recent-grid-scroll'),
+      padding: EdgeInsets.fromLTRB(
+        side,
+        compact ? 14 : 8,
+        side,
+        24 + (compact ? MediaQuery.paddingOf(context).bottom : 0),
+      ),
+      children: [
+        Text(
+          _Shelf.history.label,
+          style: spyDisplayStyle(p, size: compact ? 28 : 48),
+        ),
+        const SizedBox(height: 8),
+        Text(
+          _Shelf.history.note,
+          style: TextStyle(fontSize: 16, height: 1.45, color: p.textSecondary),
+        ),
+        const SizedBox(height: 24),
+        LayoutBuilder(
+          builder: (context, constraints) {
+            const gap = 18.0;
+            final columns = (constraints.maxWidth / 190).floor().clamp(2, 6);
+            final width =
+                (constraints.maxWidth - gap * (columns - 1)) / columns;
+            return Wrap(
+              spacing: gap,
+              runSpacing: gap,
+              children: [
+                for (final bucket in _RecentBucket.values)
+                  SizedBox(
+                    width: width,
+                    child: _RecentBucketCard(
+                      palette: p,
+                      bucket: bucket,
+                      tracks: _recentBucketTracks(c, bucket),
+                      onTap: () => c.openRecentBucket(bucket.id),
+                    ),
+                  ),
+              ],
+            );
+          },
+        ),
+      ],
+    );
+  }
+}
+
+class _RecentBucketCard extends StatelessWidget {
+  const _RecentBucketCard({
+    required this.palette,
+    required this.bucket,
+    required this.tracks,
+    required this.onTap,
+  });
+
+  final SpyPalette palette;
+  final _RecentBucket bucket;
+  final List<TrackItem> tracks;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = palette;
+    final accent = bucket.brandColor ?? p.accent;
+    final countText = bucket == _RecentBucket.all
+        ? tr(
+            'Tất cả nguồn • ${tracks.length} bài',
+            'All sources • ${tracks.length} songs',
+          )
+        : tr('${tracks.length} bài', '${tracks.length} songs');
+
+    return Material(
+      type: MaterialType.transparency,
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(28),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            AspectRatio(
+              aspectRatio: 1,
+              child: ClipRRect(
+                borderRadius: BorderRadius.circular(28),
+                child: Stack(
+                  fit: StackFit.expand,
+                  children: [
+                    if (tracks.isNotEmpty)
+                      _Collage(palette: p, tracks: tracks, album: null)
+                    else
+                      DecoratedBox(
+                        decoration: BoxDecoration(
+                          gradient: LinearGradient(
+                            begin: Alignment.topLeft,
+                            end: Alignment.bottomRight,
+                            colors: [
+                              accent.withValues(alpha: 0.24),
+                              p.surfaceElevated,
+                            ],
+                          ),
+                          border: Border.all(
+                            color: p.border.withValues(alpha: 0.8),
+                          ),
+                          borderRadius: BorderRadius.circular(28),
+                        ),
+                        child: Center(
+                          child: SpyIcon(
+                            bucket.icon,
+                            size: 46,
+                            color: p.textPrimary.withValues(alpha: 0.88),
+                          ),
+                        ),
+                      ),
+                    if (tracks.isNotEmpty) ...[
+                      const Positioned.fill(
+                        child: DecoratedBox(
+                          decoration: BoxDecoration(
+                            gradient: LinearGradient(
+                              begin: Alignment.topCenter,
+                              end: Alignment.bottomCenter,
+                              colors: [
+                                Colors.transparent,
+                                Color(0x00000000),
+                                Color(0x66000000),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ),
+                      Positioned(
+                        left: 10,
+                        bottom: 10,
+                        child: Container(
+                          width: 34,
+                          height: 34,
+                          decoration: BoxDecoration(
+                            color: Colors.black.withValues(alpha: 0.58),
+                            borderRadius: BorderRadius.circular(12),
+                            border: Border.all(
+                              color: accent.withValues(alpha: 0.55),
+                              width: 1,
+                            ),
+                          ),
+                          child: Center(
+                            child: SpyIcon(
+                              bucket.icon,
+                              size: 18,
+                              color: Colors.white,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(6, 10, 6, 8),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    bucket.label,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 16,
+                      fontWeight: FontWeight.w600,
+                      color: p.textPrimary,
+                    ),
+                  ),
+                  Text(
+                    countText,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(fontSize: 14, color: p.textSecondary),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
     );
   }
 }

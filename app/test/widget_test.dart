@@ -46,10 +46,11 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('Album của bạn'), findsOneWidget);
       expect(find.text('Nhạc trên máy'), findsOneWidget);
+      expect(find.text('Nghe gần đây'), findsOneWidget);
       expect(find.text('Spytify Artist'), findsOneWidget);
-      expect(find.text('YouTube'), findsOneWidget);
-      expect(find.text('SoundCloud'), findsOneWidget);
-      expect(find.text('Audius'), findsOneWidget);
+      expect(find.text('YouTube'), findsNothing);
+      expect(find.text('SoundCloud'), findsNothing);
+      expect(find.text('Audius'), findsNothing);
       expect(find.text('Yêu thích'), findsOneWidget);
       controller.toggleSidebar();
       await tester.pumpAndSettle();
@@ -213,17 +214,18 @@ void main() {
       // The collapsed rail keeps every library page behind one menu.
       await tester.tap(find.text('Kho nhạc'));
       await tester.pumpAndSettle();
-      expect(find.text('SoundCloud'), findsOneWidget);
+      expect(find.text('Nghe gần đây'), findsOneWidget);
+      expect(find.text('Spytify Artist'), findsOneWidget);
       await tester.tap(find.text('Yêu thích'));
       await tester.pumpAndSettle();
       expect(find.text('Bài hát yêu thích'), findsNWidgets(2));
       await tester.tap(find.byTooltip('Mở rộng menu'));
       await tester.pumpAndSettle();
 
-      // Navigate to Spytify Artist catalog (0 seeded items; register from scratch).
+      // Navigate to Spytify Artist catalog embedded inside Library.
       await tester.tap(find.text('Spytify Artist').first);
       await tester.pumpAndSettle();
-      expect(find.text('0 nghệ sĩ'), findsOneWidget);
+      expect(controller.libraryTab, 7);
       expect(find.textContaining('Chưa có nghệ sĩ nào'), findsOneWidget);
       await tester.tap(find.text('Đăng ký Artist'));
       await tester.pumpAndSettle();
@@ -232,10 +234,17 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('Tên nghệ sĩ'), findsNothing);
 
-      // Mỗi nguồn nhạc là một mục trong kho, gọn gàng không còn tag thể loại thừa.
+      // Nghe gần đây mở lưới 4 thẻ (tổng hợp + YouTube, SoundCloud, Audius).
+      await tester.tap(find.text('Nghe gần đây').first);
+      await tester.pumpAndSettle();
+      expect(controller.libraryTab, 1);
+      expect(find.text('YouTube'), findsOneWidget);
+      expect(find.text('SoundCloud'), findsOneWidget);
+      expect(find.text('Audius'), findsOneWidget);
       await tester.tap(find.text('YouTube').first);
       await tester.pumpAndSettle();
-      expect(controller.libraryTab, 4);
+      expect(controller.selectedRecentBucket, 'youtube');
+      expect(find.text('Quay lại Nghe gần đây'), findsOneWidget);
       expect(find.text('Thịnh hành YouTube'), findsNothing);
       await tester.tap(find.text('Yêu thích'));
       await tester.pumpAndSettle();

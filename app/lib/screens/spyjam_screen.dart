@@ -102,33 +102,37 @@ class _SpyJamLoadingViewState extends State<_SpyJamLoadingView>
   Widget build(BuildContext context) {
     final p = widget.palette;
     final still = MediaQuery.disableAnimationsOf(context);
+    final bottomInset = MediaQuery.paddingOf(context).bottom;
     const size = 128.0;
     return ColoredBox(
       color: p.background,
-      child: Center(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            SizedBox.square(
-              dimension: size,
-              child: still
-                  ? SpyMark(size: size, color: p.textPrimary)
-                  : CustomPaint(
-                      painter: _SpyJamPixelLoopPainter(
-                        progress: _loopCtrl,
-                        cells: _cells,
-                        columns: _columns,
-                        color: p.textPrimary,
-                        front: p.accent,
+      child: Padding(
+        padding: EdgeInsets.only(bottom: bottomInset),
+        child: Center(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              SizedBox.square(
+                dimension: size,
+                child: still
+                    ? SpyMark(size: size, color: p.textPrimary)
+                    : CustomPaint(
+                        painter: _SpyJamPixelLoopPainter(
+                          progress: _loopCtrl,
+                          cells: _cells,
+                          columns: _columns,
+                          color: p.textPrimary,
+                          front: p.accent,
+                        ),
                       ),
-                    ),
-            ),
-            const SizedBox(height: 16),
-            Text(
-              'Spy Jam',
-              style: spyDisplayStyle(p, size: 28),
-            ),
-          ],
+              ),
+              const SizedBox(height: 16),
+              Text(
+                'Spy Jam',
+                style: spyDisplayStyle(p, size: 28),
+              ),
+            ],
+          ),
         ),
       ),
     );
@@ -434,6 +438,14 @@ class _SpyJamScreenState extends State<SpyJamScreen> {
     );
   }
 
+  void _syncMobileFullScreenChat(bool open) {
+    final c = widget.controller;
+    if (c.spyJamMobileFullScreenChat == open) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) c.setSpyJamMobileFullScreenChat(open);
+    });
+  }
+
   Widget _buildWide(
     BuildContext context,
     FerrumController c,
@@ -443,6 +455,7 @@ class _SpyJamScreenState extends State<SpyJamScreen> {
     SpyJamChannelDto? channel,
     bool showFriends,
   ) {
+    _syncMobileFullScreenChat(false);
     return LayoutBuilder(
       builder: (context, box) {
         // Cửa sổ hẹp thì nhường chỗ cho đoạn chat, bấm nút mới hiện thành viên.
@@ -573,6 +586,7 @@ class _SpyJamScreenState extends State<SpyJamScreen> {
     final chattingDm = showFriends && _directMessages.activeFriend != null;
     final inServer = !showFriends && server != null;
     final showServerChat = inServer && _compactChatOpen;
+    _syncMobileFullScreenChat(chattingDm || showServerChat);
 
     if (inServer) {
       final channelsPage = Column(

@@ -97,8 +97,10 @@ class SpyMobileShell extends StatelessWidget {
     // Bàn phím đang mở thì nhường chỗ, không để menu nổi đè lên ô nhập.
     final typing = view.viewInsets.bottom > 0;
     final edge = view.padding.bottom > 0 ? view.padding.bottom : 12.0;
-    // Phòng nghe chiếm trọn màn hình và có thanh điều khiển riêng.
-    final inRoom = c.inListeningRoom;
+    // Phòng nghe hoặc khung chat mobile chiếm trọn màn hình.
+    final inRoom =
+        c.inListeningRoom ||
+        (c.section == NavSection.spyjam && c.spyJamMobileFullScreenChat);
     final dockHeight = typing
         ? 0.0
         : inRoom

@@ -63,12 +63,16 @@ class CatalogScreen extends StatefulWidget {
     super.key,
     required this.controller,
     this.compact = false,
+    this.embedded = false,
   });
 
   final FerrumController controller;
 
   /// Bố cục điện thoại: các nghệ sĩ nằm trong một dãy ngang phía trên.
   final bool compact;
+
+  /// Nhúng thẳng vào Kho nhạc, dùng chung bảng điều hướng bên trái của Library.
+  final bool embedded;
 
   @override
   State<CatalogScreen> createState() => _CatalogScreenState();
@@ -134,10 +138,11 @@ class _CatalogScreenState extends State<CatalogScreen> {
             artist: artist,
             searchCtrl: _searchCtrl,
             compact: compact,
+            embedded: widget.embedded,
             onSearch: () => setState(() {}),
             onSelectArtist: _selectArtist,
           );
-    if (compact) return page;
+    if (compact || widget.embedded) return page;
     return Padding(
       padding: const EdgeInsets.only(top: 12, right: ShellMetrics.margin),
       child: Row(
@@ -442,12 +447,14 @@ class _ArtistChips extends StatelessWidget {
     required this.artists,
     required this.selected,
     required this.onSelect,
+    this.horizontalPadding = 16,
   });
 
   final SpyPalette palette;
   final List<_Artist> artists;
   final _Artist? selected;
   final ValueChanged<String?> onSelect;
+  final double horizontalPadding;
 
   @override
   Widget build(BuildContext context) {
@@ -494,7 +501,7 @@ class _ArtistChips extends StatelessWidget {
       height: 44,
       child: ListView.separated(
         scrollDirection: Axis.horizontal,
-        padding: const EdgeInsets.symmetric(horizontal: 16),
+        padding: EdgeInsets.symmetric(horizontal: horizontalPadding),
         itemCount: artists.length + 1,
         separatorBuilder: (_, _) => const SizedBox(width: 8),
         itemBuilder: (_, index) => chip(index == 0 ? null : artists[index - 1]),
@@ -643,6 +650,7 @@ class _ArtistPage extends StatelessWidget {
     required this.artist,
     required this.searchCtrl,
     required this.compact,
+    required this.embedded,
     required this.onSearch,
     required this.onSelectArtist,
   });
@@ -652,6 +660,7 @@ class _ArtistPage extends StatelessWidget {
   final _Artist? artist;
   final TextEditingController searchCtrl;
   final bool compact;
+  final bool embedded;
   final VoidCallback onSearch;
   final ValueChanged<String?> onSelectArtist;
 
@@ -690,7 +699,7 @@ class _ArtistPage extends StatelessWidget {
 
     return CustomScrollView(
       slivers: [
-        if (compact) ...[
+        if (compact && !embedded) ...[
           SliverPadding(
             padding: const EdgeInsets.fromLTRB(6, 0, 6, 10),
             sliver: SliverToBoxAdapter(
@@ -725,16 +734,20 @@ class _ArtistPage extends StatelessWidget {
               ),
             ),
           ),
-          if (artists.isNotEmpty)
-            SliverToBoxAdapter(
+        ],
+        if ((compact || embedded) && artists.isNotEmpty)
+          SliverPadding(
+            padding: EdgeInsets.only(top: embedded ? 10 : 0, bottom: 4),
+            sliver: SliverToBoxAdapter(
               child: _ArtistChips(
                 palette: p,
                 artists: artists,
                 selected: artist,
                 onSelect: onSelectArtist,
+                horizontalPadding: side,
               ),
             ),
-        ],
+          ),
         box(
           compact
               ? _phoneHero(allAlbums, allTracks)
@@ -863,6 +876,40 @@ class _ArtistPage extends StatelessWidget {
                       SizedBox(width: 230, child: _searchField()),
                     ],
                   ),
+                  if (embedded) ...[
+                    const SizedBox(height: 12),
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 8,
+                      children: [
+                        if (controller.isSpytifyAdmin)
+                          SpyPillButton(
+                            palette: p,
+                            label: tr('Duyệt hồ sơ (Admin)', 'Admin Review'),
+                            icon: Icons.verified_user_outlined,
+                            height: 40,
+                            onTap: () =>
+                                showAdminArtistReviewDialog(context, controller),
+                          ),
+                        SpyPillButton(
+                          palette: p,
+                          label: tr('Đăng ký Artist', 'Become an Artist'),
+                          icon: Icons.person_add_alt_1_rounded,
+                          height: 40,
+                          onTap: () =>
+                              showArtistApplyDialog(context, controller),
+                        ),
+                        SpyPillButton(
+                          palette: p,
+                          label: tr('Gửi ticket', 'Send a ticket'),
+                          icon: Icons.support_agent_rounded,
+                          height: 40,
+                          onTap: () =>
+                              showArtistTicketDialog(context, controller),
+                        ),
+                      ],
+                    ),
+                  ],
                   const SizedBox(height: 10),
                 ],
               ),

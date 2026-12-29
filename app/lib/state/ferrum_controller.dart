@@ -383,7 +383,10 @@ class FerrumController extends ChangeNotifier {
     @visibleForTesting RealtimePresenceService? presence,
   }) : _presenceService = presence ?? RealtimePresenceService() {
     spyLanguage = _locale;
-    if (rustReady) _loadCustomBot();
+    if (rustReady) {
+      _loadCustomBot();
+      _loadSavedTrackOrders();
+    }
     _presenceService.loadTopics = () async => RealtimeTopics.fromJson(
       await _communityAction('realtime_topics', {
         'presenceKey': rust.presencePublicKey(),
@@ -555,6 +558,7 @@ class FerrumController extends ChangeNotifier {
   // Chặng 4: Albums & Updater
   List<AlbumSummary> albums = [];
   String? selectedAlbumId;
+  String? selectedRecentBucket;
   List<TrackItem> selectedAlbumTracks = [];
   final Map<String, List<TrackItem>> _mockAlbumTracks = {};
   ReleaseInfoDto? updateInfo;
@@ -1494,7 +1498,7 @@ class FerrumController extends ChangeNotifier {
     try {
       final loaded = await rust.libraryGetFavorites();
       if (load != _favoriteLoads) return;
-      favorites = loaded;
+      favorites = _applySavedOrder('favorites', loaded);
       favoriteIds = favorites.map((t) => t.id).toSet();
       await _loadAccountHistory();
       notifyListeners();
@@ -1533,6 +1537,10 @@ class FerrumController extends ChangeNotifier {
 
   void _openSection(NavSection next) {
     final prev = section;
+    if (next == NavSection.catalog) {
+      libraryTab = 7;
+      next = NavSection.library;
+    }
     section = next;
     if (next == NavSection.spyjam) {
       _spyJamUnmountTimer?.cancel();
@@ -1582,6 +1590,12 @@ class FerrumController extends ChangeNotifier {
       loadLibrary();
       loadAlbums();
       _syncAlbumsSoon();
+      if (libraryTab == 7 &&
+          (catalogOverview == null ||
+              (catalogOverview!.albums.isEmpty &&
+                  catalogOverview!.tracks.isEmpty))) {
+        loadCatalog();
+      }
     } else if (next == NavSection.catalog &&
         (catalogOverview == null ||
             (catalogOverview!.albums.isEmpty &&
@@ -1604,8 +1618,28 @@ class FerrumController extends ChangeNotifier {
   }
 
   void setLibraryTab(int index) {
-    final next = index.clamp(0, 6);
+    if (index == 4 || index == 5 || index == 6) {
+      libraryTab = 1;
+      selectedRecentBucket = switch (index) {
+        4 => 'youtube',
+        5 => 'soundcloud',
+        _ => 'audius',
+      };
+      if (section != NavSection.library) {
+        setSection(NavSection.library);
+        return;
+      }
+      notifyListeners();
+      return;
+    }
+    final next = index.clamp(0, 7);
     libraryTab = next;
+    if (next == 7 &&
+        (catalogOverview == null ||
+            (catalogOverview!.albums.isEmpty &&
+                catalogOverview!.tracks.isEmpty))) {
+      loadCatalog();
+    }
     if (section != NavSection.library) {
       setSection(NavSection.library);
       return;
@@ -2664,7 +2698,10 @@ class FerrumController extends ChangeNotifier {
       final savedFolder = (decoded['folderPath'] as String?)?.trim() ?? '';
       if (savedFolder.isNotEmpty && Directory(savedFolder).existsSync()) {
         localFolderPath = savedFolder;
-        localTracks = await rust.libraryScanFolder(dirPath: savedFolder);
+        localTracks = _applySavedOrder(
+          'local',
+          await rust.libraryScanFolder(dirPath: savedFolder),
+        );
       }
       final rawFiles = decoded['files'];
       if (rawFiles is List) {
@@ -2727,7 +2764,10 @@ class FerrumController extends ChangeNotifier {
     }
 
     try {
-      localTracks = await rust.libraryScanFolder(dirPath: clean);
+      localTracks = _applySavedOrder(
+        'local',
+        await rust.libraryScanFolder(dirPath: clean),
+      );
       unawaited(_saveLocalMusicState());
       statusNotice = tr(
         'Đã quét thấy ${localTracks.length} bài nhạc local.',
@@ -3630,7 +3670,9 @@ class FerrumController extends ChangeNotifier {
       if (selectedAlbumId case final id?) {
         final tracks = await rust.libraryAlbumGetTracks(albumId: id);
         if (load != _albumLoads) return;
-        if (selectedAlbumId == id) selectedAlbumTracks = tracks;
+        if (selectedAlbumId == id) {
+          selectedAlbumTracks = _applySavedOrder('album::$id', tracks);
+        }
       }
       notifyListeners();
     } catch (_) {}
@@ -3891,7 +3933,10 @@ class FerrumController extends ChangeNotifier {
       return;
     }
     try {
-      selectedAlbumTracks = await rust.libraryAlbumGetTracks(albumId: albumId);
+      selectedAlbumTracks = _applySavedOrder(
+        'album::$albumId',
+        await rust.libraryAlbumGetTracks(albumId: albumId),
+      );
     } catch (e) {
       statusNotice = tr(
         'Không mở được Album: $e',
@@ -7456,6 +7501,14 @@ class FerrumController extends ChangeNotifier {
       !spyJamShowFriends &&
       spyServers.isNotEmpty;
 
+  bool spyJamMobileFullScreenChat = false;
+
+  void setSpyJamMobileFullScreenChat(bool open) {
+    if (spyJamMobileFullScreenChat == open) return;
+    spyJamMobileFullScreenChat = open;
+    notifyListeners();
+  }
+
   void setListeningRoomOpen(bool open) {
     if (_listeningRoomOpen == open) return;
     _listeningRoomOpen = open;
@@ -7759,6 +7812,96 @@ class FerrumController extends ChangeNotifier {
     return error;
   }
 
+  final Map<String, List<String>> _savedTrackOrders = {};
+
+  void _loadSavedTrackOrders() {
+    final raw = _store.read('track_orders');
+    if (raw is! Map) return;
+    _savedTrackOrders.clear();
+    for (final entry in raw.entries) {
+      final k = entry.key?.toString() ?? '';
+      final v = entry.value;
+      if (k.isEmpty || v is! List) continue;
+      _savedTrackOrders[k] = [
+        for (final item in v)
+          if (item is String && item.isNotEmpty) item,
+      ];
+    }
+  }
+
+  List<TrackItem> _applySavedOrder(String key, List<TrackItem> items) {
+    final order = _savedTrackOrders[key];
+    if (order == null || order.isEmpty || items.length < 2) return items;
+    final rank = <String, int>{
+      for (var i = 0; i < order.length; i++) order[i]: i,
+    };
+    final known = <TrackItem>[];
+    final fresh = <TrackItem>[];
+    for (final item in items) {
+      if (rank.containsKey(item.id)) {
+        known.add(item);
+      } else {
+        fresh.add(item);
+      }
+    }
+    known.sort((a, b) => rank[a.id]!.compareTo(rank[b.id]!));
+    return [...known, ...fresh];
+  }
+
+  void _saveTrackOrder(String key, List<TrackItem> items) {
+    _savedTrackOrders[key] = [for (final t in items) t.id];
+    if (rustReady) {
+      unawaited(_store.write('track_orders', _savedTrackOrders));
+    }
+  }
+
+  void reorderFavorites(int oldIndex, int newIndex) {
+    if (oldIndex < 0 || oldIndex >= favorites.length) return;
+    if (newIndex < 0 || newIndex >= favorites.length || oldIndex == newIndex) {
+      return;
+    }
+    final next = List<TrackItem>.from(favorites);
+    final moved = next.removeAt(oldIndex);
+    next.insert(newIndex, moved);
+    favorites = next;
+    _saveTrackOrder('favorites', next);
+    notifyListeners();
+  }
+
+  void reorderLocalTracks(int oldIndex, int newIndex) {
+    if (oldIndex < 0 || oldIndex >= localTracks.length) return;
+    if (newIndex < 0 ||
+        newIndex >= localTracks.length ||
+        oldIndex == newIndex) {
+      return;
+    }
+    final next = List<TrackItem>.from(localTracks);
+    final moved = next.removeAt(oldIndex);
+    next.insert(newIndex, moved);
+    localTracks = next;
+    _saveTrackOrder('local', next);
+    notifyListeners();
+  }
+
+  void reorderAlbumTracks(String albumId, int oldIndex, int newIndex) {
+    if (selectedAlbumId != albumId) return;
+    if (oldIndex < 0 || oldIndex >= selectedAlbumTracks.length) return;
+    if (newIndex < 0 ||
+        newIndex >= selectedAlbumTracks.length ||
+        oldIndex == newIndex) {
+      return;
+    }
+    final next = List<TrackItem>.from(selectedAlbumTracks);
+    final moved = next.removeAt(oldIndex);
+    next.insert(newIndex, moved);
+    selectedAlbumTracks = next;
+    if (!rustReady) {
+      _mockAlbumTracks[albumId] = List<TrackItem>.from(next);
+    }
+    _saveTrackOrder('album::$albumId', next);
+    notifyListeners();
+  }
+
   void _loadCustomBot() {
     final saved = _store.read('bot');
     if (saved is! Map) return;
@@ -7766,8 +7909,9 @@ class FerrumController extends ChangeNotifier {
     final prefix = saved['prefix'];
     final avatar = saved['avatar'];
     if (name is String && name.trim().isNotEmpty) customBotName = name.trim();
-    if (const ['/', '!', '.'].contains(prefix)) {
-      customBotPrefix = prefix as String;
+    if (prefix is String &&
+        (prefix == '/' || SpyMusicBot.extraPrefixes.contains(prefix))) {
+      customBotPrefix = prefix;
     }
     if (avatar is String && avatar.isNotEmpty) customBotAvatarUrl = avatar;
   }
@@ -11318,6 +11462,17 @@ class FerrumController extends ChangeNotifier {
   void closeAlbum() {
     selectedAlbumId = null;
     selectedAlbumTracks = const [];
+    notifyListeners();
+  }
+
+  void openRecentBucket(String bucket) {
+    selectedRecentBucket = bucket;
+    notifyListeners();
+  }
+
+  void closeRecentBucket() {
+    if (selectedRecentBucket == null) return;
+    selectedRecentBucket = null;
     notifyListeners();
   }
 
