@@ -2,6 +2,10 @@
   "name": "spytify-website",
   "private": true,
   "type": "module",
+  "scripts": {
+    "dev": "wrangler dev",
+    "deploy": "wrangler deploy"
+  },
   "dependencies": {
     "@supabase/supabase-js": "^2.119.0"
   }
