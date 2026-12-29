@@ -17,7 +17,7 @@ concurrency:
 jobs:
   build-ios:
     name: Build unsigned IPA
-    runs-on: macos-15
+    runs-on: macos-15-intel
     timeout-minutes: 60
     defaults:
       run:
