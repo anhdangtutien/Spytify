@@ -8,4 +8,7 @@ package-lock.json
 node_modules/
 .dev.vars
 .dev.vars.*
+.env
+.env.*
+.vercel/
 .wrangler/
