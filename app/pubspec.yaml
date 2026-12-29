@@ -41,9 +41,11 @@ dependencies:
   livekit_client: ^2.16.0
 
 dependency_overrides:
-  # connectivity_plus 7.3+ references NWPath.isUltraConstrained (macOS 26 / Xcode 26 SDK),
-  # which breaks compilation on Xcode 16.4 (macos-15-intel CI runners).
+  # connectivity_plus 7.3+ (NWPath.isUltraConstrained) and device_info_plus 13.3+
+  # (NSProcessInfo.isiOSAppOnVision) require Xcode 26 / iOS 26 / macOS 26 SDKs,
+  # which break compilation on Xcode 16.4 (macos-15-intel CI runners).
   connectivity_plus: 7.0.0
+  device_info_plus: 12.3.0
 dev_dependencies:
   flutter_test:
     sdk: flutter
