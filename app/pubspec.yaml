@@ -39,6 +39,11 @@ dependencies:
   webview_windows: ^0.4.0
   cryptography: ^2.9.0
   livekit_client: ^2.16.0
+
+dependency_overrides:
+  # connectivity_plus 7.3+ references NWPath.isUltraConstrained (macOS 26 / Xcode 26 SDK),
+  # which breaks compilation on Xcode 16.4 (macos-15-intel CI runners).
+  connectivity_plus: 7.0.0
 dev_dependencies:
   flutter_test:
     sdk: flutter
