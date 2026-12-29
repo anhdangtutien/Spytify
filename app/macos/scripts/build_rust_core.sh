@@ -5,11 +5,12 @@
 set -euo pipefail
 
 CORE_DIR="$SRCROOT/../../core"
-CARGO_PATH="$HOME/.cargo/bin:/opt/homebrew/opt/rustup/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin:$PATH"
+CARGO_PATH="$HOME/.cargo/bin:/usr/local/opt/rustup/bin:/opt/homebrew/opt/rustup/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin:$PATH"
 if ! PATH="$CARGO_PATH" command -v cargo >/dev/null; then
   echo "error: cargo not found; install Rust from https://rustup.rs" >&2
   exit 1
 fi
+echo "build_rust_core(macos): cargo=$(PATH="$CARGO_PATH" command -v cargo) rustc=$(PATH="$CARGO_PATH" command -v rustc)"
 
 LIBS=()
 for arch in $ARCHS; do
@@ -18,11 +19,21 @@ for arch in $ARCHS; do
     x86_64) target=x86_64-apple-darwin ;;
     *) echo "error: unsupported architecture $arch" >&2; exit 1 ;;
   esac
+  if PATH="$CARGO_PATH" command -v rustup >/dev/null 2>&1; then
+    env -i \
+      HOME="$HOME" \
+      PATH="$CARGO_PATH" \
+      ${RUSTUP_HOME:+RUSTUP_HOME="$RUSTUP_HOME"} \
+      ${CARGO_HOME:+CARGO_HOME="$CARGO_HOME"} \
+      ${RUSTUP_TOOLCHAIN:+RUSTUP_TOOLCHAIN="$RUSTUP_TOOLCHAIN"} \
+      rustup target add "$target" || true
+  fi
   env -i \
     HOME="$HOME" \
     PATH="$CARGO_PATH" \
     ${RUSTUP_HOME:+RUSTUP_HOME="$RUSTUP_HOME"} \
     ${CARGO_HOME:+CARGO_HOME="$CARGO_HOME"} \
+    ${RUSTUP_TOOLCHAIN:+RUSTUP_TOOLCHAIN="$RUSTUP_TOOLCHAIN"} \
     DEVELOPER_DIR="${DEVELOPER_DIR:-$(xcode-select -p)}" \
     MACOSX_DEPLOYMENT_TARGET="$MACOSX_DEPLOYMENT_TARGET" \
     cargo rustc --manifest-path "$CORE_DIR/Cargo.toml" \
