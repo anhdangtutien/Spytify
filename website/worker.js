@@ -313,7 +313,7 @@ export default {
 
     // 4. Static page rewrites (mirrors vercel.json)
     if (pathname === '/join' || pathname === '/join/') {
-      return fetchAsset(env, request, '/join.html');
+      return fetchAsset(env, request, '/join');
     }
     if (
       pathname === '/terms' ||
@@ -321,10 +321,10 @@ export default {
       pathname === '/privacy' ||
       pathname === '/privacy/'
     ) {
-      return fetchAsset(env, request, '/terms.html');
+      return fetchAsset(env, request, '/terms');
     }
     if (pathname === '/mobile' || pathname === '/mobile/' || pathname === '/app' || pathname === '/app/') {
-      return fetchAsset(env, request, '/app/index.html');
+      return fetchAsset(env, request, '/app/');
     }
     if (pathname.startsWith('/mobile/')) {
       return fetchAsset(env, request, '/app/' + pathname.slice('/mobile/'.length));

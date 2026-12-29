@@ -1,4 +1,6 @@
 import crypto from 'node:crypto';
+import { pbkdf2 } from '@noble/hashes/pbkdf2.js';
+import { sha256 } from '@noble/hashes/sha2.js';
 
 export const DEFAULT_SUPABASE_URL = 'https://ggfbbmdyughnhrmyrwea.supabase.co';
 export const DEFAULT_SUPABASE_ANON_KEY = 'sb_publishable_v6t5_lUSc8snoAtuntaWKQ_TBTh4nUT';
@@ -399,7 +401,17 @@ export function verifyClientAttestation(
   return { ok: true, enforced: true };
 }
 
-export const PBKDF2_ITERATIONS = 120_000;
+// Cloudflare Workers từ chối PBKDF2 có sẵn khi vượt quá số vòng này.
+const NATIVE_PBKDF2_MAX_ITERATIONS = 100_000;
+export const PBKDF2_ITERATIONS = NATIVE_PBKDF2_MAX_ITERATIONS;
+
+function pbkdf2Hex(password, salt, iterations) {
+  if (iterations <= NATIVE_PBKDF2_MAX_ITERATIONS) {
+    return crypto.pbkdf2Sync(password, salt, iterations, 32, 'sha256').toString('hex');
+  }
+  // Mật khẩu lưu từ trước dùng 120.000 vòng, vẫn phải đọc được.
+  return Buffer.from(pbkdf2(sha256, password, salt, { c: iterations, dkLen: 32 })).toString('hex');
+}
 
 export function isRealPasswordHash(hash) {
   if (typeof hash !== 'string') return false;
@@ -412,9 +424,7 @@ export function isRealPasswordHash(hash) {
 
 export function hashPasswordPbkdf2(password, salt, iterations = PBKDF2_ITERATIONS) {
   const iter = Math.max(10_000, Math.min(500_000, Math.floor(Number(iterations) || PBKDF2_ITERATIONS)));
-  const hex = crypto
-    .pbkdf2Sync(String(password ?? ''), String(salt ?? ''), iter, 32, 'sha256')
-    .toString('hex');
+  const hex = pbkdf2Hex(String(password ?? ''), String(salt ?? ''), iter);
   return `pbkdf2_sha256$${iter}$${hex}`;
 }
 
@@ -427,9 +437,7 @@ export function verifyPasswordHash(password, salt, storedHash) {
   if (pbkdf2Match) {
     const iter = Math.max(10_000, Math.min(500_000, parseInt(pbkdf2Match[1], 10) || PBKDF2_ITERATIONS));
     const expectedHex = pbkdf2Match[2].toLowerCase();
-    const computedHex = crypto
-      .pbkdf2Sync(password, String(salt ?? ''), iter, 32, 'sha256')
-      .toString('hex');
+    const computedHex = pbkdf2Hex(password, String(salt ?? ''), iter);
     const valid = timingSafeEqualStrings(computedHex.toLowerCase(), expectedHex);
     return { valid, needsUpgrade: valid && iter < PBKDF2_ITERATIONS };
   }

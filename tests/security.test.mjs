@@ -1,13 +1,15 @@
 // Chạy: node --test tests/
 // Cơ sở dữ liệu là giả: mọi lệnh fetch đều bị thay, không chạm máy chủ thật.
 import assert from 'node:assert/strict';
-import { createHmac } from 'node:crypto';
+import crypto, { createHmac } from 'node:crypto';
 import { beforeEach, test } from 'node:test';
 import {
+  hashPasswordPbkdf2,
   isUserInIdPair,
   resetRateLimiterForTests,
   resolveVerifiedSpytifyUserId,
   signSpytifySessionToken,
+  verifyPasswordHash,
 } from '../website/api/_security.js';
 import account from '../website/api/account.js';
 import community, {
@@ -344,4 +346,19 @@ test('không gửi mã khôi phục tới email không có tài khoản', async 
   const res = await call(account, { email: 'la@example.com', createUser: false }, { query: { route: 'otp' } });
   assert.equal(res.statusCode, 404);
   assert.ok(!calls.some((c) => c.url.includes('/auth/v1/otp')));
+});
+
+test('mật khẩu đọc và tạo được khi máy chủ chặn PBKDF2 trên 100.000 vòng', (t) => {
+  const native = crypto.pbkdf2Sync;
+  const old = `pbkdf2_sha256$120000$${native('mật khẩu', 'muối', 120_000, 32, 'sha256').toString('hex')}`;
+  t.mock.method(crypto, 'pbkdf2Sync', (password, salt, iterations, ...rest) => {
+    if (iterations > 100_000) throw new Error('iteration counts above 100000 are not supported');
+    return native(password, salt, iterations, ...rest);
+  });
+
+  assert.deepEqual(verifyPasswordHash('mật khẩu', 'muối', old), { valid: true, needsUpgrade: false });
+  assert.equal(verifyPasswordHash('sai', 'muối', old).valid, false);
+
+  const fresh = hashPasswordPbkdf2('mật khẩu', 'muối');
+  assert.deepEqual(verifyPasswordHash('mật khẩu', 'muối', fresh), { valid: true, needsUpgrade: false });
 });
