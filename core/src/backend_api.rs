@@ -484,6 +484,15 @@ pub async fn fetch_admin_config_json() -> Result<String, String> {
     Ok(text)
 }
 
+fn cloud_post_timeout(clean_path: &str) -> Duration {
+    if clean_path == "/api/ai" {
+        // Máy chủ AI cho mô hình ngôn ngữ tối đa 30s khi trò chuyện.
+        Duration::from_secs(35)
+    } else {
+        Duration::from_secs(10)
+    }
+}
+
 /// Sends an authenticated, HMAC-attested POST request to the Spytify Cloud API
 /// without exposing the DPAPI-protected `access_token` to the Dart VM.
 pub async fn cloud_signed_post(path: String, payload_json: String) -> Result<String, String> {
@@ -498,9 +507,11 @@ pub async fn cloud_signed_post(path: String, payload_json: String) -> Result<Str
         return Err(tr("Chưa đăng nhập phiên Cloud", "You're not signed in to the Cloud").to_string());
     }
     let endpoint = format!("{}{}", api_origin(), clean_path);
+    let timeout = cloud_post_timeout(clean_path);
     let mut res = {
         let req = shared_http_client()
             .post(&endpoint)
+            .timeout(timeout)
             .header("Content-Type", "application/json")
             .body(payload_json.clone());
         attach_auth_and_attestation(req, "POST", clean_path)
@@ -515,6 +526,7 @@ pub async fn cloud_signed_post(path: String, payload_json: String) -> Result<Str
     {
         let retry_req = shared_http_client()
             .post(&endpoint)
+            .timeout(timeout)
             .header("Content-Type", "application/json")
             .body(payload_json);
         res = attach_auth_and_attestation(retry_req, "POST", clean_path)
