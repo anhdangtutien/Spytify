@@ -73,6 +73,7 @@ flutter:
     - assets/icons/
     - assets/sounds/
     - assets/voice/
+    - assets/vesper/
 
   shaders:
     - shaders/liquid_glass.frag

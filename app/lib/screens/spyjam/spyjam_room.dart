@@ -82,7 +82,9 @@ class _ListeningRoomState extends State<_ListeningRoom> {
         final panelWidth = box.maxWidth >= 1080 ? 372.0 : 324.0;
         final stage = _buildStage();
         // Cửa sổ thấp thì dành hết chỗ cho hình đang xem.
-        final showPeople = stage == null || box.maxHeight >= 680;
+        // Xem chung thì người trong phòng nằm cạnh khung chat.
+        final showPeople =
+            !widget.watchPartyOpen && (stage == null || box.maxHeight >= 680);
         return Column(
           children: [
             Expanded(
@@ -268,15 +270,9 @@ class _ListeningRoomState extends State<_ListeningRoom> {
     );
   }
 
-  Widget _buildPeople({required double avatarSize}) {
-    final account = c.authSession;
-    final accountName = account.authenticated ? account.displayName.trim() : '';
+  /// Những người khác đang ở trong phòng, mỗi người một lần.
+  List<VoicePerson> _peopleHere() {
     final room = c.voiceRoom.value;
-    final botName = c.activeRadioBotName ?? 'DJ Bot';
-    final gap = SizedBox(width: widget.compact ? 8 : 24);
-    final memberPool = c.spyAllMembers.isNotEmpty
-        ? c.spyAllMembers
-        : c.spyMembers;
     final selfId = c.effectivePresenceUserId;
     final seenPeerIds = <String>{if (selfId.isNotEmpty) selfId};
     final mergedPeople = <VoicePerson>[];
@@ -302,6 +298,94 @@ class _ListeningRoomState extends State<_ListeningRoom> {
         }
       }
     }
+    return mergedPeople;
+  }
+
+  String? _avatarOf(String id) {
+    final pool = c.spyAllMembers.isNotEmpty ? c.spyAllMembers : c.spyMembers;
+    return pool.where((m) => m.id == id).firstOrNull?.avatarUrl ??
+        c.peerPresenceFor(id)?.avatarUrl;
+  }
+
+  Widget _micWarning() => Semantics(
+    liveRegion: true,
+    child: Text(
+      tr(
+        'Không mở được micro nên chưa ai nghe thấy bạn. Kiểm tra quyền dùng micro và app khác đang giữ micro, rồi bật lại.',
+        "Your microphone didn't open, so nobody can hear you. Check its permission and whether another app is using it, then unmute.",
+      ),
+      textAlign: TextAlign.center,
+      style: TextStyle(fontSize: 14, height: 1.4, color: p.danger),
+    ),
+  );
+
+  /// Hàng người gọn cạnh khung chat khi đang xem chung.
+  Widget _buildPeopleStrip() {
+    final account = c.authSession;
+    final own = account.authenticated ? account.displayName.trim() : '';
+    final people = _peopleHere();
+    Widget face(String name, String? url, bool speaking) => Padding(
+      padding: const EdgeInsets.only(right: 8),
+      child: Tooltip(
+        message: name,
+        child: _SpyAvatar(
+          palette: p,
+          name: name,
+          url: url,
+          size: 40,
+          ringColor: speaking ? p.accent : null,
+        ),
+      ),
+    );
+    return Padding(
+      key: const ValueKey('spyjam-watch-people'),
+      padding: const EdgeInsets.fromLTRB(8, 0, 4, 8),
+      child: Row(
+        children: [
+          Expanded(
+            child: SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              child: Row(
+                children: [
+                  face(
+                    own.isEmpty ? tr('Khách', 'Guest') : own,
+                    c.profileAvatarPath,
+                    c.voiceRoom.value.selfSpeaking,
+                  ),
+                  for (final person in people)
+                    GestureDetector(
+                      onSecondaryTapDown: (d) =>
+                          _showPersonMenu(d.globalPosition, person),
+                      onLongPressStart: (d) =>
+                          _showPersonMenu(d.globalPosition, person),
+                      child: face(
+                        person.name,
+                        _avatarOf(person.id),
+                        person.speaking,
+                      ),
+                    ),
+                ],
+              ),
+            ),
+          ),
+          _RoundButton(
+            palette: p,
+            icon: Icons.person_add_alt_1_rounded,
+            tooltip: tr('Mời vào phòng thoại', 'Invite to voice room'),
+            onTap: _invite,
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildPeople({required double avatarSize}) {
+    final account = c.authSession;
+    final accountName = account.authenticated ? account.displayName.trim() : '';
+    final room = c.voiceRoom.value;
+    final botName = c.activeRadioBotName ?? 'DJ Bot';
+    final gap = SizedBox(width: widget.compact ? 8 : 24);
+    final mergedPeople = _peopleHere();
     final row = SingleChildScrollView(
       scrollDirection: Axis.horizontal,
       child: Row(
@@ -334,12 +418,7 @@ class _ListeningRoomState extends State<_ListeningRoom> {
                 palette: p,
                 avatarSize: avatarSize,
                 name: person.name,
-                url:
-                    memberPool
-                        .where((m) => m.id == person.id)
-                        .firstOrNull
-                        ?.avatarUrl ??
-                    c.peerPresenceFor(person.id)?.avatarUrl,
+                url: _avatarOf(person.id),
                 status: c.isPeerMuted(person.id)
                     ? tr('Bạn đã tắt tiếng', 'You muted this')
                     : !person.micOn
@@ -383,21 +462,7 @@ class _ListeningRoomState extends State<_ListeningRoom> {
     if (!c.micFailed) return people;
     return Column(
       mainAxisSize: MainAxisSize.min,
-      children: [
-        people,
-        const SizedBox(height: 8),
-        Semantics(
-          liveRegion: true,
-          child: Text(
-            tr(
-              'Không mở được micro nên chưa ai nghe thấy bạn. Kiểm tra quyền dùng micro và app khác đang giữ micro, rồi bật lại.',
-              "Your microphone didn't open, so nobody can hear you. Check its permission and whether another app is using it, then unmute.",
-            ),
-            textAlign: TextAlign.center,
-            style: TextStyle(fontSize: 14, height: 1.4, color: p.danger),
-          ),
-        ),
-      ],
+      children: [people, const SizedBox(height: 8), _micWarning()],
     );
   }
 
@@ -437,6 +502,10 @@ class _ListeningRoomState extends State<_ListeningRoom> {
         children: [
           _RoomTabs(palette: p, selected: _tab, onSelect: _selectTab),
           const SizedBox(height: 8),
+          if (widget.watchPartyOpen) ...[
+            _buildPeopleStrip(),
+            if (c.micFailed) _micWarning(),
+          ],
           Expanded(
             child: switch (_tab) {
               _RoomTab.chat => MediaQuery.removePadding(

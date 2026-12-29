@@ -1,4 +1,5 @@
-﻿import 'dart:async';
+﻿import 'package:spytify_ferrum/widgets/track_table.dart';
+import 'dart:async';
 
 import 'package:spytify_ferrum/l10n/tr.dart';
 import 'package:spytify_ferrum/platform/win32_bridge.dart';
@@ -919,6 +920,7 @@ class _AdminCatalogTrackDialogState extends State<_AdminCatalogTrackDialog> {
   late final TextEditingController _titleCtrl;
   late final TextEditingController _artistCtrl;
   late final TextEditingController _albumCtrl;
+  final Set<String> _reasons = {};
   int _tab = 0; // 0 = Yêu cầu sửa nội dung, 1 = Sửa trực tiếp
   bool _busy = false;
   String? _error;
@@ -947,12 +949,16 @@ class _AdminCatalogTrackDialogState extends State<_AdminCatalogTrackDialog> {
   }
 
   Future<void> _submitRevisionRequest() async {
-    final note = _noteCtrl.text.trim();
+    final message = _noteCtrl.text.trim();
+    final note = [
+      for (final reason in _reasons) '• $reason',
+      if (message.isNotEmpty) message,
+    ].join('\n');
     if (note.isEmpty) {
       setState(
         () => _error = tr(
-          'Vui lòng nhập nội dung cần nghệ sĩ chỉnh sửa.',
-          'Please enter what the artist needs to revise.',
+          'Chọn chỗ cần sửa hoặc viết lời nhắn cho nghệ sĩ.',
+          'Pick what to fix or write a note to the artist.',
         ),
       );
       return;
@@ -1057,95 +1063,84 @@ class _AdminCatalogTrackDialogState extends State<_AdminCatalogTrackDialog> {
   @override
   Widget build(BuildContext context) {
     final p = widget.controller.palette;
-    final presets = [
-      tr('Sai tên bài hát / nghệ sĩ', 'Wrong title or artist name'),
-      tr('Chất lượng âm thanh chưa đạt', 'Audio quality issue'),
-      tr('Vi phạm bản quyền / nội dung', 'Copyright or content policy'),
-      tr('Thiếu ảnh bìa / thông tin album', 'Missing cover or album info'),
+    final reasons = [
+      tr('Sai tên bài hoặc nghệ sĩ', 'Wrong title or artist'),
+      tr('Âm thanh chưa đạt', 'Poor audio'),
+      tr('Vi phạm bản quyền', 'Copyright issue'),
+      tr('Thiếu ảnh bìa', 'Missing cover'),
     ];
+    final label = TextStyle(fontSize: 14, color: p.textSecondary);
 
     return SpyDialog(
       palette: p,
       width: 540,
       dismissible: !_busy,
-      title: tr('Quản trị bài hát', 'Manage song (Admin)'),
-      subtitle: '${widget.track.title} · ${widget.track.artist}',
+      leading: buildTrackArtwork(
+        url: widget.track.coverArt,
+        palette: p,
+        size: 56,
+        radius: 16,
+      ),
+      title: tr('Quản trị bài hát', 'Manage song'),
+      subtitle: '${widget.track.title}, ${widget.track.artist}',
       body: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Wrap(
-            spacing: 8,
-            runSpacing: 8,
-            children: [
-              SpyChoicePill(
-                palette: p,
-                label: tr('Yêu cầu sửa nội dung', 'Request changes'),
-                selected: _tab == 0,
-                onTap: () {
-                  if (_busy) return;
-                  setState(() {
-                    _tab = 0;
-                    _error = null;
-                  });
-                },
-              ),
-              SpyChoicePill(
-                palette: p,
-                label: tr('Sửa trực tiếp', 'Edit directly'),
-                selected: _tab == 1,
-                onTap: () {
-                  if (_busy) return;
-                  setState(() {
-                    _tab = 1;
-                    _error = null;
-                  });
-                },
-              ),
-            ],
-          ),
-          const SizedBox(height: 16),
-          if (_tab == 0) ...[
-            Text(
-              tr(
-                'Bài hát sẽ tạm ẩn khỏi danh mục công khai và chuyển sang trạng thái "Cần sửa" kèm ghi chú gửi cho nghệ sĩ.',
-                'The song will be temporarily hidden from public catalog and marked "Changes requested" with your note.',
-              ),
-              style: TextStyle(fontSize: 13.5, height: 1.45, color: p.textSecondary),
+          IgnorePointer(
+            ignoring: _busy,
+            child: SpySegments(
+              palette: p,
+              options: [
+                (0, tr('Yêu cầu sửa', 'Request changes')),
+                (1, tr('Sửa trực tiếp', 'Edit directly')),
+              ],
+              value: _tab,
+              onChanged: (tab) => setState(() {
+                _tab = tab;
+                _error = null;
+              }),
             ),
-            const SizedBox(height: 12),
+          ),
+          const SizedBox(height: 18),
+          if (_tab == 0) ...[
+            Text(tr('Cần sửa gì', 'What to fix'), style: label),
+            const SizedBox(height: 8),
             Wrap(
-              spacing: 6,
-              runSpacing: 6,
+              spacing: 8,
+              runSpacing: 8,
               children: [
-                for (final preset in presets)
-                  ActionChip(
-                    label: Text(
-                      preset,
-                      style: TextStyle(fontSize: 12.5, color: p.textPrimary),
+                for (final reason in reasons)
+                  DecoratedBox(
+                    decoration: ShapeDecoration(
+                      color: p.surfaceElevated,
+                      shape: const StadiumBorder(),
                     ),
-                    backgroundColor: p.surfaceElevated,
-                    side: BorderSide(color: p.border),
-                    shape: const StadiumBorder(),
-                    onPressed: _busy
-                        ? null
-                        : () {
-                            final current = _noteCtrl.text.trim();
-                            _noteCtrl.text = current.isEmpty
-                                ? preset
-                                : '$current\n• $preset';
-                            setState(() => _error = null);
-                          },
+                    child: SpyChoicePill(
+                      palette: p,
+                      label: reason,
+                      leading: _reasons.contains(reason)
+                          ? Icons.check_rounded
+                          : null,
+                      selected: _reasons.contains(reason),
+                      onTap: () {
+                        if (_busy) return;
+                        setState(() {
+                          _error = null;
+                          if (!_reasons.remove(reason)) _reasons.add(reason);
+                        });
+                      },
+                    ),
                   ),
               ],
             ),
-            const SizedBox(height: 12),
+            const SizedBox(height: 18),
             SpyField(
               palette: p,
               controller: _noteCtrl,
-              label: tr('Ghi chú yêu cầu chỉnh sửa', 'Revision note'),
+              label: tr('Lời nhắn cho nghệ sĩ', 'Note to the artist'),
               hint: tr(
-                'Nhập chi tiết phần cần sửa (tên bài, nghệ sĩ, âm thanh, bản quyền...)',
-                'Describe what needs to be changed...',
+                'Bài sẽ tạm ẩn cho tới khi nghệ sĩ sửa xong.',
+                'The song stays hidden until the artist fixes it.',
               ),
               enabled: !_busy,
               maxLines: 4,
@@ -1179,12 +1174,18 @@ class _AdminCatalogTrackDialogState extends State<_AdminCatalogTrackDialog> {
         ],
       ),
       actions: [
-        SpyPillButton(
-          palette: p,
-          label: tr('Xóa bài hát', 'Delete song'),
-          icon: Icons.delete_outline_rounded,
-          danger: true,
-          onTap: _busy ? null : _deleteFromDialog,
+        TextButton.icon(
+          onPressed: _busy ? null : _deleteFromDialog,
+          style: TextButton.styleFrom(
+            foregroundColor: p.accent,
+            minimumSize: const Size(0, 48),
+            padding: const EdgeInsets.symmetric(horizontal: 14),
+          ),
+          icon: const Icon(Icons.delete_rounded, size: 20),
+          label: Text(
+            tr('Xóa bài hát', 'Delete song'),
+            style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
+          ),
         ),
         SpyPillButton(
           palette: p,
@@ -1194,7 +1195,7 @@ class _AdminCatalogTrackDialogState extends State<_AdminCatalogTrackDialog> {
         SpyPillButton(
           palette: p,
           label: _tab == 0
-              ? tr('Gửi yêu cầu sửa', 'Send request')
+              ? tr('Gửi yêu cầu', 'Send request')
               : tr('Lưu thay đổi', 'Save changes'),
           primary: true,
           busy: _busy,

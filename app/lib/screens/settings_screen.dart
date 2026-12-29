@@ -1,3 +1,5 @@
+import 'package:spytify_ferrum/theme/ref_art.dart';
+import 'package:spytify_ferrum/widgets/cover_image.dart';
 import 'dart:async';
 import 'dart:io';
 
@@ -54,7 +56,7 @@ enum _Category {
     'Audio',
     'Âm lượng và cách chuyển bài.',
     'Volume and track transitions.',
-    'phat nhac am luong volume crossfade chuyen bai playback',
+    'phat nhac am luong volume crossfade chuyen bai playback ung dung khac nen mix other apps game',
   ),
   storage(
     Icons.download_rounded,
@@ -814,67 +816,6 @@ class _ToggleSetting extends StatelessWidget {
   }
 }
 
-/// Dãy lựa chọn ngắn, chỉ một mục được chọn.
-class _Segments<T> extends StatelessWidget {
-  const _Segments({
-    required this.palette,
-    required this.options,
-    required this.value,
-    required this.onChanged,
-  });
-
-  final SpyPalette palette;
-  final List<(T, String)> options;
-  final T value;
-  final ValueChanged<T> onChanged;
-
-  @override
-  Widget build(BuildContext context) {
-    final p = palette;
-    return Container(
-      padding: const EdgeInsets.all(4),
-      decoration: BoxDecoration(
-        color: p.surfaceElevated,
-        borderRadius: BorderRadius.circular(26),
-      ),
-      child: Row(
-        children: [
-          for (final (id, label) in options)
-            Expanded(
-              child: Semantics(
-                button: true,
-                selected: id == value,
-                child: Material(
-                  color: id == value ? p.textPrimary : Colors.transparent,
-                  shape: const StadiumBorder(),
-                  clipBehavior: Clip.antiAlias,
-                  child: InkWell(
-                    onTap: () => onChanged(id),
-                    child: SizedBox(
-                      height: 44,
-                      child: Center(
-                        child: Text(
-                          label,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            fontSize: 15,
-                            fontWeight: FontWeight.w600,
-                            color: id == value ? p.canvas : p.textPrimary,
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-            ),
-        ],
-      ),
-    );
-  }
-}
-
 SpyPillButton _button(
   SpyPalette p,
   String label,
@@ -941,7 +882,7 @@ class _AppearancePage extends StatelessWidget {
           title: en ? 'Smoothness' : tr('Độ mượt', 'Smoothness'),
           framed: false,
           children: [
-            _Segments(
+            SpySegments(
               palette: p,
               options: [
                 ('high', en ? 'High' : 'Cao'),
@@ -973,7 +914,7 @@ class _AppearancePage extends StatelessWidget {
           title: en ? 'Language' : tr('Ngôn ngữ', 'Language'),
           framed: false,
           children: [
-            _Segments(
+            SpySegments(
               palette: p,
               options: const [('en', 'English'), ('vi', 'Tiếng Việt')],
               value: c.locale,
@@ -1231,7 +1172,7 @@ class _AudioPage extends StatelessWidget {
               style: TextStyle(fontSize: 15, color: p.textSecondary),
             ),
             const SizedBox(height: 12),
-            _Segments(
+            SpySegments(
               palette: p,
               options: [
                 (0, tr('Tắt', 'Off')),
@@ -1266,7 +1207,225 @@ class _AudioPage extends StatelessWidget {
             ),
           ],
         ),
+        if (Platform.isIOS ||
+            Platform.isAndroid ||
+            MediaQuery.sizeOf(context).width < 760)
+          _MixWithAppsCard(controller: c),
       ],
+    );
+  }
+}
+
+/// Phát cùng app khác, kèm ba ví dụ để thấy ngay nhạc chạy hay dừng lúc nào.
+class _MixWithAppsCard extends StatelessWidget {
+  const _MixWithAppsCard({required this.controller});
+
+  final FerrumController controller;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = controller;
+    final p = c.palette;
+    final on = c.mixWithOtherApps;
+    final snap = c.snapshot;
+
+    Widget row({
+      required Widget leading,
+      required String title,
+      required String note,
+      required IconData state,
+      bool accent = false,
+    }) => Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
+      child: Row(
+        children: [
+          ClipRRect(
+            borderRadius: BorderRadius.circular(14),
+            child: SizedBox.square(dimension: 46, child: leading),
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  title,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 16,
+                    fontWeight: FontWeight.w600,
+                    color: p.textPrimary,
+                  ),
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  note,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(fontSize: 14, color: p.textSecondary),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(width: 10),
+          Icon(state, size: 22, color: accent ? p.accent : p.textPrimary),
+        ],
+      ),
+    );
+
+    Widget tile(IconData icon) => ColoredBox(
+      color: p.textPrimary.withValues(alpha: 0.16),
+      child: Icon(icon, size: 22, color: p.textPrimary),
+    );
+
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 26),
+      child: Container(
+        padding: const EdgeInsets.fromLTRB(14, 18, 14, 14),
+        decoration: BoxDecoration(
+          color: p.surface,
+          borderRadius: BorderRadius.circular(26),
+          border: Border.all(color: p.borderStrong),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            MergeSemantics(
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          tr('Phát cùng app khác', 'Play with other apps'),
+                          style: spyDisplayStyle(p, size: 22),
+                        ),
+                        const SizedBox(height: 6),
+                        Text(
+                          tr(
+                            'Nhạc không dừng khi bạn mở game hay lướt web.',
+                            'Music keeps going while you play games or browse.',
+                          ),
+                          style: TextStyle(
+                            fontSize: 15,
+                            height: 1.4,
+                            color: p.textSecondary,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Switch(
+                    value: on,
+                    onChanged: c.setMixWithOtherApps,
+                    activeThumbColor: p.onAccent,
+                    activeTrackColor: p.accent,
+                    inactiveThumbColor: p.textSecondary,
+                    inactiveTrackColor: p.surfaceElevated,
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 14),
+            Container(
+              padding: const EdgeInsets.symmetric(vertical: 7),
+              decoration: BoxDecoration(
+                color: p.surfaceElevated,
+                borderRadius: BorderRadius.circular(20),
+              ),
+              child: Column(
+                children: [
+                  row(
+                    leading: ColoredBox(
+                      color: p.surface,
+                      child: snap.hasTrack
+                          ? SpyCoverImage(
+                              url: snap.coverArt,
+                              assetPath: refArtFor(snap.title),
+                              fit: BoxFit.cover,
+                              fallback: tile(Icons.music_note_rounded),
+                            )
+                          : tile(Icons.music_note_rounded),
+                    ),
+                    title: 'Spytify',
+                    note: snap.hasTrack
+                        ? tr('Đang phát ${snap.title}', 'Playing ${snap.title}')
+                        : tr('Nhạc của bạn', 'Your music'),
+                    state: Icons.graphic_eq_rounded,
+                    accent: true,
+                  ),
+                  row(
+                    leading: tile(Icons.movie_rounded),
+                    title: tr('Video, game', 'Videos, games'),
+                    note: on && c.duckWithOtherApps
+                        ? tr('Spytify tự nhỏ tiếng', 'Spytify turns down')
+                        : on
+                        ? tr('Phát tiếng cùng lúc', 'Plays at the same time')
+                        : tr('Nhạc tạm dừng', 'Music pauses'),
+                    state: on ? Icons.volume_up_rounded : Icons.pause_rounded,
+                  ),
+                  row(
+                    leading: tile(Icons.call_rounded),
+                    title: tr('Cuộc gọi', 'Phone calls'),
+                    note: tr(
+                      'Nhạc vẫn dừng khi có cuộc gọi',
+                      'Music still pauses for calls',
+                    ),
+                    state: Icons.pause_rounded,
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 12),
+            MergeSemantics(
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          tr('Tự nhỏ tiếng', 'Turn down automatically'),
+                          style: TextStyle(
+                            fontSize: 16,
+                            fontWeight: FontWeight.w600,
+                            color: p.textPrimary,
+                          ),
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          tr(
+                            'Hạ còn khoảng 25% khi app khác có tiếng, xong thì tăng lại.',
+                            'Drops to about 25% while another app plays, then comes back.',
+                          ),
+                          style: TextStyle(
+                            fontSize: 14,
+                            height: 1.4,
+                            color: p.textSecondary,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Switch(
+                    value: c.duckWithOtherApps,
+                    onChanged: c.setDuckWithOtherApps,
+                    activeThumbColor: p.onAccent,
+                    activeTrackColor: p.accent,
+                    inactiveThumbColor: p.textSecondary,
+                    inactiveTrackColor: p.surfaceElevated,
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
     );
   }
 }

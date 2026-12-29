@@ -1,32 +1,14 @@
-import 'dart:async';
 import 'dart:math' as math;
-import 'dart:ui' as ui;
 
 import 'package:flutter/physics.dart';
 import 'package:spytify_ferrum/theme/spytify_theme.dart';
+import 'package:spytify_ferrum/widgets/spy_glass.dart';
 import 'package:spytify_ferrum/widgets/spy_material.dart';
-
-/// Cache toàn cục cho GLSL fragment shader Liquid Glass (chỉ nạp 1 lần khi dùng).
-class _LiquidGlassShaderCache {
-  static Future<ui.FragmentProgram?>? _loading;
-  static ui.FragmentProgram? program;
-
-  static Future<ui.FragmentProgram?> load() {
-    if (program != null) return Future.value(program);
-    return _loading ??= ui.FragmentProgram.fromAsset(
-      'shaders/liquid_glass.frag',
-    ).then<ui.FragmentProgram?>((p) {
-      program = p;
-      return p;
-    }).catchError((_) => null);
-  }
-}
 
 /// Thanh trượt hiệu ứng Liquid Glass kiểu MeeTune / iOS 26:
 /// - Chuyển động lò xo (`SpringSimulation`) kèm kéo giãn giọt nước theo vận tốc.
 /// - Hỗ trợ kéo ngón tay trực tiếp (drag-scrub) dọc theo thanh điều hướng.
-/// - Dùng GLSL Fragment Shader (`ImageFilter.shader`) trên Impeller (iOS/Android/macOS)
-///   và tự rơi về kính khúc xạ quang học 2 lớp trên nền tảng không hỗ trợ shader backdrop.
+/// - Mục đang chọn là một vệt sáng trên mặt kính ([SpyGlassSelection]).
 class LiquidGlassSlidingBar extends StatefulWidget {
   const LiquidGlassSlidingBar({
     super.key,
@@ -65,7 +47,6 @@ class _LiquidGlassSlidingBarState extends State<LiquidGlassSlidingBar>
     vsync: this,
     value: widget.selectedIndex < 0 ? 0.0 : widget.selectedIndex.toDouble(),
   );
-  ui.FragmentProgram? _program = _LiquidGlassShaderCache.program;
   bool _dragging = false;
   double _velocity = 0.0;
   double _lastValue = 0.0;
@@ -82,13 +63,6 @@ class _LiquidGlassSlidingBarState extends State<LiquidGlassSlidingBar>
     super.initState();
     _lastValue = _ctrl.value;
     _ctrl.addListener(_onAnimTick);
-    if (_program == null && ui.ImageFilter.isShaderFilterSupported) {
-      unawaited(
-        _LiquidGlassShaderCache.load().then((p) {
-          if (mounted && p != null) setState(() => _program = p);
-        }),
-      );
-    }
   }
 
   void _onAnimTick() {
@@ -179,7 +153,6 @@ class _LiquidGlassSlidingBarState extends State<LiquidGlassSlidingBar>
 
   @override
   Widget build(BuildContext context) {
-    final p = widget.palette;
     final count = widget.itemCount;
     final showPill = count > 0 && (widget.selectedIndex >= 0 || _dragging);
 
@@ -267,14 +240,10 @@ class _LiquidGlassSlidingBarState extends State<LiquidGlassSlidingBar>
                             child: Transform.scale(
                               scaleX: scaleX,
                               scaleY: scaleY,
-                              child: _LiquidGlassPill(
-                                palette: p,
-                                width: pillW,
-                                height: pillH,
+                              child: SpyGlassSelection(
                                 radius: widget.radius,
-                                velocity: (vel / 6.0).clamp(-1.0, 1.0),
-                                dragging: _dragging,
-                                program: _program,
+                                pressed: _dragging,
+                                child: const SizedBox.expand(),
                               ),
                             ),
                           ),
@@ -321,152 +290,4 @@ class _LiquidGlassSlidingBarState extends State<LiquidGlassSlidingBar>
       },
     );
   }
-}
-
-class _LiquidGlassPill extends StatelessWidget {
-  const _LiquidGlassPill({
-    required this.palette,
-    required this.width,
-    required this.height,
-    required this.radius,
-    required this.velocity,
-    required this.dragging,
-    required this.program,
-  });
-
-  final SpyPalette palette;
-  final double width;
-  final double height;
-  final double radius;
-  final double velocity;
-  final bool dragging;
-  final ui.FragmentProgram? program;
-
-  @override
-  Widget build(BuildContext context) {
-    final p = palette;
-    final br = BorderRadius.circular(radius);
-    final accent = p.accent;
-
-    ui.ImageFilter? filter;
-    if (program != null && ui.ImageFilter.isShaderFilterSupported) {
-      final shader = program!.fragmentShader();
-      // uSize (0, 1) is bound by ImageFilter.shader automatically;
-      // user uniforms start at index 2: uRadius, uVelocity, uTint (r,g,b,a).
-      shader
-        ..setFloat(2, radius)
-        ..setFloat(3, velocity)
-        ..setFloat(4, accent.r)
-        ..setFloat(5, accent.g)
-        ..setFloat(6, accent.b)
-        ..setFloat(7, dragging ? 0.28 : 0.22);
-      filter = ui.ImageFilter.shader(shader);
-    }
-
-    final pillBody = DecoratedBox(
-      decoration: BoxDecoration(
-        borderRadius: br,
-        gradient: LinearGradient(
-          begin: Alignment(-0.9 - velocity * 0.35, -1.0),
-          end: Alignment(0.9 - velocity * 0.35, 1.0),
-          colors: [
-            Colors.white.withValues(alpha: dragging ? 0.30 : 0.22),
-            accent.withValues(alpha: dragging ? 0.36 : 0.28),
-            Colors.white.withValues(alpha: 0.08),
-          ],
-        ),
-        boxShadow: [
-          BoxShadow(
-            color: accent.withValues(alpha: dragging ? 0.35 : 0.22),
-            blurRadius: dragging ? 20 : 14,
-            spreadRadius: -2,
-          ),
-          BoxShadow(
-            color: Colors.black.withValues(alpha: 0.32),
-            blurRadius: 12,
-            offset: const Offset(0, 4),
-          ),
-        ],
-      ),
-      child: CustomPaint(
-        painter: _LiquidPillRimPainter(
-          radius: radius,
-          accent: accent,
-          velocity: velocity,
-          dragging: dragging,
-        ),
-      ),
-    );
-
-    if (filter == null) return pillBody;
-    return ClipRRect(
-      borderRadius: br,
-      child: BackdropFilter(filter: filter, child: pillBody),
-    );
-  }
-}
-
-class _LiquidPillRimPainter extends CustomPainter {
-  const _LiquidPillRimPainter({
-    required this.radius,
-    required this.accent,
-    required this.velocity,
-    required this.dragging,
-  });
-
-  final double radius;
-  final Color accent;
-  final double velocity;
-  final bool dragging;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final rect = (Offset.zero & size).deflate(0.75);
-    final rrect = RRect.fromRectAndRadius(rect, Radius.circular(radius));
-
-    // Luminous chromatic specular border that tilts with sliding velocity.
-    final rimPaint = Paint()
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = dragging ? 1.6 : 1.3
-      ..shader = LinearGradient(
-        begin: Alignment(-1.0 - velocity * 0.4, -1.0),
-        end: Alignment(1.0 - velocity * 0.4, 1.0),
-        stops: const [0.0, 0.32, 0.68, 1.0],
-        colors: [
-          Colors.white.withValues(alpha: dragging ? 0.92 : 0.78),
-          accent.withValues(alpha: 0.55),
-          const Color(0x5538BDF8),
-          Colors.white.withValues(alpha: 0.45),
-        ],
-      ).createShader(rect);
-    canvas.drawRRect(rrect, rimPaint);
-
-    // Subtle top dome highlight inside the pill.
-    final sheenRect = Rect.fromLTWH(
-      rect.left + 6,
-      rect.top + 2,
-      math.max(0, rect.width - 12),
-      rect.height * 0.42,
-    );
-    final sheen = Paint()
-      ..shader = LinearGradient(
-        begin: Alignment.topCenter,
-        end: Alignment.bottomCenter,
-        colors: [
-          Colors.white.withValues(alpha: dragging ? 0.24 : 0.16),
-          Colors.white.withValues(alpha: 0.0),
-        ],
-      ).createShader(sheenRect);
-    canvas.drawRRect(
-      RRect.fromRectAndRadius(sheenRect, Radius.circular(radius * 0.8)),
-      sheen,
-    );
-  }
-
-  @override
-  bool shouldRepaint(covariant _LiquidPillRimPainter oldDelegate) =>
-      oldDelegate.radius != radius ||
-      oldDelegate.accent != accent ||
-      oldDelegate.velocity != velocity ||
-      oldDelegate.dragging != dragging;
 }

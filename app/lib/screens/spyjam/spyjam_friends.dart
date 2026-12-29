@@ -1222,6 +1222,82 @@ class _ListeningCover extends StatelessWidget {
   }
 }
 
+/// Bài người bạn đang nghe, nằm trên đầu đoạn chat riêng.
+class _NowPlayingCard extends StatelessWidget {
+  const _NowPlayingCard({
+    required this.palette,
+    required this.listening,
+    required this.cover,
+    required this.onListen,
+  });
+
+  final SpyPalette palette;
+
+  /// Dạng "Tên bài — Nghệ sĩ".
+  final String listening;
+  final String? cover;
+  final VoidCallback onListen;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = palette;
+    final parts = listening.split(' — ');
+    final song = parts.first.trim();
+    final artist = parts.skip(1).join(' — ').trim();
+    return Container(
+      padding: const EdgeInsets.all(8),
+      decoration: BoxDecoration(
+        color: p.surfaceElevated,
+        borderRadius: BorderRadius.circular(34),
+        border: Border.all(color: p.border),
+      ),
+      child: Row(
+        children: [
+          SizedBox.square(
+            dimension: 50,
+            child: SpyArt(palette: p, url: cover, label: song, radius: 25),
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  song,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 16,
+                    fontWeight: FontWeight.w700,
+                    color: p.textPrimary,
+                  ),
+                ),
+                Text(
+                  artist.isEmpty ? tr('Đang nghe', 'Listening now') : artist,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(fontSize: 14, color: p.textSecondary),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(width: 10),
+          Tooltip(
+            message: tr('Phát bài $listening', 'Play $listening'),
+            child: SpyPillButton(
+              palette: p,
+              label: tr('Nghe cùng', 'Listen along'),
+              icon: Icons.graphic_eq_rounded,
+              primary: true,
+              onTap: onListen,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
 /// Đoạn chat riêng với một người bạn.
 class _DmConversation extends StatefulWidget {
   const _DmConversation({
@@ -1313,15 +1389,11 @@ class _DmConversationState extends State<_DmConversation> {
         _buildHeader(c, p, member, listening, online, calling),
         if (listening.isNotEmpty) ...[
           const SizedBox(height: 10),
-          Tooltip(
-            message: tr('Phát bài $listening', 'Play $listening'),
-            child: SpyPillButton(
-              palette: p,
-              label: tr('Nghe cùng', 'Listen along'),
-              icon: Icons.graphic_eq_rounded,
-              primary: true,
-              onTap: () => unawaited(_listenAlong(context, c, listening)),
-            ),
+          _NowPlayingCard(
+            palette: p,
+            listening: listening,
+            cover: peer?.listeningCover,
+            onListen: () => unawaited(_listenAlong(context, c, listening)),
           ),
         ],
         if (calling) _buildCall(c, p, member),
@@ -1425,11 +1497,13 @@ class _DmConversationState extends State<_DmConversation> {
                           style: spyDisplayStyle(p, size: 22),
                         ),
                         Text(
-                          listening.isNotEmpty
-                              ? listening
-                              : (online
-                                    ? tr('Trực tuyến', 'Online')
-                                    : tr('Ngoại tuyến', 'Offline')),
+                          [
+                            online
+                                ? tr('Trực tuyến', 'Online')
+                                : tr('Ngoại tuyến', 'Offline'),
+                            if ((member?.username ?? '').isNotEmpty)
+                              '@${member!.username}',
+                          ].join(', '),
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: TextStyle(
@@ -1732,7 +1806,11 @@ class _DmConversationState extends State<_DmConversation> {
 
   Widget _buildLines(SpyPalette p, List<_DmLine> lines) {
     if (lines.isEmpty && _dm.isLoading(widget.friend)) {
-      return _SpyJamLoadingView(palette: p);
+      return _SpyJamLoadingView(
+        palette: p,
+        title: tr('Đang mở đoạn chat', 'Opening the chat'),
+        note: tr('Đang tải tin nhắn', 'Loading messages'),
+      );
     }
     if (lines.isEmpty) {
       return Center(
@@ -2024,17 +2102,13 @@ class _DmConversationState extends State<_DmConversation> {
     if (decoded is! Map) return null;
     final status = (decoded['status'] ?? '').toString().toLowerCase();
     final sec = (decoded['durationSec'] as num?)?.toInt() ?? 0;
-    final dur =
-        '${sec ~/ 60}:${(sec % 60).toString().padLeft(2, '0')}';
+    final dur = '${sec ~/ 60}:${(sec % 60).toString().padLeft(2, '0')}';
     return switch (status) {
       'active' => (
         label: tr('Đang gọi thoại', 'Voice call started'),
         missed: false,
       ),
-      'missed' => (
-        label: tr('Cuộc gọi nhỡ', 'Missed call'),
-        missed: true,
-      ),
+      'missed' => (label: tr('Cuộc gọi nhỡ', 'Missed call'), missed: true),
       'declined' => (
         label: tr('Cuộc gọi bị từ chối', 'Call declined'),
         missed: true,
@@ -2045,10 +2119,7 @@ class _DmConversationState extends State<_DmConversation> {
             : tr('Cuộc gọi thoại đã kết thúc', 'Voice call ended'),
         missed: false,
       ),
-      _ => (
-        label: tr('Cuộc gọi thoại', 'Voice call'),
-        missed: false,
-      ),
+      _ => (label: tr('Cuộc gọi thoại', 'Voice call'), missed: false),
     };
   } catch (_) {
     return (label: tr('Cuộc gọi thoại', 'Voice call'), missed: false);

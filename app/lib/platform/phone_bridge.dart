@@ -35,6 +35,13 @@ class PhoneBridge {
           if (seconds is num) await controller.seekTo(seconds.round());
         case 'audioSessionChanged':
           await controller.refreshPlaybackSnapshot();
+        case 'duck':
+          final factor = call.arguments;
+          await controller.setAudioDuckFactor(
+            factor is num ? factor.toDouble() : 0.25,
+          );
+        case 'unduck':
+          await controller.setAudioDuckFactor(null);
         case 'openLink':
           final link = call.arguments;
           if (link is String) unawaited(controller.openExternalLink(link));
@@ -42,6 +49,28 @@ class PhoneBridge {
       return null;
     });
     controller.addListener(() => _pushNowPlaying(controller));
+    unawaited(
+      setMixWithOtherApps(
+        controller.mixWithOtherApps,
+        duck: controller.duckWithOtherApps,
+      ),
+    );
+  }
+
+  /// Cho phép nhạc tiếp tục phát song song khi người dùng mở ứng dụng khác
+  /// (game, mạng xã hội, trình duyệt...) và tùy chọn tự động hạ nhỏ âm lượng
+  /// (duck) khi có âm thanh từ ứng dụng khác.
+  static Future<void> setMixWithOtherApps(
+    bool enabled, {
+    bool duck = false,
+  }) async {
+    if (kIsWeb || !(Platform.isIOS || Platform.isAndroid)) return;
+    try {
+      await _channel.invokeMethod<void>('setMixWithOtherApps', {
+        'mix': enabled,
+        'duck': duck,
+      });
+    } catch (_) {}
   }
 
   /// Link `spytify://` đã mở app. Android chờ gọi hàm này rồi mới gửi link.

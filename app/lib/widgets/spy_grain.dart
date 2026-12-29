@@ -516,7 +516,9 @@ class SpyGrainLogo extends StatelessWidget {
         size: size,
         painter: (clock) => _LogoPainter(
           clock: clock,
-          color: controller.palette.accent,
+          color: controller.palette.isLiquidGlass
+              ? controller.palette.textPrimary
+              : controller.palette.accent,
           grid: grid,
           pixel: 1 / MediaQuery.devicePixelRatioOf(context),
         ),

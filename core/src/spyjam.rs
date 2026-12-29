@@ -10,7 +10,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-const ROOM_CACHE_TTL: Duration = Duration::from_secs(2);
+const ROOM_CACHE_TTL: Duration = Duration::from_millis(400);
 const ROOM_CACHE_MAX_ENTRIES: usize = 16;
 
 type RoomCacheEntry = (Instant, Vec<Value>, Vec<Value>);

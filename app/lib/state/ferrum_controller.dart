@@ -38,6 +38,7 @@ import 'package:spytify_ferrum/src/rust/spyjam.dart';
 import 'package:spytify_ferrum/src/rust/updater.dart';
 import 'package:spytify_ferrum/state/spy_chat_store.dart';
 import 'package:spytify_ferrum/state/listening_waves.dart';
+import 'package:spytify_ferrum/state/vesper_chat.dart';
 import 'package:spytify_ferrum/state/room_bot.dart';
 import 'package:spytify_ferrum/state/voice_room.dart';
 import 'package:spytify_ferrum/state/voice_settings.dart';
@@ -541,6 +542,21 @@ class FerrumController extends ChangeNotifier {
 
   List<TrackItem> favorites = [];
   List<TrackItem> history = [];
+
+  /// Lúc nghe gần nhất của từng bài trong [history], theo mili giây.
+  Map<String, int> _historyPlayedAt = {};
+
+  @visibleForTesting
+  set historyTimes(Map<String, DateTime> times) => _historyPlayedAt = {
+    for (final MapEntry(:key, :value) in times.entries)
+      key: value.millisecondsSinceEpoch,
+  };
+
+  /// Lúc nghe gần nhất; null với bài nghe trước khi app biết ghi giờ.
+  DateTime? historyPlayedAt(TrackItem track) {
+    final ms = _historyPlayedAt[track.id];
+    return ms == null ? null : DateTime.fromMillisecondsSinceEpoch(ms);
+  }
   List<TrackItem> localTracks = [];
   Set<String> favoriteIds = {};
   String localFolderPath = '';
@@ -1063,6 +1079,23 @@ class FerrumController extends ChangeNotifier {
 
   /// Sóng nền và số phút đã nghe để mở khóa chúng.
   late final ListeningWaves waves = ListeningWaves(_store)..load();
+
+  /// Cuộc trò chuyện với Vesper-07 và các album ghim lên Sóng.
+  late final VesperChat vesper = VesperChat(
+    post: (payload) => _postSignedApi('/api/ai', payload),
+    find: (pick) async {
+      final found = await searchSongs(
+        '${pick.title} ${pick.artist}'.trim(),
+        source: 'youtube',
+      );
+      return found.firstOrNull;
+    },
+    recent: () => history,
+    store: _store,
+    account: _accountHistoryKey,
+    toJson: _trackToJson,
+    fromJson: _trackFromJson,
+  );
   final Stopwatch _listenClock = Stopwatch()..start();
 
   /// Kiểu sóng vừa mở khóa mà người dùng chưa xem thông báo.
@@ -1096,6 +1129,10 @@ class FerrumController extends ChangeNotifier {
   String discordClientId = '1580652090181685371';
   bool minimizeToTray = false;
   bool launchAtStartup = false;
+  bool mixWithOtherApps = false;
+  bool duckWithOtherApps = false;
+  double? _preDuckVolume;
+  int _duckRampGen = 0;
   bool showOnboardingOnInstallOrUpdate = true;
   String _lastSeenOnboardingVersion = '';
 
@@ -1306,6 +1343,12 @@ class FerrumController extends ChangeNotifier {
   Future<void> _loadAccountHistory() async {
     final key = _accountHistoryKey();
     final decoded = _store.read('account_history_$key');
+    _historyPlayedAt = {
+      if (decoded is List)
+        for (final raw in decoded)
+          if (raw case {'id': final String id, 'playedAt': final int ms})
+            id: ms,
+    };
     if (decoded is List) {
       history = _dedupeHistory(
         decoded.map(_trackFromJson).whereType<TrackItem>(),
@@ -1341,7 +1384,10 @@ class FerrumController extends ChangeNotifier {
 
   Future<void> _persistAccountHistory() => _store.write(
     'account_history_${_accountHistoryKey()}',
-    realArtistHistory.take(80).map(_trackToJson).toList(),
+    [
+      for (final track in realArtistHistory.take(80))
+        {..._trackToJson(track), 'playedAt': ?_historyPlayedAt[track.id]},
+    ],
   );
 
   List<List<TrackItem>>? _cachedDailyMixGroups;
@@ -1377,7 +1423,11 @@ class FerrumController extends ChangeNotifier {
     return cleaned.isNotEmpty ? cleaned : t.title.trim().toLowerCase();
   }
 
-  /// Loại bỏ bài trùng và không trộn bản instrumental trùng với bản có lời trong một mix đề xuất ở Sóng.
+  /// Giới hạn thời lượng tối đa (12 phút) cho bài lẻ trong các Mix tự động ở Home
+  /// để loại bỏ video tổng hợp Full Album / Mashup / Podcast 30–60 phút.
+  static const int _maxWaveMixTrackSecs = 12 * 60;
+
+  /// Loại bỏ bài trùng, video quá dài (>12 phút) và không trộn bản instrumental trùng với bản có lời trong một mix đề xuất ở Sóng.
   static List<TrackItem> dedupeWaveMixTracks(
     Iterable<TrackItem> tracks, {
     int? limit,
@@ -1387,6 +1437,7 @@ class FerrumController extends ChangeNotifier {
     final out = <TrackItem>[];
     for (final t in tracks) {
       if (t.id.isNotEmpty && seenIds.contains(t.id)) continue;
+      if (t.durationSecs.toInt() > _maxWaveMixTrackSecs) continue;
       if (t.source == TrackSource.local &&
           (t.pathOrUrl.contains('/') || t.pathOrUrl.contains('\\')) &&
           !File(t.pathOrUrl).existsSync()) {
@@ -1480,6 +1531,7 @@ class FerrumController extends ChangeNotifier {
             !isNonArtistTrack(t),
       ),
     ].take(80).toList();
+    _historyPlayedAt[track.id] = DateTime.now().millisecondsSinceEpoch;
     unawaited(_persistAccountHistory());
     if (rustReady) {
       unawaited(
@@ -1978,12 +2030,17 @@ class FerrumController extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Tăng mỗi lần tìm, để lượt cũ về muộn không đè lên lượt mới.
+  int _searchRun = 0;
+
   Future<void> search(String query, {String? filter}) async {
+    final run = ++_searchRun;
     final clean = query.trim();
     searchQuery = clean;
     if (filter != null) searchFilter = filter;
     if (clean.isEmpty) {
       searchResults = [];
+      searchLoading = false;
       notifyListeners();
       return;
     }
@@ -2018,6 +2075,7 @@ class FerrumController extends ChangeNotifier {
         try {
           catalogOverview = await rust.fetchCatalogOverview();
         } catch (_) {}
+        if (run != _searchRun) return;
       }
       searchResults = (catalogOverview?.tracks ?? const <TrackItem>[])
           .where(matches)
@@ -2077,6 +2135,7 @@ class FerrumController extends ChangeNotifier {
         query: clean,
         sourceFilter: searchFilter,
       );
+      if (run != _searchRun) return;
       searchResults = raw.map(searchResultToTrackItem).toList();
       if (searchResults.isEmpty) {
         statusNotice = tr(
@@ -2085,10 +2144,14 @@ class FerrumController extends ChangeNotifier {
         );
       }
     } catch (e) {
+      if (run != _searchRun) return;
+      searchResults = [];
       statusNotice = tr('Lỗi tìm kiếm: $e', 'Search failed: $e');
     } finally {
-      searchLoading = false;
-      notifyListeners();
+      if (run == _searchRun) {
+        searchLoading = false;
+        notifyListeners();
+      }
     }
   }
 
@@ -3379,55 +3442,53 @@ class FerrumController extends ChangeNotifier {
     return 'normal';
   }
 
-  /// Chuyển vòng 3 chế độ bằng 1 nút: Tuần tự -> Fresh -> Mix -> Tuần tự.
-  Future<void> cycleQueuePlayMode() async {
-    if (queueMixBusy) return;
-    final mode = queuePlayMode;
-    if (mode == 'normal') {
-      queueMixBusy = true;
-      notifyListeners();
-      try {
-        if (!snapshot.shuffle) await toggleShuffle();
-        // Fresh: bổ sung thêm vài bài mainstream mới cùng gu chưa nghe gần đây.
-        final freshPicks = await _fetchTasteMainstreamPicks(
-          preferFresh: true,
-          limit: 5,
-        );
-        for (final t in freshPicks) {
-          mixedQueueTrackIds.add(t.id);
-          if (rustReady) {
-            try {
-              snapshot = await rust.audioAppendToQueue(track: t);
-            } catch (_) {}
-          } else {
-            queue = [...queue, t];
-          }
-        }
-        if (rustReady && freshPicks.isNotEmpty) {
-          try {
-            queue = await rust.audioGetQueue();
-          } catch (_) {}
-        }
-        statusNotice = freshPicks.isNotEmpty
-            ? tr(
-                'Chế độ Fresh: đã trộn thêm ${freshPicks.length} bài mainstream mới cùng gu.',
-                'Fresh mode: blended ${freshPicks.length} new mainstream picks for your taste.',
-              )
-            : tr('Chế độ Fresh: trộn bài mới.', 'Fresh mode: shuffled.');
-      } finally {
-        queueMixBusy = false;
-        notifyListeners();
-      }
-    } else if (mode == 'fresh') {
-      if (snapshot.shuffle) await toggleShuffle();
-      if (!queueMixEnabled) await toggleQueueMix();
-    } else {
-      if (queueMixEnabled) await toggleQueueMix();
-      if (snapshot.shuffle) await toggleShuffle();
-      statusNotice = tr(
-        'Chế độ Tuần tự: phát theo đúng danh sách.',
-        'In-order mode: playing your queue as listed.',
+  /// Đổi thẳng sang một chế độ của [queuePlayMode].
+  Future<void> setQueuePlayMode(String target) async {
+    if (queueMixBusy || target == queuePlayMode) return;
+    if (queueMixEnabled) await toggleQueueMix();
+    if (target == 'fresh') return _startFreshQueue();
+    if (snapshot.shuffle) await toggleShuffle();
+    if (target == 'mix') return toggleQueueMix();
+    statusNotice = tr(
+      'Chế độ Tuần tự: phát theo đúng danh sách.',
+      'In-order mode: playing your queue as listed.',
+    );
+    notifyListeners();
+  }
+
+  Future<void> _startFreshQueue() async {
+    queueMixBusy = true;
+    notifyListeners();
+    try {
+      if (!snapshot.shuffle) await toggleShuffle();
+      // Fresh: bổ sung thêm vài bài mainstream mới cùng gu chưa nghe gần đây.
+      final freshPicks = await _fetchTasteMainstreamPicks(
+        preferFresh: true,
+        limit: 5,
       );
+      for (final t in freshPicks) {
+        mixedQueueTrackIds.add(t.id);
+        if (rustReady) {
+          try {
+            snapshot = await rust.audioAppendToQueue(track: t);
+          } catch (_) {}
+        } else {
+          queue = [...queue, t];
+        }
+      }
+      if (rustReady && freshPicks.isNotEmpty) {
+        try {
+          queue = await rust.audioGetQueue();
+        } catch (_) {}
+      }
+      statusNotice = freshPicks.isNotEmpty
+          ? tr(
+              'Chế độ Fresh: đã trộn thêm ${freshPicks.length} bài mainstream mới cùng gu.',
+              'Fresh mode: blended ${freshPicks.length} new mainstream picks for your taste.',
+            )
+          : tr('Chế độ Fresh: trộn bài mới.', 'Fresh mode: shuffled.');
+    } finally {
+      queueMixBusy = false;
       notifyListeners();
     }
   }
@@ -4851,6 +4912,7 @@ class FerrumController extends ChangeNotifier {
   Future<void> signOut() async {
     if (rustReady) {
       authSession = await rust.authSignOut();
+      vesper.clear();
     } else {
       authSession = const AuthSessionDto(
         userId: '',
@@ -4877,6 +4939,7 @@ class FerrumController extends ChangeNotifier {
     spyJamLoaded = false;
     spyMessagesLoading = false;
     _chat.clear();
+    _previewRequested.clear();
     _failedSpyMessages.clear();
     _spyServerMembersCache.clear();
     _spyServerChannelsCache.clear();
@@ -8915,7 +8978,7 @@ class FerrumController extends ChangeNotifier {
       return;
     }
     if (op == 'add') {
-      if (spyMessages.any((m) => m.id == id)) return;
+      final clientId = delta['clientId']?.toString().trim() ?? '';
       final incoming = SpyJamMessageDto(
         id: id,
         channelId: delta['channelId']?.toString() ?? chatKey,
@@ -8934,6 +8997,11 @@ class FerrumController extends ChangeNotifier {
         sharedAlbumCount: (delta['sharedAlbumCount'] as num?)?.toInt() ?? 0,
         imageUrl: delta['imageUrl']?.toString(),
       );
+      if (clientId.isNotEmpty && spyMessages.any((m) => m.id == clientId)) {
+        _changeChat(chatKey, () => _chat.replace(chatKey, clientId, incoming));
+        return;
+      }
+      if (spyMessages.any((m) => m.id == id)) return;
       _changeChat(chatKey, () => _chat.addLocal(chatKey, incoming));
       return;
     }
@@ -9977,6 +10045,27 @@ class FerrumController extends ChangeNotifier {
   String get _activeChatKey =>
       _chatKeyOf(activeChannelId ?? 'srv_spytify_general');
 
+  final Set<String> _previewRequested = {};
+
+  /// Tin cuối của một kênh, để hiện dưới tên kênh. Kênh chưa mở thì lấy từ
+  /// máy trước, rồi tải ngầm một lần.
+  SpyJamMessageDto? lastChannelMessage(String channelId) {
+    final key = _chatKeyOf(channelId);
+    if (key == _activeChatKey && spyMessages.isNotEmpty) {
+      return spyMessages.last;
+    }
+    if (_chat.contains(key)) return _chat[key].lastOrNull;
+    if (!rustReady) return null;
+    if (_previewRequested.add(key)) {
+      unawaited(
+        _chat.refresh(key).then((_) => notifyListeners()).catchError((_) {
+          _previewRequested.remove(key);
+        }),
+      );
+    }
+    return _readCachedChannelMessages(key).lastOrNull;
+  }
+
   /// Đổi tin nhắn của một kênh, rồi hiện ra nếu kênh đó đang mở.
   void _changeChat(String key, void Function() change) {
     if (key == _activeChatKey) _chat[key] = spyMessages;
@@ -10270,11 +10359,33 @@ class FerrumController extends ChangeNotifier {
     SpyJamMessageDto message,
     Future<SpyJamMessageDto> Function() send,
   ) => _chat.write(key, () async {
+    // Bắn trước delta lạc quan (chỉ áp dụng cho phòng thoại LiveKit & kênh công khai;
+    // kênh riêng tư chờ ghi xong DB rồi mới bắn ping rỗng để giữ bảo mật).
+    final canOptimistic =
+        (inVoiceCall && sendToRoom != null && _listeningRoomOpen) ||
+        (!key.startsWith('dm::') && _isPublicChatServer(activeServerId));
+    if (canOptimistic) {
+      _emitChannelChatDelta(key, {
+        'op': 'add',
+        'id': message.id,
+        'channelId': message.channelId,
+        'senderId': ?message.senderId,
+        'senderName': message.senderName,
+        'body': message.body,
+        'createdAt': message.createdAt,
+        'replyToId': ?message.replyToId,
+        'replyPreview': ?message.replyPreview,
+        'sharedAlbumTitle': ?message.sharedAlbumTitle,
+        'sharedAlbumCount': message.sharedAlbumCount,
+        'imageUrl': ?message.imageUrl,
+      });
+    }
     try {
       final sent = await send();
       _emitChannelChatDelta(key, {
         'op': 'add',
         'id': sent.id,
+        'clientId': message.id,
         'channelId': sent.channelId,
         'senderId': ?sent.senderId,
         'senderName': sent.senderName,
@@ -11082,16 +11193,22 @@ class FerrumController extends ChangeNotifier {
   List<TrackItem> getCachedArtistMix(
     String artistName, {
     List<TrackItem> seedTracks = const [],
-  }) => rustReady
-      ? rust.cachedArtistMix(artist: artistName, seeds: seedTracks)
-      : dedupeWaveMixTracks(seedTracks, limit: 15);
+  }) => dedupeWaveMixTracks(
+    rustReady
+        ? rust.cachedArtistMix(artist: artistName, seeds: seedTracks)
+        : seedTracks,
+    limit: 15,
+  );
 
   Future<List<TrackItem>> fetchArtistMix(
     String artistName, {
     List<TrackItem> seedTracks = const [],
-  }) async => rustReady
-      ? rust.artistMix(artist: artistName, seeds: seedTracks)
-      : dedupeWaveMixTracks(seedTracks, limit: 15);
+  }) async => dedupeWaveMixTracks(
+    rustReady
+        ? await rust.artistMix(artist: artistName, seeds: seedTracks)
+        : seedTracks,
+    limit: 15,
+  );
 
   Future<void> prefetchTopArtistMixes() async {
     if (!rustReady) return;
@@ -11547,6 +11664,20 @@ class FerrumController extends ChangeNotifier {
           _lastSeenOnboardingVersion = decoded['lastSeenVersion'] as String;
         }
         iconSet = SpyIconSet.fromName(decoded['iconSet']);
+        if (decoded['mixWithOtherApps'] is bool) {
+          mixWithOtherApps = decoded['mixWithOtherApps'] as bool;
+        }
+        if (decoded['duckWithOtherApps'] is bool) {
+          duckWithOtherApps = decoded['duckWithOtherApps'] as bool;
+        }
+        if (mixWithOtherApps || duckWithOtherApps) {
+          unawaited(
+            PhoneBridge.setMixWithOtherApps(
+              mixWithOtherApps,
+              duck: duckWithOtherApps,
+            ),
+          );
+        }
         if (decoded['guideDone'] case final List<dynamic> done) {
           guideDone.addAll(done.whereType<String>());
         }
@@ -11559,9 +11690,72 @@ class FerrumController extends ChangeNotifier {
       'enabled': showOnboardingOnInstallOrUpdate,
       'lastSeenVersion': _lastSeenOnboardingVersion,
       'iconSet': iconSet.name,
+      'mixWithOtherApps': mixWithOtherApps,
+      'duckWithOtherApps': duckWithOtherApps,
       'guideDone': guideDone.toList(),
     }),
   );
+
+  void setMixWithOtherApps(bool enabled) {
+    if (mixWithOtherApps == enabled) return;
+    mixWithOtherApps = enabled;
+    if (!enabled && _preDuckVolume != null) {
+      unawaited(setAudioDuckFactor(null));
+    }
+    _saveOnboardingPrefs();
+    unawaited(
+      PhoneBridge.setMixWithOtherApps(enabled, duck: duckWithOtherApps),
+    );
+    notifyListeners();
+  }
+
+  void setDuckWithOtherApps(bool enabled) {
+    if (duckWithOtherApps == enabled) return;
+    duckWithOtherApps = enabled;
+    if (enabled && !mixWithOtherApps) {
+      mixWithOtherApps = true;
+    }
+    if (!enabled && _preDuckVolume != null) {
+      unawaited(setAudioDuckFactor(null));
+    }
+    _saveOnboardingPrefs();
+    unawaited(
+      PhoneBridge.setMixWithOtherApps(mixWithOtherApps, duck: enabled),
+    );
+    notifyListeners();
+  }
+
+  /// Hạ dần hoặc khôi phục âm lượng mượt khi có âm thanh từ ứng dụng khác.
+  Future<void> setAudioDuckFactor(double? factor) async {
+    if (!rustReady) return;
+    final gen = ++_duckRampGen;
+    double target;
+    if (factor != null) {
+      if (!duckWithOtherApps || !mixWithOtherApps) return;
+      _preDuckVolume ??= snapshot.volume.clamp(0.0, 1.0);
+      target = (_preDuckVolume! * factor.clamp(0.1, 0.8)).clamp(0.04, 1.0);
+    } else {
+      final restore = _preDuckVolume;
+      _preDuckVolume = null;
+      if (restore == null) return;
+      target = restore.clamp(0.0, 1.0);
+    }
+    final start = snapshot.volume.clamp(0.0, 1.0);
+    const steps = 5;
+    for (var i = 1; i <= steps; i++) {
+      if (gen != _duckRampGen) return;
+      final v = start + (target - start) * (i / steps);
+      try {
+        await rust.audioSetVolume(volume: v);
+      } catch (_) {
+        return;
+      }
+      if (i < steps) {
+        await Future<void>.delayed(const Duration(milliseconds: 45));
+      }
+    }
+    await refreshPlaybackSnapshot();
+  }
 
   void markGuideStepDone(String id) {
     if (!guideDone.add(id)) return;
@@ -12119,6 +12313,7 @@ class FerrumController extends ChangeNotifier {
     _outgoingRingTimer?.cancel();
     _botShareIdleTimer?.cancel();
     downloads.dispose();
+    vesper.dispose();
     _presenceService.dispose();
     remoteHost
       ..removeListener(notifyListeners)

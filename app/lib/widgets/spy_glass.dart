@@ -1,7 +1,9 @@
+import 'dart:math' as math;
 import 'dart:ui' as ui;
 
 import 'package:material_ui/material_ui.dart';
 import 'package:spytify_ferrum/theme/spytify_theme.dart';
+import 'package:spytify_ferrum/widgets/glass_lens.dart';
 
 /// Làm mờ phần nền phía sau một thanh hoặc bảng, không thêm màu hay viền.
 ///
@@ -35,6 +37,7 @@ class SpyGlassBlur extends StatelessWidget {
 }
 
 /// Tấm kính nổi: vành ngoài trong hơn, lõi đậm để chữ dễ đọc, mép trên bắt sáng.
+/// Chế độ kính lỏng chỉ có một lớp kính, viền trắng mảnh.
 class SpyGlass extends StatelessWidget {
   const SpyGlass({
     super.key,
@@ -58,19 +61,30 @@ class SpyGlass extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final p = palette;
+    if (p.isLiquidGlass) {
+      return _LiquidPlate(
+        palette: p,
+        filtered: blurEnabled,
+        radius: radius,
+        child: Padding(
+          padding: EdgeInsets.all(rim),
+          child: ClipRRect(
+            borderRadius: BorderRadius.circular(
+              (radius - rim).clamp(0.0, double.infinity),
+            ),
+            child: Padding(padding: padding, child: child),
+          ),
+        ),
+      );
+    }
     final outer = BorderRadius.circular(radius);
     final inner = BorderRadius.circular(
       (radius - rim).clamp(0.0, double.infinity),
     );
-    final liquid = p.isLiquidGlass && blurEnabled;
-    final edge = p.isLight
-        ? const Color(0x29000000)
-        : (liquid ? const Color(0xB8FFFFFF) : const Color(0x80FFFFFF));
+    final edge = p.isLight ? const Color(0x29000000) : const Color(0x80FFFFFF);
     // Không làm mờ được nền thì lõi phải đục, nếu không chữ sẽ lẫn vào sóng.
     final core = blurEnabled && p.isGlass
-        ? (p.isLight
-              ? const Color(0xA8FFFFFF)
-              : (liquid ? const Color(0x66111626) : const Color(0x9E101010)))
+        ? (p.isLight ? const Color(0xA8FFFFFF) : const Color(0x9E101010))
         : p.dialogSurface;
     return DecoratedBox(
       decoration: BoxDecoration(
@@ -80,34 +94,23 @@ class SpyGlass extends StatelessWidget {
             color: p.isLight
                 ? const Color(0x24000000)
                 : const Color(0x80000000),
-            blurRadius: liquid ? 48 : 40,
+            blurRadius: 40,
             offset: const Offset(0, 16),
           ),
-          if (liquid)
-            BoxShadow(
-              color: p.accent.withValues(alpha: 0.10),
-              blurRadius: 28,
-              spreadRadius: -4,
-            ),
         ],
       ),
       child: SpyGlassBlur(
         enabled: blurEnabled,
-        sigma: liquid ? 28 : 22,
         borderRadius: outer,
         child: DecoratedBox(
           decoration: BoxDecoration(
             borderRadius: outer,
             color: p.isLight
                 ? const Color(0x8CFFFFFF)
-                : (liquid ? const Color(0x28FFFFFF) : const Color(0x1AFFFFFF)),
+                : const Color(0x1AFFFFFF),
           ),
           child: CustomPaint(
-            foregroundPainter: _GlassEdgePainter(
-              radius: radius,
-              color: edge,
-              chromaticTint: liquid ? p.accent : null,
-            ),
+            foregroundPainter: _GlassEdgePainter(radius: radius, color: edge),
             child: Padding(
               padding: EdgeInsets.all(rim),
               child: DecoratedBox(
@@ -125,7 +128,191 @@ class SpyGlass extends StatelessWidget {
   }
 }
 
-/// Vỏ kính lỏng dạng viên thuốc (hoặc bo tròn [radius]) cho nút bấm và thanh nhỏ.
+/// Một lớp kính lỏng: nền phía sau được làm mờ và bẻ cong ở mép, phủ ánh trắng
+/// mỏng và viền sáng. [filtered] tắt thì dùng nền đục để chữ không lẫn vào sóng.
+class _LiquidPlate extends StatelessWidget {
+  const _LiquidPlate({
+    required this.palette,
+    required this.filtered,
+    required this.radius,
+    required this.child,
+  });
+
+  final SpyPalette palette;
+  final bool filtered;
+  final double radius;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final shape = BorderRadius.circular(radius);
+    final body = DecoratedBox(
+      decoration: BoxDecoration(
+        borderRadius: shape,
+        color: filtered ? null : palette.dialogSurface,
+        gradient: filtered
+            ? const LinearGradient(
+                begin: Alignment(-0.35, -1),
+                end: Alignment(0.35, 1),
+                stops: [0, 0.45, 1],
+                colors: [
+                  Color(0x21FFFFFF),
+                  Color(0x0AFFFFFF),
+                  Color(0x14FFFFFF),
+                ],
+              )
+            : null,
+      ),
+      child: CustomPaint(
+        foregroundPainter: _LiquidRimPainter(radius),
+        child: child,
+      ),
+    );
+    return CustomPaint(
+      painter: _OuterShadowPainter(radius),
+      child: filtered ? GlassLens(radius: radius, child: body) : body,
+    );
+  }
+}
+
+/// Bóng chỉ đổ ra ngoài tấm kính, để không làm đục phần nền nhìn xuyên qua.
+class _OuterShadowPainter extends CustomPainter {
+  const _OuterShadowPainter(this.radius);
+
+  static const _shadows = [
+    BoxShadow(color: Color(0x42000000), blurRadius: 32, offset: Offset(0, 12)),
+    BoxShadow(color: Color(0x24000000), blurRadius: 6, offset: Offset(0, 2)),
+  ];
+
+  final double radius;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final shape = RRect.fromRectAndRadius(
+      Offset.zero & size,
+      Radius.circular(radius),
+    );
+    canvas
+      ..save()
+      ..clipPath(
+        Path()
+          ..fillType = PathFillType.evenOdd
+          ..addRect(shape.outerRect.inflate(60))
+          ..addRRect(shape),
+      );
+    for (final shadow in _shadows) {
+      canvas.drawRRect(shape.shift(shadow.offset), shadow.toPaint());
+    }
+    canvas.restore();
+  }
+
+  @override
+  bool shouldRepaint(covariant _OuterShadowPainter oldDelegate) =>
+      oldDelegate.radius != radius;
+}
+
+class _LiquidRimPainter extends CustomPainter {
+  const _LiquidRimPainter(this.radius, {this.strength = 1});
+
+  final double radius;
+  final double strength;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    void ring(double width, List<double> alphas) {
+      final rect = (Offset.zero & size).deflate(width / 2);
+      if (rect.isEmpty) return;
+      canvas.drawRRect(
+        RRect.fromRectAndRadius(
+          rect,
+          Radius.circular(math.max(0, radius - width / 2)),
+        ),
+        Paint()
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = width
+          ..shader = LinearGradient(
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
+            stops: const [0, 0.24, 0.5, 0.76, 1],
+            colors: [
+              for (final a in alphas)
+                Color.fromRGBO(255, 255, 255, a * strength),
+            ],
+          ).createShader(rect),
+      );
+    }
+
+    ring(3.5, const [0.12, 0.05, 0, 0.02, 0.08]);
+    ring(1.25, const [0.85, 0.22, 0.08, 0.16, 0.6]);
+  }
+
+  @override
+  bool shouldRepaint(covariant _LiquidRimPainter oldDelegate) =>
+      oldDelegate.radius != radius || oldDelegate.strength != strength;
+}
+
+/// Mục đang chọn nằm trên kính: một vệt sáng trắng, không phải thêm một lớp kính.
+class SpyGlassSelection extends StatelessWidget {
+  const SpyGlassSelection({
+    super.key,
+    required this.radius,
+    this.pressed = false,
+    this.child,
+  });
+
+  final double radius;
+  final bool pressed;
+  final Widget? child;
+
+  @override
+  Widget build(BuildContext context) => DecoratedBox(
+    decoration: BoxDecoration(
+      borderRadius: BorderRadius.circular(radius),
+      color: Color.fromRGBO(255, 255, 255, pressed ? 0.26 : 0.19),
+    ),
+    child: CustomPaint(
+      foregroundPainter: _TopLightPainter(radius),
+      child: child,
+    ),
+  );
+}
+
+/// Vệt sáng mảnh ở mép trên và rất nhẹ ở mép dưới.
+class _TopLightPainter extends CustomPainter {
+  const _TopLightPainter(this.radius);
+
+  final double radius;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final rect = (Offset.zero & size).deflate(0.5);
+    if (rect.isEmpty) return;
+    canvas.drawRRect(
+      RRect.fromRectAndRadius(rect, Radius.circular(radius)),
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1
+        ..shader = const LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          stops: [0, 0.4, 0.75, 1],
+          colors: [
+            Color(0x73FFFFFF),
+            Color(0x0DFFFFFF),
+            Color(0x08FFFFFF),
+            Color(0x1FFFFFFF),
+          ],
+        ).createShader(rect),
+    );
+  }
+
+  @override
+  bool shouldRepaint(covariant _TopLightPainter oldDelegate) =>
+      oldDelegate.radius != radius;
+}
+
+/// Vỏ nút và thanh nhỏ của chế độ kính lỏng. Có [tint] thì là nút màu đặc, không
+/// thì là lớp trắng mờ. Không tự làm mờ nền vì thường nằm trên một tấm kính khác.
 class SpyGlassPill extends StatelessWidget {
   const SpyGlassPill({
     super.key,
@@ -134,7 +321,6 @@ class SpyGlassPill extends StatelessWidget {
     this.tint,
     this.radius = 999,
     this.opacity = 1.0,
-    this.glow = false,
   });
 
   final SpyPalette palette;
@@ -142,119 +328,80 @@ class SpyGlassPill extends StatelessWidget {
   final Color? tint;
   final double radius;
   final double opacity;
-  final bool glow;
 
   @override
   Widget build(BuildContext context) {
-    final p = palette;
-    final br = BorderRadius.circular(radius);
-    final baseTint = tint;
-    final topColor = baseTint != null
-        ? baseTint.withValues(alpha: (0.90 * opacity).clamp(0.0, 1.0))
-        : (p.isLight
-              ? Color.fromRGBO(255, 255, 255, (0.76 * opacity).clamp(0.0, 1.0))
-              : Color.fromRGBO(36, 44, 68, (0.48 * opacity).clamp(0.0, 1.0)));
-    final bottomColor = baseTint != null
-        ? baseTint.withValues(alpha: (0.72 * opacity).clamp(0.0, 1.0))
-        : (p.isLight
-              ? Color.fromRGBO(240, 244, 252, (0.58 * opacity).clamp(0.0, 1.0))
-              : Color.fromRGBO(18, 22, 36, (0.38 * opacity).clamp(0.0, 1.0)));
-    final edgeColor = baseTint != null
-        ? Colors.white.withValues(alpha: (0.62 * opacity).clamp(0.0, 1.0))
-        : (p.isLight
-              ? Colors.black.withValues(alpha: (0.20 * opacity).clamp(0.0, 1.0))
-              : Colors.white.withValues(alpha: (0.58 * opacity).clamp(0.0, 1.0)));
-
+    final shape = BorderRadius.circular(radius);
+    final color = tint;
     return DecoratedBox(
       decoration: BoxDecoration(
-        borderRadius: br,
+        borderRadius: shape,
+        gradient: LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          stops: const [0, 0.55],
+          colors: color == null
+              ? [
+                  Color.fromRGBO(255, 255, 255, 0.16 * opacity),
+                  Color.fromRGBO(255, 255, 255, 0.10 * opacity),
+                ]
+              : [
+                  Color.lerp(
+                    color,
+                    Colors.white,
+                    0.18,
+                  )!.withValues(alpha: opacity),
+                  color.withValues(alpha: opacity),
+                ],
+        ),
         boxShadow: [
-          BoxShadow(
-            color: (p.isLight ? Colors.black : Colors.black).withValues(
-              alpha: (p.isLight ? 0.10 : 0.34) * opacity,
-            ),
-            blurRadius: 16,
-            offset: const Offset(0, 6),
-          ),
-          if (glow && baseTint != null)
+          if (color != null)
             BoxShadow(
-              color: baseTint.withValues(alpha: 0.28 * opacity),
-              blurRadius: 20,
-              spreadRadius: -2,
+              color: Color.fromRGBO(0, 0, 0, 0.24 * opacity),
+              blurRadius: 14,
+              offset: const Offset(0, 5),
             ),
         ],
       ),
-      child: SpyGlassBlur(
-        enabled: true,
-        sigma: 18,
-        borderRadius: br,
-        child: DecoratedBox(
-          decoration: BoxDecoration(
-            borderRadius: br,
-            gradient: LinearGradient(
-              begin: Alignment.topLeft,
-              end: Alignment.bottomRight,
-              colors: [topColor, bottomColor],
-            ),
-          ),
-          child: CustomPaint(
-            foregroundPainter: _GlassEdgePainter(
-              radius: radius,
-              color: edgeColor,
-              chromaticTint: baseTint == null ? p.accent : null,
-            ),
-            child: ClipRRect(borderRadius: br, child: child),
-          ),
-        ),
+      child: CustomPaint(
+        foregroundPainter: color == null
+            ? _LiquidRimPainter(radius, strength: 0.6 * opacity)
+            : _TopLightPainter(radius),
+        child: ClipRRect(borderRadius: shape, child: child),
       ),
     );
   }
 }
 
 class _GlassEdgePainter extends CustomPainter {
-  const _GlassEdgePainter({
-    required this.radius,
-    required this.color,
-    this.chromaticTint,
-  });
+  const _GlassEdgePainter({required this.radius, required this.color});
 
   final double radius;
   final Color color;
-  final Color? chromaticTint;
 
   @override
   void paint(Canvas canvas, Size size) {
     final rect = (Offset.zero & size).deflate(0.5);
-    final tint = chromaticTint;
     canvas.drawRRect(
       RRect.fromRectAndRadius(rect, Radius.circular(radius)),
       Paint()
         ..style = PaintingStyle.stroke
-        ..strokeWidth = tint == null ? 1 : 1.25
+        ..strokeWidth = 1
         ..shader = LinearGradient(
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
           stops: const [0, 0.35, 0.68, 1],
-          colors: tint == null
-              ? [
-                  color,
-                  color.withValues(alpha: color.a * 0.2),
-                  color.withValues(alpha: color.a * 0.16),
-                  color.withValues(alpha: color.a * 0.6),
-                ]
-              : [
-                  color,
-                  tint.withValues(alpha: 0.34),
-                  const Color(0x3038BDF8),
-                  color.withValues(alpha: color.a * 0.65),
-                ],
+          colors: [
+            color,
+            color.withValues(alpha: color.a * 0.2),
+            color.withValues(alpha: color.a * 0.16),
+            color.withValues(alpha: color.a * 0.6),
+          ],
         ).createShader(rect),
     );
   }
 
   @override
   bool shouldRepaint(covariant _GlassEdgePainter oldDelegate) =>
-      oldDelegate.radius != radius ||
-      oldDelegate.color != color ||
-      oldDelegate.chromaticTint != chromaticTint;
+      oldDelegate.radius != radius || oldDelegate.color != color;
 }

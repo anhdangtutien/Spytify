@@ -1183,7 +1183,7 @@ class _PlayButtonHoverState extends State<_PlayButtonHover> {
             width: 48,
             height: 48,
             decoration: BoxDecoration(
-              color: widget.enabled ? p.accent : p.borderStrong,
+              color: widget.enabled ? p.playFill : p.borderStrong,
               shape: BoxShape.circle,
             ),
             alignment: Alignment.center,
@@ -1192,7 +1192,7 @@ class _PlayButtonHoverState extends State<_PlayButtonHover> {
                     dimension: 20,
                     child: CircularProgressIndicator(
                       strokeWidth: 2.5,
-                      color: p.onAccent,
+                      color: p.onPlayFill,
                     ),
                   )
                 : Icon(
@@ -1200,7 +1200,7 @@ class _PlayButtonHoverState extends State<_PlayButtonHover> {
                         ? Icons.pause_rounded
                         : Icons.play_arrow_rounded,
                     size: 28,
-                    color: widget.enabled ? p.onAccent : p.textMuted,
+                    color: widget.enabled ? p.onPlayFill : p.textMuted,
                   ),
           ),
         ),

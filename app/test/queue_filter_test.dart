@@ -48,13 +48,13 @@ void main() {
       await tester.pump(const Duration(seconds: 1));
 
       Finder row(String title) => find.descendant(
-        of: find.byType(ReorderableListView),
+        of: find.byType(SliverReorderableList),
         matching: find.text(title),
       );
       expect(row('Bài Spytify'), findsOneWidget);
       expect(row('Bài trên máy'), findsOneWidget);
 
-      final spytifyTab = find.text('Spytify').last;
+      final spytifyTab = find.text('Spytify 1');
       await tester.ensureVisible(spytifyTab);
       await tester.pumpAndSettle();
       await tester.tap(spytifyTab);
@@ -102,8 +102,8 @@ void main() {
 
     // Danh sách tiếp theo đang hiện B, C, D (sau bài đang phát A).
     Future<List<String>> drag(int from, int to) async {
-      final list = tester.widget<ReorderableListView>(
-        find.byType(ReorderableListView),
+      final list = tester.widget<SliverReorderableList>(
+        find.byType(SliverReorderableList),
       );
       list.onReorderItem!(from, to);
       await tester.pump(const Duration(milliseconds: 300));

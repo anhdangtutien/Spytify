@@ -5,11 +5,16 @@ import 'package:spytify_ferrum/services/artist_avatar_service.dart';
 import 'package:spytify_ferrum/services/realtime_presence_service.dart';
 import 'package:spytify_ferrum/src/rust/models.dart';
 import 'package:spytify_ferrum/state/ferrum_controller.dart';
+import 'package:spytify_ferrum/state/vesper_chat.dart';
 import 'package:spytify_ferrum/theme/spytify_theme.dart';
+import 'package:spytify_ferrum/widgets/mix_cover.dart';
 import 'package:spytify_ferrum/widgets/album_mix_modal.dart';
 import 'package:spytify_ferrum/widgets/animated_popover.dart';
 import 'package:spytify_ferrum/widgets/auth_modal.dart';
 import 'package:spytify_ferrum/widgets/queue_modal.dart';
+import 'package:spytify_ferrum/widgets/side_panel.dart';
+import 'package:spytify_ferrum/widgets/vesper_button.dart';
+import 'package:spytify_ferrum/widgets/vesper_panel.dart';
 import 'package:spytify_ferrum/widgets/shelf_carousel.dart';
 import 'package:spytify_ferrum/widgets/spy_controls.dart';
 import 'package:spytify_ferrum/widgets/spy_glass.dart';
@@ -135,6 +140,15 @@ class _HomeScreenState extends State<HomeScreen> {
   final Map<String, String> _fetchedArtistAvatars = {};
   final Set<String> _artistAvatarAttempted = {};
 
+  /// Đã cuộn qua phần mở đầu, nút Vesper thu thành hình tròn ở góc.
+  final _pastHero = ValueNotifier(false);
+
+  @override
+  void dispose() {
+    _pastHero.dispose();
+    super.dispose();
+  }
+
   @override
   void initState() {
     super.initState();
@@ -166,10 +180,31 @@ class _HomeScreenState extends State<HomeScreen> {
   static String _canonicalArtistName(String raw) {
     var s = raw.trim();
     if (s.isEmpty) return '';
-    s = s.replaceFirst(RegExp(r'^(?:the\s+)?official\s+', caseSensitive: false), '');
+    // Tách nghệ sĩ chính nếu bài là collab (feat. / ft. / , / & / x / ×).
+    s = s
+        .split(
+          RegExp(
+            r'\s*(?:,|;|\b(?:feat\.?|ft\.?|featuring)\b|\s+[&x×]\s+)',
+            caseSensitive: false,
+          ),
+        )
+        .first
+        .trim();
+    s = s.replaceFirst(
+      RegExp(r'^(?:the\s+)?official\s+', caseSensitive: false),
+      '',
+    );
+    // Bỏ các hậu tố kênh kiểu "(Official)", "[Official]", "- Topic", "Official Music/Video/Channel", "VEVO".
+    s = s.replaceAll(
+      RegExp(
+        r'\s*[\(\[]\s*official(?:\s+(?:music|video|channel|audio))?\s*[\)\]]\s*',
+        caseSensitive: false,
+      ),
+      ' ',
+    );
     s = s.replaceFirst(
       RegExp(
-        r'\s*(?:-\s*topic|official\s*(?:music\s*)?(?:channel|youtube)?|vevo)\s*$',
+        r'\s*(?:-\s*topic|official\s*(?:music|video|audio|channel|youtube)?|vevo)\s*$',
         caseSensitive: false,
       ),
       '',
@@ -268,7 +303,7 @@ class _HomeScreenState extends State<HomeScreen> {
     showAlbumMixModal(
       context,
       c,
-      badgeLabel: guests.isEmpty ? 'ALBUM MIX' : 'SPY MIX',
+      badgeLabel: guests.isEmpty ? 'Album Mix' : 'Spy Mix',
       title: '${artist.name} Mix',
       subtitle: guests.isEmpty
           ? tr(
@@ -277,9 +312,9 @@ class _HomeScreenState extends State<HomeScreen> {
             )
           : [artist, ...guests].map((a) => a.name).join(', '),
       artistName: artist.name,
-      accent: c.palette.accent,
       coverUrl:
           artist.artUrl ?? (tracks.isNotEmpty ? tracks.first.coverArt : null),
+      moreCovers: [for (final g in guests) ?g.artUrl],
       tracks: tracks,
     );
   }
@@ -288,11 +323,10 @@ class _HomeScreenState extends State<HomeScreen> {
     showAlbumMixModal(
       context,
       widget.controller,
-      badgeLabel: 'DAILY MIX ${mix.number.toString().padLeft(2, '0')}',
+      badgeLabel: 'Daily Mix ${mix.number.toString().padLeft(2, '0')}',
       title: mix.title,
       subtitle: mix.artists.join(', '),
       artistName: mix.artists.first,
-      accent: widget.controller.palette.accent,
       coverUrl: mix.coverUrl,
       tracks: mix.tracks,
     );
@@ -319,10 +353,9 @@ class _HomeScreenState extends State<HomeScreen> {
       final count = math.min(6, groups.length);
       return [
         for (var i = 0; i < count; i++)
-          FerrumController.dedupeWaveMixTracks(
-            [for (var g = i; g < groups.length; g += count) ...groups[g]],
-            limit: 12,
-          ),
+          FerrumController.dedupeWaveMixTracks([
+            for (var g = i; g < groups.length; g += count) ...groups[g],
+          ], limit: 12),
       ];
     });
     return [
@@ -395,13 +428,14 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
-  Widget _buildShelf(List<Widget> cards, double size) => SpyShelf(
-    palette: widget.controller.palette,
-    height: size + 58,
-    padding: EdgeInsets.zero,
-    itemCount: cards.length,
-    itemBuilder: (_, index) => cards[index],
-  );
+  Widget _buildShelf(List<Widget> cards, double size, {bool caption = true}) =>
+      SpyShelf(
+        palette: widget.controller.palette,
+        height: caption ? size + 58 : size,
+        padding: EdgeInsets.zero,
+        itemCount: cards.length,
+        itemBuilder: (_, index) => cards[index],
+      );
 
   Widget _buildMoodPicker() => Builder(
     builder: (anchor) => SpyChoicePill(
@@ -441,6 +475,7 @@ class _HomeScreenState extends State<HomeScreen> {
     final artists = _buildArtists();
     final hasHistory = artists.isNotEmpty;
     final cardSize = compact ? 150.0 : 172.0;
+    final posterHeight = compact ? 208.0 : 228.0;
     final gap = SizedBox(height: compact ? 26 : 34);
     final friends = _FriendsCard(controller: c, onFind: _searchFor);
 
@@ -454,28 +489,34 @@ class _HomeScreenState extends State<HomeScreen> {
       trailing: hasHistory ? null : _buildMoodPicker(),
       child: !hasHistory
           ? _buildTrending(cardSize)
-          : _buildShelf([
-              for (var i = 0; i < mixes.length; i++)
-                _CoverCard(
-                  palette: p,
-                  size: cardSize,
-                  title: mixes[i].title,
-                  subtitle: mixes[i].artists.join(', '),
-                  art: _VinylSpineCover(
+          : _buildShelf(
+              [
+                for (var i = 0; i < mixes.length; i++)
+                  _CoverCard(
                     palette: p,
-                    number: mixes[i].number,
+                    size: cardSize,
                     title: mixes[i].title,
-                    coverUrl: mixes[i].coverUrl,
+                    subtitle: mixes[i].artists.join(', '),
+                    captionInside: true,
+                    height: posterHeight,
+                    art: SpyMixCover(
+                      palette: p,
+                      title: mixes[i].title,
+                      subtitle: mixes[i].artists.join(', '),
+                      covers: [
+                        (url: mixes[i].coverUrl, label: mixes[i].artists.first),
+                      ],
+                      titleSize: compact ? 24 : 27,
+                    ),
+                    url: mixes[i].coverUrl,
                     artLabel: mixes[i].artists.first,
-                    spineColor: _kMixPaletteColors[i % _kMixPaletteColors.length],
-                    compact: compact,
+                    onTap: () => _openDailyMix(mixes[i]),
+                    onPlay: () => _playAll(mixes[i].tracks),
                   ),
-                  url: mixes[i].coverUrl,
-                  artLabel: mixes[i].artists.first,
-                  onTap: () => _openDailyMix(mixes[i]),
-                  onPlay: () => _playAll(mixes[i].tracks),
-                ),
-            ], cardSize),
+              ],
+              posterHeight,
+              caption: false,
+            ),
     );
 
     return LayoutBuilder(
@@ -493,12 +534,14 @@ class _HomeScreenState extends State<HomeScreen> {
         );
         // Cột phải có thêm bài tiếp theo thì cao hơn một hàng bìa nhạc.
         final trendingBeside = beside && upNext != null && hasHistory;
-        return ListView(
+        final ask = VesperButton(controller: c);
+        final list = ListView(
           padding: EdgeInsets.fromLTRB(
             compact ? 16 : 4,
             0,
             compact ? 0 : 16,
-            24 + MediaQuery.paddingOf(context).bottom,
+            // Chừa chỗ cho nút Vesper nổi ở góc.
+            80 + MediaQuery.paddingOf(context).bottom,
           ),
           children: [
             // Bấm vào chỗ trống của phần mở đầu là đổi sóng; các nút bên trong
@@ -513,9 +556,14 @@ class _HomeScreenState extends State<HomeScreen> {
                 onPlay: () => _playMood(c.selectedMood),
                 onMood: c.loadSmartDj,
                 onMoreMoods: _pickMood,
+                vesper: compact ? ask : null,
               ),
             ),
             SizedBox(height: compact ? 24 : 20),
+            if (!compact && !beside) ...[
+              Align(alignment: Alignment.centerRight, child: ask),
+              const SizedBox(height: 16),
+            ],
             if (beside)
               Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -533,7 +581,10 @@ class _HomeScreenState extends State<HomeScreen> {
                   SizedBox(
                     width: 330,
                     child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.end,
                       children: [
+                        ask,
+                        const SizedBox(height: 14),
                         if (upNext != null) ...[
                           upNext,
                           const SizedBox(height: 16),
@@ -590,40 +641,108 @@ class _HomeScreenState extends State<HomeScreen> {
                   palette: p,
                   title: tr('Mix nhiều nghệ sĩ', 'Mixes from several artists'),
                   compact: compact,
-                  child: _buildShelf([
-                    for (var i = 0; i < artists.length; i++)
-                      _buildGroupMixCard(artists, i, cardSize),
-                  ], cardSize),
+                  child: _buildGroupMixes(artists, box.maxWidth),
                 ),
               ],
             ],
+            ListenableBuilder(
+              listenable: c.vesper,
+              builder: (context, _) => c.vesper.pins.isEmpty
+                  ? const SizedBox.shrink()
+                  : Padding(
+                      padding: EdgeInsets.only(
+                        top: compact ? 26 : 34,
+                        right: compact ? 16 : 0,
+                      ),
+                      child: _VesperPins(controller: c, compact: compact),
+                    ),
+            ),
           ],
+        );
+        // Cả trang là một nút ngữ nghĩa riêng, thiếu nó thì Flutter báo lỗi khi
+        // trang nằm dưới một lớp phủ trên màn hẹp.
+        return Semantics(
+          container: true,
+          explicitChildNodes: true,
+          child: Stack(
+            fit: StackFit.expand,
+            children: [
+              NotificationListener<ScrollUpdateNotification>(
+                onNotification: (scroll) {
+                  if (scroll.metrics.axis != Axis.vertical) return false;
+                  _pastHero.value =
+                      scroll.metrics.pixels > (compact ? 440 : 420);
+                  return false;
+                },
+                child: list,
+              ),
+              Positioned(
+                right: 16,
+                bottom: compact ? MediaQuery.paddingOf(context).bottom + 12 : 4,
+                child: ValueListenableBuilder(
+                  valueListenable: _pastHero,
+                  builder: (context, past, _) => AnimatedSwitcher(
+                    duration: const Duration(milliseconds: 220),
+                    transitionBuilder: (child, animation) =>
+                        FadeTransition(opacity: animation, child: child),
+                    child: past
+                        ? VesperButton(controller: c, round: true)
+                        : const SizedBox.shrink(),
+                  ),
+                ),
+              ),
+            ],
+          ),
         );
       },
     );
   }
 
-  Widget _buildGroupMixCard(List<_ArtistStat> artists, int index, double size) {
-    final group = [
-      for (var k = 0; k < math.min(4, artists.length); k++)
-        artists[(index + k) % artists.length],
-    ];
-    final accent = _kMixPaletteColors[index % _kMixPaletteColors.length];
-    return _CoverCard(
-      palette: widget.controller.palette,
-      size: size,
-      title: '${group.first.name} Mix',
-      subtitle: group.skip(1).map((a) => a.name).join(', '),
-      art: _EditorialMultiMixCover(
-        palette: widget.controller.palette,
-        artists: group,
-        accent: accent,
-        compact: widget.compact,
-      ),
-      url: group.first.artUrl,
-      artLabel: group.first.name,
-      onTap: () => _openArtistMix(group.first, group.sublist(1)),
-      onPlay: () => _playArtistMix(group.first),
+  /// Mỗi mix ghép ảnh ba nghệ sĩ, ba thẻ một hàng trên màn hình rộng.
+  Widget _buildGroupMixes(List<_ArtistStat> artists, double width) {
+    final p = widget.controller.palette;
+    final compact = widget.compact;
+    final room = width - 20;
+    final columns = compact ? 1 : (room / 330).floor().clamp(1, 3);
+    // Điện thoại để lộ mép thẻ kế tiếp, cho biết còn vuốt được.
+    final cardWidth = compact
+        ? math.min(340.0, room * 0.86)
+        : (room - 14 * (columns - 1)) / columns;
+    final height = compact ? 186.0 : (cardWidth * 0.64).clamp(200.0, 300.0);
+    return _buildShelf(
+      [
+        for (var i = 0; i < artists.length; i++)
+          () {
+            final group = [
+              for (var k = 0; k < math.min(3, artists.length); k++)
+                artists[(i + k) % artists.length],
+            ];
+            final others = group.skip(1).map((a) => a.name).join(', ');
+            return _CoverCard(
+              palette: p,
+              size: cardWidth,
+              height: height,
+              title: '${group.first.name} Mix',
+              subtitle: others,
+              captionInside: true,
+              playAlways: true,
+              radius: 34,
+              art: SpyMixCover(
+                palette: p,
+                title: group.first.name,
+                subtitle: tr('cùng $others', 'with $others'),
+                covers: [for (final a in group) (url: a.artUrl, label: a.name)],
+                titleSize: compact ? 28 : 34,
+                titleLines: 1,
+                playSpace: true,
+              ),
+              onTap: () => _openArtistMix(group.first, group.sublist(1)),
+              onPlay: () => _playArtistMix(group.first),
+            );
+          }(),
+      ],
+      height,
+      caption: false,
     );
   }
 }
@@ -637,6 +756,7 @@ class _Hero extends StatelessWidget {
     required this.onPlay,
     required this.onMood,
     required this.onMoreMoods,
+    this.vesper,
   });
 
   final FerrumController controller;
@@ -645,6 +765,9 @@ class _Hero extends StatelessWidget {
   final VoidCallback onPlay;
   final ValueChanged<String> onMood;
   final ValueChanged<BuildContext> onMoreMoods;
+
+  /// Nút mở trò chuyện, nằm cạnh nút phát trên điện thoại.
+  final Widget? vesper;
 
   @override
   Widget build(BuildContext context) {
@@ -743,7 +866,18 @@ class _Hero extends StatelessWidget {
             ),
           ),
           ...copy,
-          play,
+          Padding(
+            padding: const EdgeInsets.only(right: 16),
+            child: Row(
+              children: [
+                play,
+                if (vesper != null) ...[
+                  const SizedBox(width: 12),
+                  Flexible(child: vesper!),
+                ],
+              ],
+            ),
+          ),
           const SizedBox(height: 12),
           SingleChildScrollView(scrollDirection: Axis.horizontal, child: moods),
         ],
@@ -882,8 +1016,21 @@ class _CoverCard extends StatefulWidget {
     this.art,
     this.rank,
     this.round = false,
+    this.captionInside = false,
+    this.height,
+    this.radius = 26,
+    this.playAlways = false,
   });
 
+  /// Bìa không vuông thì đặt chiều cao riêng.
+  final double? height;
+  final double radius;
+
+  /// Luôn hiện nút phát, không đợi rê chuột.
+  final bool playAlways;
+
+  /// Tên và nghệ sĩ đã nằm trong [art] nên không viết lại bên dưới.
+  final bool captionInside;
   final SpyPalette palette;
   final double size;
   final String title;
@@ -913,7 +1060,8 @@ class _CoverCardState extends State<_CoverCard> {
   Widget build(BuildContext context) {
     final w = widget;
     final p = w.palette;
-    final radius = w.round ? w.size / 2 : 26.0;
+    final height = w.height ?? w.size;
+    final radius = w.round ? w.size / 2 : w.radius;
     return MouseRegion(
       onEnter: (_) => setState(() => _hovering = true),
       onExit: (_) => setState(() => _hovering = false),
@@ -931,8 +1079,9 @@ class _CoverCardState extends State<_CoverCard> {
                       ? CrossAxisAlignment.center
                       : CrossAxisAlignment.start,
                   children: [
-                    SizedBox.square(
-                      dimension: w.size,
+                    SizedBox(
+                      width: w.size,
+                      height: height,
                       child: Stack(
                         fit: StackFit.expand,
                         children: [
@@ -956,49 +1105,51 @@ class _CoverCardState extends State<_CoverCard> {
                         ],
                       ),
                     ),
-                    const SizedBox(height: 8),
-                    Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 6),
-                      child: Text(
-                        w.title,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          fontSize: 16,
-                          height: 1.3,
-                          fontWeight: FontWeight.w600,
-                          color: p.textPrimary,
+                    if (!w.captionInside) ...[
+                      const SizedBox(height: 8),
+                      Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 6),
+                        child: Text(
+                          w.title,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 16,
+                            height: 1.3,
+                            fontWeight: FontWeight.w600,
+                            color: p.textPrimary,
+                          ),
                         ),
                       ),
-                    ),
-                    Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 6),
-                      child: Text(
-                        w.subtitle,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          fontSize: 14,
-                          height: 1.3,
-                          color: p.textSecondary,
+                      Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 6),
+                        child: Text(
+                          w.subtitle,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 14,
+                            height: 1.3,
+                            color: p.textSecondary,
+                          ),
                         ),
                       ),
-                    ),
+                    ],
                   ],
                 ),
               ),
             ),
-            if (w.onPlay != null && _hovering)
+            if (w.onPlay != null && (_hovering || w.playAlways))
               Positioned(
-                right: 10,
-                top: w.size - 54,
+                right: w.playAlways ? 16 : 10,
+                top: height - (w.playAlways ? 64 : 54),
                 child: IconButton.filled(
                   tooltip: tr('Phát ${w.title}', 'Play ${w.title}'),
                   onPressed: w.onPlay,
                   style: IconButton.styleFrom(
                     backgroundColor: p.accent,
                     foregroundColor: p.onAccent,
-                    fixedSize: const Size.square(44),
+                    fixedSize: Size.square(w.playAlways ? 48 : 44),
                   ),
                   icon: const Icon(Icons.play_arrow_rounded),
                 ),
@@ -1009,16 +1160,6 @@ class _CoverCardState extends State<_CoverCard> {
     );
   }
 }
-
-const List<Color> _kMixPaletteColors = [
-  Color(0xFFFF4163),
-  Color(0xFF38BDF8),
-  Color(0xFF34D399),
-  Color(0xFFFBBF24),
-  Color(0xFFA78BFA),
-  Color(0xFFF97316),
-  Color(0xFF3B82F6),
-];
 
 /// Số xếp hạng nổi trên góc bìa bảng Đang thịnh hành.
 class _RankBadge extends StatelessWidget {
@@ -1068,342 +1209,112 @@ class _RankBadge extends StatelessWidget {
   }
 }
 
-/// Phương án B — Khung bìa Hồ sơ nhạc hôm nay kiểu gáy đĩa than / cassette.
-class _VinylSpineCover extends StatelessWidget {
-  const _VinylSpineCover({
-    required this.palette,
-    required this.number,
-    required this.title,
-    required this.coverUrl,
-    required this.artLabel,
-    required this.spineColor,
-    required this.compact,
-  });
+/// Bìa mix: một hoặc nhiều ảnh đứng cạnh nhau, tan thành hạt xuống nền đen, tên
+/// Album Vesper ghép mà người dùng đã ghim lên Sóng.
+class _VesperPins extends StatelessWidget {
+  const _VesperPins({required this.controller, required this.compact});
 
-  final SpyPalette palette;
-  final int number;
-  final String title;
-  final String? coverUrl;
-  final String artLabel;
-  final Color spineColor;
+  final FerrumController controller;
   final bool compact;
 
   @override
   Widget build(BuildContext context) {
-    final code = number.toString().padLeft(2, '0');
-    final spineWidth = compact ? 24.0 : 28.0;
-    return Container(
-      decoration: BoxDecoration(
-        color: const Color(0xFF141722),
-        border: Border.all(color: Colors.white.withValues(alpha: 0.14)),
-      ),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Container(
-            width: spineWidth,
-            color: spineColor,
-            padding: const EdgeInsets.symmetric(vertical: 9),
-            child: Column(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                Container(
-                  width: 7,
-                  height: 7,
-                  decoration: const BoxDecoration(
-                    color: Color(0xFF05070D),
-                    shape: BoxShape.circle,
-                  ),
-                ),
-                Expanded(
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(vertical: 4),
-                    child: FittedBox(
-                      fit: BoxFit.scaleDown,
-                      child: RotatedBox(
-                        quarterTurns: 3,
-                        child: Text(
-                          'SPYTIFY · $code',
-                          maxLines: 1,
-                          style: const TextStyle(
-                            fontFamily: kSpyDisplayFont,
-                            fontSize: 10.5,
-                            fontWeight: FontWeight.w800,
-                            letterSpacing: 1.2,
-                            color: Color(0xFF05070D),
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
-                Container(
-                  width: 7,
-                  height: 7,
-                  decoration: const BoxDecoration(
-                    color: Color(0xFF05070D),
-                    shape: BoxShape.circle,
-                  ),
-                ),
-              ],
-            ),
-          ),
-          Expanded(
-            child: Stack(
-              fit: StackFit.expand,
-              children: [
-                SpyArt(
-                  palette: palette,
-                  url: coverUrl,
-                  label: artLabel,
-                  radius: 0,
-                ),
-                const DecoratedBox(
-                  decoration: BoxDecoration(
-                    gradient: LinearGradient(
-                      begin: Alignment.topCenter,
-                      end: Alignment.bottomCenter,
-                      stops: [0.35, 1.0],
-                      colors: [Color(0x0005070D), Color(0xE805070D)],
-                    ),
-                  ),
-                ),
-                Positioned(
-                  left: 9,
-                  right: 9,
-                  bottom: 10,
-                  child: Text(
-                    title.toUpperCase(),
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      fontFamily: kSpyDisplayFont,
-                      fontSize: compact ? 14 : 16,
-                      fontWeight: FontWeight.w800,
-                      height: 1.06,
-                      color: Colors.white,
-                      shadows: const [
-                        Shadow(
-                          color: Color(0xB3000000),
-                          blurRadius: 8,
-                          offset: Offset(0, 2),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-/// Phương án A — Khung bìa Mix nhiều nghệ sĩ kiểu Editorial Poster (bố cục
-/// bất đối xứng 1 ảnh lớn + 2 ảnh nhỏ, nhãn MULTI MIX & cụm avatar chồng tròn).
-class _EditorialMultiMixCover extends StatelessWidget {
-  const _EditorialMultiMixCover({
-    required this.palette,
-    required this.artists,
-    required this.accent,
-    required this.compact,
-  });
-
-  final SpyPalette palette;
-  final List<_ArtistStat> artists;
-  final Color accent;
-  final bool compact;
-
-  Widget _artTile(_ArtistStat artist) => SpyArt(
-    palette: palette,
-    url: artist.artUrl,
-    label: artist.name,
-    radius: 0,
-  );
-
-  @override
-  Widget build(BuildContext context) {
-    final primary = artists.first;
-    final secondary = artists.length > 1 ? artists[1] : primary;
-    final tertiary = artists.length > 2 ? artists[2] : secondary;
-    final others = artists.skip(1).map((a) => a.name).join(', ');
-    final avatarItems = artists.take(3).toList();
-    const avatarSize = 22.0;
-    const overlap = 6.0;
-    final stackWidth =
-        avatarItems.length * avatarSize -
-        (avatarItems.length - 1) * overlap;
-
-    return Container(
-      decoration: BoxDecoration(
-        color: const Color(0xFF121624),
-        border: Border.all(color: Colors.white.withValues(alpha: 0.16)),
-      ),
-      child: Stack(
-        fit: StackFit.expand,
-        children: [
-          Row(
+    final c = controller;
+    final p = c.palette;
+    return _Section(
+      palette: p,
+      title: tr('Album Vesper đã ghim', 'Pinned by you from Vesper'),
+      compact: compact,
+      child: LayoutBuilder(
+        builder: (context, box) {
+          const gap = 14.0;
+          final columns = (box.maxWidth / 320).floor().clamp(1, 3);
+          final width = (box.maxWidth - gap * (columns - 1)) / columns;
+          return Wrap(
+            spacing: gap,
+            runSpacing: gap,
             children: [
-              Expanded(flex: 14, child: _artTile(primary)),
-              const SizedBox(width: 2),
-              Expanded(
-                flex: 10,
-                child: Column(
-                  children: [
-                    Expanded(child: _artTile(secondary)),
-                    const SizedBox(height: 2),
-                    Expanded(child: _artTile(tertiary)),
-                  ],
-                ),
-              ),
+              for (final pin in c.vesper.pins)
+                SizedBox(width: width, child: _card(p, pin)),
             ],
-          ),
-          const DecoratedBox(
-            decoration: BoxDecoration(
-              gradient: LinearGradient(
-                begin: Alignment.topCenter,
-                end: Alignment.bottomCenter,
-                stops: [0.0, 0.44, 1.0],
-                colors: [
-                  Color(0x38000000),
-                  Color(0x2805070D),
-                  Color(0xEC05070D),
-                ],
-              ),
-            ),
-          ),
-          Positioned(
-            top: 9,
-            left: 9,
-            right: 9,
+          );
+        },
+      ),
+    );
+  }
+
+  Widget _card(SpyPalette p, VesperPin pin) {
+    final c = controller;
+    final minutes =
+        pin.tracks.fold<int>(0, (n, t) => n + t.durationSecs.toInt()) ~/ 60;
+    void play() => c.playTrack(pin.tracks.first, queue: pin.tracks);
+    return SpyGlass(
+      palette: p,
+      blurEnabled: !c.profile.lowPowerEffects,
+      radius: 32,
+      child: Material(
+        type: MaterialType.transparency,
+        child: InkWell(
+          onTap: play,
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(8, 8, 6, 8),
             child: Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
-                Flexible(
-                  child: FittedBox(
-                    fit: BoxFit.scaleDown,
-                    alignment: Alignment.centerLeft,
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 7,
-                        vertical: 3,
-                      ),
-                      decoration: BoxDecoration(
-                        color: const Color(0x9E0A0C14),
-                        borderRadius: BorderRadius.circular(99),
-                        border: Border.all(
-                          color: Colors.white.withValues(alpha: 0.24),
-                        ),
-                      ),
-                      child: const Text(
-                        'MULTI MIX',
-                        style: TextStyle(
-                          fontSize: 9,
-                          fontWeight: FontWeight.w800,
-                          letterSpacing: 0.6,
-                          color: Colors.white,
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
-                const SizedBox(width: 4),
-                SizedBox(
-                  width: stackWidth,
-                  height: avatarSize,
-                  child: Stack(
+                VesperCover(palette: p, tracks: pin.tracks, size: 88),
+                const SizedBox(width: 14),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      for (var i = 0; i < avatarItems.length; i++)
-                        Positioned(
-                          left: i * (avatarSize - overlap),
-                          top: 0,
-                          child: Container(
-                            width: avatarSize,
-                            height: avatarSize,
-                            decoration: BoxDecoration(
-                              shape: BoxShape.circle,
-                              border: Border.all(
-                                color: const Color(0xE60C0F18),
-                                width: 1.8,
-                              ),
-                            ),
-                            child: ClipOval(
-                              child: SpyArt(
-                                palette: palette,
-                                url: avatarItems[i].artUrl,
-                                label: avatarItems[i].name,
-                                radius: avatarSize / 2,
-                              ),
-                            ),
-                          ),
+                      Text(
+                        pin.title,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: spyDisplayStyle(
+                          p,
+                          size: 24,
+                        ).copyWith(height: 1.1),
+                      ),
+                      const SizedBox(height: 4),
+                      Text(
+                        tr(
+                          '${pin.tracks.length} bài, $minutes phút',
+                          '${pin.tracks.length} songs, $minutes min',
                         ),
-                    ],
-                  ),
-                ),
-              ],
-            ),
-          ),
-          Positioned(
-            left: 10,
-            right: 10,
-            bottom: 10,
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Container(
-                  width: 24,
-                  height: 3,
-                  decoration: BoxDecoration(
-                    color: accent,
-                    borderRadius: BorderRadius.circular(99),
-                  ),
-                ),
-                const SizedBox(height: 6),
-                Text(
-                  '${primary.name.toUpperCase()} MIX',
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontFamily: kSpyDisplayFont,
-                    fontSize: compact ? 14 : 16,
-                    fontWeight: FontWeight.w800,
-                    height: 1.05,
-                    color: Colors.white,
-                    shadows: const [
-                      Shadow(
-                        color: Color(0xB3000000),
-                        blurRadius: 8,
-                        offset: Offset(0, 2),
+                        style: TextStyle(fontSize: 14, color: p.textSecondary),
                       ),
                     ],
                   ),
                 ),
-                if (others.isNotEmpty) ...[
-                  const SizedBox(height: 3),
-                  Text(
-                    '+ $others',
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      fontSize: 10.5,
-                      fontWeight: FontWeight.w600,
-                      color: Colors.white.withValues(alpha: 0.78),
-                    ),
+                IconButton(
+                  tooltip: tr('Bỏ ghim', 'Unpin'),
+                  onPressed: () => c.vesper.unpin(pin.title),
+                  color: p.textSecondary,
+                  iconSize: 20,
+                  constraints: const BoxConstraints(
+                    minWidth: 44,
+                    minHeight: 44,
                   ),
-                ],
+                  icon: const Icon(Icons.push_pin_rounded),
+                ),
+                SpyRoundButton(
+                  tooltip: tr('Phát ${pin.title}', 'Play ${pin.title}'),
+                  icon: Icons.play_arrow_rounded,
+                  iconSize: 26,
+                  size: 48,
+                  background: p.accent,
+                  foreground: p.onAccent,
+                  onTap: play,
+                ),
               ],
             ),
           ),
-        ],
+        ),
       ),
     );
   }
 }
 
-/// Bạn bè đang nghe gì ngay lúc này, chạm vào để tìm đúng bài đó.
 /// Các bài sẽ phát tiếp. Bấm vào một bài để nghe ngay.
 class _UpNextCard extends StatelessWidget {
   const _UpNextCard({required this.controller, required this.count});
@@ -1534,6 +1445,7 @@ class _UpNextCard extends StatelessWidget {
   }
 }
 
+/// Bạn bè đang nghe gì ngay lúc này, chạm vào để tìm đúng bài đó.
 class _FriendsCard extends StatelessWidget {
   const _FriendsCard({required this.controller, required this.onFind});
 

@@ -290,14 +290,13 @@ class SearchScreen extends StatelessWidget {
     showAlbumMixModal(
       context,
       c,
-      badgeLabel: tr('NGHỆ SĨ', 'ARTIST'),
+      badgeLabel: tr('Nghệ sĩ', 'Artist'),
       title: artist.name,
       subtitle: tr(
         'Tổng hợp các bài hát của ${artist.name}',
         'Songs by ${artist.name}',
       ),
       artistName: artist.name,
-      accent: c.palette.accent,
       coverUrl: artist.coverUrl,
       tracks: seeds,
     );

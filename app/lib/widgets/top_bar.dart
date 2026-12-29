@@ -338,7 +338,9 @@ class _SpyTopBarState extends State<SpyTopBar> {
                         final active = idx == _highlightedSuggestIdx;
                         return MouseRegion(
                           cursor: SystemMouseCursors.click,
-                          onEnter: (_) {
+                          // Không dùng onEnter: danh sách hiện ra ngay dưới con
+                          // trỏ đang đứng yên cũng tính, Enter sẽ tìm nhầm từ khác.
+                          onHover: (_) {
                             if (_highlightedSuggestIdx != idx) {
                               _highlightedSuggestIdx = idx;
                               _suggestOverlay?.markNeedsBuild();

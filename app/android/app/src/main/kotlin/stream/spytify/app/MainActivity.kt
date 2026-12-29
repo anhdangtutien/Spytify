@@ -2,8 +2,12 @@ package stream.spytify.app
 
 import android.Manifest
 import android.app.Activity
+import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.graphics.Matrix
+import android.graphics.SurfaceTexture
+import android.media.MediaPlayer
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -11,10 +15,16 @@ import android.os.Environment
 import android.provider.DocumentsContract
 import android.provider.OpenableColumns
 import android.provider.Settings
+import android.view.Surface
+import android.view.TextureView
+import android.view.View
 import androidx.core.content.FileProvider
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
+import io.flutter.plugin.common.StandardMessageCodec
+import io.flutter.plugin.platform.PlatformView
+import io.flutter.plugin.platform.PlatformViewFactory
 import java.io.File
 import kotlin.concurrent.thread
 
@@ -35,11 +45,28 @@ class MainActivity : FlutterActivity() {
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        flutterEngine.platformViewsController.registry.registerViewFactory(
+            "spytify/canvas_video",
+            SpyCanvasVideoViewFactory(),
+        )
         val channel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "spytify/platform")
         channel.setMethodCallHandler { call, result ->
             when (call.method) {
                 "nowPlaying" -> {
                     PlaybackService.update(this, call.arguments as? Map<*, *> ?: emptyMap<Any, Any>())
+                    result.success(null)
+                }
+                "setMixWithOtherApps" -> {
+                    val args = call.arguments as? Map<*, *>
+                    val mix = if (args != null) args["mix"] == true else call.arguments == true
+                    val duck = args?.get("duck") == true
+                    PlaybackService.setMixWithOtherApps(this, mix, duck)
+                    result.success(null)
+                }
+                "canvasVideoSync" -> {
+                    val args = call.arguments as? Map<*, *>
+                    val playing = args?.get("playing") == true
+                    SpyCanvasVideoView.syncPlaying(playing)
                     result.success(null)
                 }
                 "openUrl" -> {
@@ -76,6 +103,7 @@ class MainActivity : FlutterActivity() {
 
     override fun onResume() {
         super.onResume()
+        PlaybackService.restoreFromDuck()
         val apk = pendingApk
         if (apk != null && packageManager.canRequestPackageInstalls()) {
             pendingApk = null
@@ -312,5 +340,122 @@ class MainActivity : FlutterActivity() {
         const val PICK_FILE = 41
         const val READ_AUDIO = 42
         const val PICK_FOLDER = 43
+    }
+}
+
+/** Native muted vertical-crop MediaPlayer TextureView for Canvas mode on Android. */
+private class SpyCanvasVideoViewFactory :
+    PlatformViewFactory(StandardMessageCodec.INSTANCE) {
+    override fun create(context: Context, viewId: Int, args: Any?): PlatformView {
+        val map = args as? Map<*, *> ?: emptyMap<Any, Any>()
+        return SpyCanvasVideoView(context, map)
+    }
+}
+
+private class SpyCanvasVideoView(
+    context: Context,
+    args: Map<*, *>,
+) : PlatformView, TextureView.SurfaceTextureListener {
+    private val textureView = TextureView(context).apply {
+        surfaceTextureListener = this@SpyCanvasVideoView
+    }
+    private val url = args["url"] as? String ?: ""
+    private val startMs = (((args["startSec"] as? Number)?.toDouble() ?: 0.0) * 1000).toInt()
+    private var shouldPlay = args["playing"] != false
+    private var player: MediaPlayer? = null
+    private var surface: Surface? = null
+    private var videoW = 0
+    private var videoH = 0
+
+    init {
+        active = this
+    }
+
+    override fun getView(): View = textureView
+
+    override fun onSurfaceTextureAvailable(st: SurfaceTexture, width: Int, height: Int) {
+        if (url.isBlank()) return
+        val s = Surface(st)
+        surface = s
+        try {
+            val mp = MediaPlayer().apply {
+                setDataSource(url)
+                setSurface(s)
+                setVolume(0f, 0f)
+                isLooping = true
+                setOnVideoSizeChangedListener { _, w, h ->
+                    videoW = w
+                    videoH = h
+                    applyCenterCrop(textureView.width, textureView.height)
+                }
+                setOnPreparedListener { p ->
+                    if (startMs > 500) {
+                        runCatching { p.seekTo(startMs) }
+                    }
+                    if (shouldPlay) p.start()
+                }
+                setOnErrorListener { _, _, _ -> true }
+                prepareAsync()
+            }
+            player = mp
+        } catch (_: Throwable) {}
+    }
+
+    override fun onSurfaceTextureSizeChanged(st: SurfaceTexture, width: Int, height: Int) {
+        applyCenterCrop(width, height)
+    }
+
+    override fun onSurfaceTextureDestroyed(st: SurfaceTexture): Boolean {
+        releasePlayer()
+        return true
+    }
+
+    override fun onSurfaceTextureUpdated(st: SurfaceTexture) {}
+
+    private fun applyCenterCrop(viewW: Int, viewH: Int) {
+        if (viewW <= 0 || viewH <= 0 || videoW <= 0 || videoH <= 0) return
+        val viewRatio = viewW.toFloat() / viewH.toFloat()
+        val videoRatio = videoW.toFloat() / videoH.toFloat()
+        var scaleX = 1f
+        var scaleY = 1f
+        if (videoRatio > viewRatio) {
+            scaleX = videoRatio / viewRatio
+        } else {
+            scaleY = viewRatio / videoRatio
+        }
+        val matrix = Matrix()
+        matrix.setScale(scaleX, scaleY, viewW / 2f, viewH / 2f)
+        textureView.setTransform(matrix)
+    }
+
+    fun setPlaying(playing: Boolean) {
+        shouldPlay = playing
+        val mp = player ?: return
+        runCatching {
+            if (playing && !mp.isPlaying) mp.start()
+            else if (!playing && mp.isPlaying) mp.pause()
+        }
+    }
+
+    private fun releasePlayer() {
+        runCatching { player?.stop() }
+        runCatching { player?.release() }
+        player = null
+        runCatching { surface?.release() }
+        surface = null
+    }
+
+    override fun dispose() {
+        if (active === this) active = null
+        releasePlayer()
+    }
+
+    companion object {
+        @Volatile
+        private var active: SpyCanvasVideoView? = null
+
+        fun syncPlaying(playing: Boolean) {
+            active?.setPlaying(playing)
+        }
     }
 }

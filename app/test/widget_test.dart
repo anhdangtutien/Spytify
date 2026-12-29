@@ -113,8 +113,8 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.text('1 lượt nghe').first);
       await tester.pumpAndSettle();
-      expect(find.text('ALBUM MIX'), findsOneWidget);
-      expect(find.text('Thêm vào Album'), findsOneWidget);
+      expect(find.text('Album Mix'), findsOneWidget);
+      expect(find.text('Lưu thành album'), findsOneWidget);
       await tester.tap(find.byTooltip('Đóng').last);
       await tester.pumpAndSettle();
 
@@ -149,7 +149,7 @@ void main() {
 
       await tester.scrollUntilVisible(
         find.text('Đang thịnh hành'),
-        300.0,
+        -300.0,
         scrollable: homeScroll,
       );
       expect(find.text('Đang thịnh hành'), findsOneWidget);
@@ -234,17 +234,29 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('Tên nghệ sĩ'), findsNothing);
 
-      // Nghe gần đây mở lưới 4 thẻ (tổng hợp + YouTube, SoundCloud, Audius).
+      // Nghe gần đây hiện ngay danh sách, bên trên là nút lọc theo nguồn.
       await tester.tap(find.text('Nghe gần đây').first);
       await tester.pumpAndSettle();
       expect(controller.libraryTab, 1);
-      expect(find.text('YouTube'), findsOneWidget);
-      expect(find.text('SoundCloud'), findsOneWidget);
-      expect(find.text('Audius'), findsOneWidget);
-      await tester.tap(find.text('YouTube').first);
+      Finder recentCard(String label) => find.descendant(
+        of: find.byKey(const ValueKey('library-recent-filters')),
+        matching: find.text(label),
+      );
+      expect(recentCard('Tất cả'), findsOneWidget);
+      expect(recentCard('YouTube'), findsOneWidget);
+      expect(recentCard('SoundCloud'), findsOneWidget);
+      expect(recentCard('Audius'), findsOneWidget);
+      await tester.tap(recentCard('YouTube'));
       await tester.pumpAndSettle();
       expect(controller.selectedRecentBucket, 'youtube');
-      expect(find.text('Quay lại Nghe gần đây'), findsOneWidget);
+      expect(find.text('Quay lại Nghe gần đây'), findsNothing);
+      expect(
+        find.text('Chưa có bài nghe gần đây nào từ YouTube.'),
+        findsOneWidget,
+      );
+      await tester.tap(recentCard('Tất cả'));
+      await tester.pumpAndSettle();
+      expect(controller.selectedRecentBucket, isNull);
       expect(find.text('Thịnh hành YouTube'), findsNothing);
       await tester.tap(find.text('Yêu thích'));
       await tester.pumpAndSettle();
@@ -277,7 +289,7 @@ void main() {
       await tester.tap(find.byTooltip('Hàng chờ'));
       await tester.pumpAndSettle();
       expect(find.byType(Dialog), findsOneWidget);
-      expect(find.text('Lưu thành album'), findsOneWidget);
+      expect(find.text('Lưu album'), findsOneWidget);
       await tester.tap(find.byIcon(Icons.close_rounded).last);
       await tester.pumpAndSettle();
 

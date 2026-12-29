@@ -613,14 +613,6 @@ FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
       HideTrayIcon();
       break;
     }
-    case WM_SYSCOMMAND: {
-      if ((wparam & 0xFFF0) == SC_MINIMIZE) {
-        ShowTrayIcon(hwnd);
-        ShowWindow(hwnd, SW_HIDE);
-        return 0;
-      }
-      break;
-    }
     case WM_GETMINMAXINFO: {
       MINMAXINFO* info = reinterpret_cast<MINMAXINFO*>(lparam);
       HMONITOR monitor = MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST);

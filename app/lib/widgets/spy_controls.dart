@@ -95,7 +95,6 @@ class SpyPillButton extends StatelessWidget {
           tint: danger ? p.danger : (primary ? p.accent : null),
           radius: height / 2,
           opacity: enabled ? 1.0 : idle,
-          glow: primary || danger,
           child: Material(
             type: MaterialType.transparency,
             child: InkWell(
@@ -143,6 +142,7 @@ class SpyChoicePill extends StatelessWidget {
     required this.selected,
     required this.onTap,
     this.trailing,
+    this.leading,
   });
 
   final SpyPalette palette;
@@ -150,11 +150,12 @@ class SpyChoicePill extends StatelessWidget {
   final bool selected;
   final VoidCallback onTap;
   final IconData? trailing;
+  final IconData? leading;
 
   @override
   Widget build(BuildContext context) {
     final p = palette;
-    final foreground = selected ? p.canvas : p.textPrimary;
+    final foreground = selected && !p.isLiquidGlass ? p.canvas : p.textPrimary;
     final inner = InkWell(
       onTap: onTap,
       child: SizedBox(
@@ -164,6 +165,10 @@ class SpyChoicePill extends StatelessWidget {
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
+              if (leading != null) ...[
+                Icon(leading, size: 18, color: foreground),
+                const SizedBox(width: 8),
+              ],
               Text(
                 label,
                 style: TextStyle(
@@ -185,11 +190,14 @@ class SpyChoicePill extends StatelessWidget {
       return Semantics(
         button: true,
         selected: true,
-        child: SpyGlassPill(
-          palette: p,
-          tint: p.textPrimary,
+        child: SpyGlassSelection(
           radius: 22,
-          child: Material(type: MaterialType.transparency, child: inner),
+          child: Material(
+            type: MaterialType.transparency,
+            shape: const StadiumBorder(),
+            clipBehavior: Clip.antiAlias,
+            child: inner,
+          ),
         ),
       );
     }
@@ -240,6 +248,68 @@ class SpyArt extends StatelessWidget {
             child: Icon(Icons.music_note_rounded, color: palette.textMuted),
           ),
         ),
+      ),
+    );
+  }
+}
+
+/// Dãy lựa chọn ngắn, chỉ một mục được chọn.
+class SpySegments<T> extends StatelessWidget {
+  const SpySegments({
+    super.key,
+    required this.palette,
+    required this.options,
+    required this.value,
+    required this.onChanged,
+  });
+
+  final SpyPalette palette;
+  final List<(T, String)> options;
+  final T value;
+  final ValueChanged<T> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = palette;
+    return Container(
+      padding: const EdgeInsets.all(4),
+      decoration: BoxDecoration(
+        color: p.surfaceElevated,
+        borderRadius: BorderRadius.circular(26),
+      ),
+      child: Row(
+        children: [
+          for (final (id, label) in options)
+            Expanded(
+              child: Semantics(
+                button: true,
+                selected: id == value,
+                child: Material(
+                  color: id == value ? p.textPrimary : Colors.transparent,
+                  shape: const StadiumBorder(),
+                  clipBehavior: Clip.antiAlias,
+                  child: InkWell(
+                    onTap: () => onChanged(id),
+                    child: SizedBox(
+                      height: 44,
+                      child: Center(
+                        child: Text(
+                          label,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 15,
+                            fontWeight: FontWeight.w600,
+                            color: id == value ? p.canvas : p.textPrimary,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+        ],
       ),
     );
   }

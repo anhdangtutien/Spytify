@@ -57,6 +57,9 @@ class PlaybackService : Service() {
     override fun onCreate() {
         super.onCreate()
         running = this
+        val prefs = getSharedPreferences(PREFS_NAME, MODE_PRIVATE)
+        mixWithOtherApps = prefs.getBoolean(KEY_MIX_WITH_OTHERS, false)
+        duckWithOtherApps = prefs.getBoolean(KEY_DUCK_WITH_OTHERS, false)
         audio = getSystemService(AudioManager::class.java)
         focus = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
             .setAudioAttributes(
@@ -65,6 +68,7 @@ class PlaybackService : Service() {
                     .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
                     .build(),
             )
+            .setWillPauseWhenDucked(false)
             .setOnAudioFocusChangeListener(::onFocusChange, main)
             .build()
         wakeLock = getSystemService(PowerManager::class.java)
@@ -116,6 +120,22 @@ class PlaybackService : Service() {
     }
 
     private fun onFocusChange(change: Int) {
+        if (mixWithOtherApps && !duckWithOtherApps) return
+        if (mixWithOtherApps && duckWithOtherApps) {
+            when (change) {
+                AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK,
+                AudioManager.AUDIOFOCUS_LOSS_TRANSIENT,
+                AudioManager.AUDIOFOCUS_LOSS -> {
+                    if (change == AudioManager.AUDIOFOCUS_LOSS) hasFocus = false
+                    command("duck", 0.25)
+                }
+                AudioManager.AUDIOFOCUS_GAIN -> {
+                    hasFocus = true
+                    command("unduck")
+                }
+            }
+            return
+        }
         when (change) {
             AudioManager.AUDIOFOCUS_LOSS -> {
                 hasFocus = false
@@ -126,8 +146,12 @@ class PlaybackService : Service() {
                 command("pause")
                 resumeOnFocus = playing
             }
+            AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK -> {
+                command("duck", 0.25)
+            }
             AudioManager.AUDIOFOCUS_GAIN -> {
                 hasFocus = true
+                command("unduck")
                 if (resumeOnFocus) command("play")
                 resumeOnFocus = false
             }
@@ -137,7 +161,12 @@ class PlaybackService : Service() {
     private fun refresh() {
         val now = state
         if (now.playing) {
-            if (!hasFocus) {
+            if (mixWithOtherApps && !duckWithOtherApps) {
+                if (hasFocus) {
+                    audio.abandonAudioFocusRequest(focus)
+                    hasFocus = false
+                }
+            } else if (!hasFocus) {
                 hasFocus = audio.requestAudioFocus(focus) == AudioManager.AUDIOFOCUS_REQUEST_GRANTED
             }
             wakeLock.acquire(WAKE_LIMIT_MS)
@@ -248,6 +277,26 @@ class PlaybackService : Service() {
         return bmp
     }
 
+    private fun download(url: String): ByteArray =
+        URL(url).openConnection().apply {
+            connectTimeout = 8000
+            readTimeout = 8000
+        }.getInputStream().use { it.readBytes() }
+
+    /** `hqdefault.jpg` cắt dải đen xong chỉ còn cao 270 px. Video không có ảnh lớn thì trả 404. */
+    private fun sharperYouTubeFrame(source: String): String? =
+        Regex("^https://i\\.ytimg\\.com/vi/([^/]+)/").find(source)
+            ?.let { "https://i.ytimg.com/vi/${it.groupValues[1]}/maxresdefault.jpg" }
+
+    /** Lấy ô vuông ở giữa. Ảnh 4:3 của YouTube còn có dải đen trên và dưới khung 16:9. */
+    private fun squareCover(image: Bitmap, fromYouTube: Boolean): Bitmap {
+        val framed = fromYouTube && image.width * 3 == image.height * 4
+        val side = minOf(image.width, if (framed) image.width * 9 / 16 else image.height)
+        return Bitmap.createBitmap(
+            image, (image.width - side) / 2, (image.height - side) / 2, side, side,
+        )
+    }
+
     private fun loadArtwork(source: String) {
         if (source == artworkSource) return
         artworkSource = source
@@ -268,10 +317,9 @@ class PlaybackService : Service() {
                         Base64.decode(source.substring(comma + 1), Base64.DEFAULT)
                     }
                     source.startsWith("/") -> java.io.File(source).readBytes()
-                    else -> URL(source).openConnection().apply {
-                        connectTimeout = 8000
-                        readTimeout = 8000
-                    }.getInputStream().use { it.readBytes() }
+                    else -> sharperYouTubeFrame(source)
+                        ?.let { runCatching { download(it) }.getOrNull() }
+                        ?: download(source)
                 }
                 val size = BitmapFactory.Options().apply { inJustDecodeBounds = true }
                 BitmapFactory.decodeByteArray(bytes, 0, bytes.size, size)
@@ -279,7 +327,7 @@ class PlaybackService : Service() {
                 BitmapFactory.decodeByteArray(
                     bytes, 0, bytes.size,
                     BitmapFactory.Options().apply { inSampleSize = scale },
-                )
+                )?.let { squareCover(it, fromYouTube = "://i.ytimg.com/" in source) }
             }.getOrNull() ?: return@thread
             main.post {
                 if (artworkSource != source || running !== this) return@post
@@ -303,6 +351,9 @@ class PlaybackService : Service() {
     companion object {
         private const val CHANNEL = "playback"
         private const val NOTIFICATION = 1
+        private const val PREFS_NAME = "spytify_audio_prefs"
+        private const val KEY_MIX_WITH_OTHERS = "mix_with_other_apps"
+        private const val KEY_DUCK_WITH_OTHERS = "duck_with_other_apps"
 
         /** Được gia hạn mỗi lần đổi bài, nên không giữ máy thức mãi. */
         private const val WAKE_LIMIT_MS = 6 * 60 * 60 * 1000L
@@ -310,8 +361,32 @@ class PlaybackService : Service() {
         /** Gửi nút bấm về Dart. */
         var onCommand: ((String, Any?) -> Unit)? = null
 
+        @Volatile
+        private var mixWithOtherApps = false
+        @Volatile
+        private var duckWithOtherApps = false
+
         private var state = State()
         private var running: PlaybackService? = null
+
+        fun setMixWithOtherApps(context: Context, enabled: Boolean, duck: Boolean = false) {
+            mixWithOtherApps = enabled
+            duckWithOtherApps = duck
+            context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                .edit()
+                .putBoolean(KEY_MIX_WITH_OTHERS, enabled)
+                .putBoolean(KEY_DUCK_WITH_OTHERS, duck)
+                .apply()
+            if (!duck) onCommand?.invoke("unduck", null)
+            running?.refresh()
+        }
+
+        fun restoreFromDuck() {
+            if (duckWithOtherApps) {
+                onCommand?.invoke("unduck", null)
+                running?.refresh()
+            }
+        }
 
         fun update(context: Context, args: Map<*, *>) {
             val service = running

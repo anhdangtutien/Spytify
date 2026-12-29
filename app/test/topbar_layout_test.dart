@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:spytify_ferrum/main.dart';
 import 'package:spytify_ferrum/platform/win32_bridge.dart';
+import 'package:spytify_ferrum/src/rust/models.dart';
 import 'package:spytify_ferrum/state/ferrum_controller.dart';
 import 'package:spytify_ferrum/widgets/player_bar.dart';
 import 'package:spytify_ferrum/widgets/top_bar.dart';
@@ -36,6 +37,72 @@ void main() {
       expect(tester.getRect(search), before);
     },
   );
+
+  testWidgets(
+    'Enter tìm đúng chữ đã gõ dù gợi ý hiện ngay dưới con trỏ chuột',
+    (tester) async {
+      tester.view.physicalSize = const Size(1440, 900);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+
+      final controller = FerrumController(rustReady: false)
+        ..locale = 'vi'
+        ..history = [
+          for (final title in ['Mấy Khi (Live)', 'Mấy Khi Remix'])
+            TrackItem(
+              id: title,
+              title: title,
+              artist: 'Ngọt',
+              album: '',
+              durationSecs: BigInt.from(180),
+              pathOrUrl: title,
+              source: TrackSource.youTube,
+            ),
+        ];
+      await tester.pumpWidget(SpytifyFerrumApp(controller: controller));
+      await tester.pumpAndSettle();
+
+      final search = find.byKey(const ValueKey('topbar-search'));
+      final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+      addTearDown(mouse.removePointer);
+      await mouse.addPointer(
+        location: tester.getRect(search).bottomLeft + const Offset(80, 60),
+      );
+      await tester.pump();
+
+      final field = find.descendant(
+        of: search,
+        matching: find.byType(TextField),
+      );
+      await tester.showKeyboard(field);
+      await tester.enterText(field, 'mấy khi');
+      await tester.pumpAndSettle();
+      expect(find.text('Mấy Khi (Live)'), findsWidgets);
+
+      if (!await tester.sendKeyEvent(LogicalKeyboardKey.enter)) {
+        await tester.testTextInput.receiveAction(TextInputAction.done);
+      }
+      await tester.pumpAndSettle();
+      expect(controller.section, NavSection.search);
+      expect(controller.searchQuery, 'mấy khi');
+      expect(controller.searchResults, isNotEmpty);
+    },
+  );
+
+  testWidgets('Nút thu nhỏ không còn ghi là ẩn xuống khay', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(1440, 900);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+    final controller = FerrumController(rustReady: false)..locale = 'vi';
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(body: SpyWindowControls(controller: controller)),
+      ),
+    );
+    expect(find.byTooltip('Thu nhỏ'), findsOneWidget);
+  });
 
   testWidgets('Khung app không tràn ở cửa sổ nhỏ nhất', (tester) async {
     tester.view.physicalSize = const Size(1040, 640);

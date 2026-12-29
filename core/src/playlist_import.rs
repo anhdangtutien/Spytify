@@ -439,6 +439,11 @@ fn collect_ytm_tracks(page: &Value, list: &mut YtmList) -> usize {
         );
         // Trang album ghi lượt nghe ở cột mà playlist dùng để ghi tên album.
         let on_album_page = !list.artist.is_empty();
+        // Dòng trong trang album không có ảnh riêng, bài nào cũng dùng bìa album.
+        let cover = match &list.cover_art {
+            Some(cover) if on_album_page && row.get("thumbnail").is_none() => cover.clone(),
+            _ => youtube::ytm_cover(row, id),
+        };
         list.tracks.push(TrackItem {
             id: format!("yt_{id}"),
             title: column(0),
@@ -454,7 +459,7 @@ fn collect_ytm_tracks(page: &Value, list: &mut YtmList) -> usize {
             },
             duration_secs: youtube::parse_duration_string(&duration),
             path_or_url: id.to_string(),
-            cover_art: Some(format!("https://i.ytimg.com/vi/{id}/hqdefault.jpg")),
+            cover_art: Some(cover),
             source: TrackSource::YouTube,
             file_size_bytes: None,
         });
@@ -791,6 +796,45 @@ mod tests {
         });
         let track = &parse_ytm_list(&album).tracks[0];
         assert_eq!((track.artist.as_str(), track.album.as_str()), ("Daft Punk", "Discovery"));
+    }
+
+    #[test]
+    fn imported_songs_get_the_square_cover() {
+        let row = |url: &str, width: u32, height: u32| {
+            json!({"musicResponsiveListItemRenderer": {
+                "playlistItemData": {"videoId": "4y6d74DOg2k"},
+                "thumbnail": {"musicThumbnailRenderer": {"thumbnail": {"thumbnails": [
+                    {"url": url, "width": width, "height": height}
+                ]}}}
+            }})
+        };
+        let cover = |row: Value| {
+            let page = json!({"musicPlaylistShelfRenderer": {"contents": [row]}});
+            parse_ytm_list(&page).tracks[0].cover_art.clone().unwrap()
+        };
+        assert_eq!(
+            cover(row("https://yt3.googleusercontent.com/abc=w120-h120-l90-rj", 120, 120)),
+            "https://yt3.googleusercontent.com/abc=w544-h544-l90-rj"
+        );
+        // Video thường chỉ có khung hình ngang.
+        assert_eq!(
+            cover(row("https://i.ytimg.com/vi/4y6d74DOg2k/sddefault.jpg", 400, 225)),
+            "https://i.ytimg.com/vi/4y6d74DOg2k/hqdefault.jpg"
+        );
+
+        let album = json!({
+            "h": {"musicResponsiveHeaderRenderer": {
+                "straplineTextOne": {"runs": [{"text": "Daft Punk"}]},
+                "thumbnail": {"thumbnails": [{"url": "https://yt3.googleusercontent.com/album=w544-h544-l90-rj"}]}
+            }},
+            "s": {"musicShelfRenderer": {"contents": [{"musicResponsiveListItemRenderer": {
+                "playlistItemData": {"videoId": "4y6d74DOg2k"}
+            }}]}}
+        });
+        assert_eq!(
+            parse_ytm_list(&album).tracks[0].cover_art.as_deref(),
+            Some("https://yt3.googleusercontent.com/album=w544-h544-l90-rj")
+        );
     }
 
     #[test]

@@ -1,3 +1,4 @@
+use super::{search_together, within};
 use crate::i18n::tr;
 use crate::models::{SearchResultItem, TrackSource};
 use serde_json::Value;
@@ -241,40 +242,37 @@ pub async fn search_youtube(query: &str) -> Result<Vec<SearchResultItem>, String
     let is_live_query =
         q_lower.contains("live") || q_lower.contains("24/7") || q_lower.contains("radio");
 
-    let (ytm_res, mut yt_res) = tokio::join!(
-        search_youtube_music(&client, query),
-        search_innertube(&client, query)
-    );
+    let (ytm_client, ytm_query) = (client.clone(), query.to_string());
+    let (yt_client, yt_query) = (client.clone(), query.to_string());
+    let [ytm_vec, mut yt_vec] = search_together(
+        [
+            within(Duration::from_secs(8), async move {
+                search_youtube_music(&ytm_client, &ytm_query).await
+            }),
+            within(Duration::from_secs(8), async move {
+                search_innertube(&yt_client, &yt_query).await
+            }),
+        ],
+        2,
+        Duration::from_millis(2500),
+    )
+    .await;
 
-    if yt_res.as_ref().map(|v| v.is_empty()).unwrap_or(true) {
-        if let Ok(html_list) = search_html(&client, query).await {
-            if !html_list.is_empty() {
-                yt_res = Ok(html_list);
-            }
-        }
+    // Chỉ thử trang web khi cả hai đường nhanh đều không có bài.
+    if ytm_vec.is_empty() && yt_vec.is_empty() {
+        yt_vec = search_html(&client, query).await.unwrap_or_default();
     }
 
     let mut combined = Vec::new();
     let mut seen_ids = HashSet::new();
 
     if is_live_query {
-        if let Ok(yt_list) = yt_res {
-            for item in yt_list {
-                if seen_ids.insert(item.url_or_id.clone()) {
-                    combined.push(item);
-                }
-            }
-        }
-        if let Ok(ytm_list) = ytm_res {
-            for item in ytm_list {
-                if seen_ids.insert(item.url_or_id.clone()) {
-                    combined.push(item);
-                }
+        for item in yt_vec.into_iter().chain(ytm_vec) {
+            if seen_ids.insert(item.url_or_id.clone()) {
+                combined.push(item);
             }
         }
     } else {
-        let ytm_vec = ytm_res.unwrap_or_default();
-        let yt_vec = yt_res.unwrap_or_default();
         let q_tokens: Vec<String> = q_lower
             .split(|c: char| !c.is_alphanumeric())
             .filter(|w| w.chars().count() >= 2)
@@ -341,12 +339,6 @@ pub async fn search_youtube(query: &str) -> Result<Vec<SearchResultItem>, String
 
     if !combined.is_empty() {
         return Ok(filter_and_rank_music_results(combined, &q_lower));
-    }
-
-    if let Ok(results) = search_html(&client, query).await {
-        if !results.is_empty() {
-            return Ok(filter_and_rank_music_results(results, &q_lower));
-        }
     }
 
     if let Ok(results) = search_invidious(&client, query).await {
@@ -502,8 +494,32 @@ fn parse_ytm_item(m: &Value) -> Option<SearchResultItem> {
         duration_secs,
         source: TrackSource::YouTube,
         url_or_id: video_id.to_string(),
-        thumbnail: Some(format!("https://i.ytimg.com/vi/{video_id}/hqdefault.jpg")),
+        thumbnail: Some(ytm_cover(m, video_id)),
     })
+}
+
+/// Bìa vuông của YouTube Music. `hqdefault.jpg` là khung hình video 4:3 có dải
+/// đen, nên bìa nằm nhỏ ở giữa; chỉ dùng khi bài không có ảnh vuông.
+pub(crate) fn ytm_cover(row: &Value, video_id: &str) -> String {
+    row.pointer("/thumbnail/musicThumbnailRenderer/thumbnail/thumbnails")
+        .and_then(square_cover)
+        .unwrap_or_else(|| format!("https://i.ytimg.com/vi/{video_id}/hqdefault.jpg"))
+}
+
+/// Lấy ảnh vuông lớn nhất trong `sizes` rồi xin bản 544 px, cỡ mà trình phát của
+/// YouTube Music dùng.
+fn square_cover(sizes: &Value) -> Option<String> {
+    let cover = sizes.as_array()?.last()?;
+    if cover.get("width")?.as_u64()? != cover.get("height")?.as_u64()? {
+        return None;
+    }
+    let url = cover.get("url")?.as_str()?;
+    let host = url.strip_prefix("https://")?.split('/').next()?;
+    if !host.ends_with(".googleusercontent.com") && !host.ends_with(".ggpht.com") {
+        return None;
+    }
+    let base = url.rsplit_once('=').map_or(url, |(base, _)| base);
+    Some(format!("{base}=w544-h544-l90-rj"))
 }
 
 fn tokenize_alnum(input: &str) -> Vec<String> {

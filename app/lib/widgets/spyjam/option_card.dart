@@ -1,7 +1,7 @@
 import 'package:spytify_ferrum/theme/spytify_theme.dart';
 import 'package:spytify_ferrum/widgets/spy_material.dart';
 
-/// Thẻ chọn một trong vài lựa chọn, thẻ đang chọn có viền sáng.
+/// Thẻ chọn một trong vài lựa chọn, thẻ đang chọn được tô kín.
 class SpyOptionCard extends StatelessWidget {
   const SpyOptionCard({
     super.key,
@@ -23,18 +23,13 @@ class SpyOptionCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final p = palette;
+    final ink = selected ? p.canvas : p.textPrimary;
     return Semantics(
       button: true,
       selected: selected,
       child: Material(
-        color: p.surfaceElevated,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(20),
-          side: BorderSide(
-            color: selected ? p.textPrimary : Colors.transparent,
-            width: 2,
-          ),
-        ),
+        color: selected ? p.textPrimary : p.surfaceElevated,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
         clipBehavior: Clip.antiAlias,
         child: InkWell(
           onTap: onTap,
@@ -44,11 +39,7 @@ class SpyOptionCard extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 if (icon != null) ...[
-                  Icon(
-                    icon,
-                    size: 28,
-                    color: selected ? p.textPrimary : p.textSecondary,
-                  ),
+                  Icon(icon, size: 28, color: ink),
                   const SizedBox(height: 12),
                 ],
                 Text(
@@ -56,7 +47,7 @@ class SpyOptionCard extends StatelessWidget {
                   style: TextStyle(
                     fontSize: 16,
                     fontWeight: FontWeight.w700,
-                    color: p.textPrimary,
+                    color: ink,
                   ),
                 ),
                 if (subtitle != null) ...[
@@ -66,7 +57,9 @@ class SpyOptionCard extends StatelessWidget {
                     style: TextStyle(
                       fontSize: 14,
                       height: 1.4,
-                      color: p.textSecondary,
+                      color: selected
+                          ? p.canvas.withValues(alpha: 0.72)
+                          : p.textSecondary,
                     ),
                   ),
                 ],

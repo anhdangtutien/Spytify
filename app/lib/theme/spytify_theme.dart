@@ -188,11 +188,15 @@ class SpyPalette {
   bool get isChristmas =>
       mode == SpyThemeMode.christmas || mode == SpyThemeMode.christmasLight;
 
+  /// Nút phát chính: kính lỏng dùng nút trắng để không chọi với màu của bài hát.
+  Color get playFill => isLiquidGlass ? textPrimary : accent;
+  Color get onPlayFill => isLiquidGlass ? canvas : onAccent;
+
   Color get dialogSurface => isGlass
       ? (isLight
             ? const Color(0xFFFFFFFF)
             : (isLiquidGlass
-                  ? const Color(0xFF0E111B)
+                  ? const Color(0xFF1A1820)
                   : const Color(0xFF101010)))
       : surface;
 
@@ -245,17 +249,17 @@ class SpyPalette {
       case SpyThemeMode.liquidGlass:
         return SpyPalette(
           mode: mode,
-          canvas: const Color(0xFF05070D),
-          background: const Color(0x0005070D),
-          chrome: const Color(0x5C121624),
-          surface: const Color(0x66121624),
-          surfaceElevated: const Color(0x881D2438),
-          sidebarBg: const Color(0x5C121624),
-          border: const Color(0x36FFFFFF),
-          borderStrong: const Color(0x5CFFFFFF),
+          canvas: const Color(0xFF0C0B12),
+          background: const Color(0x000C0B12),
+          chrome: const Color(0x3D08070C),
+          surface: const Color(0x3D08070C),
+          surfaceElevated: const Color(0x24FFFFFF),
+          sidebarBg: const Color(0x3D08070C),
+          border: const Color(0x2EFFFFFF),
+          borderStrong: const Color(0x57FFFFFF),
           textPrimary: const Color(0xFFFFFFFF),
-          textSecondary: const Color(0xFFD4DCED),
-          textMuted: const Color(0xFF9AA7C0),
+          textSecondary: const Color(0xDEFFFFFF),
+          textMuted: const Color(0xC2FFFFFF),
           accent: accent,
           onAccent: onAccent,
           success: const Color(0xFF34D399),

@@ -73,9 +73,9 @@ class _SpyWindowControlsState extends State<SpyWindowControls> {
         children: [
           _WindowControlButton(
             palette: p,
-            tooltip: tr('Thu nhỏ xuống khay (chạy nền)', 'Minimize to tray'),
+            tooltip: tr('Thu nhỏ', 'Minimize'),
             icon: 'minus',
-            onTap: Win32Bridge.hideToTray,
+            onTap: Win32Bridge.minimizeWindow,
           ),
           _WindowControlButton(
             palette: p,

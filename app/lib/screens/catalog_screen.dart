@@ -35,16 +35,22 @@ bool _inAlbum(TrackItem track, CatalogAlbumDto album) =>
     track.album == album.title || track.album == album.id;
 
 /// Bài hát chung ghi nhiều tên nghệ sĩ, nên xét cả album chứa bài đó.
+/// Gom nhóm không phân biệt chữ hoa/thường và khoảng trắng thừa để tránh trùng nghệ sĩ.
 List<_Artist> _artistsOf(CatalogOverviewDto overview) {
-  final albums = <String, List<CatalogAlbumDto>>{};
+  final albumsByKey = <String, List<CatalogAlbumDto>>{};
+  final displayNameByKey = <String, String>{};
   for (final album in overview.albums) {
-    albums.putIfAbsent(album.artist, () => []).add(album);
+    final clean = album.artist.trim().replaceAll(RegExp(r'\s+'), ' ');
+    final key = clean.toLowerCase();
+    displayNameByKey.putIfAbsent(key, () => clean);
+    albumsByKey.putIfAbsent(key, () => []).add(album);
   }
   return [
-    for (final entry in albums.entries)
-      _Artist(entry.key, entry.value, [
+    for (final entry in albumsByKey.entries)
+      _Artist(displayNameByKey[entry.key]!, entry.value, [
         for (final track in overview.tracks)
-          if (track.artist == entry.key ||
+          if (track.artist.trim().replaceAll(RegExp(r'\s+'), ' ').toLowerCase() ==
+                  entry.key ||
               entry.value.any((album) => _inAlbum(track, album)))
             track,
       ]),

@@ -1,7 +1,7 @@
 part of '../spyjam_screen.dart';
 
 /// Hàng máy chủ: bạn bè, các máy chủ (kéo để sắp xếp) và nút tạo mới.
-class _ServerRow extends StatelessWidget {
+class _ServerRow extends StatefulWidget {
   const _ServerRow({
     required this.controller,
     required this.palette,
@@ -17,10 +17,57 @@ class _ServerRow extends StatelessWidget {
   final ValueChanged<String> onSelectServer;
 
   @override
+  State<_ServerRow> createState() => _ServerRowState();
+}
+
+class _ServerRowState extends State<_ServerRow> {
+  /// Bề ngang một máy chủ trong hàng, gồm cả khoảng cách.
+  static const double _slot = 56;
+
+  int? _from;
+
+  /// Chỗ sẽ thả; null khi không kéo. Chỉ dòng báo bên dưới nghe giá trị này,
+  /// vì dựng lại cả hàng giữa lúc kéo sẽ làm rơi máy chủ đang cầm.
+  final ValueNotifier<int?> _to = ValueNotifier(null);
+
+  @override
+  void dispose() {
+    _to.dispose();
+    super.dispose();
+  }
+
+  double _x = 0;
+  double _startX = 0;
+  double _scroll = 0;
+  double _startScroll = 0;
+
+  void _track() {
+    final from = _from;
+    if (from == null) return;
+    final moved = _x - _startX + _scroll - _startScroll;
+    final last = widget.controller.spyServers.length - 1;
+    _to.value = (from + (moved / _slot).round()).clamp(0, last);
+  }
+
+  /// "Đặt sau Spytify", theo hàng đã bỏ máy chủ đang kéo ra.
+  String _dropLabel(int to) {
+    final others = [...widget.controller.spyServers]..removeAt(_from!);
+    return to == 0
+        ? tr('Đặt lên đầu', 'Place first')
+        : tr(
+            'Đặt sau ${others[to - 1].name}',
+            'Place after ${others[to - 1].name}',
+          );
+  }
+
+  @override
   Widget build(BuildContext context) {
-    final c = controller;
-    final p = palette;
-    return SizedBox(
+    final c = widget.controller;
+    final p = widget.palette;
+    final showFriends = widget.showFriends;
+    final onShowFriends = widget.onShowFriends;
+    final onSelectServer = widget.onSelectServer;
+    final row = SizedBox(
       height: 48,
       child: Row(
         children: [
@@ -51,12 +98,53 @@ class _ServerRow extends StatelessWidget {
               scrollDirection: Axis.horizontal,
               buildDefaultDragHandles: false,
               itemCount: c.spyServers.length,
+              onReorderStart: (index) {
+                HapticFeedback.mediumImpact();
+                _from = index;
+                _startX = _x;
+                _startScroll = _scroll;
+                _to.value = index;
+              },
+              onReorderEnd: (_) {
+                _to.value = null;
+                _from = null;
+              },
               onReorderItem: (oldIndex, newIndex) => c.reorderSpyJamServers(
                 oldIndex,
                 newIndex > oldIndex ? newIndex + 1 : newIndex,
               ),
-              proxyDecorator: (child, index, animation) =>
-                  Material(type: MaterialType.transparency, child: child),
+              proxyDecorator: (child, index, animation) => AnimatedBuilder(
+                animation: animation,
+                builder: (context, child) {
+                  final t = Curves.easeOutCubic.transform(animation.value);
+                  return Transform.scale(
+                    scale: 1.0 + 0.1 * t,
+                    child: Stack(
+                      children: [
+                        Material(type: MaterialType.transparency, child: child),
+                        Positioned(
+                          left: 0,
+                          top: 0,
+                          width: 48,
+                          height: 48,
+                          child: IgnorePointer(
+                            child: DecoratedBox(
+                              decoration: BoxDecoration(
+                                shape: BoxShape.circle,
+                                border: Border.all(
+                                  color: p.accent.withValues(alpha: t),
+                                  width: 3,
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  );
+                },
+                child: child,
+              ),
               itemBuilder: (context, idx) {
                 final server = c.spyServers[idx];
                 final itemKey = ValueKey('srv-drag-${server.id}');
@@ -112,6 +200,59 @@ class _ServerRow extends StatelessWidget {
             ),
           ),
         ],
+      ),
+    );
+    return Listener(
+      onPointerDown: (event) => _x = event.position.dx,
+      onPointerMove: (event) {
+        _x = event.position.dx;
+        _track();
+      },
+      child: NotificationListener<ScrollNotification>(
+        onNotification: (note) {
+          _scroll = note.metrics.pixels;
+          return false;
+        },
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            row,
+            ValueListenableBuilder(
+              valueListenable: _to,
+              builder: (context, to, _) => AnimatedSize(
+                duration: const Duration(milliseconds: 160),
+                curve: Curves.easeOutCubic,
+                alignment: Alignment.topCenter,
+                child: to == null
+                    ? const SizedBox(width: double.infinity)
+                    : Padding(
+                        padding: const EdgeInsets.only(top: 12),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              _dropLabel(to),
+                              key: const ValueKey('spyjam-server-drop'),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: spyDisplayStyle(p, size: 22),
+                            ),
+                            const SizedBox(height: 2),
+                            Text(
+                              tr('Thả tay để xếp', 'Release to place'),
+                              style: TextStyle(
+                                fontSize: 14,
+                                color: p.textSecondary,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -181,26 +322,15 @@ class _ServerButtonState extends State<_ServerButton> {
         ? widget.controller.joinRequestsForServer(server.id).length
         : 0;
     final showUnread = unread > 0 && !active;
-    return spyJamGlassTooltip(
-      palette: p,
-      message: server.name,
-      hint: pendingJoins > 0
-          ? tr(
-              '$pendingJoins yêu cầu xin vào · Chuột phải để tùy chọn',
-              '$pendingJoins join requests · Right-click for options',
-            )
-          : tr(
-              'Chuột phải để tắt tiếng / tùy chọn',
-              'Right-click to mute or see options',
-            ),
-      child: MouseRegion(
-        cursor: SystemMouseCursors.click,
-        onEnter: (_) => setState(() => _hovered = true),
-        onExit: (_) => setState(() => _hovered = false),
-        child: GestureDetector(
-          behavior: HitTestBehavior.opaque,
-          onTap: widget.onSelect,
-          child: Stack(
+    final isTouch = !kIsWeb && (Platform.isAndroid || Platform.isIOS);
+    final button = MouseRegion(
+      cursor: SystemMouseCursors.click,
+      onEnter: (_) => setState(() => _hovered = true),
+      onExit: (_) => setState(() => _hovered = false),
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: widget.onSelect,
+        child: Stack(
             clipBehavior: Clip.none,
             children: [
               AnimatedContainer(
@@ -288,7 +418,21 @@ class _ServerButtonState extends State<_ServerButton> {
             ],
           ),
         ),
-      ),
+      );
+    if (isTouch) return button;
+    return spyJamGlassTooltip(
+      palette: p,
+      message: server.name,
+      hint: pendingJoins > 0
+          ? tr(
+              '$pendingJoins yêu cầu xin vào · Chuột phải để tùy chọn',
+              '$pendingJoins join requests · Right-click for options',
+            )
+          : tr(
+              'Chuột phải để tắt tiếng / tùy chọn',
+              'Right-click to mute or see options',
+            ),
+      child: button,
     );
   }
 }
@@ -618,34 +762,18 @@ class _ChannelList extends StatelessWidget {
               ),
             ),
           ),
-        const SizedBox(height: 4),
-        for (final ch in c.spyChannels.where((ch) => ch.kind != 'voice'))
-          _ChannelRow(
-            palette: p,
-            name: ch.name,
-            selected: ch.id == c.activeChannelId,
-            onTap: () => onSelectTextChannel(ch.id),
-            onMenu: c.canManageServer(server.id)
-                ? (anchor) => _showChannelMenu(anchor, c, p, ch)
-                : null,
-          ),
-        _AddRow(
-          palette: p,
-          label: tr('Thêm kênh', 'Add channel'),
-          tooltip: tr('Thêm kênh chat mới', 'Add a chat channel'),
-          onTap: () => showCreateChannelDialog(context, c, voice: false),
-        ),
-        const SizedBox(height: 16),
+        const SizedBox(height: 6),
         TourTarget(
           spot: TourSpot.rooms,
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Text(
-                tr('Phòng nghe', 'Listening rooms'),
-                style: spyDisplayStyle(p, size: 20),
+              _ListHeading(
+                palette: p,
+                title: tr('Phòng nghe', 'Listening rooms'),
+                tooltip: tr('Thêm phòng nghe mới', 'Add a listening room'),
+                onAdd: () => showCreateChannelDialog(context, c, voice: true),
               ),
-              const SizedBox(height: 8),
               for (final ch in c.spyChannels.where((ch) => ch.kind == 'voice'))
                 _VoiceRoomCard(
                   controller: c,
@@ -658,15 +786,73 @@ class _ChannelList extends StatelessWidget {
             ],
           ),
         ),
-        _AddRow(
+        const SizedBox(height: 10),
+        _ListHeading(
           palette: p,
-          label: tr('Thêm phòng', 'Add room'),
-          tooltip: tr('Thêm phòng nghe mới', 'Add a listening room'),
-          onTap: () => showCreateChannelDialog(context, c, voice: true),
+          title: tr('Kênh chat', 'Chat channels'),
+          tooltip: tr('Thêm kênh chat mới', 'Add a chat channel'),
+          onAdd: () => showCreateChannelDialog(context, c, voice: false),
         ),
+        for (final ch in c.spyChannels.where((ch) => ch.kind != 'voice'))
+          _ChannelRow(
+            palette: p,
+            name: ch.name,
+            preview: _preview(c.lastChannelMessage(ch.id)),
+            selected: ch.id == c.activeChannelId,
+            onTap: () => onSelectTextChannel(ch.id),
+            onMenu: c.canManageServer(server.id)
+                ? (anchor) => _showChannelMenu(anchor, c, p, ch)
+                : null,
+          ),
       ],
     );
   }
+
+  /// Tin cuối viết gọn trong một dòng, ví dụ "Sao Hôm: Tối nay 9 giờ nhé".
+  static String _preview(SpyJamMessageDto? message) {
+    if (message == null) return '';
+    final who = message.senderName;
+    if ((message.sharedAlbumTitle ?? '').isNotEmpty) {
+      return tr('$who đã gửi một album', '$who shared an album');
+    }
+    final text = message.body.replaceAll(RegExp(r'\s+'), ' ').trim();
+    if (text.isEmpty) {
+      return (message.imageUrl ?? '').isEmpty
+          ? ''
+          : tr('$who đã gửi một ảnh', '$who sent a picture');
+    }
+    return '$who: $text';
+  }
+}
+
+/// Tên một nhóm trong danh sách, kèm nút thêm.
+class _ListHeading extends StatelessWidget {
+  const _ListHeading({
+    required this.palette,
+    required this.title,
+    required this.tooltip,
+    required this.onAdd,
+  });
+
+  final SpyPalette palette;
+  final String title;
+  final String tooltip;
+  final VoidCallback onAdd;
+
+  @override
+  Widget build(BuildContext context) => Row(
+    children: [
+      Expanded(child: Text(title, style: spyDisplayStyle(palette, size: 20))),
+      IconButton(
+        tooltip: tooltip,
+        onPressed: onAdd,
+        color: palette.textPrimary,
+        constraints: const BoxConstraints.tightFor(width: 44, height: 44),
+        padding: EdgeInsets.zero,
+        icon: const Icon(Icons.add_rounded, size: 22),
+      ),
+    ],
+  );
 }
 
 /// Menu của một kênh hoặc phòng, chỉ người quản lý máy chủ mới thấy.
@@ -765,60 +951,21 @@ class _ChannelMenuButton extends StatelessWidget {
   );
 }
 
-class _AddRow extends StatelessWidget {
-  const _AddRow({
-    required this.palette,
-    required this.label,
-    required this.tooltip,
-    required this.onTap,
-  });
-
-  final SpyPalette palette;
-  final String label;
-  final String tooltip;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    return Tooltip(
-      message: tooltip,
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(22),
-        child: SizedBox(
-          height: 44,
-          child: Row(
-            children: [
-              const SizedBox(width: 12),
-              Icon(Icons.add_rounded, size: 20, color: palette.textSecondary),
-              const SizedBox(width: 10),
-              Expanded(
-                child: Text(
-                  label,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(fontSize: 15, color: palette.textSecondary),
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-}
-
 class _ChannelRow extends StatelessWidget {
   const _ChannelRow({
     required this.palette,
     required this.name,
     required this.selected,
     required this.onTap,
+    this.preview = '',
     this.onMenu,
   });
 
   final SpyPalette palette;
   final String name;
+
+  /// Tin cuối trong kênh; trống thì chỉ hiện tên.
+  final String preview;
   final bool selected;
   final VoidCallback onTap;
   final ValueChanged<BuildContext>? onMenu;
@@ -836,22 +983,40 @@ class _ChannelRow extends StatelessWidget {
           onTap: onTap,
           onSecondaryTap: onMenu == null ? null : () => onMenu!(context),
           child: SizedBox(
-            height: 44,
+            height: preview.isEmpty ? 44 : 58,
             child: Row(
               children: [
                 const SizedBox(width: 12),
                 Icon(Icons.tag_rounded, size: 20, color: p.textSecondary),
                 const SizedBox(width: 10),
                 Expanded(
-                  child: Text(
-                    name,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      fontSize: 16,
-                      fontWeight: selected ? FontWeight.w700 : FontWeight.w600,
-                      color: selected ? p.textPrimary : p.textSecondary,
-                    ),
+                  child: Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        name,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 16,
+                          fontWeight: selected
+                              ? FontWeight.w700
+                              : FontWeight.w600,
+                          color: p.textPrimary,
+                        ),
+                      ),
+                      if (preview.isNotEmpty)
+                        Text(
+                          preview,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 14,
+                            color: p.textSecondary,
+                          ),
+                        ),
+                    ],
                   ),
                 ),
                 if (onMenu case final onMenu?)
@@ -931,13 +1096,19 @@ class _VoiceRoomCard extends StatelessWidget {
       child: GestureDetector(
         onSecondaryTapDown: playing ? openBotMenu : null,
         child: Material(
-          color: playing || joined ? p.surfaceElevated : Colors.transparent,
-          borderRadius: BorderRadius.circular(22),
+          color: p.surfaceElevated,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(24),
+            side: BorderSide(
+              color: joined ? p.accent : p.border,
+              width: joined ? 2 : 1,
+            ),
+          ),
           clipBehavior: Clip.antiAlias,
           child: InkWell(
             onTap: join,
             child: Padding(
-              padding: EdgeInsets.all(playing ? 12 : 4),
+              padding: EdgeInsets.all(playing ? 12 : 8),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
@@ -950,7 +1121,7 @@ class _VoiceRoomCard extends StatelessWidget {
                         icon: playing
                             ? Icons.graphic_eq_rounded
                             : Icons.headphones_rounded,
-                        size: playing ? 52 : 40,
+                        size: playing ? 52 : 44,
                         ringColor: playing || joined ? p.accent : null,
                       ),
                       const SizedBox(width: 10),

@@ -19,6 +19,7 @@ import 'package:spytify_ferrum/widgets/equalizer_modal.dart';
 import 'package:spytify_ferrum/widgets/liquid_glass_slider.dart';
 import 'package:spytify_ferrum/widgets/queue_modal.dart';
 import 'package:spytify_ferrum/widgets/remote_modal.dart';
+import 'package:spytify_ferrum/widgets/song_color_field.dart';
 import 'package:spytify_ferrum/widgets/spy_glass.dart';
 import 'package:spytify_ferrum/widgets/spy_icon.dart';
 import 'package:spytify_ferrum/widgets/spy_material.dart';
@@ -200,6 +201,16 @@ class SpyMobileShell extends StatelessWidget {
               ),
             ],
           ),
+          // Nội dung chìm dần sau các thanh kính, chữ không lòi ra ở khe giữa.
+          if (!typing && !inRoom && p.isLiquidGlass)
+            Positioned.fill(
+              child: IgnorePointer(
+                child: SongColorField(
+                  controller: c,
+                  bottomFade: dockHeight + 28,
+                ),
+              ),
+            ),
           if (!typing && !inRoom)
             Positioned(
               left: 12,
@@ -529,8 +540,8 @@ class _MobilePlayer extends StatelessWidget {
                     : tr('Phát', 'Play'),
                 onPressed: c.togglePause,
                 style: IconButton.styleFrom(
-                  backgroundColor: p.accent,
-                  foregroundColor: p.onAccent,
+                  backgroundColor: p.playFill,
+                  foregroundColor: p.onPlayFill,
                 ),
                 icon: Icon(
                   snap.isPlaying

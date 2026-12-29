@@ -39,7 +39,15 @@ Future<void> enqueueWithNotice(
     );
 }
 
-enum _TrackAction { queue, album, download, remove, adminEdit, adminDelete }
+enum _TrackAction {
+  favorite,
+  queue,
+  album,
+  download,
+  remove,
+  adminEdit,
+  adminDelete,
+}
 
 /// Bài đã tải vẫn mở được hộp tải xuống, để lấy thêm video hoặc bản không lời.
 String downloadLabel(FerrumController controller, TrackItem track) =>
@@ -61,7 +69,11 @@ class SpyTrackRow extends StatelessWidget {
     this.onAdminDelete,
     this.reorderIndex,
     this.note,
+    this.time,
   });
+
+  /// Chiều cao cố định, để tính chỗ thả khi kéo sắp xếp.
+  static const double height = 60;
 
   final FerrumController controller;
   final TrackItem track;
@@ -84,12 +96,25 @@ class SpyTrackRow extends StatelessWidget {
   /// Chữ thay cho tên nguồn nhạc, ví dụ tên album.
   final String? note;
 
+  /// Lúc nghe bài, chỉ có ở mục Nghe gần đây.
+  final String? time;
+
   Future<void> _openMenu(BuildContext anchor, BuildContext context) async {
     final action = await showSpyAnchoredPopover<_TrackAction>(
       anchorContext: anchor,
       palette: controller.palette,
       alignRight: true,
       items: [
+        if (compact && time != null)
+          SpyPopoverItem(
+            value: _TrackAction.favorite,
+            label: controller.favoriteIds.contains(track.id)
+                ? tr('Bỏ yêu thích', 'Unlike')
+                : tr('Yêu thích', 'Like'),
+            icon: controller.favoriteIds.contains(track.id)
+                ? Icons.favorite_rounded
+                : Icons.favorite_border_rounded,
+          ),
         SpyPopoverItem(
           value: _TrackAction.queue,
           label: tr('Thêm vào hàng chờ', 'Add to queue'),
@@ -120,10 +145,7 @@ class SpyTrackRow extends StatelessWidget {
           if (onAdminEdit != null)
             SpyPopoverItem(
               value: _TrackAction.adminEdit,
-              label: tr(
-                'Sửa / Yêu cầu sửa nội dung',
-                'Edit / Request changes',
-              ),
+              label: tr('Sửa / Yêu cầu sửa nội dung', 'Edit / Request changes'),
               icon: Icons.edit_note_rounded,
             ),
           if (onAdminDelete != null)
@@ -138,6 +160,8 @@ class SpyTrackRow extends StatelessWidget {
     );
     if (action == null || !context.mounted) return;
     switch (action) {
+      case _TrackAction.favorite:
+        await controller.toggleFavorite(track);
       case _TrackAction.queue:
         await enqueueWithNotice(context, controller, track);
       case _TrackAction.album:
@@ -168,7 +192,7 @@ class SpyTrackRow extends StatelessWidget {
       child: InkWell(
         onTap: onPlay,
         child: Container(
-          height: 60,
+          height: height,
           decoration: BoxDecoration(
             border: Border(bottom: BorderSide(color: p.border)),
           ),
@@ -188,15 +212,15 @@ class SpyTrackRow extends StatelessWidget {
                   ),
                 ),
                 const SizedBox(width: 12),
-                buildTrackArtwork(
-                  url: track.coverArt,
-                  palette: p,
-                  size: 46,
-                  radius: 14,
-                  active: active,
-                ),
-                const SizedBox(width: 14),
               ],
+              buildTrackArtwork(
+                url: track.coverArt,
+                palette: p,
+                size: 46,
+                radius: 14,
+                active: active,
+              ),
+              const SizedBox(width: 14),
               Expanded(
                 child: Column(
                   mainAxisAlignment: MainAxisAlignment.center,
@@ -244,7 +268,9 @@ class SpyTrackRow extends StatelessWidget {
                         ],
                         Expanded(
                           child: Text(
-                            compact ? '${track.artist}, $source' : track.artist,
+                            compact && time == null
+                                ? '${track.artist}, $source'
+                                : track.artist,
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: muted,
@@ -255,6 +281,13 @@ class SpyTrackRow extends StatelessWidget {
                   ],
                 ),
               ),
+              if (time != null && time!.isNotEmpty) ...[
+                const SizedBox(width: 10),
+                SizedBox(
+                  width: compact ? null : 124,
+                  child: Text(time!, maxLines: 1, style: muted),
+                ),
+              ],
               if (!compact) ...[
                 const SizedBox(width: 12),
                 SizedBox(
@@ -278,19 +311,20 @@ class SpyTrackRow extends StatelessWidget {
                 ),
                 const SizedBox(width: 8),
               ],
-              IconButton(
-                tooltip: favorite
-                    ? tr('Bỏ yêu thích', 'Unlike')
-                    : tr('Yêu thích', 'Like'),
-                onPressed: () => c.toggleFavorite(track),
-                iconSize: 20,
-                color: favorite ? p.accent : p.textPrimary,
-                icon: Icon(
-                  favorite
-                      ? Icons.favorite_rounded
-                      : Icons.favorite_border_rounded,
+              if (!compact || time == null)
+                IconButton(
+                  tooltip: favorite
+                      ? tr('Bỏ yêu thích', 'Unlike')
+                      : tr('Yêu thích', 'Like'),
+                  onPressed: () => c.toggleFavorite(track),
+                  iconSize: 20,
+                  color: favorite ? p.accent : p.textPrimary,
+                  icon: Icon(
+                    favorite
+                        ? Icons.favorite_rounded
+                        : Icons.favorite_border_rounded,
+                  ),
                 ),
-              ),
               if (!compact)
                 IconButton(
                   tooltip: c.isTrackDownloading(track)

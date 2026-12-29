@@ -203,6 +203,9 @@ class _WatchPartyPlayerCardState extends State<_WatchPartyPlayerCard> {
   double? _scrubSec;
   bool _isPlaying = true;
   bool _isMuted = false;
+
+  /// Đang mở ô dán link để đổi video.
+  bool _picking = false;
   bool _hudVisible = true;
   Timer? _hudTimer;
 
@@ -304,7 +307,9 @@ class _WatchPartyPlayerCardState extends State<_WatchPartyPlayerCard> {
       case 'progress':
         final pos = (data['position'] as num?)?.toDouble();
         final dur = (data['duration'] as num?)?.toDouble();
-        final playing = data['playing'] is bool ? data['playing'] as bool : null;
+        final playing = data['playing'] is bool
+            ? data['playing'] as bool
+            : null;
         final muted = data['muted'] is bool ? data['muted'] as bool : null;
         if (_scrubSec == null) {
           setState(() {
@@ -352,11 +357,7 @@ class _WatchPartyPlayerCardState extends State<_WatchPartyPlayerCard> {
       _scrubSec = null;
     });
     _pokeHud();
-    _applyLocalSync(
-      playing: _isPlaying,
-      positionSec: clamped,
-      forceSeek: true,
-    );
+    _applyLocalSync(playing: _isPlaying, positionSec: clamped, forceSeek: true);
     widget.controller.broadcastWatchPartyState(
       videoId: vid,
       playing: _isPlaying,
@@ -441,6 +442,7 @@ class _WatchPartyPlayerCardState extends State<_WatchPartyPlayerCard> {
   }) async {
     setState(() {
       _videoId = vid;
+      _picking = false;
       _loading = true;
       _statusMsg = null;
       _positionSec = startSec.toDouble();
@@ -764,44 +766,63 @@ class _WatchPartyPlayerCardState extends State<_WatchPartyPlayerCard> {
         _webview != null;
 
     final status = _statusMsg;
+    final choosing = _picking || _videoId == null;
 
     return Column(
       children: [
         Row(
           children: [
-            Expanded(
-              child: _GlassField(
-                controller: widget.controller,
+            if (!choosing) ...[
+              Expanded(
+                child: Text(
+                  tr('Cả phòng đang xem cùng lúc', 'The room watches together'),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(fontSize: 15, color: p.textSecondary),
+                ),
+              ),
+              const SizedBox(width: 10),
+              SpyPillButton(
                 palette: p,
-                height: 56,
-                child: Row(
-                  children: [
-                    const SizedBox(width: 16),
-                    Expanded(
-                      child: TextField(
-                        controller: _urlCtrl,
-                        onSubmitted: (_) => _submitUrl(),
-                        style: TextStyle(fontSize: 16, color: p.textPrimary),
-                        decoration: _bareInput(
-                          p,
-                          tr(
-                            'Dán link YouTube để xem',
-                            'Paste a YouTube link to watch',
+                label: tr('Đổi video', 'Change video'),
+                icon: Icons.ondemand_video_rounded,
+                height: 44,
+                onTap: () => setState(() => _picking = true),
+              ),
+            ] else
+              Expanded(
+                child: _GlassField(
+                  controller: widget.controller,
+                  palette: p,
+                  height: 56,
+                  child: Row(
+                    children: [
+                      const SizedBox(width: 16),
+                      Expanded(
+                        child: TextField(
+                          controller: _urlCtrl,
+                          onSubmitted: (_) => _submitUrl(),
+                          style: TextStyle(fontSize: 16, color: p.textPrimary),
+                          decoration: _bareInput(
+                            p,
+                            tr(
+                              'Dán link YouTube để xem',
+                              'Paste a YouTube link to watch',
+                            ),
                           ),
                         ),
                       ),
-                    ),
-                    _RoundButton(
-                      palette: p,
-                      icon: Icons.arrow_forward_rounded,
-                      tooltip: tr('Phát video', 'Play video'),
-                      filled: false,
-                      onTap: _submitUrl,
-                    ),
-                  ],
+                      _RoundButton(
+                        palette: p,
+                        icon: Icons.arrow_forward_rounded,
+                        tooltip: tr('Phát video', 'Play video'),
+                        filled: false,
+                        onTap: _submitUrl,
+                      ),
+                    ],
+                  ),
                 ),
               ),
-            ),
             const SizedBox(width: 8),
             _RoundButton(
               palette: p,
@@ -883,37 +904,40 @@ class _WatchPartyPlayerCardState extends State<_WatchPartyPlayerCard> {
               style: TextStyle(fontSize: 14, color: p.textSecondary),
             ),
           ),
-        const SizedBox(height: 8),
-        SingleChildScrollView(
-          scrollDirection: Axis.horizontal,
-          child: Row(
-            children: [
-              if (trackVid != null)
-                SpyChoicePill(
-                  palette: p,
-                  label: tr('Bài đang phát', 'Current song'),
-                  selected: _videoId == trackVid,
-                  onTap: () {
-                    _urlCtrl.text = 'https://www.youtube.com/watch?v=$trackVid';
-                    unawaited(_loadVideo(trackVid));
-                  },
-                ),
-              for (final tag in const [
-                'Lofi Chill',
-                'MV Vpop',
-                'EDM Remix',
-                'Anime OST',
-                'Podcast',
-              ])
-                SpyChoicePill(
-                  palette: p,
-                  label: tag,
-                  selected: false,
-                  onTap: () => unawaited(_pickTag(tag)),
-                ),
-            ],
+        if (choosing) ...[
+          const SizedBox(height: 8),
+          SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            child: Row(
+              children: [
+                if (trackVid != null)
+                  SpyChoicePill(
+                    palette: p,
+                    label: tr('Bài đang phát', 'Current song'),
+                    selected: _videoId == trackVid,
+                    onTap: () {
+                      _urlCtrl.text =
+                          'https://www.youtube.com/watch?v=$trackVid';
+                      unawaited(_loadVideo(trackVid));
+                    },
+                  ),
+                for (final tag in const [
+                  'Lofi Chill',
+                  'MV Vpop',
+                  'EDM Remix',
+                  'Anime OST',
+                  'Podcast',
+                ])
+                  SpyChoicePill(
+                    palette: p,
+                    label: tag,
+                    selected: false,
+                    onTap: () => unawaited(_pickTag(tag)),
+                  ),
+              ],
+            ),
           ),
-        ),
+        ],
       ],
     );
   }

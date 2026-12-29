@@ -189,6 +189,7 @@ void main() {
       await tester.tap(find.byTooltip('Xem YouTube cùng nhau'));
       await tester.pumpAndSettle();
       expect(find.text('Dán link YouTube để xem'), findsOneWidget);
+      expect(find.byKey(const ValueKey('spyjam-watch-people')), findsOneWidget);
       await tester.tap(find.byTooltip('Đóng xem chung'));
       await tester.pumpAndSettle();
 
@@ -221,7 +222,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(controller.activeChannelId, controller.voiceChannelId);
     expect(controller.activeChannelId, isNot(textChannel));
-    expect(find.textContaining('Tin ở kênh chữ'), findsNothing);
+    expect(find.text('Tin ở kênh chữ'), findsNothing);
     await controller.sendSpyJamMessage('Tin trong phòng');
     await tester.pumpAndSettle();
     expect(find.textContaining('Tin trong phòng'), findsOneWidget);
@@ -229,7 +230,7 @@ void main() {
     controller.setListeningRoomOpen(false);
     await tester.pumpAndSettle();
     expect(controller.activeChannelId, textChannel);
-    expect(find.textContaining('Tin ở kênh chữ'), findsOneWidget);
+    expect(find.text('Tin ở kênh chữ'), findsOneWidget);
     expect(find.textContaining('Tin trong phòng'), findsNothing);
 
     await controller.openCurrentListeningRoom();
@@ -619,5 +620,39 @@ void main() {
     await tester.enterText(input, '/p Houdini');
     await tester.pump();
     expect(find.text('Lệnh Bot phòng thoại'), findsNothing);
+  });
+
+  testWidgets('phòng nghe đứng trước, kênh chat hiện tin cuối', (tester) async {
+    await openSpyJam(tester, const Size(1440, 900));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Cáo Đêm: Bản tin tuần'), findsOneWidget);
+    expect(
+      tester.getTopLeft(find.text('Phòng nghe')).dy,
+      lessThan(tester.getTopLeft(find.text('Kênh chat')).dy),
+    );
+  });
+
+  testWidgets('kéo máy chủ thì báo sẽ đứng sau ai', (tester) async {
+    final controller = await openSpyJam(tester, const Size(1440, 900));
+    controller
+      ..setSpyJamShowFriends(true)
+      ..spyServers = const [
+        SpyJamServerDto(id: 's1', name: 'Hội Cú Đêm', iconText: 'HC'),
+        SpyJamServerDto(id: 's2', name: 'Lớp Cáo', iconText: 'LC'),
+        SpyJamServerDto(id: 's3', name: 'Mèo Mun', iconText: 'MM'),
+      ]
+      ..setSpyJamShowFriends(false);
+    await tester.pumpAndSettle();
+    final drag = await tester.startGesture(tester.getCenter(find.text('HC')));
+    for (var i = 0; i < 6; i++) {
+      await drag.moveBy(const Offset(12, 0));
+      await tester.pump(const Duration(milliseconds: 60));
+    }
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.text('Đặt sau Lớp Cáo'), findsOneWidget);
+    await drag.up();
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('spyjam-server-drop')), findsNothing);
+    expect([for (final s in controller.spyServers) s.id], ['s2', 's1', 's3']);
   });
 }

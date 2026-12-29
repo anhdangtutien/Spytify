@@ -1,3 +1,4 @@
+import 'package:flutter/services.dart';
 import 'package:spytify_ferrum/l10n/tr.dart';
 import 'package:spytify_ferrum/platform/win32_bridge.dart';
 import 'package:spytify_ferrum/screens/catalog_screen.dart';
@@ -87,7 +88,7 @@ enum _Shelf {
   };
 }
 
-/// 4 thẻ album trong mục Nghe gần đây: tổng hợp và 3 nguồn YouTube / SoundCloud / Audius.
+/// Bộ lọc của mục Nghe gần đây: tất cả, YouTube, SoundCloud hoặc Audius.
 enum _RecentBucket {
   all('all', 'Nghe gần đây', 'Recently played', 'audio-lines', null, null),
   youTube(
@@ -132,6 +133,9 @@ enum _RecentBucket {
   final Color? brandColor;
 
   String get label => tr(_viLabel, _enLabel);
+
+  /// Chữ trên nút lọc.
+  String get filterLabel => this == all ? tr('Tất cả', 'All') : label;
 
   static _RecentBucket? ofId(String? id) {
     if (id == null) return null;
@@ -182,30 +186,25 @@ List<TrackItem> _recentBucketTracks(FerrumController c, _RecentBucket bucket) {
   ];
 }
 
-List<TrackItem> _shelfTracks(FerrumController c, _Shelf shelf) => switch (shelf) {
-  _Shelf.history => c.history,
-  _Shelf.local => c.localTracks,
-  _Shelf.albums => c.selectedAlbumTracks,
-  _Shelf.artist => c.catalogOverview?.tracks ?? const <TrackItem>[],
-  _Shelf.favorites => c.favorites,
-};
+List<TrackItem> _shelfTracks(FerrumController c, _Shelf shelf) =>
+    switch (shelf) {
+      _Shelf.history => c.history,
+      _Shelf.local => c.localTracks,
+      _Shelf.albums => c.selectedAlbumTracks,
+      _Shelf.artist => c.catalogOverview?.tracks ?? const <TrackItem>[],
+      _Shelf.favorites => c.favorites,
+    };
 
 AlbumSummary? _openedAlbum(FerrumController c) => c.selectedAlbumId == null
     ? null
     : c.albums.where((a) => a.id == c.selectedAlbumId).firstOrNull;
 
-void _openShelf(
-  FerrumController c,
-  _Shelf shelf, {
-  bool resetAlbum = false,
-  bool resetRecent = false,
-}) {
+void _openShelf(FerrumController c, _Shelf shelf, {bool resetAlbum = false}) {
   if (shelf == _Shelf.albums &&
       (resetAlbum || c.libraryTab == _Shelf.albums.tab)) {
     c.closeAlbum();
   }
-  if (shelf == _Shelf.history &&
-      (resetRecent || c.libraryTab == _Shelf.history.tab)) {
+  if (shelf == _Shelf.history && c.libraryTab == _Shelf.history.tab) {
     c.closeRecentBucket();
   }
   c.setLibraryTab(shelf.tab);
@@ -261,7 +260,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
     final shelf = _Shelf.ofTab(c.libraryTab);
     final album = shelf == _Shelf.albums ? _openedAlbum(c) : null;
     final recentBucket = shelf == _Shelf.history
-        ? _RecentBucket.ofId(c.selectedRecentBucket)
+        ? _RecentBucket.ofId(c.selectedRecentBucket) ?? _RecentBucket.all
         : null;
     final compact = widget.compact;
 
@@ -269,13 +268,9 @@ class _LibraryScreenState extends State<LibraryScreen> {
         ? CatalogScreen(controller: c, compact: compact, embedded: true)
         : shelf == _Shelf.albums && album == null
         ? _AlbumGrid(controller: c, compact: compact)
-        : shelf == _Shelf.history && recentBucket == null
-        ? _RecentlyPlayedGrid(controller: c, compact: compact)
         : _TrackListPage(
             // Mỗi danh sách có ô tìm và vị trí cuộn riêng.
-            key: ValueKey(
-              'library-${shelf.name}-${album?.id ?? recentBucket?.id ?? ''}',
-            ),
+            key: ValueKey('library-${shelf.name}-${album?.id ?? ''}'),
             controller: c,
             shelf: shelf,
             album: album,
@@ -609,6 +604,26 @@ class _TrackListPageState extends State<_TrackListPage> {
   final TextEditingController _searchCtrl = TextEditingController();
   bool _searching = false;
 
+  /// Bài đang kéo, chỗ sẽ thả và mốc để tính chỗ đó.
+  int? _dragFrom;
+  int _dragTo = 0;
+  int _dragCount = 0;
+  double _pointerY = 0;
+  double _startY = 0;
+  double _scroll = 0;
+  double _startScroll = 0;
+
+  void _trackDrag() {
+    final from = _dragFrom;
+    if (from == null) return;
+    final moved = _pointerY - _startY + _scroll - _startScroll;
+    final to = (from + (moved / SpyTrackRow.height).round()).clamp(
+      0,
+      _dragCount - 1,
+    );
+    if (to != _dragTo) setState(() => _dragTo = to);
+  }
+
   void _toggleSearch() => setState(() {
     _searching = !_searching;
     _searchCtrl.clear();
@@ -681,15 +696,24 @@ class _TrackListPageState extends State<_TrackListPage> {
     final side = compact ? 16.0 : 28.0;
     final playerSpace = compact ? MediaQuery.paddingOf(context).bottom : 0.0;
 
-    return CustomScrollView(
-      key: PageStorageKey(
-        'library-scroll-${shelf.name}-${album?.id ?? recentBucket?.id ?? ''}',
-      ),
+    final list = CustomScrollView(
+      key: PageStorageKey('library-scroll-${shelf.name}-${album?.id ?? ''}'),
       slivers: [
         SliverPadding(
           padding: EdgeInsets.fromLTRB(side, compact ? 14 : 8, side, 0),
           sliver: SliverToBoxAdapter(child: _header(all)),
         ),
+        if (recentBucket != null)
+          SliverPadding(
+            padding: const EdgeInsets.only(top: 18),
+            sliver: SliverToBoxAdapter(
+              child: _RecentFilters(
+                controller: c,
+                selected: recentBucket,
+                side: side,
+              ),
+            ),
+          ),
         if (visible.isEmpty)
           SliverToBoxAdapter(
             child: Padding(
@@ -713,45 +737,67 @@ class _TrackListPageState extends State<_TrackListPage> {
               compact ? 6 : side - 12,
               24 + playerSpace,
             ),
-            sliver: (query.isEmpty &&
-                    (album != null ||
-                        shelf == _Shelf.favorites ||
-                        shelf == _Shelf.local))
-                ? SliverReorderableList(
-                    itemCount: visible.length,
-                    onReorderItem: (oldIndex, newIndex) {
-                      if (album != null) {
-                        c.reorderAlbumTracks(album.id, oldIndex, newIndex);
-                      } else if (shelf == _Shelf.favorites) {
-                        c.reorderFavorites(oldIndex, newIndex);
-                      } else if (shelf == _Shelf.local) {
-                        c.reorderLocalTracks(oldIndex, newIndex);
-                      }
-                    },
-                    proxyDecorator: (child, index, animation) => Material(
-                      color: p.surfaceElevated.withValues(alpha: 0.92),
-                      elevation: 8,
-                      borderRadius: BorderRadius.circular(16),
-                      clipBehavior: Clip.antiAlias,
-                      child: child,
+            sliver: recentBucket != null
+                ? _recentList(visible)
+                : (query.isEmpty &&
+                      (album != null ||
+                          shelf == _Shelf.favorites ||
+                          shelf == _Shelf.local))
+                ? DecoratedSliver(
+                    decoration: _DropSlot(
+                      index: _dragFrom == null ? null : _dragTo,
+                      color: p.accent,
                     ),
-                    itemBuilder: (context, index) {
-                      final track = visible[index];
-                      return SpyTrackRow(
-                        key: ValueKey(
-                          'lib-drag-${shelf.name}-${album?.id ?? ''}-${track.id}',
+                    sliver: SliverReorderableList(
+                      itemCount: visible.length,
+                      onReorderItem: (oldIndex, newIndex) {
+                        if (album != null) {
+                          c.reorderAlbumTracks(album.id, oldIndex, newIndex);
+                        } else if (shelf == _Shelf.favorites) {
+                          c.reorderFavorites(oldIndex, newIndex);
+                        } else if (shelf == _Shelf.local) {
+                          c.reorderLocalTracks(oldIndex, newIndex);
+                        }
+                      },
+                      onReorderStart: (index) {
+                        HapticFeedback.mediumImpact();
+                        setState(() {
+                          _dragFrom = _dragTo = index;
+                          _dragCount = visible.length;
+                          _startY = _pointerY;
+                          _startScroll = _scroll;
+                        });
+                      },
+                      onReorderEnd: (_) => setState(() => _dragFrom = null),
+                      proxyDecorator: (child, index, animation) => Material(
+                        color: p.surfaceElevated,
+                        elevation: 10,
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(20),
+                          side: BorderSide(color: p.accent, width: 2),
                         ),
-                        controller: c,
-                        track: track,
-                        number: index + 1,
-                        compact: compact,
-                        reorderIndex: index,
-                        onPlay: () => c.playTrack(track, queue: visible),
-                        onRemove: album == null
-                            ? null
-                            : () => c.removeTrackFromAlbum(album.id, track.id),
-                      );
-                    },
+                        clipBehavior: Clip.antiAlias,
+                        child: child,
+                      ),
+                      itemBuilder: (context, index) {
+                        final track = visible[index];
+                        return SpyTrackRow(
+                          key: ValueKey(
+                            'lib-drag-${shelf.name}-${album?.id ?? ''}-${track.id}',
+                          ),
+                          controller: c,
+                          track: track,
+                          number: index + 1,
+                          compact: compact,
+                          reorderIndex: index,
+                          onPlay: () => c.playTrack(track, queue: visible),
+                          onRemove: album == null
+                              ? null
+                              : () =>
+                                    c.removeTrackFromAlbum(album.id, track.id),
+                        );
+                      },
+                    ),
                   )
                 : SliverList.builder(
                     itemCount: visible.length,
@@ -771,6 +817,104 @@ class _TrackListPageState extends State<_TrackListPage> {
                   ),
           ),
       ],
+    );
+    return Listener(
+      onPointerDown: (event) => _pointerY = event.position.dy,
+      onPointerMove: (event) {
+        _pointerY = event.position.dy;
+        _trackDrag();
+      },
+      child: NotificationListener<ScrollNotification>(
+        onNotification: (note) {
+          if (note.metrics.axis == Axis.vertical) {
+            _scroll = note.metrics.pixels;
+            if (_dragFrom != null) {
+              WidgetsBinding.instance.addPostFrameCallback((_) {
+                if (mounted) _trackDrag();
+              });
+            }
+          }
+          return false;
+        },
+        child: Stack(
+          children: [
+            Positioned.fill(child: list),
+            if (_dragFrom != null)
+              Positioned(
+                left: side,
+                right: side,
+                bottom: playerSpace + 18,
+                child: IgnorePointer(
+                  child: Center(
+                    child: Container(
+                      key: const ValueKey('library-drop-hint'),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 20,
+                        vertical: 13,
+                      ),
+                      decoration: ShapeDecoration(
+                        color: p.textPrimary,
+                        shape: const StadiumBorder(),
+                      ),
+                      child: Text(
+                        tr(
+                          'Thả tay để đặt ở vị trí ${_dragTo + 1}',
+                          'Release to place at ${_dragTo + 1}',
+                        ),
+                        style: TextStyle(
+                          fontSize: 15,
+                          fontWeight: FontWeight.w700,
+                          color: p.canvas,
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  /// Bài nghe gần đây, chia theo ngày nghe.
+  Widget _recentList(List<TrackItem> tracks) {
+    final c = widget.controller;
+    final p = c.palette;
+    final now = DateTime.now();
+    final rows = <Object>[];
+    String? day;
+    for (final (index, track) in tracks.indexed) {
+      final label = _dayLabel(c.historyPlayedAt(track), now);
+      if (label != day) rows.add(day = label);
+      rows.add((index, track));
+    }
+    return SliverList.builder(
+      itemCount: rows.length,
+      itemBuilder: (context, i) {
+        final row = rows[i];
+        if (row is! (int, TrackItem)) {
+          return Padding(
+            padding: EdgeInsets.fromLTRB(
+              widget.compact ? 0 : 12,
+              i == 0 ? 4 : 22,
+              0,
+              6,
+            ),
+            child: Text('$row', style: spyDisplayStyle(p, size: 20)),
+          );
+        }
+        final (index, track) = row;
+        final at = c.historyPlayedAt(track);
+        return SpyTrackRow(
+          controller: c,
+          track: track,
+          number: index + 1,
+          compact: widget.compact,
+          time: at == null ? '' : _playedLabel(at, now),
+          onPlay: () => c.playTrack(track, queue: tracks),
+        );
+      },
     );
   }
 
@@ -825,12 +969,6 @@ class _TrackListPageState extends State<_TrackListPage> {
         onTap: () => _openShelf(c, _Shelf.albums, resetAlbum: true),
       );
     }
-    if (widget.recentBucket != null) {
-      return _backToParentButton(
-        label: tr('Quay lại Nghe gần đây', 'Back to Recently played'),
-        onTap: () => _openShelf(c, _Shelf.history, resetRecent: true),
-      );
-    }
     return null;
   }
 
@@ -850,7 +988,7 @@ class _TrackListPageState extends State<_TrackListPage> {
     final note = album != null
         ? c.albumDescription(album.id)
         : (recentBucket?.note ?? shelf.note);
-    final title = album?.name ?? recentBucket?.label ?? shelf.label;
+    final title = album?.name ?? shelf.label;
     if (!compact && MediaQuery.sizeOf(context).height < _denseBelow) {
       return _denseHeader(tracks, title: title, note: note, count: count);
     }
@@ -893,6 +1031,7 @@ class _TrackListPageState extends State<_TrackListPage> {
       icon: Icons.shuffle_rounded,
       onTap: tracks.isEmpty ? null : () => _shuffle(tracks),
     );
+    final showCover = recentBucket == null;
     final cover = SizedBox.square(
       dimension: compact ? 120 : 196,
       child: _Collage(palette: p, tracks: tracks, album: album),
@@ -908,7 +1047,7 @@ class _TrackListPageState extends State<_TrackListPage> {
             return Row(
               crossAxisAlignment: CrossAxisAlignment.center,
               children: [
-                if (compact || constraints.maxWidth >= 460) ...[
+                if (showCover && (compact || constraints.maxWidth >= 460)) ...[
                   cover,
                   SizedBox(width: compact ? 16 : 24),
                 ],
@@ -1414,204 +1553,210 @@ class AlbumSyncStatus extends StatelessWidget {
   }
 }
 
-/// Lưới 4 thẻ Nghe gần đây (giống bố cục Album): tổng hợp + YouTube, SoundCloud, Audius.
-class _RecentlyPlayedGrid extends StatelessWidget {
-  const _RecentlyPlayedGrid({required this.controller, required this.compact});
+/// Hàng lọc theo nguồn nằm ngay trên danh sách Nghe gần đây.
+class _RecentFilters extends StatelessWidget {
+  const _RecentFilters({
+    required this.controller,
+    required this.selected,
+    required this.side,
+  });
 
   final FerrumController controller;
-  final bool compact;
+  final _RecentBucket selected;
+  final double side;
 
   @override
   Widget build(BuildContext context) {
+    return Padding(
+      key: const ValueKey('library-recent-filters'),
+      padding: EdgeInsets.symmetric(horizontal: side),
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final columns = constraints.maxWidth >= 720 ? 4 : 2;
+          final gap = columns == 4 ? 14.0 : 8.0;
+          final width = (constraints.maxWidth - gap * (columns - 1)) / columns;
+          return Wrap(
+            spacing: gap,
+            runSpacing: gap,
+            children: [
+              for (final bucket in _RecentBucket.values)
+                SizedBox(
+                  width: width,
+                  height: columns == 4 ? 92 : 78,
+                  child: _card(bucket, width),
+                ),
+            ],
+          );
+        },
+      ),
+    );
+  }
+
+  Widget _card(_RecentBucket bucket, double width) {
     final c = controller;
     final p = c.palette;
-    final side = compact ? 16.0 : 28.0;
-    return ListView(
-      key: const PageStorageKey('library-recent-grid-scroll'),
-      padding: EdgeInsets.fromLTRB(
-        side,
-        compact ? 14 : 8,
-        side,
-        24 + (compact ? MediaQuery.paddingOf(context).bottom : 0),
-      ),
-      children: [
-        Text(
-          _Shelf.history.label,
-          style: spyDisplayStyle(p, size: compact ? 28 : 48),
-        ),
-        const SizedBox(height: 8),
-        Text(
-          _Shelf.history.note,
-          style: TextStyle(fontSize: 16, height: 1.45, color: p.textSecondary),
-        ),
-        const SizedBox(height: 24),
-        LayoutBuilder(
-          builder: (context, constraints) {
-            const gap = 18.0;
-            final columns = (constraints.maxWidth / 190).floor().clamp(2, 6);
-            final width =
-                (constraints.maxWidth - gap * (columns - 1)) / columns;
-            return Wrap(
-              spacing: gap,
-              runSpacing: gap,
+    final on = bucket == selected;
+    final color = on ? p.canvas : p.textPrimary;
+    final count = _recentBucketTracks(c, bucket).length;
+    return Semantics(
+      button: true,
+      selected: on,
+      child: Material(
+        color: on ? p.textPrimary : p.surfaceElevated,
+        borderRadius: BorderRadius.circular(26),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: () => bucket == _RecentBucket.all
+              ? c.closeRecentBucket()
+              : c.openRecentBucket(bucket.id),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            child: Row(
               children: [
-                for (final bucket in _RecentBucket.values)
-                  SizedBox(
-                    width: width,
-                    child: _RecentBucketCard(
-                      palette: p,
-                      bucket: bucket,
-                      tracks: _recentBucketTracks(c, bucket),
-                      onTap: () => c.openRecentBucket(bucket.id),
+                Expanded(
+                  child: Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        bucket.filterLabel,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 16,
+                          fontWeight: FontWeight.w700,
+                          color: color,
+                        ),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        tr('$count bài', '$count songs'),
+                        style: TextStyle(
+                          fontSize: 14,
+                          color: color.withValues(alpha: 0.72),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                if (width >= 150)
+                  ClipPath(
+                    clipper: const _DotClip(),
+                    child: SpyIcon(
+                      bucket == _RecentBucket.all
+                          ? 'spytify_mark'
+                          : bucket.icon,
+                      size: width >= 200 ? 56 : 42,
+                      color: color.withValues(alpha: 0.82),
                     ),
                   ),
               ],
-            );
-          },
+            ),
+          ),
         ),
-      ],
+      ),
     );
   }
 }
 
-class _RecentBucketCard extends StatelessWidget {
-  const _RecentBucketCard({
-    required this.palette,
-    required this.bucket,
-    required this.tracks,
-    required this.onTap,
-  });
-
-  final SpyPalette palette;
-  final _RecentBucket bucket;
-  final List<TrackItem> tracks;
-  final VoidCallback onTap;
+/// Cắt hình thành lưới chấm vuông, cùng chất với nền sóng hạt.
+class _DotClip extends CustomClipper<Path> {
+  const _DotClip();
 
   @override
-  Widget build(BuildContext context) {
-    final p = palette;
-    final accent = bucket.brandColor ?? p.accent;
-    final countText = bucket == _RecentBucket.all
-        ? tr(
-            'Tất cả nguồn • ${tracks.length} bài',
-            'All sources • ${tracks.length} songs',
-          )
-        : tr('${tracks.length} bài', '${tracks.length} songs');
-
-    return Material(
-      type: MaterialType.transparency,
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(28),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            AspectRatio(
-              aspectRatio: 1,
-              child: ClipRRect(
-                borderRadius: BorderRadius.circular(28),
-                child: Stack(
-                  fit: StackFit.expand,
-                  children: [
-                    if (tracks.isNotEmpty)
-                      _Collage(palette: p, tracks: tracks, album: null)
-                    else
-                      DecoratedBox(
-                        decoration: BoxDecoration(
-                          gradient: LinearGradient(
-                            begin: Alignment.topLeft,
-                            end: Alignment.bottomRight,
-                            colors: [
-                              accent.withValues(alpha: 0.24),
-                              p.surfaceElevated,
-                            ],
-                          ),
-                          border: Border.all(
-                            color: p.border.withValues(alpha: 0.8),
-                          ),
-                          borderRadius: BorderRadius.circular(28),
-                        ),
-                        child: Center(
-                          child: SpyIcon(
-                            bucket.icon,
-                            size: 46,
-                            color: p.textPrimary.withValues(alpha: 0.88),
-                          ),
-                        ),
-                      ),
-                    if (tracks.isNotEmpty) ...[
-                      const Positioned.fill(
-                        child: DecoratedBox(
-                          decoration: BoxDecoration(
-                            gradient: LinearGradient(
-                              begin: Alignment.topCenter,
-                              end: Alignment.bottomCenter,
-                              colors: [
-                                Colors.transparent,
-                                Color(0x00000000),
-                                Color(0x66000000),
-                              ],
-                            ),
-                          ),
-                        ),
-                      ),
-                      Positioned(
-                        left: 10,
-                        bottom: 10,
-                        child: Container(
-                          width: 34,
-                          height: 34,
-                          decoration: BoxDecoration(
-                            color: Colors.black.withValues(alpha: 0.58),
-                            borderRadius: BorderRadius.circular(12),
-                            border: Border.all(
-                              color: accent.withValues(alpha: 0.55),
-                              width: 1,
-                            ),
-                          ),
-                          child: Center(
-                            child: SpyIcon(
-                              bucket.icon,
-                              size: 18,
-                              color: Colors.white,
-                            ),
-                          ),
-                        ),
-                      ),
-                    ],
-                  ],
-                ),
-              ),
-            ),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(6, 10, 6, 8),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    bucket.label,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      fontSize: 16,
-                      fontWeight: FontWeight.w600,
-                      color: p.textPrimary,
-                    ),
-                  ),
-                  Text(
-                    countText,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(fontSize: 14, color: p.textSecondary),
-                  ),
-                ],
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
+  Path getClip(Size size) {
+    const step = 3.0;
+    final path = Path();
+    for (var y = 0.0; y < size.height; y += step) {
+      for (var x = 0.0; x < size.width; x += step) {
+        path.addRect(Rect.fromLTWH(x, y, 2.1, 2.1));
+      }
+    }
+    return path;
   }
+
+  @override
+  bool shouldReclip(_DotClip oldClipper) => false;
+}
+
+/// Ô nét đứt báo chỗ bài hát sẽ nằm khi thả tay.
+class _DropSlot extends Decoration {
+  const _DropSlot({required this.index, required this.color});
+
+  final int? index;
+  final Color color;
+
+  @override
+  BoxPainter createBoxPainter([VoidCallback? onChanged]) =>
+      _DropSlotPainter(this);
+
+  @override
+  bool operator ==(Object other) =>
+      other is _DropSlot && other.index == index && other.color == color;
+
+  @override
+  int get hashCode => Object.hash(index, color);
+}
+
+class _DropSlotPainter extends BoxPainter {
+  _DropSlotPainter(this.slot);
+
+  final _DropSlot slot;
+
+  @override
+  void paint(Canvas canvas, Offset offset, ImageConfiguration configuration) {
+    final index = slot.index;
+    if (index == null) return;
+    const h = SpyTrackRow.height;
+    final box = RRect.fromRectAndRadius(
+      Rect.fromLTWH(
+        offset.dx + 1,
+        offset.dy + index * h + 2,
+        (configuration.size?.width ?? 0) - 2,
+        h - 4,
+      ),
+      const Radius.circular(18),
+    );
+    canvas.drawRRect(box, Paint()..color = slot.color.withValues(alpha: 0.12));
+    final line = Paint()
+      ..color = slot.color
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 2;
+    for (final metric in (Path()..addRRect(box)).computeMetrics()) {
+      for (var d = 0.0; d < metric.length; d += 11) {
+        canvas.drawPath(metric.extractPath(d, d + 6), line);
+      }
+    }
+  }
+}
+
+String _dayLabel(DateTime? at, DateTime now) {
+  if (at == null) return tr('Trước đó', 'Earlier');
+  final days = DateTime.utc(
+    now.year,
+    now.month,
+    now.day,
+  ).difference(DateTime.utc(at.year, at.month, at.day)).inDays;
+  if (days <= 0) return tr('Hôm nay', 'Today');
+  if (days == 1) return tr('Hôm qua', 'Yesterday');
+  if (days < 7) return tr('Tuần này', 'This week');
+  return tr('Trước đó', 'Earlier');
+}
+
+String _playedLabel(DateTime at, DateTime now) {
+  final minutes = now.difference(at).inMinutes;
+  final clock =
+      '${at.hour.toString().padLeft(2, '0')}:'
+      '${at.minute.toString().padLeft(2, '0')}';
+  if (minutes < 1) return tr('Vừa xong', 'Just now');
+  if (minutes < 60) return tr('$minutes phút trước', '$minutes min ago');
+  if (at.day == now.day && minutes < 24 * 60) {
+    return tr('${minutes ~/ 60} giờ trước', '${minutes ~/ 60} h ago');
+  }
+  if (_dayLabel(at, now) == tr('Hôm qua', 'Yesterday')) {
+    return tr('$clock hôm qua', '$clock yesterday');
+  }
+  return tr('${at.day}/${at.month}, $clock', '${at.month}/${at.day}, $clock');
 }
 
 /// Tất cả album, hoặc lời mời tạo album đầu tiên.

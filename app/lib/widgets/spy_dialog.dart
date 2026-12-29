@@ -12,6 +12,7 @@ class SpyDialog extends StatelessWidget {
     required this.palette,
     required this.title,
     this.subtitle,
+    this.leading,
     this.body,
     this.actions = const [],
     this.width = 460,
@@ -23,6 +24,9 @@ class SpyDialog extends StatelessWidget {
   final SpyPalette palette;
   final String title;
   final String? subtitle;
+
+  /// Hình nhỏ đứng trước tiêu đề, ví dụ ảnh bìa bài hát.
+  final Widget? leading;
   final Widget? body;
   final List<Widget> actions;
   final double width;
@@ -65,6 +69,13 @@ class SpyDialog extends StatelessWidget {
             child: Row(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
+                if (leading != null) ...[
+                  Padding(
+                    padding: const EdgeInsets.only(top: 8),
+                    child: leading,
+                  ),
+                  const SizedBox(width: 14),
+                ],
                 Expanded(
                   child: Padding(
                     padding: const EdgeInsets.only(top: 8),

@@ -146,8 +146,8 @@ class KaraokePlayButton extends StatelessWidget {
       style: IconButton.styleFrom(
         fixedSize: Size.square(size),
         padding: EdgeInsets.zero,
-        backgroundColor: p.accent,
-        foregroundColor: p.onAccent,
+        backgroundColor: p.playFill,
+        foregroundColor: p.onPlayFill,
         disabledBackgroundColor: p.surfaceElevated,
         disabledForegroundColor: p.textMuted,
       ),
@@ -156,7 +156,7 @@ class KaraokePlayButton extends StatelessWidget {
               dimension: size * 0.42,
               child: CircularProgressIndicator(
                 strokeWidth: 2.5,
-                color: p.onAccent,
+                color: p.onPlayFill,
               ),
             )
           : Icon(

@@ -1532,6 +1532,7 @@ impl AudioEngine {
             if !already_done {
                 let bg_shared = Arc::clone(&shared);
                 let bg_cancel = Arc::clone(&cancelled);
+                let bg_track_url = track.path_or_url.clone();
                 thread::spawn(move || {
                     let Ok(bg_rt) = tokio::runtime::Builder::new_current_thread()
                         .enable_all()
@@ -1573,12 +1574,29 @@ impl AudioEngine {
                                         break;
                                     }
                                 }
-                                // Mạng chập chờn: nhạc còn trong bộ đệm nên cứ thử lại.
-                                Err(_) if failures < 3 => {
-                                    tokio::time::sleep(Duration::from_secs(1 << failures)).await;
+                                // 403/410 là link YouTube hết hạn hoặc đổi IP 4G/Wi-Fi:
+                                // bỏ cache link ngay để Recovery lấy link mới tức thì.
+                                Err(err) if err.contains("403") || err.contains("410") => {
+                                    sources::youtube::forget_youtube_stream(&bg_track_url);
+                                    if let Ok(mut b) = bg_shared.0.lock() {
+                                        b.error = Some(err);
+                                        bg_shared.1.notify_all();
+                                    }
+                                    return;
+                                }
+                                // Mạng chập chờn: nhạc còn trong bộ đệm nên cứ thử lại nhanh.
+                                Err(_) if failures < 4 => {
+                                    let wait_ms = match failures {
+                                        0 => 400,
+                                        1 => 1000,
+                                        2 => 2000,
+                                        _ => 3000,
+                                    };
+                                    tokio::time::sleep(Duration::from_millis(wait_ms)).await;
                                     failures += 1;
                                 }
                                 Err(err) => {
+                                    sources::youtube::forget_youtube_stream(&bg_track_url);
                                     if let Ok(mut b) = bg_shared.0.lock() {
                                         b.error = Some(err);
                                         bg_shared.1.notify_all();
@@ -1769,6 +1787,11 @@ impl AudioEngine {
             // iOS only: set while the system holds the audio unit (calls, Siri...).
             let mut output_stale = false;
             let mut resume_after_interruption = false;
+            // Theo dõi đầu ra phần cứng (AAudio/CoreAudio) bị đứng tiếng âm thầm
+            // trên mobile để tự mở lại output thay vì bắt người dùng spam nút Play.
+            let mut last_heard_pos: f64 = -1.0;
+            let mut last_heard_at: Option<Instant> = None;
+            let mut stall_recoveries: u8 = 0;
             let mut restore_playing: Option<bool> = None;
             let mut health: Option<Arc<StreamHealth>> = None;
             let mut recovery: Option<Recovery> = None;
@@ -1902,6 +1925,9 @@ impl AudioEngine {
                             tracker.track_started();
                             recovery = None;
                             health = None;
+                            last_heard_pos = -1.0;
+                            last_heard_at = None;
+                            stall_recoveries = 0;
                             let ahead = prefetch.take().filter(|p| p.is_for(&track));
                             if let Some(old) = adopted.take() {
                                 let _ = old.reply.send(Err(SUPERSEDED.to_string()));
@@ -2092,6 +2118,14 @@ impl AudioEngine {
                                     });
                                 }
                             } else if output_stale && is_paused && active_track.is_some() {
+                                restore_playing = Some(true);
+                            } else if !is_paused
+                                && active_track.is_some()
+                                && last_heard_at
+                                    .is_some_and(|at| at.elapsed() >= Duration::from_millis(1500))
+                            {
+                                // Đầu ra âm thanh đang bị treo: bấm Play 1 lần là mở lại output ngay.
+                                stall_recoveries = 0;
                                 restore_playing = Some(true);
                             } else if let Some(s) = &sink {
                                 if active_track.is_some() && !s.empty() {
@@ -2320,6 +2354,29 @@ impl AudioEngine {
                             elapsed_before_pause = heard;
                             *st = Instant::now();
                         }
+                        if (heard - last_heard_pos).abs() > 0.05 {
+                            last_heard_pos = heard;
+                            last_heard_at = Some(Instant::now());
+                            stall_recoveries = 0;
+                        } else if let Some(since) = last_heard_at {
+                            if !loading
+                                && restore_playing.is_none()
+                                && stall_recoveries < 3
+                                && since.elapsed() >= Duration::from_secs(5)
+                            {
+                                // Đầu ra âm thanh đứng yên quá 5 giây dù vẫn báo đang phát:
+                                // tự khởi tạo lại output & nối tiếp đúng giây đang nghe.
+                                stall_recoveries += 1;
+                                elapsed_before_pause = heard;
+                                last_heard_at = None;
+                                restore_playing = Some(true);
+                            }
+                        } else {
+                            last_heard_pos = heard;
+                            last_heard_at = Some(Instant::now());
+                        }
+                    } else {
+                        last_heard_at = None;
                     }
 
                     if let Some(play) = restore_playing.take() {
@@ -2327,6 +2384,8 @@ impl AudioEngine {
                         // open a new output and continue from the same position.
                         output_stale = false;
                         resume_after_interruption = false;
+                        last_heard_pos = -1.0;
+                        last_heard_at = None;
                         if let Some(st) = start_time.take() {
                             elapsed_before_pause += played(st);
                         }
@@ -2341,6 +2400,9 @@ impl AudioEngine {
                             // Bài đang tải sẽ tự gắn vào đầu ra mới khi tải xong.
                             play_when_ready = play;
                         } else if let (Some(track), true) = (active_track.clone(), sink.is_some()) {
+                            if track.source == TrackSource::YouTube {
+                                sources::youtube::forget_youtube_stream(&track.path_or_url);
+                            }
                             let generation = load_generation.fetch_add(1, Ordering::SeqCst) + 1;
                             loading = true;
                             play_when_ready = play;

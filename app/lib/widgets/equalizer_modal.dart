@@ -77,7 +77,6 @@ class _EqualizerDialogState extends State<_EqualizerDialog> {
             : activePreset.id == 'flat'
             ? tr('Cân bằng (Flat)', 'Balanced (Flat)')
             : activePreset.label;
-        final eqWorking = s.eqEnabled && !c.isLiveStream;
         final bassPct = ((bands[0] + bands[1] + bands[2]) / 3 / 6 * 100).clamp(
           0.0,
           100.0,
@@ -114,7 +113,6 @@ class _EqualizerDialogState extends State<_EqualizerDialog> {
               decoration: BoxDecoration(
                 color: p.background,
                 borderRadius: BorderRadius.circular(18),
-                border: Border.all(color: p.border),
               ),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -214,7 +212,6 @@ class _EqualizerDialogState extends State<_EqualizerDialog> {
               decoration: BoxDecoration(
                 color: p.background,
                 borderRadius: BorderRadius.circular(18),
-                border: Border.all(color: p.border),
               ),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -292,7 +289,6 @@ class _EqualizerDialogState extends State<_EqualizerDialog> {
               decoration: BoxDecoration(
                 color: p.background,
                 borderRadius: BorderRadius.circular(18),
-                border: Border.all(color: p.border),
               ),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -394,7 +390,6 @@ class _EqualizerDialogState extends State<_EqualizerDialog> {
           decoration: BoxDecoration(
             color: p.background,
             borderRadius: BorderRadius.circular(18),
-            border: Border.all(color: p.border),
           ),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -436,7 +431,6 @@ class _EqualizerDialogState extends State<_EqualizerDialog> {
           decoration: BoxDecoration(
             color: p.background,
             borderRadius: BorderRadius.circular(18),
-            border: Border.all(color: p.border),
           ),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -477,7 +471,6 @@ class _EqualizerDialogState extends State<_EqualizerDialog> {
           decoration: BoxDecoration(
             color: p.background,
             borderRadius: BorderRadius.circular(18),
-            border: Border.all(color: p.border),
           ),
           child: Row(
             children: [
@@ -517,7 +510,6 @@ class _EqualizerDialogState extends State<_EqualizerDialog> {
               decoration: BoxDecoration(
                 color: p.background,
                 borderRadius: BorderRadius.circular(18),
-                border: Border.all(color: p.border),
               ),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -559,7 +551,6 @@ class _EqualizerDialogState extends State<_EqualizerDialog> {
               decoration: BoxDecoration(
                 color: p.background,
                 borderRadius: BorderRadius.circular(18),
-                border: Border.all(color: p.border),
               ),
               child: Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -657,79 +648,37 @@ class _EqualizerDialogState extends State<_EqualizerDialog> {
                   child: Row(
                     children: [
                       Expanded(
-                        child: Wrap(
-                          spacing: 10,
-                          runSpacing: 4,
-                          crossAxisAlignment: WrapCrossAlignment.center,
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             Text(
                               tr('Chỉnh âm và hẹn giờ', 'Sound'),
                               style: spyDisplayStyle(p, size: 24),
-                              overflow: TextOverflow.ellipsis,
+                              maxLines: 2,
                             ),
-                            Container(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 8,
-                                vertical: 3,
+                            if (c.isLiveStream)
+                              Text(
+                                tr('Không áp dụng', 'Not available'),
+                                style: TextStyle(
+                                  fontSize: 13,
+                                  color: p.textSecondary,
+                                ),
                               ),
-                              decoration: BoxDecoration(
-                                color: p.surfaceElevated,
-                                borderRadius: BorderRadius.circular(999),
-                                border: Border.all(color: p.border),
-                              ),
-                              child: Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  Container(
-                                    width: 6,
-                                    height: 6,
-                                    decoration: BoxDecoration(
-                                      shape: BoxShape.circle,
-                                      color: eqWorking
-                                          ? p.success
-                                          : p.textMuted,
-                                    ),
-                                  ),
-                                  const SizedBox(width: 5),
-                                  Text(
-                                    c.isLiveStream
-                                        ? tr('Không áp dụng', 'Not available')
-                                        : s.eqEnabled
-                                        ? tr('Đang bật', 'On')
-                                        : tr('Đang tắt', 'Off'),
-                                    style: TextStyle(
-                                      fontSize: 13,
-                                      color: p.textSecondary,
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
                           ],
                         ),
                       ),
-                      FilledButton(
-                        onPressed: () => c.setEq10Bands(
-                          enabled: !s.eqEnabled,
-                          gains: bands,
-                          vocalCut: s.vocalCut,
-                        ),
-                        style: FilledButton.styleFrom(
-                          backgroundColor: p.isLight
-                              ? p.textPrimary
-                              : Colors.white,
-                          foregroundColor: p.canvas,
-                          minimumSize: const Size(0, 30),
-                          padding: const EdgeInsets.symmetric(horizontal: 12),
-                          shape: const StadiumBorder(),
-                        ),
-                        child: Text(
-                          s.eqEnabled
-                              ? tr('EQ: Bật', 'EQ: On')
-                              : tr('EQ: Tắt', 'EQ: Off'),
-                          style: const TextStyle(
-                            fontSize: 14,
-                            fontWeight: FontWeight.w700,
+                      Tooltip(
+                        message: tr('Bật tắt chỉnh âm', 'Turn the EQ on or off'),
+                        child: Switch(
+                          value: s.eqEnabled,
+                          activeTrackColor: p.accent,
+                          activeThumbColor: p.onAccent,
+                          inactiveTrackColor: p.surfaceElevated,
+                          inactiveThumbColor: p.textSecondary,
+                          onChanged: (on) => c.setEq10Bands(
+                            enabled: on,
+                            gains: bands,
+                            vocalCut: s.vocalCut,
                           ),
                         ),
                       ),
@@ -803,9 +752,11 @@ class _EqualizerDialogState extends State<_EqualizerDialog> {
                         if (constraints.maxWidth < 700) {
                           return Column(
                             children: [
-                              leftColumn,
+                              // Điện thoại: mẫu có sẵn, các thanh, rồi phần còn lại.
+                              leftColumn.children.first,
                               const SizedBox(height: 12),
                               rightColumn,
+                              ...leftColumn.children.skip(1),
                             ],
                           );
                         }
@@ -951,7 +902,6 @@ class _SleepTimerCard extends StatelessWidget {
       decoration: BoxDecoration(
         color: p.surfaceElevated,
         borderRadius: BorderRadius.circular(18),
-        border: Border.all(color: p.border),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,

@@ -299,11 +299,19 @@ class _KaraokeLyricsState extends State<KaraokeLyrics> {
                     children: [
                       TextSpan(
                         text: sungText,
-                        style: TextStyle(color: p.accent),
+                        style: TextStyle(
+                          color: p.isLiquidGlass ? p.textPrimary : p.accent,
+                        ),
                       ),
                       if (sungText.isNotEmpty && restText.isNotEmpty)
                         const TextSpan(text: ' '),
-                      TextSpan(text: restText),
+                      TextSpan(
+                        text: restText,
+                        // Nền đổi màu theo bài nên phần chưa hát chỉ mờ đi, không dùng màu nhấn.
+                        style: p.isLiquidGlass
+                            ? const TextStyle(color: Color(0x8FFFFFFF))
+                            : null,
+                      ),
                     ],
                   ),
                   style: mainStyle(k),

@@ -14,6 +14,17 @@ import UniformTypeIdentifiers
   private var pendingAudioResult: FlutterResult?
   private var pendingFolderResult: FlutterResult?
 
+  private static let mixWithOthersPrefKey = "spytify_mix_with_other_apps"
+  private static let duckWithOthersPrefKey = "spytify_duck_with_other_apps"
+  private var mixWithOtherApps: Bool {
+    get { UserDefaults.standard.bool(forKey: Self.mixWithOthersPrefKey) }
+    set { UserDefaults.standard.set(newValue, forKey: Self.mixWithOthersPrefKey) }
+  }
+  private var duckWithOtherApps: Bool {
+    get { UserDefaults.standard.bool(forKey: Self.duckWithOthersPrefKey) }
+    set { UserDefaults.standard.set(newValue, forKey: Self.duckWithOthersPrefKey) }
+  }
+
   override func application(
     _ application: UIApplication,
     didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]?
@@ -21,9 +32,7 @@ import UniformTypeIdentifiers
     // `.playback` keeps music going on the lock screen and with the mute switch on.
     // Request ~23ms (~1024 frames) IO buffer so CoreAudio doesn't underrun/crackle
     // on Bluetooth, AirPods, or when the screen locks.
-    let session = AVAudioSession.sharedInstance()
-    try? session.setCategory(.playback, mode: .default)
-    try? session.setPreferredIOBufferDuration(0.0232)
+    configureAudioSession()
     activateAudioSession()
     observeAudioSession()
     return super.application(application, didFinishLaunchingWithOptions: launchOptions)
@@ -31,6 +40,9 @@ import UniformTypeIdentifiers
 
   func didInitializeImplicitFlutterEngine(_ engineBridge: FlutterImplicitEngineBridge) {
     GeneratedPluginRegistrant.register(with: engineBridge.pluginRegistry)
+    engineBridge.pluginRegistry
+      .registrar(forPlugin: "SpyCanvasVideoPlugin")?
+      .register(SpyCanvasVideoViewFactory(), withId: "spytify/canvas_video")
     let channel = FlutterMethodChannel(
       name: "spytify/platform",
       binaryMessenger: engineBridge.applicationRegistrar.messenger())
@@ -38,6 +50,27 @@ import UniformTypeIdentifiers
       switch call.method {
       case "nowPlaying":
         self?.updateNowPlaying(call.arguments as? [String: Any] ?? [:])
+        result(nil)
+      case "setMixWithOtherApps":
+        if let args = call.arguments as? [String: Any] {
+          self?.mixWithOtherApps = (args["mix"] as? Bool) ?? false
+          self?.duckWithOtherApps = (args["duck"] as? Bool) ?? false
+        } else {
+          self?.mixWithOtherApps = (call.arguments as? Bool) ?? false
+        }
+        self?.configureAudioSession()
+        self?.activateAudioSession()
+        if self?.duckWithOtherApps != true {
+          self?.send("unduck")
+        }
+        result(nil)
+      case "canvasVideoSync":
+        if let args = call.arguments as? [String: Any] {
+          NotificationCenter.default.post(
+            name: SpyCanvasVideoView.syncNotification,
+            object: nil,
+            userInfo: args)
+        }
         result(nil)
       case "openUrl":
         if let raw = call.arguments as? String, let url = URL(string: raw) {
@@ -60,6 +93,13 @@ import UniformTypeIdentifiers
 
   // MARK: - Audio session
 
+  private func configureAudioSession() {
+    let session = AVAudioSession.sharedInstance()
+    let options: AVAudioSession.CategoryOptions = mixWithOtherApps ? [.mixWithOthers] : []
+    try? session.setCategory(.playback, mode: .default, options: options)
+    try? session.setPreferredIOBufferDuration(0.0232)
+  }
+
   private func activateAudioSession() {
     try? AVAudioSession.sharedInstance().setActive(true)
   }
@@ -75,6 +115,30 @@ import UniformTypeIdentifiers
     center.addObserver(
       self, selector: #selector(mediaServicesReset),
       name: AVAudioSession.mediaServicesWereResetNotification, object: nil)
+    center.addObserver(
+      self, selector: #selector(secondaryAudioHintChanged(_:)),
+      name: AVAudioSession.silenceSecondaryAudioHintNotification, object: nil)
+    center.addObserver(
+      self, selector: #selector(appDidBecomeActive),
+      name: UIApplication.didBecomeActiveNotification, object: nil)
+  }
+
+  @objc private func secondaryAudioHintChanged(_ note: Notification) {
+    guard mixWithOtherApps && duckWithOtherApps,
+      let raw = note.userInfo?[AVAudioSessionSilenceSecondaryAudioHintTypeKey] as? UInt,
+      let type = AVAudioSession.SilenceSecondaryAudioHintType(rawValue: raw)
+    else { return }
+    if type == .begin {
+      send("duck", 0.25)
+    } else {
+      send("unduck")
+    }
+  }
+
+  @objc private func appDidBecomeActive() {
+    if duckWithOtherApps {
+      send("unduck")
+    }
   }
 
   @objc private func audioInterrupted(_ note: Notification) {
@@ -101,9 +165,7 @@ import UniformTypeIdentifiers
   }
 
   @objc private func mediaServicesReset() {
-    let session = AVAudioSession.sharedInstance()
-    try? session.setCategory(.playback, mode: .default)
-    try? session.setPreferredIOBufferDuration(0.0232)
+    configureAudioSession()
     activateAudioSession()
     RustAudio.interruptionEnded(shouldResume: true)
     notifyAudioSessionChanged()
@@ -438,8 +500,47 @@ import UniformTypeIdentifiers
       url = nil
     }
     guard let url else { return }
-    URLSession.shared.dataTask(with: url) { [weak self] data, _, _ in
-      guard let data, let image = UIImage(data: data) else { return }
+    fetchArtwork([sharperYouTubeFrame(url), url].compactMap { $0 }, for: source)
+  }
+
+  /// `hqdefault.jpg` is only 270 px high once its bars are cut off. YouTube
+  /// answers 404 when a video has no larger frame.
+  private func sharperYouTubeFrame(_ url: URL) -> URL? {
+    let parts = url.pathComponents
+    guard url.host == "i.ytimg.com", parts.count == 4, parts[1] == "vi" else { return nil }
+    return URL(string: "https://i.ytimg.com/vi/\(parts[2])/maxresdefault.jpg")
+  }
+
+  /// The lock screen shows covers as they are, so cut out the centre square.
+  /// YouTube's 4:3 frames also carry black bars above and below the 16:9 picture.
+  private func squareCover(_ image: UIImage, from url: URL) -> UIImage {
+    guard let cg = image.cgImage else { return image }
+    let width = CGFloat(cg.width)
+    var height = CGFloat(cg.height)
+    if url.host == "i.ytimg.com", width * 3 == height * 4 { height = width * 9 / 16 }
+    let side = min(width, height).rounded(.down)
+    let square = CGRect(
+      x: ((width - side) / 2).rounded(.down),
+      y: ((CGFloat(cg.height) - side) / 2).rounded(.down),
+      width: side,
+      height: side
+    )
+    guard let cropped = cg.cropping(to: square) else { return image }
+    return UIImage(cgImage: cropped, scale: 1, orientation: image.imageOrientation)
+  }
+
+  private func fetchArtwork(_ urls: [URL], for source: String) {
+    guard let url = urls.first else { return }
+    URLSession.shared.dataTask(with: url) { [weak self] data, response, _ in
+      let status = (response as? HTTPURLResponse)?.statusCode ?? 200
+      guard status == 200, let data, let full = UIImage(data: data) else {
+        DispatchQueue.main.async {
+          guard let self, self.artworkSource == source else { return }
+          self.fetchArtwork(Array(urls.dropFirst()), for: source)
+        }
+        return
+      }
+      guard let image = self?.squareCover(full, from: url) else { return }
       DispatchQueue.main.async {
         guard let self, self.artworkSource == source else { return }
         let artwork = MPMediaItemArtwork(boundsSize: image.size) { _ in image }
@@ -467,5 +568,99 @@ private enum RustAudio {
     typealias Function = @convention(c) (Bool) -> Void
     guard let symbol = dlsym(handle, "ferrum_ios_audio_interruption_ended") else { return }
     unsafeBitCast(symbol, to: Function.self)(shouldResume)
+  }
+}
+
+/// Native muted vertical-crop AVPlayer platform view for Canvas mode on iOS.
+private final class SpyCanvasVideoViewFactory: NSObject, FlutterPlatformViewFactory {
+  func createArgsCodec() -> FlutterMessageCodec & NSObjectProtocol {
+    FlutterStandardMessageCodec.sharedInstance()
+  }
+
+  func create(
+    withFrame frame: CGRect,
+    viewIdentifier viewId: Int64,
+    arguments args: Any?
+  ) -> FlutterPlatformView {
+    SpyCanvasVideoView(frame: frame, args: args as? [String: Any] ?? [:])
+  }
+}
+
+private final class SpyCanvasVideoView: NSObject, FlutterPlatformView {
+  static let syncNotification = Notification.Name("spytify.canvasVideoSync")
+
+  private let container: _CanvasPlayerContainer
+  private let player: AVPlayer
+  private var endObserver: NSObjectProtocol?
+  private var syncObserver: NSObjectProtocol?
+
+  init(frame: CGRect, args: [String: Any]) {
+    let rawUrl = args["url"] as? String ?? ""
+    let startSec = args["startSec"] as? Double ?? 0
+    let playing = args["playing"] as? Bool ?? true
+    let item = URL(string: rawUrl).map { AVPlayerItem(url: $0) }
+    self.player = AVPlayer(playerItem: item)
+    self.player.isMuted = true
+    self.player.actionAtItemEnd = .none
+    self.container = _CanvasPlayerContainer(frame: frame, player: self.player)
+    super.init()
+
+    if startSec > 0.5 {
+      let target = CMTime(seconds: startSec, preferredTimescale: 600)
+      self.player.seek(to: target, toleranceBefore: .zero, toleranceAfter: .zero)
+    }
+    if playing {
+      self.player.play()
+    }
+    self.endObserver = NotificationCenter.default.addObserver(
+      forName: .AVPlayerItemDidPlayToEndTime,
+      object: item,
+      queue: .main
+    ) { [weak self] _ in
+      self?.player.seek(to: .zero)
+      self?.player.play()
+    }
+    self.syncObserver = NotificationCenter.default.addObserver(
+      forName: Self.syncNotification,
+      object: nil,
+      queue: .main
+    ) { [weak self] note in
+      guard let self, let info = note.userInfo else { return }
+      let shouldPlay = info["playing"] as? Bool ?? false
+      if shouldPlay {
+        self.player.play()
+      } else {
+        self.player.pause()
+      }
+    }
+  }
+
+  deinit {
+    if let endObserver { NotificationCenter.default.removeObserver(endObserver) }
+    if let syncObserver { NotificationCenter.default.removeObserver(syncObserver) }
+    player.pause()
+    player.replaceCurrentItem(with: nil)
+  }
+
+  func view() -> UIView { container }
+}
+
+private final class _CanvasPlayerContainer: UIView {
+  private let playerLayer: AVPlayerLayer
+
+  init(frame: CGRect, player: AVPlayer) {
+    self.playerLayer = AVPlayerLayer(player: player)
+    self.playerLayer.videoGravity = .resizeAspectFill
+    super.init(frame: frame)
+    backgroundColor = .black
+    clipsToBounds = true
+    layer.addSublayer(playerLayer)
+  }
+
+  required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+  override func layoutSubviews() {
+    super.layoutSubviews()
+    playerLayer.frame = bounds
   }
 }

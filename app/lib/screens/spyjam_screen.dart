@@ -74,9 +74,13 @@ class SpyJamScreen extends StatefulWidget {
 }
 
 class _SpyJamLoadingView extends StatefulWidget {
-  const _SpyJamLoadingView({required this.palette});
+  const _SpyJamLoadingView({required this.palette, this.title, this.note});
 
   final SpyPalette palette;
+
+  /// Đang chờ gì; để trống là đang vào Spy Jam.
+  final String? title;
+  final String? note;
 
   @override
   State<_SpyJamLoadingView> createState() => _SpyJamLoadingViewState();
@@ -115,21 +119,29 @@ class _SpyJamLoadingViewState extends State<_SpyJamLoadingView>
               SizedBox.square(
                 dimension: size,
                 child: still
-                    ? SpyMark(size: size, color: p.textPrimary)
+                    ? SpyMark(size: size, color: p.accent)
                     : CustomPaint(
                         painter: _SpyJamPixelLoopPainter(
                           progress: _loopCtrl,
                           cells: _cells,
                           columns: _columns,
-                          color: p.textPrimary,
-                          front: p.accent,
+                          color: p.accent,
+                          front: p.textPrimary,
                         ),
                       ),
               ),
               const SizedBox(height: 16),
               Text(
-                'Spy Jam',
-                style: spyDisplayStyle(p, size: 28),
+                widget.title ?? tr('Đang vào Spy Jam', 'Opening Spy Jam'),
+                textAlign: TextAlign.center,
+                style: spyDisplayStyle(p, size: 26),
+              ),
+              const SizedBox(height: 6),
+              Text(
+                widget.note ??
+                    tr('Đang nối với máy chủ', 'Connecting to the server'),
+                textAlign: TextAlign.center,
+                style: TextStyle(fontSize: 15, color: p.textSecondary),
               ),
             ],
           ),
@@ -705,7 +717,10 @@ class _SpyJamScreenState extends State<SpyJamScreen> {
                         server.name,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
-                        style: TextStyle(fontSize: 12.5, color: p.textSecondary),
+                        style: TextStyle(
+                          fontSize: 12.5,
+                          color: p.textSecondary,
+                        ),
                       ),
                     ],
                   ),

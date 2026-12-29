@@ -81,8 +81,8 @@ class SpyAppearancePicker extends StatelessWidget {
                 Expanded(
                   child: Text(
                     en
-                        ? 'Liquid Glass uses refraction shaders and spring sliding effects, which consumes more RAM and GPU.'
-                        : 'Liquid Glass dùng shader khúc xạ và hiệu ứng trượt kính lỏng nên sẽ tốn nhiều RAM và GPU hơn bình thường.',
+                        ? 'Liquid Glass takes its background from the song that is playing and bends light at the edges of the bars, so it uses more GPU.'
+                        : 'Liquid Glass lấy màu nền từ bài đang phát và bẻ cong ánh sáng ở mép các thanh, nên dùng GPU nhiều hơn bình thường.',
                     style: TextStyle(
                       fontSize: 12.5,
                       color: p.textSecondary,
