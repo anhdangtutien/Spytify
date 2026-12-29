@@ -86,9 +86,12 @@ pub fn train(sessions: &[Vec<u32>], counts: &[u32], s: &Settings) -> Vec<Vec<f32
     const BATCH: usize = 256;
     let jobs = sessions.len().div_ceil(BATCH) * s.epochs;
     let next = AtomicUsize::new(0);
+    let finished = AtomicUsize::new(0);
+    let report_every = (jobs / 20).max(1);
+    let started = std::time::Instant::now();
     std::thread::scope(|scope| {
         for thread in 0..s.threads {
-            let (input, output, keep, table, next) = (&input, &output, &keep, &table, &next);
+            let (input, output, keep, table, next, finished) = (&input, &output, &keep, &table, &next, &finished);
             scope.spawn(move || {
                 let mut random = Random(0x9E37_79B9_7F4A_7C15 ^ ((thread as u64 + 1) << 17));
                 let mut change = vec![0f32; s.dim];
@@ -133,6 +136,11 @@ pub fn train(sessions: &[Vec<u32>], counts: &[u32], s: &Settings) -> Vec<Vec<f32
                                 }
                             }
                         }
+                    }
+                    let done = finished.fetch_add(1, Relaxed) + 1;
+                    if jobs >= 20 && (done % report_every == 0 || done == jobs) {
+                        let pct = done * 100 / jobs;
+                        eprintln!("  Huấn luyện: {:3}% ({:.0}s)", pct, started.elapsed().as_secs_f32());
                     }
                 }
             });
