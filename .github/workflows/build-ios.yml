@@ -39,6 +39,11 @@ jobs:
         with:
           targets: aarch64-apple-ios
 
+      - name: Verify Rust iOS target
+        run: |
+          rustup target add aarch64-apple-ios
+          rustup target list --installed
+
       - name: Rust cache
         uses: swatinem/rust-cache@v2
         with:

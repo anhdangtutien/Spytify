@@ -21,6 +21,8 @@ for arch in $ARCHS; do
   env -i \
     HOME="$HOME" \
     PATH="$CARGO_PATH" \
+    ${RUSTUP_HOME:+RUSTUP_HOME="$RUSTUP_HOME"} \
+    ${CARGO_HOME:+CARGO_HOME="$CARGO_HOME"} \
     DEVELOPER_DIR="${DEVELOPER_DIR:-$(xcode-select -p)}" \
     MACOSX_DEPLOYMENT_TARGET="$MACOSX_DEPLOYMENT_TARGET" \
     cargo rustc --manifest-path "$CORE_DIR/Cargo.toml" \

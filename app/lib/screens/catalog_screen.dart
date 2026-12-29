@@ -698,7 +698,7 @@ class _ArtistPage extends StatelessWidget {
     );
 
     return CustomScrollView(
-      cacheExtent: 400,
+      scrollCacheExtent: const ScrollCacheExtent.pixels(400),
       slivers: [
         if (compact && !embedded) ...[
           SliverPadding(
@@ -1129,7 +1129,7 @@ class _AlbumPage extends StatelessWidget {
     final description = album.description.trim();
 
     return CustomScrollView(
-      cacheExtent: 400,
+      scrollCacheExtent: const ScrollCacheExtent.pixels(400),
       slivers: [
         SliverPadding(
           padding: EdgeInsets.fromLTRB(side, compact ? 0 : 8, side, 12),

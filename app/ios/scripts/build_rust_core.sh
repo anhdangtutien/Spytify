@@ -23,6 +23,8 @@ fi
 env -i \
   HOME="$HOME" \
   PATH="$CARGO_PATH" \
+  ${RUSTUP_HOME:+RUSTUP_HOME="$RUSTUP_HOME"} \
+  ${CARGO_HOME:+CARGO_HOME="$CARGO_HOME"} \
   DEVELOPER_DIR="${DEVELOPER_DIR:-$(xcode-select -p)}" \
   IPHONEOS_DEPLOYMENT_TARGET="$IPHONEOS_DEPLOYMENT_TARGET" \
   cargo rustc --manifest-path "$CORE_DIR/Cargo.toml" \
