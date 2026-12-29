@@ -19,6 +19,7 @@ Future<void> showAlbumMixModal(
   String? coverUrl,
   List<String> moreCovers = const [],
   required List<TrackItem> tracks,
+  bool fixedTracks = false,
 }) async {
   await showDialog<void>(
     context: context,
@@ -32,6 +33,7 @@ Future<void> showAlbumMixModal(
       coverUrl: coverUrl,
       moreCovers: moreCovers,
       tracks: tracks,
+      fixedTracks: fixedTracks,
     ),
   );
 }
@@ -46,6 +48,7 @@ class _AlbumMixDialog extends StatefulWidget {
     required this.tracks,
     this.coverUrl,
     this.moreCovers = const [],
+    this.fixedTracks = false,
   });
 
   final FerrumController controller;
@@ -59,6 +62,9 @@ class _AlbumMixDialog extends StatefulWidget {
   final List<String> moreCovers;
   final List<TrackItem> tracks;
 
+  /// Danh sách đã chốt, không tự tìm thêm bài của nghệ sĩ.
+  final bool fixedTracks;
+
   @override
   State<_AlbumMixDialog> createState() => _AlbumMixDialogState();
 }
@@ -71,6 +77,10 @@ class _AlbumMixDialogState extends State<_AlbumMixDialog> {
   @override
   void initState() {
     super.initState();
+    if (widget.fixedTracks) {
+      _tracks = widget.tracks;
+      return;
+    }
     _tracks = widget.controller.getCachedArtistMix(
       widget.artistName,
       seedTracks: widget.tracks,

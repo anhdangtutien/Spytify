@@ -1209,7 +1209,6 @@ class _RankBadge extends StatelessWidget {
   }
 }
 
-/// Bìa mix: một hoặc nhiều ảnh đứng cạnh nhau, tan thành hạt xuống nền đen, tên
 /// Album Vesper ghép mà người dùng đã ghim lên Sóng.
 class _VesperPins extends StatelessWidget {
   const _VesperPins({required this.controller, required this.compact});
@@ -1235,7 +1234,7 @@ class _VesperPins extends StatelessWidget {
             runSpacing: gap,
             children: [
               for (final pin in c.vesper.pins)
-                SizedBox(width: width, child: _card(p, pin)),
+                SizedBox(width: width, child: _card(context, p, pin)),
             ],
           );
         },
@@ -1243,11 +1242,21 @@ class _VesperPins extends StatelessWidget {
     );
   }
 
-  Widget _card(SpyPalette p, VesperPin pin) {
+  Widget _card(BuildContext context, SpyPalette p, VesperPin pin) {
     final c = controller;
     final minutes =
         pin.tracks.fold<int>(0, (n, t) => n + t.durationSecs.toInt()) ~/ 60;
     void play() => c.playTrack(pin.tracks.first, queue: pin.tracks);
+    void open() => showAlbumMixModal(
+      context,
+      c,
+      badgeLabel: 'Vesper-07',
+      title: pin.title,
+      subtitle: {for (final t in pin.tracks) t.artist}.take(4).join(', '),
+      artistName: pin.tracks.first.artist,
+      tracks: pin.tracks,
+      fixedTracks: true,
+    );
     return SpyGlass(
       palette: p,
       blurEnabled: !c.profile.lowPowerEffects,
@@ -1255,7 +1264,7 @@ class _VesperPins extends StatelessWidget {
       child: Material(
         type: MaterialType.transparency,
         child: InkWell(
-          onTap: play,
+          onTap: open,
           child: Padding(
             padding: const EdgeInsets.fromLTRB(8, 8, 6, 8),
             child: Row(

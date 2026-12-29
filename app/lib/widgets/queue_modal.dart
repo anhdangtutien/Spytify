@@ -3,6 +3,7 @@ import 'package:spytify_ferrum/l10n/tr.dart';
 import 'package:spytify_ferrum/src/rust/models.dart';
 import 'package:spytify_ferrum/state/ferrum_controller.dart';
 import 'package:spytify_ferrum/theme/spytify_theme.dart';
+import 'package:spytify_ferrum/widgets/row_drag.dart';
 import 'package:spytify_ferrum/widgets/side_panel.dart';
 import 'package:spytify_ferrum/widgets/spy_controls.dart';
 import 'package:spytify_ferrum/widgets/spy_material.dart';
@@ -63,6 +64,10 @@ class _QueueDialogState extends State<_QueueDialog> {
   TrackSource? _source;
   bool _addingAll = false;
 
+  /// Đang dùng chuột: thay vuốt để xóa bằng nút xóa. Nhích ngang 1 điểm ảnh đã
+  /// thành vuốt nên cú kéo đổi thứ tự bị cướp mất.
+  bool _mouse = false;
+
   Future<void> _addAll(List<TrackItem> tracks) async {
     setState(() => _addingAll = true);
     for (final track in tracks) {
@@ -107,154 +112,161 @@ class _QueueDialogState extends State<_QueueDialog> {
         upcoming.fold<int>(0, (n, e) => n + e.track.durationSecs.toInt()) ~/ 60;
     final queued = {for (final t in items) t.id};
     final picks = [
-      for (final t in c.similarTracks.isNotEmpty
-          ? c.similarTracks
-          : c.smartDjTracks)
+      for (final t
+          in c.similarTracks.isNotEmpty ? c.similarTracks : c.smartDjTracks)
         if (!queued.contains(t.id)) t,
     ];
     final side = phone ? 14.0 : 16.0;
+    final swipe = phone && !_mouse;
 
     return SpySidePanel(
       controller: c,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Padding(
-            padding: EdgeInsets.fromLTRB(side + 2, 12, side - 4, 10),
-            child: Row(
-              children: [
-                Expanded(
-                  child: Text(
-                    tr('Hàng chờ', 'Queue'),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: spyDisplayStyle(p, size: 30),
-                  ),
-                ),
-                SpySmallPill(
-                  label: tr('Lưu album', 'Save album'),
-                  icon: Icons.add_rounded,
-                  height: 44,
-                  background: SpySidePanel.fill(p),
-                  foreground: p.textPrimary,
-                  onTap: items.isEmpty
-                      ? null
-                      : () => showCreateAlbumFromQueueDialog(context, c, items),
-                ),
-                const SizedBox(width: 8),
-                SpyRoundButton(
-                  tooltip: tr('Đóng', 'Close'),
-                  icon: Icons.close_rounded,
-                  background: SpySidePanel.fill(p),
-                  foreground: p.textPrimary,
-                  onTap: () => Navigator.of(context).pop(),
-                ),
-              ],
-            ),
-          ),
-          Expanded(
-            child: CustomScrollView(
-              slivers: [
-                if (now != null)
-                  SliverPadding(
-                    padding: EdgeInsets.symmetric(horizontal: side - 4),
-                    sliver: SliverToBoxAdapter(
-                      child: _NowPlayingCard(controller: c, track: now),
+      child: MouseRegion(
+        opaque: false,
+        onEnter: (_) => setState(() => _mouse = true),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Padding(
+              padding: EdgeInsets.fromLTRB(side + 2, 12, side - 4, 10),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      tr('Hàng chờ', 'Queue'),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: spyDisplayStyle(p, size: 30),
                     ),
                   ),
-                SliverPadding(
-                  padding: EdgeInsets.fromLTRB(side + 2, 12, side - 4, 6),
-                  sliver: SliverToBoxAdapter(
-                    child: Row(
-                      children: [
-                        Text(
-                          tr('Bạn chọn', 'Your picks'),
-                          style: TextStyle(
-                            fontSize: 17,
-                            fontWeight: FontWeight.w700,
-                            color: p.textPrimary,
-                          ),
-                        ),
-                        const SizedBox(width: 8),
-                        Expanded(
-                          child: Text(
-                            tr(
-                              '${upcoming.length} bài, $minutes phút',
-                              '${upcoming.length} songs, $minutes min',
-                            ),
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
+                  SpySmallPill(
+                    label: tr('Lưu album', 'Save album'),
+                    icon: Icons.add_rounded,
+                    height: 44,
+                    background: SpySidePanel.fill(p),
+                    foreground: p.textPrimary,
+                    onTap: items.isEmpty
+                        ? null
+                        : () =>
+                              showCreateAlbumFromQueueDialog(context, c, items),
+                  ),
+                  const SizedBox(width: 8),
+                  SpyRoundButton(
+                    tooltip: tr('Đóng', 'Close'),
+                    icon: Icons.close_rounded,
+                    background: SpySidePanel.fill(p),
+                    foreground: p.textPrimary,
+                    onTap: () => Navigator.of(context).pop(),
+                  ),
+                ],
+              ),
+            ),
+            Expanded(
+              child: CustomScrollView(
+                slivers: [
+                  if (now != null)
+                    SliverPadding(
+                      padding: EdgeInsets.symmetric(horizontal: side - 4),
+                      sliver: SliverToBoxAdapter(
+                        child: _NowPlayingCard(controller: c, track: now),
+                      ),
+                    ),
+                  SliverPadding(
+                    padding: EdgeInsets.fromLTRB(side + 2, 12, side - 4, 6),
+                    sliver: SliverToBoxAdapter(
+                      child: Row(
+                        children: [
+                          Text(
+                            tr('Bạn chọn', 'Your picks'),
                             style: TextStyle(
-                              fontSize: 14,
-                              color: p.textSecondary,
+                              fontSize: 17,
+                              fontWeight: FontWeight.w700,
+                              color: p.textPrimary,
                             ),
                           ),
-                        ),
-                        if (upcoming.isNotEmpty)
-                          SpySmallPill(
-                            label: tr('Xóa hết', 'Clear all'),
-                            background: SpySidePanel.fill(p),
-                            foreground: p.textPrimary,
-                            onTap: c.clearUpcomingQueue,
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: Text(
+                              tr(
+                                '${upcoming.length} bài, $minutes phút',
+                                '${upcoming.length} songs, $minutes min',
+                              ),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: 14,
+                                color: p.textSecondary,
+                              ),
+                            ),
                           ),
-                      ],
-                    ),
-                  ),
-                ),
-                // Chỉ một nguồn thì không cần lọc.
-                if (counts.length > 1)
-                  SliverToBoxAdapter(child: _filters(p, counts, source, side)),
-                if (shown.isEmpty)
-                  SliverPadding(
-                    padding: EdgeInsets.fromLTRB(side + 2, 8, side + 2, 18),
-                    sliver: SliverToBoxAdapter(
-                      child: Text(
-                        tr(
-                          'Chưa có bài nào. Bấm dấu cộng ở phần Smart DJ để thêm.',
-                          'Nothing here yet. Tap plus under Smart DJ to add songs.',
-                        ),
-                        style: TextStyle(
-                          fontSize: 15,
-                          height: 1.45,
-                          color: p.textSecondary,
-                        ),
+                          if (upcoming.isNotEmpty)
+                            SpySmallPill(
+                              label: tr('Xóa hết', 'Clear all'),
+                              background: SpySidePanel.fill(p),
+                              foreground: p.textPrimary,
+                              onTap: c.clearUpcomingQueue,
+                            ),
+                        ],
                       ),
                     ),
-                  )
-                else
-                  SliverPadding(
-                    padding: EdgeInsets.fromLTRB(side - 6, 4, side - 6, 12),
-                    sliver: SliverReorderableList(
-                      itemCount: shown.length,
-                      onReorderItem: (from, to) {
-                        if (source != null || from == to) return;
-                        c.reorderQueue(shown[from].index, shown[to].index);
-                      },
-                      proxyDecorator: (_, index, _) => _LiftedRow(
-                        palette: p,
-                        child: _QueueTrackRow(
+                  ),
+                  // Chỉ một nguồn thì không cần lọc.
+                  if (counts.length > 1)
+                    SliverToBoxAdapter(
+                      child: _filters(p, counts, source, side),
+                    ),
+                  if (shown.isEmpty)
+                    SliverPadding(
+                      padding: EdgeInsets.fromLTRB(side + 2, 8, side + 2, 18),
+                      sliver: SliverToBoxAdapter(
+                        child: Text(
+                          tr(
+                            'Chưa có bài nào. Bấm dấu cộng ở phần Smart DJ để thêm.',
+                            'Nothing here yet. Tap plus under Smart DJ to add songs.',
+                          ),
+                          style: TextStyle(
+                            fontSize: 15,
+                            height: 1.45,
+                            color: p.textSecondary,
+                          ),
+                        ),
+                      ),
+                    )
+                  else
+                    SliverPadding(
+                      padding: EdgeInsets.fromLTRB(side - 6, 4, side - 6, 12),
+                      sliver: SliverReorderableList(
+                        itemCount: shown.length,
+                        onReorderItem: (from, to) {
+                          if (source != null || from == to) return;
+                          c.reorderQueue(shown[from].index, shown[to].index);
+                        },
+                        proxyDecorator: (_, index, _) => _LiftedRow(
                           palette: p,
-                          track: shown[index].track,
-                          phone: phone,
-                          lifted: true,
-                          dragIndex: index,
+                          child: _QueueTrackRow(
+                            palette: p,
+                            track: shown[index].track,
+                            phone: swipe,
+                            lifted: true,
+                            dragIndex: index,
+                          ),
+                        ),
+                        itemBuilder: (context, i) => _queueRow(
+                          shown[i],
+                          dragIndex: source == null ? i : null,
+                          phone: swipe,
                         ),
                       ),
-                      itemBuilder: (context, i) => _queueRow(
-                        shown[i],
-                        dragIndex: source == null ? i : null,
-                        phone: phone,
-                      ),
                     ),
+                  SliverPadding(
+                    padding: EdgeInsets.fromLTRB(side - 6, 0, side - 6, 8),
+                    sliver: SliverToBoxAdapter(child: _smartDj(p, picks)),
                   ),
-                SliverPadding(
-                  padding: EdgeInsets.fromLTRB(side - 6, 0, side - 6, 8),
-                  sliver: SliverToBoxAdapter(child: _smartDj(p, picks)),
-                ),
-              ],
+                ],
+              ),
             ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }
@@ -268,8 +280,7 @@ class _QueueDialogState extends State<_QueueDialog> {
     final p = c.palette;
     final key = ValueKey('q-${entry.index}-${entry.track.id}');
     Future<void> remove() => c.removeFromQueue(entry.index);
-    final row = _QueueTrackRow(
-      key: phone ? null : key,
+    final track = _QueueTrackRow(
       palette: p,
       track: entry.track,
       phone: phone,
@@ -277,6 +288,13 @@ class _QueueDialogState extends State<_QueueDialog> {
       dragIndex: dragIndex,
       onTap: () => c.playQueueIndex(entry.index),
       onRemove: remove,
+    );
+    // Ngoài tay nắm, kéo ở bất kỳ chỗ nào trên dòng cũng được.
+    final row = SpyRowDragListener(
+      key: phone ? null : key,
+      index: dragIndex ?? 0,
+      enabled: dragIndex != null,
+      child: track,
     );
     if (!phone) return row;
     return Dismissible(
@@ -349,7 +367,9 @@ class _QueueDialogState extends State<_QueueDialog> {
                 ? tr('Tất cả', 'All')
                 : '${_sourceLabel(value)} ${counts[value]}',
             selected: value == selected,
-            background: value == selected ? p.textPrimary : SpySidePanel.fill(p),
+            background: value == selected
+                ? p.textPrimary
+                : SpySidePanel.fill(p),
             foreground: value == selected ? p.canvas : p.textPrimary,
             onTap: () => setState(() => _source = value),
           ),

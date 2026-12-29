@@ -1,5 +1,12 @@
 Spytify has been rebuilt from the ground up: a new look, a faster core and, for the first time, versions for Android and iPhone.
 
+### New in 0.0.9
+
+- **Vesper-07 AI music agent (early preview).** New "Ask Vesper" panel on My Wave with interactive backdrop ripples, album pinning to My Wave (tap a pinned card to view all tracks, tap ▶ to play immediately), and a 35s request timeout for AI chat.
+- **Song-coloured Liquid Glass & redesigned layouts.** Dynamic background tinted from the playing cover art, single-layer Liquid Glass shader, redesigned Queue ("Your picks" & "Smart DJ") with mouse drag-to-reorder across Queue, albums, and Liked songs, updated Search, Settings, Equalizer, Standby, and multi-artist Mix covers.
+- **Mobile Canvas/Karaoke & background audio ducking.** Silent video backdrops in mobile Canvas/Karaoke, a new "Play alongside other apps" toggle with automatic audio ducking on Android/iOS, square lock-screen artwork, Enter-to-search, and Windows minimize-to-taskbar fix.
+- **Audio stability & new red-white app icon.** Automatic playback recovery when audio stalls, plus refreshed red-and-white Spytify icons across all five platforms.
+
 ### New in 0.0.8
 
 - **Native LiveKit Voice & Camera on iOS & Android.** Voice rooms and private calls on phones now run directly inside the app via native WebRTC (`livekit_client`) with live camera tiles, speaker/mic controls, auto-reconnect, and realtime call-decline sync between PC and mobile (no more switching to an external browser tab).
@@ -113,6 +120,13 @@ The phone versions have not been tested on real phones yet, and voice rooms are 
 ### Tiếng Việt
 
 Spytify được làm lại từ đầu: giao diện mới, lõi nhanh hơn, và lần đầu có bản cho Android và iPhone.
+
+**Mới trong bản 0.0.9**
+
+- **Đặc vụ âm nhạc AI Vesper-07 (bản thử nghiệm).** Khung "Hỏi Vesper" mới ở My Wave với nền tỏa sóng khi chạm, ghim album Vesper lên My Wave (bấm vào thẻ để xem đầy đủ danh sách bài, bấm ▶ để phát ngay) và tăng thời gian chờ trò chuyện AI lên 35 giây.
+- **Liquid Glass theo màu bìa nhạc & giao diện mới.** Nền kính một lớp tự lấy tông màu từ bài đang phát; hàng chờ mới chia "Bạn chọn" và "Smart DJ" hỗ trợ giữ chuột kéo đổi thứ tự trong hàng chờ, album và Bài hát yêu thích; làm mới các màn Tìm kiếm, Cài đặt, Equalizer, Màn hình chờ và bìa Mix nhiều nghệ sĩ.
+- **Canvas/Karaoke trên điện thoại & tự hạ nhỏ nhạc.** Nền video không tiếng cho Canvas/Karaoke trên di động, công tắc "Phát nhạc cùng ứng dụng khác" kèm tự hạ nhỏ nhạc khi app khác phát tiếng trên Android/iOS, bìa vuông màn hình khóa, nhấn Enter ra kết quả tìm kiếm và sửa nút `-` thu xuống thanh tác vụ Windows.
+- **Phát nhạc ổn định hơn & logo đỏ trắng mới.** Tự mở lại luồng âm thanh khi bị đứng tiếng, cùng bộ biểu tượng Spytify đỏ trắng mới cho cả năm nền tảng.
 
 **Mới trong bản 0.0.6**
 

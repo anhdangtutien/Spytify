@@ -84,8 +84,10 @@ class VesperChat extends ChangeNotifier {
     notifyListeners();
     final answer = await post(const {'action': 'status'});
     checking = false;
-    trouble = _troubleOf(answer) ??
-        (answer?['enabled'] == true ? null : VesperTrouble.offline);
+    trouble =
+        _troubleOf(answer) ??
+        // Máy chủ trả lời được mà không mở là vì tài khoản chưa được thử.
+        (answer?['enabled'] == true ? null : VesperTrouble.notInvited);
     notifyListeners();
   }
 

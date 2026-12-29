@@ -4,6 +4,7 @@ import 'package:spytify_ferrum/src/rust/models.dart';
 import 'package:spytify_ferrum/state/ferrum_controller.dart';
 import 'package:spytify_ferrum/widgets/animated_popover.dart';
 import 'package:spytify_ferrum/widgets/download_options_modal.dart';
+import 'package:spytify_ferrum/widgets/row_drag.dart';
 import 'package:spytify_ferrum/widgets/spy_material.dart';
 import 'package:spytify_ferrum/widgets/track_table.dart';
 
@@ -371,7 +372,7 @@ class SpyTrackRow extends StatelessWidget {
       ),
     );
     if (reorderIndex != null) {
-      return ReorderableDelayedDragStartListener(
+      return SpyRowDragListener(
         index: reorderIndex!,
         child: row,
       );

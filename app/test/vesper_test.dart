@@ -1,5 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:spytify_ferrum/screens/home_screen.dart';
 import 'package:spytify_ferrum/services/local_store.dart';
 import 'package:spytify_ferrum/src/rust/models.dart';
 import 'package:spytify_ferrum/state/ferrum_controller.dart';
@@ -113,6 +114,9 @@ void main() {
     answer = null;
     await chat.check();
     expect(chat.trouble, VesperTrouble.offline);
+    answer = {'ok': true, 'enabled': false};
+    await chat.check();
+    expect(chat.trouble, VesperTrouble.notInvited);
     answer = {'ok': true, 'enabled': true};
     await chat.check();
     expect(chat.trouble, isNull);
@@ -260,4 +264,64 @@ void main() {
     await c.setQueuePlayMode('normal');
     expect(c.queuePlayMode, 'normal');
   });
+
+  for (final (name, size) in [
+    ('desktop', const Size(1440, 2400)),
+    ('phone', const Size(390, 2400)),
+  ]) {
+    testWidgets('a pinned album opens its songs on $name', (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = size;
+      addTearDown(tester.view.reset);
+      final c = FerrumController(rustReady: false)..locale = 'vi';
+      addTearDown(c.dispose);
+      final album = VesperAlbum(title: 'Giai điệu mơ màng', picks: const [])
+        ..tracks = [_track('Bài một'), _track('Bài hai'), _track('Bài ba')];
+      await c.vesper.pin(album);
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: ListenableBuilder(
+              listenable: c,
+              builder: (_, _) => HomeScreen(controller: c),
+            ),
+          ),
+        ),
+      );
+      await tester.pump(const Duration(seconds: 1));
+
+      // Bấm thẻ chỉ mở danh sách, chưa phát gì.
+      await tester.ensureVisible(find.text('3 bài, 9 phút'));
+      await tester.tap(find.text('3 bài, 9 phút'));
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+      final dialog = find.byType(Dialog);
+      expect(dialog, findsOneWidget);
+      for (final title in ['Bài một', 'Bài hai', 'Bài ba', 'Lưu thành album']) {
+        expect(
+          find.descendant(of: dialog, matching: find.text(title)),
+          findsOneWidget,
+        );
+      }
+      expect(c.queue, isEmpty);
+      expect(tester.takeException(), isNull);
+      await tester.tap(find.byTooltip('Đóng'));
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+      expect(dialog, findsNothing);
+
+      // Nút ▶ phát luôn.
+      await tester.tap(find.byTooltip('Phát Giai điệu mơ màng'));
+      await tester.pump(const Duration(seconds: 1));
+      expect(dialog, findsNothing);
+      expect(c.queue.map((t) => t.title), ['Bài một', 'Bài hai', 'Bài ba']);
+
+      // Nút ghim chỉ bỏ ghim.
+      await tester.tap(find.byTooltip('Bỏ ghim'));
+      await tester.pump(const Duration(seconds: 1));
+      expect(dialog, findsNothing);
+      expect(c.vesper.pins, isEmpty);
+      await tester.pumpWidget(const SizedBox());
+    });
+  }
 }
