@@ -698,6 +698,7 @@ class _ArtistPage extends StatelessWidget {
     );
 
     return CustomScrollView(
+      cacheExtent: 400,
       slivers: [
         if (compact && !embedded) ...[
           SliverPadding(
@@ -839,7 +840,7 @@ class _ArtistPage extends StatelessWidget {
     return LayoutBuilder(
       builder: (context, constraints) {
         final width = constraints.maxWidth;
-        final portrait = dense ? 196.0 : 276.0;
+        final portrait = dense ? 156.0 : 276.0;
         final wide = width >= 620;
         return Row(
           crossAxisAlignment: CrossAxisAlignment.end,
@@ -851,10 +852,10 @@ class _ArtistPage extends StatelessWidget {
                   _HeroTitle(
                     palette: p,
                     text: artist?.name ?? 'Spytify Artist',
-                    maxSize: dense ? 60 : 96,
-                    minSize: dense ? 40 : 52,
+                    maxSize: dense ? 46 : 96,
+                    minSize: dense ? 34 : 52,
                   ),
-                  const SizedBox(height: 6),
+                  const SizedBox(height: 4),
                   Text(
                     artist == null
                         ? tr(
@@ -865,31 +866,27 @@ class _ArtistPage extends StatelessWidget {
                             'Nghệ sĩ Spytify. $count',
                             'Spytify artist. $count',
                           ),
-                    style: TextStyle(fontSize: 16, color: p.textSecondary),
+                    style: TextStyle(fontSize: 15, color: p.textSecondary),
                   ),
-                  const SizedBox(height: 16),
+                  SizedBox(height: dense ? 10 : 16),
                   Wrap(
                     spacing: 10,
                     runSpacing: 10,
+                    crossAxisAlignment: WrapCrossAlignment.center,
                     children: [
                       ..._playButtons(controller, tracks),
                       SizedBox(width: 230, child: _searchField()),
-                    ],
-                  ),
-                  if (embedded) ...[
-                    const SizedBox(height: 12),
-                    Wrap(
-                      spacing: 8,
-                      runSpacing: 8,
-                      children: [
+                      if (embedded) ...[
                         if (controller.isSpytifyAdmin)
                           SpyPillButton(
                             palette: p,
                             label: tr('Duyệt hồ sơ (Admin)', 'Admin Review'),
                             icon: Icons.verified_user_outlined,
                             height: 40,
-                            onTap: () =>
-                                showAdminArtistReviewDialog(context, controller),
+                            onTap: () => showAdminArtistReviewDialog(
+                              context,
+                              controller,
+                            ),
                           ),
                         SpyPillButton(
                           palette: p,
@@ -908,9 +905,9 @@ class _ArtistPage extends StatelessWidget {
                               showArtistTicketDialog(context, controller),
                         ),
                       ],
-                    ),
-                  ],
-                  const SizedBox(height: 10),
+                    ],
+                  ),
+                  const SizedBox(height: 6),
                 ],
               ),
             ),
@@ -1132,6 +1129,7 @@ class _AlbumPage extends StatelessWidget {
     final description = album.description.trim();
 
     return CustomScrollView(
+      cacheExtent: 400,
       slivers: [
         SliverPadding(
           padding: EdgeInsets.fromLTRB(side, compact ? 0 : 8, side, 12),
