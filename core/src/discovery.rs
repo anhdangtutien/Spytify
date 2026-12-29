@@ -12,6 +12,9 @@ use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 const MIX_SIZE: usize = 15;
 /// Mix đã lưu có từng này bài thì khỏi tìm lại.
 const MIX_IS_FULL: usize = 8;
+/// Số bài liên quan tối đa: 5 cùng nghệ sĩ, 5 tương tự, 4 cùng kênh.
+const RELATED: usize = 14;
+const ENOUGH_FROM_AI: usize = 5;
 const TOP_ARTISTS: usize = 18;
 const MIX_DOCUMENT: &str = "artist_mixes";
 
@@ -31,8 +34,19 @@ pub fn queue_from_search(track: &TrackItem, results: Vec<TrackItem>) -> Vec<Trac
     queue
 }
 
-/// Bài cùng nghệ sĩ và nghệ sĩ tương tự `seed`, không lặp bài trong `already`.
+/// Bài hợp với `seed`, không lặp bài trong `already`. AI chọn nếu tài khoản được dùng thử,
+/// thiếu thì bù bằng bài cùng nghệ sĩ và nghệ sĩ tương tự.
 pub async fn related_tracks(seed: &TrackItem, already: &[TrackItem]) -> Vec<TrackItem> {
+    let mut suggestions = Suggestions::new(seed, already);
+    let mut out = suggestions.pick(crate::ai::related_tracks(seed, already).await, RELATED);
+    if out.len() < ENOUGH_FROM_AI {
+        out.extend(searched_tracks(seed, &mut suggestions).await);
+        out.truncate(RELATED);
+    }
+    out
+}
+
+async fn searched_tracks(seed: &TrackItem, suggestions: &mut Suggestions) -> Vec<TrackItem> {
     let (artist, label) = artist_and_label(seed);
     if artist.is_empty() {
         return Vec::new();
@@ -48,7 +62,6 @@ pub async fn related_tracks(seed: &TrackItem, already: &[TrackItem]) -> Vec<Trac
         search(format!("{artist} similar artists songs")),
         from_label,
     );
-    let mut suggestions = Suggestions::new(seed, already);
     let mut out = suggestions.pick(own, 5);
     out.extend(suggestions.pick(similar, 5));
     out.extend(suggestions.pick(from_label, 4));

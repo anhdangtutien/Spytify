@@ -1,0 +1,10 @@
+[package]
+name = "spytify-ai-trainer"
+description = "Huấn luyện mô hình gợi ý nhạc từ lượt nghe ListenBrainz"
+edition.workspace = true
+version.workspace = true
+publish.workspace = true
+
+[dependencies]
+spytify-ai-model.workspace = true
+parquet = { version = "60", default-features = false, features = ["zstd", "snap"] }

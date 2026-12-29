@@ -411,6 +411,10 @@ fn split_pushes(pushes: Vec<Push>) -> Vec<Vec<Push>> {
 /// Gọi máy chủ bằng đúng tài khoản `owner`. Người dùng đổi tài khoản giữa chừng
 /// thì dừng, để nhạc không sang nhầm tài khoản.
 pub(crate) async fn call_library(owner: &str, body: &Value) -> Result<(u16, Value), String> {
+    call_as(owner, PATH, body).await
+}
+
+pub(crate) async fn call_as(owner: &str, path: &str, body: &Value) -> Result<(u16, Value), String> {
     static CLIENT: OnceLock<reqwest::Client> = OnceLock::new();
     let client = CLIENT.get_or_init(|| {
         reqwest::Client::builder()
@@ -427,8 +431,8 @@ pub(crate) async fn call_library(owner: &str, body: &Value) -> Result<(u16, Valu
         if owner != user_id && !(user_id.is_empty() && owner == email) {
             return Err(tr("Tài khoản vừa thay đổi.", "The account just changed.").to_string());
         }
-        let request = client.post(format!("{}{PATH}", api_origin())).json(body);
-        let response = attach_token_and_attestation(request, Some(&token), "POST", PATH)
+        let request = client.post(format!("{}{path}", api_origin())).json(body);
+        let response = attach_token_and_attestation(request, Some(&token), "POST", path)
             .send()
             .await
             .map_err(|e| tr_format!("Lỗi kết nối Cloud: {e}", "Couldn't reach the Cloud: {e}"))?;

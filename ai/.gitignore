@@ -1,0 +1,5 @@
+target/
+worker/build/
+worker/assets/*
+!worker/assets/README.md
+.wrangler/

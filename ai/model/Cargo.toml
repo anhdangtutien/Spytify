@@ -1,0 +1,9 @@
+[package]
+name = "spytify-ai-model"
+description = "Kho vector bài hát và cách chọn bài, dùng chung cho phần huấn luyện và máy chủ"
+edition.workspace = true
+version.workspace = true
+publish.workspace = true
+
+[dependencies]
+unicode-normalization = "0.1"

@@ -1,0 +1,14 @@
+{
+  "$schema": "https://unpkg.com/wrangler/config-schema.json",
+  "name": "spytify-ai",
+  "main": "build/index.js",
+  "compatibility_date": "2026-04-01",
+  "build": { "command": "worker-build --release" },
+  // Không mở địa chỉ công khai: chỉ Worker spytify-website gọi được, qua service binding.
+  "workers_dev": false,
+  "preview_urls": false,
+  "ai": { "binding": "AI" },
+  "assets": { "directory": "./assets", "binding": "ASSETS", "run_worker_first": true },
+  "vars": { "CHAT_MODEL": "@cf/qwen/qwen3-30b-a3b-fp8" },
+  "observability": { "enabled": true }
+}
