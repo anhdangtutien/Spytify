@@ -2,6 +2,20 @@ name: Build Spytify
 
 on:
   workflow_dispatch:
+    inputs:
+      platform:
+        description: 'Platform to build'
+        required: true
+        default: 'all'
+        type: choice
+        options:
+          - all
+          - macos
+          - ios
+          - apple
+          - windows
+          - linux
+          - android
   push:
     branches:
       - main
@@ -24,6 +38,7 @@ concurrency:
 jobs:
   build-windows:
     name: Build Spytify for Windows
+    if: ${{ github.event_name != 'workflow_dispatch' || inputs.platform == 'all' || inputs.platform == 'windows' }}
     runs-on: windows-latest
     defaults:
       run:
@@ -132,6 +147,7 @@ jobs:
 
   build-linux:
     name: Build Spytify for Linux
+    if: ${{ github.event_name != 'workflow_dispatch' || inputs.platform == 'all' || inputs.platform == 'linux' }}
     # The oldest supported runner, so the app also starts on older distros.
     runs-on: ubuntu-22.04
     steps:
@@ -183,6 +199,7 @@ jobs:
 
   build-macos:
     name: Build Spytify for macOS
+    if: ${{ github.event_name != 'workflow_dispatch' || inputs.platform == 'all' || inputs.platform == 'macos' || inputs.platform == 'apple' }}
     runs-on: macos-15-intel
     timeout-minutes: 60
     steps:
@@ -231,6 +248,7 @@ jobs:
 
   build-android:
     name: Build Spytify for Android
+    if: ${{ github.event_name != 'workflow_dispatch' || inputs.platform == 'all' || inputs.platform == 'android' }}
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
@@ -332,4 +350,5 @@ jobs:
 
   build-ios:
     name: Build Spytify for iOS
+    if: ${{ github.event_name != 'workflow_dispatch' || inputs.platform == 'all' || inputs.platform == 'ios' || inputs.platform == 'apple' }}
     uses: ./.github/workflows/build-ios.yml
