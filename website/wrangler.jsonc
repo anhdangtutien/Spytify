@@ -28,7 +28,8 @@
     "traces": {
       "enabled": true
     }
-  }
+  },
+  "services": [{ "binding": "AI_SERVICE", "service": "spytify-ai" }]
   // Khi sẵn sàng trỏ tên miền chính thức từ Vercel sang Cloudflare, bỏ comment bên dưới
   // hoặc thêm trực tiếp trong Cloudflare Dashboard -> Workers & Pages -> spytify-web -> Settings -> Domains & Routes:
   // "routes": [

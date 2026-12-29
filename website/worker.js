@@ -4,6 +4,7 @@
 
 import accountHandler from './api/account.js';
 import adminConfigHandler from './api/admin-config.js';
+import aiHandler, { setAiService } from './api/ai.js';
 import authGoogleHandler from './api/auth-google.js';
 import authSessionHandler from './api/auth-session.js';
 import catalogHandler from './api/catalog.js';
@@ -18,6 +19,7 @@ import ytStreamHandler from './api/yt-stream.js';
 const API_ROUTES = {
   '/api/account': accountHandler,
   '/api/admin-config': adminConfigHandler,
+  '/api/ai': aiHandler,
   '/api/auth-google': authGoogleHandler,
   '/api/auth-session': authSessionHandler,
   '/api/catalog': catalogHandler,
@@ -278,6 +280,7 @@ async function fetchAsset(env, request, rewritePath) {
 export default {
   async fetch(request, env, _ctx) {
     syncProcessEnv(env);
+    setAiService(env.AI_SERVICE);
 
     const url = new URL(request.url);
     const { pathname } = url;
