@@ -11,7 +11,7 @@ use std::rc::Rc;
 use vesper::{Message, Song};
 use worker::{event, Context, Env, Method, Request, Response, Result};
 
-const MODEL: &str = "@cf/qwen/qwen3-30b-a3b-fp8";
+const MODEL: &str = "@cf/google/gemma-4-26b-a4b-it";
 const MAX_SONGS_SENT: usize = 50;
 
 #[derive(Deserialize)]

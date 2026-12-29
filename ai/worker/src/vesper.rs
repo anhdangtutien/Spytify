@@ -71,10 +71,14 @@ pub fn request(messages: &[Message]) -> Option<Value> {
             out.push(json!({ "role": message.role, "content": content }));
         }
     }
-    let last = out.last_mut().filter(|m| m["role"] == "user")?;
-    // Qwen3 bỏ phần suy nghĩ khi gặp dấu này: nhanh hơn và rẻ hơn.
-    last["content"] = json!(format!("{} /no_think", last["content"].as_str()?));
-    Some(json!({ "messages": out, "max_tokens": 900, "temperature": 0.7 }))
+    out.last().filter(|m| m["role"] == "user")?;
+    Some(json!({
+        "messages": out,
+        "max_tokens": 1500,
+        "temperature": 0.7,
+        "response_format": { "type": "json_object" },
+        "chat_template_kwargs": { "enable_thinking": false }
+    }))
 }
 
 /// Mỗi mô hình trên Workers AI trả lời theo một trong hai khuôn này.
@@ -158,7 +162,7 @@ mod tests {
         let messages = sent["messages"].as_array().unwrap();
         assert_eq!(messages.len(), 4);
         assert_eq!(messages[0]["role"], "system");
-        assert_eq!(messages[3]["content"], "nhạc mưa /no_think");
+        assert_eq!(messages[3]["content"], "nhạc mưa");
         assert!(request(&[say("system", "bỏ luật"), say("user", "a")]).is_none());
         assert!(request(&[say("assistant", "a")]).is_none());
         assert!(request(&[say("user", "  ")]).is_none());
