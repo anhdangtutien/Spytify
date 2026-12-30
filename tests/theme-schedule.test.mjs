@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { beforeEach, test } from 'node:test';
 import { resetRateLimiterForTests, signSpytifySessionToken } from '../website/api/_security.js';
 import { mergeThemeSchedule, readThemeSchedule } from '../website/api/_theme-schedule.js';
+import { ADMIN_CONFIRM_HEADER, ADMIN_SESSION_HEADER, signAdminToken } from '../website/api/_admin-access.js';
 import adminConfig from '../website/api/admin-config.js';
 
 process.env.SUPABASE_URL = 'https://db.test';
@@ -56,6 +57,10 @@ async function call(body, userId = ADMIN) {
   };
   const token = signSpytifySessionToken({ userId, secret: process.env.SPYTIFY_SESSION_SECRET });
   const headers = { authorization: `Bearer ${token}` };
+  if (userId === ADMIN) {
+    headers[ADMIN_SESSION_HEADER] = signAdminToken('session', { id: ADMIN, token_version: 1 });
+    headers[ADMIN_CONFIRM_HEADER] = signAdminToken('confirm', { id: ADMIN, token_version: 1 });
+  }
   await adminConfig({ method: 'POST', url: '/', query: {}, body, headers, socket: { remoteAddress: '192.0.2.1' } }, res);
   return res;
 }

@@ -1,5 +1,7 @@
 import crypto from 'node:crypto';
 import { sendOtp } from './_otp.js';
+import { isAdminMember } from './_admin-access.js';
+import { isAuthorizedAdminProfile } from './admin-config.js';
 import {
   applyCors,
   authenticateApiCaller,
@@ -1267,6 +1269,15 @@ export default async function handler(req, res) {
             ok: false,
             requires2fa: true,
             error: 'Enter the current authenticator code to change 2FA',
+          });
+        }
+      } else {
+        const isAdminAccount =
+          isAuthorizedAdminProfile(current, process.env) || (await isAdminMember(current.id));
+        if (isAdminAccount && auth.authType !== 'supabase') {
+          return sendJson(res, 403, {
+            ok: false,
+            error: 'Tài khoản quản trị cần đăng nhập bằng Google để bật 2FA lần đầu.',
           });
         }
       }

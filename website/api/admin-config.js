@@ -12,9 +12,20 @@ import {
 import {
   ADMIN_READ_ACTIONS,
   ADMIN_WRITE_ACTIONS,
+  AdminError,
+  audit,
   premiumStats,
   runAdminAction,
 } from './_admin-actions.js';
+import {
+  ADMIN_CONFIRM_HEADER,
+  ADMIN_SESSION_HEADER,
+  LOGOUT_PAGE,
+  PROOF_ACTIONS,
+  gateAdminAction,
+  logoutByLink,
+  resolveAccess,
+} from './_admin-access.js';
 import { CONFIG_ID } from './_theme-schedule.js';
 
 const MAX_BODY_BYTES = 128 * 1024;
@@ -54,21 +65,24 @@ export function isTrustedAdminReleaseUrl(rawUrl, requireInstallerExt = false) {
   }
 }
 
-export function isAuthorizedAdminProfile(profile, env = process.env, auth = null) {
-  if (!profile || typeof profile !== 'object') return false;
+export function getAdminOwners(env = process.env) {
   const rawEmails = String(env?.SPYTIFY_ADMIN_EMAILS || '').trim();
   const rawIds = String(env?.SPYTIFY_ADMIN_USER_IDS || '').trim();
-
-  const allowedEmails = new Set(
-    (rawEmails ? rawEmails.split(',') : DEFAULT_ADMIN_EMAILS)
+  return {
+    emails: (rawEmails ? rawEmails.split(',') : DEFAULT_ADMIN_EMAILS)
       .map((e) => e.trim().toLowerCase())
-      .filter(Boolean)
-  );
-  const allowedIds = new Set(
-    (rawIds ? rawIds.split(',') : DEFAULT_ADMIN_USER_IDS)
+      .filter(Boolean),
+    ids: (rawIds ? rawIds.split(',') : DEFAULT_ADMIN_USER_IDS)
       .map((id) => id.trim())
-      .filter(Boolean)
-  );
+      .filter(Boolean),
+  };
+}
+
+export function isAuthorizedAdminProfile(profile, env = process.env, auth = null) {
+  if (!profile || typeof profile !== 'object') return false;
+  const owners = getAdminOwners(env);
+  const allowedEmails = new Set(owners.emails);
+  const allowedIds = new Set(owners.ids);
 
   const profileId = typeof profile.id === 'string' ? profile.id.trim() : '';
   const profileEmail = typeof profile.email === 'string' ? profile.email.trim().toLowerCase() : '';
@@ -325,26 +339,98 @@ function parseExactCount(contentRange) {
   return Number.isFinite(num) && num >= 0 ? num : 0;
 }
 
+function validateAdminRequestPayload(action, payload) {
+  if (action === 'publish_config') {
+    const sanitized = sanitizePublishedRemoteConfig(payload?.config);
+    return sanitized.ok ? null : sanitized.error;
+  }
+  if (action === 'upsert_livekit_pool') {
+    const rawPool = payload?.pool && typeof payload.pool === 'object' ? payload.pool : payload;
+    const name = String(rawPool?.name || '').trim();
+    const url = String(rawPool?.url || '').trim();
+    if (!name) return 'Tên máy chủ LiveKit không được để trống';
+    if (!isValidLiveKitWssUrl(url)) {
+      return 'URL LiveKit phải bắt đầu bằng wss:// và là domain công khai hợp lệ';
+    }
+    return null;
+  }
+  if (action === 'delete_livekit_pool') {
+    const poolId = typeof payload?.id === 'string' ? payload.id.trim() : '';
+    if (!poolId || !/^lk_[a-zA-Z0-9_-]{3,64}$/.test(poolId)) {
+      return 'Invalid LiveKit pool id';
+    }
+    return null;
+  }
+  return null;
+}
+
 export default async function handler(req, res) {
   const cors = applyCors(req, res, {
-    methods: 'POST, OPTIONS',
-    allowHeaders: 'Content-Type, Authorization',
+    methods: 'GET, POST, OPTIONS',
+    allowHeaders: `Content-Type, Authorization, ${ADMIN_SESSION_HEADER}, ${ADMIN_CONFIRM_HEADER}, x-spytify-client-ts, x-spytify-client-sig`,
   });
   if (cors.handled) return;
 
-  if (req.method !== 'POST') {
-    return sendJson(res, 405, { ok: false, error: 'Method Not Allowed' });
+  if (req.method === 'GET') {
+    res.statusCode = 200;
+    res.setHeader('Content-Type', 'text/html; charset=utf-8');
+    res.setHeader('Cache-Control', 'no-store');
+    res.end(LOGOUT_PAGE);
+    return;
   }
 
-  const attest = verifyClientAttestation(req, '/api/admin-config');
-  if (!attest.ok) {
-    return sendJson(res, attest.status || 403, { ok: false, error: attest.error });
+  if (req.method !== 'POST') {
+    return sendJson(res, 405, { ok: false, error: 'Method Not Allowed' });
   }
 
   res.setHeader('Cache-Control', 'no-store');
 
   if (!String(process.env.SUPABASE_SERVICE_ROLE_KEY || '').trim()) {
     return sendJson(res, 503, { ok: false, error: 'Server service role key not configured' });
+  }
+
+  let body;
+  try {
+    body = await readJsonBody(req, MAX_BODY_BYTES);
+  } catch (err) {
+    const isTooLarge = err?.message === 'Payload too large';
+    return sendJson(res, isTooLarge ? 413 : 400, {
+      ok: false,
+      error: isTooLarge ? 'Request body too large' : 'Invalid JSON body',
+    });
+  }
+
+  const action = typeof body?.action === 'string' ? body.action.trim() : '';
+
+  if (action === 'logout_all_by_link') {
+    if (
+      !(await checkDistributedRateLimit(req, res, {
+        bucket: 'admin_logout_link',
+        limit: 10,
+        windowMs: 10 * 60_000,
+        failClosed: true,
+      }))
+    ) {
+      return;
+    }
+    try {
+      const result = await logoutByLink(body?.token);
+      return sendJson(res, 200, { ok: true, ...result });
+    } catch (err) {
+      if (err instanceof AdminError) {
+        return sendJson(res, err.status, {
+          ok: false,
+          error: err.message,
+          ...(err.code ? { code: err.code } : {}),
+        });
+      }
+      return sendJson(res, 502, { ok: false, error: err?.message || 'Logout failed' });
+    }
+  }
+
+  const attest = verifyClientAttestation(req, '/api/admin-config');
+  if (!attest.ok) {
+    return sendJson(res, attest.status || 403, { ok: false, error: attest.error });
   }
 
   const auth = await authenticateApiCaller(req);
@@ -368,27 +454,112 @@ export default async function handler(req, res) {
     return;
   }
 
-  let body;
-  try {
-    body = await readJsonBody(req, MAX_BODY_BYTES);
-  } catch (err) {
-    const isTooLarge = err?.message === 'Payload too large';
-    return sendJson(res, isTooLarge ? 413 : 400, {
-      ok: false,
-      error: isTooLarge ? 'Request body too large' : 'Invalid JSON body',
-    });
-  }
-
   const profRes = await supabaseServiceFetch(
-    `spytify_profiles?select=id,username,display_name,email&id=eq.${encodeURIComponent(verifiedUserId)}&limit=1`
+    `spytify_profiles?select=id,username,display_name,email,google_id,token_version,two_factor_enabled,two_factor_secret&id=eq.${encodeURIComponent(verifiedUserId)}&limit=1`
   );
   const profile = profRes.ok && Array.isArray(profRes.data) ? profRes.data[0] : null;
-  if (!isAuthorizedAdminProfile(profile, process.env, auth)) {
+  const owners = getAdminOwners(process.env);
+  const isOwner = isAuthorizedAdminProfile(profile, process.env, auth);
+  let access;
+  try {
+    access = await resolveAccess(profile, auth, isOwner);
+  } catch (err) {
+    if (err instanceof AdminError) {
+      return sendJson(res, err.status, { ok: false, error: err.message, ...(err.code ? { code: err.code } : {}) });
+    }
+    return sendJson(res, 502, { ok: false, error: err?.message || 'Failed to resolve admin access' });
+  }
+  if (!access) {
     return sendJson(res, 403, { ok: false, error: 'Admin privileges required' });
   }
 
-  const action = typeof body?.action === 'string' ? body.action.trim() : '';
+  if (action === 'verify_admin') {
+    return sendJson(res, 200, {
+      ok: true,
+      adminSession: true,
+      admin: {
+        id: profile.id,
+        username: profile.username || profile.display_name || 'Admin',
+        email: profile.email || '',
+        role: access.role,
+        waiting: Boolean(access.waiting),
+        twoFactorEnabled: Boolean(profile.two_factor_enabled && profile.two_factor_secret),
+        isMaster:
+          profile.id === 'usr_ea9b7b2f6f64c38be1' ||
+          String(profile.email || '').toLowerCase() === 'lenguyenminhtriet2077@gmail.com',
+      },
+    });
+  }
 
+  if (PROOF_ACTIONS.has(action)) {
+    if (
+      !(await checkDistributedRateLimit(req, res, {
+        bucket: 'admin_proof',
+        limit: 10,
+        windowMs: 10 * 60_000,
+        keySuffix: profile.id,
+        failClosed: true,
+      }))
+    ) {
+      return;
+    }
+  }
+
+  const execute = async (execAction, execBody) => {
+    let captured = { status: 500, payload: { ok: false, error: 'Empty response' } };
+    const fakeRes = {
+      setHeader() {},
+      end(text) {
+        try {
+          captured.payload = JSON.parse(text);
+        } catch {
+          captured.payload = { ok: false, error: String(text || '') };
+        }
+      },
+      set statusCode(code) {
+        captured.status = code;
+      },
+      get statusCode() {
+        return captured.status;
+      },
+    };
+    await runCoreAction(req, fakeRes, execAction, execBody, { profile, verifiedUserId });
+    return captured;
+  };
+
+  try {
+    const gated = await gateAdminAction({
+      req,
+      action,
+      body,
+      profile,
+      auth,
+      access,
+      owners,
+      validate: validateAdminRequestPayload,
+      execute,
+    });
+    if (gated !== null) {
+      return sendJson(res, 200, { ok: true, ...gated });
+    }
+    const { status, payload } = await execute(action, body);
+    return sendJson(res, status, payload);
+  } catch (err) {
+    if (err instanceof AdminError) {
+      return sendJson(res, err.status, {
+        ok: false,
+        error: err.message,
+        ...(err.code ? { code: err.code } : {}),
+      });
+    }
+    return sendJson(res, 502, {
+      ok: false,
+      error: err?.message || 'Admin config request failed',
+    });
+  }
+}
+
+async function runCoreAction(req, res, action, body, { profile, verifiedUserId }) {
   try {
     const write = Object.hasOwn(ADMIN_WRITE_ACTIONS, action) ? ADMIN_WRITE_ACTIONS[action] : null;
     const run = write || (Object.hasOwn(ADMIN_READ_ACTIONS, action) ? ADMIN_READ_ACTIONS[action] : null);
@@ -417,20 +588,6 @@ export default async function handler(req, res) {
         },
       });
       return sendJson(res, status, payload);
-    }
-
-    if (action === 'verify_admin') {
-      return sendJson(res, 200, {
-        ok: true,
-        admin: {
-          id: profile.id,
-          username: profile.username || profile.display_name || 'Admin',
-          email: profile.email || '',
-          isMaster:
-            profile.id === 'usr_ea9b7b2f6f64c38be1' ||
-            String(profile.email || '').toLowerCase() === 'lenguyenminhtriet2077@gmail.com',
-        },
-      });
     }
 
     if (action === 'publish_config') {
@@ -487,7 +644,15 @@ export default async function handler(req, res) {
         });
       }
 
-      return sendJson(res, 200, { ok: true, config: cleanConfig });
+      const logged = await audit(profile, 'publish_config', 'remote_config', cleanConfig.version, {
+        after: {
+          version: cleanConfig.version,
+          maintenanceMode: cleanConfig.maintenanceMode,
+          broadcastActive: Boolean(cleanConfig.broadcast?.active),
+          broadcastTitle: cleanConfig.broadcast?.title || null,
+        },
+      });
+      return sendJson(res, 200, { ok: true, config: cleanConfig, ...logged });
     }
 
     if (action === 'list_livekit_pools') {
@@ -590,19 +755,25 @@ export default async function handler(req, res) {
       }
 
       const savedRow = Array.isArray(upsertRes.data) && upsertRes.data[0] ? upsertRes.data[0] : null;
-      return sendJson(res, 200, {
-        ok: true,
-        pool: {
-          id: savedRow?.id || poolId,
-          name: savedRow?.name || name,
-          url: savedRow?.url || url,
-          apiKeyPreview: maskApiKey(finalKey),
-          enabled: savedRow?.enabled ?? enabled,
-          isPrimary: savedRow?.is_primary ?? isPrimary,
-          source: 'database',
-          updatedAt: savedRow?.updated_at || nowIso,
+      const poolSummary = {
+        id: savedRow?.id || poolId,
+        name: savedRow?.name || name,
+        url: savedRow?.url || url,
+        apiKeyPreview: maskApiKey(finalKey),
+        enabled: savedRow?.enabled ?? enabled,
+        isPrimary: savedRow?.is_primary ?? isPrimary,
+        source: 'database',
+        updatedAt: savedRow?.updated_at || nowIso,
+      };
+      const logged = await audit(profile, 'upsert_livekit_pool', 'livekit_pool', poolSummary.id, {
+        after: {
+          name: poolSummary.name,
+          url: poolSummary.url,
+          enabled: poolSummary.enabled,
+          isPrimary: poolSummary.isPrimary,
         },
       });
+      return sendJson(res, 200, { ok: true, pool: poolSummary, ...logged });
     }
 
     if (action === 'delete_livekit_pool') {
@@ -617,7 +788,8 @@ export default async function handler(req, res) {
       if (!delRes.ok) {
         return sendJson(res, 502, { ok: false, error: 'Failed to delete LiveKit pool' });
       }
-      return sendJson(res, 200, { ok: true, id: poolId });
+      const logged = await audit(profile, 'delete_livekit_pool', 'livekit_pool', poolId);
+      return sendJson(res, 200, { ok: true, id: poolId, ...logged });
     }
 
     if (action === 'inspect_data') {

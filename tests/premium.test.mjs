@@ -12,6 +12,7 @@ import {
   resolveEntitlements,
 } from '../website/api/_entitlements.js';
 import { giftCodeStatus, ticketRow } from '../website/api/_admin-actions.js';
+import { ADMIN_SESSION_HEADER, signAdminToken } from '../website/api/_admin-access.js';
 import account from '../website/api/account.js';
 import adminConfig from '../website/api/admin-config.js';
 import ai, { setAiService } from '../website/api/ai.js';
@@ -76,6 +77,9 @@ async function call(handler, body, userId) {
   };
   const token = userId && signSpytifySessionToken({ userId, secret: process.env.SPYTIFY_SESSION_SECRET });
   const headers = token ? { authorization: `Bearer ${token}` } : {};
+  if (handler === adminConfig && userId === ADMIN) {
+    headers[ADMIN_SESSION_HEADER] = signAdminToken('session', { id: ADMIN, token_version: 1 });
+  }
   await handler({ method: 'POST', url: '/', query: {}, body, headers, socket: { remoteAddress: '192.0.2.1' } }, res);
   return res;
 }

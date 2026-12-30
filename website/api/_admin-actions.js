@@ -38,7 +38,7 @@ const AUDITED_FIELDS = [
   'token_version',
 ];
 
-class AdminError extends Error {
+export class AdminError extends Error {
   constructor(status, message) {
     super(message);
     this.status = status;
@@ -131,7 +131,7 @@ async function usageOf(userIds) {
 const audited = (row) => Object.fromEntries(AUDITED_FIELDS.map((key) => [key, row?.[key] ?? null]));
 
 /** Ghi nhật ký. Thao tác đã xong nên lỗi ở đây được báo lại chứ không đảo ngược. */
-async function audit(admin, action, targetType, targetId, { before = null, after = null, note } = {}) {
+export async function audit(admin, action, targetType, targetId, { before = null, after = null, note } = {}) {
   const res = await serviceFetch('spytify_admin_audit_logs', {
     method: 'POST',
     body: {
@@ -248,7 +248,7 @@ async function resetUserAiQuota({ body, admin }) {
 }
 
 /** Làm mọi phiên đang mở hết hiệu lực, cả phiên Google do Supabase giữ. */
-async function endSessions(user, fields = {}) {
+export async function endSessions(user, fields = {}) {
   const saved = await setProfile(user.id, { ...fields, token_version: (Number(user.token_version) || 1) + 1 });
   invalidateTokenVersionCache(user.id);
   if (!user.google_id) return { saved };
@@ -597,6 +597,9 @@ export async function runAdminAction(run, context) {
     return { status: 200, payload: { ok: true, ...(await run(context)) } };
   } catch (err) {
     if (!(err instanceof AdminError)) throw err;
-    return { status: err.status, payload: { ok: false, error: err.message } };
+    return {
+      status: err.status,
+      payload: { ok: false, error: err.message, ...(err.code ? { code: err.code } : {}) },
+    };
   }
 }
