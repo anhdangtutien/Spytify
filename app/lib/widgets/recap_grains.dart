@@ -222,6 +222,44 @@ class RecapGrains {
     return out;
   }
 
+  /// Hình vẽ nhiều màu trên khung vuông [units] đơn vị. Độ đục thành cỡ hạt.
+  static Future<RecapGrains> picture(
+    Rect box,
+    double units,
+    void Function(Canvas) draw,
+    double ratio, {
+    int columns = 80,
+  }) async {
+    final grid = _Grid.square(box, columns, ratio);
+    final n = grid.columns;
+    final data = await _raster(n, (canvas) {
+      canvas.scale(n / units);
+      draw(canvas);
+    });
+    final out = RecapGrains();
+    for (var y = 0; y < n; y++) {
+      for (var x = 0; x < n; x++) {
+        final i = (y * n + x) * 4;
+        final cover = data[i + 3] / 255 * (0.88 - 0.16 * _noise(x, y));
+        grid.add(out, x, y, cover, _colorAt(data, i));
+      }
+    }
+    return out;
+  }
+
+  /// Màu của một điểm ảnh, bỏ phần đã nhân sẵn với độ đục.
+  static Color _colorAt(Uint8List data, int i) {
+    final alpha = math.max(1, data[i + 3]);
+    int channel(int c) => math.min(255, data[i + c] * 255 ~/ alpha);
+    return Color.fromARGB(255, channel(0), channel(1), channel(2));
+  }
+
+  void addAll(RecapGrains other) {
+    for (var i = 0; i < other.length; i++) {
+      add(other._x[i], other._y[i], other._size[i], other._color[i]);
+    }
+  }
+
   /// Một icon trong bộ khối đặc.
   static Future<RecapGrains> icon(
     Rect box,
@@ -257,12 +295,15 @@ class RecapGrains {
     return out;
   }
 
-  /// Chân dung tròn giữ màu của ảnh, tan dần ở rìa.
+  /// Chân dung tròn giữ màu của ảnh, tan dần ở rìa. [frame] vẽ trang trí đè lên
+  /// trên, trên khung vuông [units] đơn vị.
   static Future<RecapGrains> portrait(
     Rect box,
     ui.Image image, {
     required bool isLight,
     required double ratio,
+    double units = 1,
+    void Function(Canvas)? frame,
   }) async {
     final wanted = math.min(110, (box.width / 3.4).floor());
     final grid = _Grid.square(box, wanted, ratio);
@@ -282,11 +323,22 @@ class RecapGrains {
         Paint()..filterQuality = FilterQuality.medium,
       );
     });
+    final front = frame == null
+        ? null
+        : await _raster(n, (canvas) {
+            canvas.scale(n / units);
+            frame(canvas);
+          });
     final gamma = isLight ? 0.85 : 0.62;
     final out = RecapGrains();
     for (var y = 0; y < n; y++) {
       for (var x = 0; x < n; x++) {
         final i = (y * n + x) * 4;
+        if (front != null && front[i + 3] > 40) {
+          final cover = front[i + 3] / 255 * (0.92 - 0.14 * _noise(x, y));
+          grid.add(out, x, y, cover, _colorAt(front, i));
+          continue;
+        }
         final luma =
             (data[i] * 0.3 + data[i + 1] * 0.59 + data[i + 2] * 0.11) / 255;
         final dx = x + 0.5 - n / 2, dy = y + 0.5 - n / 2;

@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:spytify_ferrum/state/ferrum_controller.dart';
+import 'package:spytify_ferrum/widgets/lunar_blossom.dart';
 import 'package:spytify_ferrum/widgets/song_color_field.dart';
 import 'package:spytify_ferrum/widgets/wave_switch.dart';
 
@@ -25,7 +26,21 @@ class LiquidBackdrop extends StatelessWidget {
           child: p.isLiquidGlass
               ? Stack(
                   fit: StackFit.expand,
-                  children: [SongColorField(controller: controller), wave],
+                  children: [
+                    SongColorField(controller: controller),
+                    wave,
+                  ],
+                )
+              : p.isLunar
+              ? Stack(
+                  fit: StackFit.expand,
+                  children: [
+                    wave,
+                    LunarBlossom(
+                      palette: p,
+                      prominent: controller.section == NavSection.home,
+                    ),
+                  ],
                 )
               : wave,
         ),

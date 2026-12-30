@@ -190,14 +190,14 @@ class SpyGrainWave extends StatelessWidget {
       painter: (clock) => wave == SpyWave.ribbon && !preview
           ? _WavePainter(
               clock: clock,
-              color: p.textPrimary,
+              color: p.waveInk,
               isLight: p.isLight,
               prominent: prominent,
             )
           : _FieldPainter(
               clock: clock,
               wave: wave,
-              color: p.textPrimary,
+              color: p.waveInk,
               isLight: p.isLight,
               prominent: prominent,
               preview: preview,

@@ -1,5 +1,6 @@
 import 'package:spytify_ferrum/theme/ref_art.dart';
 import 'package:spytify_ferrum/widgets/cover_image.dart';
+
 import 'dart:async';
 import 'dart:io';
 
@@ -39,6 +40,7 @@ enum _Category {
     'Nền, màu nhấn, bộ icon, độ mượt và ngôn ngữ.',
     'Theme, accent colour, icons, smoothness and language.',
     'icon bieu tuong pixel theme mau nhan accent nen den trang giang sinh christmas noel tuyet snow '
+        'tet nguyen dan lunar new year hoa mai dao canh hoa petal '
         'kinh glass dark light fps hieu nang do muot ngon ngu language english '
         'tieng viet',
   ),
@@ -871,6 +873,35 @@ class _AppearancePage extends StatelessWidget {
                 note: tr(
                   'Tuyết đọng lại rồi tan dần.',
                   'Snow settles, then slowly melts.',
+                ),
+                value: c.snowMeltEnabled,
+                onChanged: c.setSnowMeltEnabled,
+              ),
+            ],
+          ),
+        if (p.isLunar)
+          // Dùng chung hai lựa chọn đã lưu với tuyết: hiệu ứng rơi và phản ứng
+          // với con trỏ.
+          _Group(
+            palette: p,
+            title: tr('Cánh hoa rơi', 'Falling petals'),
+            children: [
+              _ToggleSetting(
+                palette: p,
+                title: tr('Hiệu ứng cánh hoa', 'Petal effect'),
+                note: tr(
+                  'Hoa mai hoặc hoa đào rơi khắp app khi dùng nền Tết.',
+                  'Blossom petals fall across the app with the Lunar New Year background.',
+                ),
+                value: c.snowEnabled,
+                onChanged: c.setSnowEnabled,
+              ),
+              _ToggleSetting(
+                palette: p,
+                title: tr('Quét cánh hoa', 'Sweep petals'),
+                note: tr(
+                  'Rê chuột qua mép dưới để hất cánh hoa bay lên.',
+                  'Move the pointer along the bottom edge to scatter petals.',
                 ),
                 value: c.snowMeltEnabled,
                 onChanged: c.setSnowMeltEnabled,
