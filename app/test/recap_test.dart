@@ -7,6 +7,7 @@ import 'package:spytify_ferrum/main.dart';
 import 'package:spytify_ferrum/src/rust/playback_extras.dart';
 import 'package:spytify_ferrum/state/ferrum_controller.dart';
 import 'package:spytify_ferrum/theme/spytify_theme.dart';
+import 'package:spytify_ferrum/widgets/lunar_petals_overlay.dart';
 import 'package:spytify_ferrum/widgets/recap_modal.dart';
 
 final _recap = RecapSummaryDto(
@@ -89,12 +90,17 @@ void main() {
   }
 
   testWidgets('picking the Tết theme dresses the whole recap', (tester) async {
+    // Cánh hoa rơi không bao giờ dừng nên pumpAndSettle sẽ chờ mãi.
+    tester.platformDispatcher.accessibilityFeaturesTestValue =
+        const FakeAccessibilityFeatures(disableAnimations: true);
+    addTearDown(tester.platformDispatcher.clearAccessibilityFeaturesTestValue);
     final c = await open(tester, recap: _recap);
     for (var i = 0; i < 3; i++) {
       await tap(tester, 'Tiếp');
     }
     await tap(tester, 'Tết');
     expect(c.themeMode, SpyThemeMode.lunar);
+    expect(find.byType(LunarPetalsOverlay), findsWidgets);
     for (var i = 0; i < 3; i++) {
       await tap(tester, 'Quay lại');
     }

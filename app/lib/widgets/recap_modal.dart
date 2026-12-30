@@ -12,6 +12,7 @@ import 'package:spytify_ferrum/services/artist_avatar_service.dart';
 import 'package:spytify_ferrum/src/rust/playback_extras.dart';
 import 'package:spytify_ferrum/state/ferrum_controller.dart';
 import 'package:spytify_ferrum/theme/spytify_theme.dart';
+import 'package:spytify_ferrum/widgets/lunar_petals_overlay.dart';
 import 'package:spytify_ferrum/widgets/onboarding_modal.dart';
 import 'package:spytify_ferrum/widgets/recap_grains.dart';
 import 'package:spytify_ferrum/widgets/recap_lunar.dart';
@@ -117,9 +118,7 @@ RecapLunarArt _lunarArt(SpyPalette p) => RecapLunarArt(
   logo: p.isLight ? p.festiveRed : p.accent,
   red: p.festiveRed,
   gold: p.festiveGold,
-  petal: p.isLight
-      ? Color.lerp(p.festiveRed, Colors.white, 0.42)!
-      : p.festiveGold,
+  petal: p.blossom,
 );
 
 /// Biểu đồ giờ nghe. Với theme Tết, giờ nghe nhiều nhất nở một bông hoa.
@@ -418,7 +417,8 @@ class _RecapScreenState extends State<_RecapScreen> {
     );
     return Stack(
       children: [
-        if (p.isGlass) Positioned.fill(child: SpyGrainWave(controller: c)),
+        if (p.isGlass || p.isLunar)
+          Positioned.fill(child: SpyGrainWave(controller: c)),
         Positioned.fill(
           child: Semantics(
             image: _page == _Page.hours,
@@ -438,6 +438,11 @@ class _RecapScreenState extends State<_RecapScreen> {
             ),
           ),
         ),
+        // Cánh hoa bay sau chữ để chữ luôn dễ đọc.
+        if (p.isLunar)
+          Positioned.fill(
+            child: IgnorePointer(child: LunarPetalsOverlay(controller: c)),
+          ),
         if (_page == _Page.hours)
           for (final hour in const [0, 6, 12, 18, 23])
             Positioned(

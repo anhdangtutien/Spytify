@@ -35,11 +35,7 @@ class SpyAppearancePicker extends StatelessWidget {
                 for (final (mode, vi, eng) in [
                   (SpyThemeMode.dark, tr('Đen', 'Black'), 'Black'),
                   (SpyThemeMode.light, tr('Trắng', 'White'), 'White'),
-                  (
-                    SpyThemeMode.liquidGlass,
-                    'Liquid Glass',
-                    'Liquid Glass',
-                  ),
+                  (SpyThemeMode.liquidGlass, 'Liquid Glass', 'Liquid Glass'),
                   (
                     SpyThemeMode.christmas,
                     tr('Giáng sinh', 'Christmas'),
@@ -49,6 +45,16 @@ class SpyAppearancePicker extends StatelessWidget {
                     SpyThemeMode.christmasLight,
                     tr('Giáng sinh sáng', 'Light Christmas'),
                     'Christmas light',
+                  ),
+                  (
+                    SpyThemeMode.lunar,
+                    tr('Tết', 'Lunar New Year'),
+                    'Lunar New Year',
+                  ),
+                  (
+                    SpyThemeMode.lunarLight,
+                    tr('Tết sáng', 'Light Lunar New Year'),
+                    'Lunar New Year light',
                   ),
                 ])
                   SizedBox(

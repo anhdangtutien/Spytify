@@ -15,6 +15,8 @@ enum SpyThemeMode {
     'liquidGlass' => liquidGlass,
     'christmas' => christmas,
     'christmasLight' => christmasLight,
+    'lunar' => lunar,
+    'lunarLight' => lunarLight,
     _ => dark,
   };
 
@@ -185,17 +187,30 @@ class SpyPalette {
 
   bool get isLight => mode.isLight;
 
-  /// Đen, Trắng và Liquid Glass dùng kính trên nền sóng; Giáng sinh dùng mảng màu đặc.
+  /// Đen, Trắng và Liquid Glass dùng kính trên nền sóng; Giáng sinh và Tết dùng
+  /// mảng màu đặc.
   bool get isGlass => !isChristmas && !isLunar;
-  bool get isLunar =>
-      mode == SpyThemeMode.lunar || mode == SpyThemeMode.lunarLight;
-  Color get festiveGold => const Color(0xFFF5C04A);
-  Color get festiveRed => const Color(0xFFD92B2F);
 
   bool get isLiquidGlass => mode == SpyThemeMode.liquidGlass;
 
   bool get isChristmas =>
       mode == SpyThemeMode.christmas || mode == SpyThemeMode.christmasLight;
+
+  /// Tết: bản tối là sơn mài với hoa mai, bản sáng là hoa đào.
+  bool get isLunar =>
+      mode == SpyThemeMode.lunar || mode == SpyThemeMode.lunarLight;
+
+  /// Vàng thếp và đỏ son, chỉ dùng cho hoạ tiết Tết.
+  Color get festiveGold =>
+      isLight ? const Color(0xFFC98A12) : const Color(0xFFF5BE3B);
+  Color get festiveRed =>
+      isLight ? const Color(0xFFC8232C) : const Color(0xFFE0382F);
+
+  /// Màu cánh hoa: mai vàng ở bản tối, đào hồng ở bản sáng.
+  Color get blossom => isLight ? const Color(0xFFEF7F9C) : festiveGold;
+
+  /// Màu hạt của sóng nền: theme Tết nhuộm sóng theo đỏ son hoặc hồng đào.
+  Color get waveInk => isLunar ? (isLight ? blossom : festiveRed) : textPrimary;
 
   /// Nút phát chính: kính lỏng dùng nút trắng để không chọi với màu của bài hát.
   Color get playFill => isLiquidGlass ? textPrimary : accent;
@@ -318,42 +333,42 @@ class SpyPalette {
       case SpyThemeMode.lunar:
         return SpyPalette(
           mode: mode,
-          canvas: const Color(0xFF1A0607),
-          background: const Color(0xFF1A0607),
-          chrome: const Color(0xFF220A0B),
-          surface: const Color(0xFF2C0E10),
-          surfaceElevated: const Color(0xFF3A1416),
-          sidebarBg: const Color(0xFF220A0B),
-          border: const Color(0xFF4A1D1C),
-          borderStrong: const Color(0xFF6E2E2A),
+          canvas: const Color(0xFF1C0608),
+          background: const Color(0xFF1C0608),
+          chrome: const Color(0xFF26090B),
+          surface: const Color(0xFF330D0F),
+          surfaceElevated: const Color(0xFF461516),
+          sidebarBg: const Color(0xFF26090B),
+          border: const Color(0xFF552021),
+          borderStrong: const Color(0xFF85402F),
           textPrimary: const Color(0xFFFFF3DC),
-          textSecondary: const Color(0xFFE8CDB0),
-          textMuted: const Color(0xFFC29C83),
+          textSecondary: const Color(0xFFEFCFAA),
+          textMuted: const Color(0xFFD0A282),
           accent: accent,
           onAccent: onAccent,
           success: const Color(0xFF34D399),
           warning: const Color(0xFFFBBF24),
-          danger: const Color(0xFFF87171),
+          danger: const Color(0xFFFF8A80),
         );
       case SpyThemeMode.lunarLight:
         return SpyPalette(
           mode: mode,
-          canvas: const Color(0xFFFBEDEE),
-          background: const Color(0xFFFBEDEE),
-          chrome: const Color(0xFFFFF8F7),
-          surface: const Color(0xFFFFF8F7),
-          surfaceElevated: const Color(0xFFF6DDDF),
-          sidebarBg: const Color(0xFFFFF8F7),
-          border: const Color(0xFFEBC6C9),
-          borderStrong: const Color(0xFFDBA5AA),
-          textPrimary: const Color(0xFF3A0D10),
-          textSecondary: const Color(0xFF6A3034),
-          textMuted: const Color(0xFF8A4E52),
+          canvas: const Color(0xFFFBE9EB),
+          background: const Color(0xFFFBE9EB),
+          chrome: const Color(0xFFFFF7F7),
+          surface: const Color(0xFFFFF7F7),
+          surfaceElevated: const Color(0xFFF7DADF),
+          sidebarBg: const Color(0xFFFFF7F7),
+          border: const Color(0xFFEFC8CF),
+          borderStrong: const Color(0xFFDDA3AE),
+          textPrimary: const Color(0xFF3A1015),
+          textSecondary: const Color(0xFF64303A),
+          textMuted: const Color(0xFF7D4751),
           accent: accent,
           onAccent: onAccent,
-          success: const Color(0xFF059669),
-          warning: const Color(0xFFD97706),
-          danger: const Color(0xFFDC2626),
+          success: const Color(0xFF047857),
+          warning: const Color(0xFFB45309),
+          danger: const Color(0xFFB91C1C),
         );
     }
   }

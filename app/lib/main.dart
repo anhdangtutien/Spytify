@@ -20,6 +20,7 @@ import 'package:spytify_ferrum/theme/spytify_theme.dart';
 import 'package:spytify_ferrum/widgets/wave_picker.dart';
 import 'package:spytify_ferrum/widgets/appearance_picker.dart';
 import 'package:spytify_ferrum/widgets/christmas_snow_overlay.dart';
+import 'package:spytify_ferrum/widgets/lunar_petals_overlay.dart';
 import 'package:spytify_ferrum/widgets/idle_player.dart';
 import 'package:spytify_ferrum/widgets/incoming_invite_overlay.dart';
 import 'package:spytify_ferrum/widgets/karaoke_modal.dart';
@@ -512,7 +513,9 @@ class _FerrumShell extends StatelessWidget {
                 child: Visibility(
                   visible: isMobile || !controller.theatreFillsWindow,
                   maintainState: true,
-                  child: ChristmasSnowOverlay(controller: controller),
+                  child: controller.palette.isLunar
+                      ? LunarPetalsOverlay(controller: controller)
+                      : ChristmasSnowOverlay(controller: controller),
                 ),
               ),
             ),
