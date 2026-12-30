@@ -219,9 +219,10 @@ export default async function handler(req, res) {
         }
       }
       const tid = encodeURIComponent(targetUserId);
+      // Playlist ghim của Vesper là chuyện riêng, không cho người khác xem.
       const [albumsRes, favsRes] = await Promise.all([
         supabaseServiceFetch(
-          `spytify_albums?select=id,title,description,tracks,created_at&user_id=eq.${tid}`
+          `spytify_albums?select=id,title,description,tracks,created_at&user_id=eq.${tid}&id=not.like.vesper_*`
         ),
         supabaseServiceFetch(`spytify_favorites?select=track_json&user_id=eq.${tid}`),
       ]);

@@ -160,6 +160,58 @@ test('Premium trừ theo token thực tế, AI hỏng thì không trừ token', 
   assert.deepEqual([status.enabled, status.dailyLimit, status.usedToday, status.remainingToday], [true, 60000, 60000, 0]);
 });
 
+test('trừ đúng số token mô hình báo, dù cao hay thấp hơn phần giữ chỗ', async () => {
+  for (const total_tokens of [300, 9000]) {
+    used = 100;
+    setAiService({ fetch: async () => Response.json({ ok: true, reply: 'Có ngay', usage: { total_tokens } }) });
+    const { body } = await call(ai, CHAT, AN);
+    assert.equal(used, 100 + total_tokens);
+    assert.deepEqual([body.tokensUsed, body.usedToday, body.tokensEstimated], [total_tokens, used, false]);
+    assert.equal(body.usage, undefined);
+  }
+});
+
+test('tin cuối vượt hạn mức vẫn được trả lời, tin sau bị chặn mà không gọi AI', async () => {
+  used = 59_999;
+  let asked = 0;
+  setAiService({
+    fetch: async () => {
+      asked++;
+      return Response.json({ ok: true, reply: 'Có ngay', usage: { total_tokens: 2500 } });
+    },
+  });
+  const last = await call(ai, CHAT, AN);
+  assert.deepEqual([last.statusCode, last.body.reply, last.body.remainingToday, used], [200, 'Có ngay', 0, 62_499]);
+  assert.equal((await call(ai, CHAT, AN)).statusCode, 429);
+  assert.equal(asked, 1);
+});
+
+test('gửi nhiều tin cùng lúc không vượt hạn mức', async () => {
+  profile = { id: AN, plan_tier: 'free' };
+  let asked = 0;
+  setAiService({
+    fetch: async () => {
+      asked++;
+      await new Promise((done) => setTimeout(done, 20));
+      return Response.json({ ok: true, reply: 'Có ngay', usage: { total_tokens: 1000 } });
+    },
+  });
+  const codes = (await Promise.all(Array.from({ length: 15 }, () => call(ai, CHAT, AN)))).map((r) => r.statusCode);
+  assert.ok(asked <= 5, `đã gọi AI ${asked} lần`);
+  assert.equal(codes.filter((code) => code === 200).length, asked);
+  assert.equal(used, asked * 1000);
+});
+
+test('Worker AI bản cũ không báo token thì dùng số ước lượng; mất mạng thì trả lại', async () => {
+  const { body } = await call(ai, CHAT, AN);
+  assert.equal(body.tokensEstimated, true);
+  assert.ok(body.tokensUsed > 500 && body.tokensUsed === used);
+  used = 10;
+  setAiService({ fetch: async () => { throw new Error('mất mạng'); } });
+  assert.equal((await call(ai, CHAT, AN)).statusCode, 503);
+  assert.equal(used, 10);
+});
+
 test('không đếm được token thì không cho nhắn; Free khi hạn mức 0 nhận PREMIUM_REQUIRED', async () => {
   broken = 'rpc/spytify_ai_consume';
   assert.equal((await call(ai, CHAT, AN)).statusCode, 503);

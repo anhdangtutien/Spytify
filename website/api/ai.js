@@ -1,4 +1,4 @@
-// Cửa vào của AI: kiểm tra đăng nhập, quyền dùng thử và số lượt, rồi mới chuyển sang
+// Cửa vào của AI: kiểm tra đăng nhập, quyền dùng thử và hạn mức token, rồi mới chuyển sang
 // Worker `spytify-ai` (thư mục ai/). Worker đó không có địa chỉ công khai.
 import {
   applyCors,
@@ -11,15 +11,17 @@ import {
 } from './_security.js';
 import {
   aiUsageDay,
-  consumeAiChat,
+  consumeAiTokens,
   loadEntitlements,
   readAiUsage,
-  refundAiChat,
+  refundAiTokens,
 } from './_entitlements.js';
 
 const MAX_BODY_BYTES = 64 * 1024;
 const MAX_SONGS = 50;
 const MAX_MESSAGES = 12;
+// Trần số nguyên của Postgres, dùng khi phải ghi phần vượt dù đã hết hạn mức.
+const NO_LIMIT = 2_147_483_647;
 const TIMEOUT_MS = { recommend: 5000, chat: 30000 };
 
 // anhdangtutien và spytifycorp dùng AI ở mức Premium kể cả khi chưa được cấp gói.
@@ -39,30 +41,24 @@ export function isAiTester(userId, env = process.env) {
   return Boolean(userId) && ids.includes(userId);
 }
 
-export function estimateAiTokens(payload, reply) {
+// Lời nhắc hệ thống của Vesper khoảng 450 token, cộng khuôn tin nhắn.
+const PROMPT_TOKENS = 500;
+// Câu trả lời kèm album mẫu thường dưới mức này.
+const REPLY_TOKENS = 500;
+// Worker AI chỉ gửi cho mô hình 600 ký tự đầu của mỗi tin.
+const MAX_SENT_CHARS = 600;
+
+/** Ước lượng để giữ chỗ trước khi gọi AI. `recent` không gửi cho mô hình nên không tính. */
+export function estimateAiTokens(payload) {
+  const chars = payload.messages.reduce((sum, m) => sum + Math.min(m.content.length, MAX_SENT_CHARS), 0);
+  return PROMPT_TOKENS + REPLY_TOKENS + Math.ceil(chars / 3);
+}
+
+/** Số token thật do mô hình báo về, null khi không có. */
+export function reportedAiTokens(reply) {
   const usage = reply?.usage;
-  const total = Number(usage?.total_tokens ?? usage?.totalTokens);
-  if (Number.isFinite(total) && total > 0) {
-    return Math.max(1, Math.round(total));
-  }
-  const prompt = Number(usage?.prompt_tokens ?? usage?.input_tokens ?? 0);
-  const completion = Number(usage?.completion_tokens ?? usage?.output_tokens ?? 0);
-  if (prompt + completion > 0) {
-    return Math.max(1, Math.round(prompt + completion));
-  }
-  const inputChars =
-    1200 +
-    (Array.isArray(payload?.messages)
-      ? payload.messages.reduce((sum, m) => sum + String(m?.content || '').length, 0)
-      : 0) +
-    (Array.isArray(payload?.recent)
-      ? payload.recent.reduce(
-          (sum, s) => sum + String(s?.title || '').length + String(s?.artist || '').length + 6,
-          0
-        )
-      : 0);
-  const outputChars = reply ? JSON.stringify(reply).length : 0;
-  return Math.max(50, Math.ceil((inputChars + outputChars) / 4));
+  const total = Number(usage?.total_tokens) || Number(usage?.prompt_tokens) + Number(usage?.completion_tokens);
+  return Number.isFinite(total) && total > 0 ? Math.round(total) : null;
 }
 
 function cleanText(value, limit) {
@@ -171,67 +167,67 @@ export default async function handler(req, res) {
     return;
   }
   const counted = request.name === 'chat';
+  const limitReached = (usedToday) =>
+    sendJson(res, 429, {
+      ok: false,
+      code: 'DAILY_LIMIT',
+      error: 'Daily AI limit reached',
+      unit: 'tokens',
+      dailyLimit,
+      usedToday,
+      remainingToday: 0,
+      resetsAt,
+    });
+  // Giữ chỗ trước khi gọi AI, để gửi nhiều tin cùng lúc không vượt hạn mức.
+  // Tin cuối trong ngày được phép vượt một chút, vì chưa biết trước nó tốn bao nhiêu.
+  const reserved = counted ? estimateAiTokens(request.payload) : 0;
+  let used = 0;
   if (counted) {
-    // Kiểm tra hạn mức token trước khi gọi AI để không tốn Neurons khi đã hết hạn mức.
-    const usedBefore = await readAiUsage(userId);
-    if (usedBefore === null) {
+    used = await consumeAiTokens(userId, dailyLimit, day, reserved);
+    if (used === null) {
       return sendJson(res, 503, { ok: false, error: 'Unable to check the daily AI limit' });
     }
-    if (usedBefore >= dailyLimit) {
-      return sendJson(res, 429, {
-        ok: false,
-        code: 'DAILY_LIMIT',
-        error: 'Daily AI limit reached',
-        unit: 'tokens',
-        dailyLimit,
-        usedToday: usedBefore,
-        remainingToday: 0,
-        resetsAt,
-      });
-    }
+    if (used < 0) return limitReached(dailyLimit);
   }
 
+  let answer;
+  let reply;
   try {
-    const answer = await aiService.fetch(`https://spytify-ai/${request.name}`, {
+    answer = await aiService.fetch(`https://spytify-ai/${request.name}`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(request.payload),
       signal: AbortSignal.timeout(TIMEOUT_MS[request.name]),
     });
-    const reply = await answer.json();
-    if (!answer.ok) {
-      return sendJson(res, answer.status, reply);
-    }
-    let quota = {};
-    if (counted) {
-      const tokensUsed = estimateAiTokens(request.payload, reply);
-      const used = await consumeAiChat(userId, dailyLimit, day, tokensUsed);
-      if (used === null) {
-        return sendJson(res, 503, { ok: false, error: 'Unable to check the daily AI limit' });
-      }
-      if (used < 0) {
-        return sendJson(res, 429, {
-          ok: false,
-          code: 'DAILY_LIMIT',
-          error: 'Daily AI limit reached',
-          unit: 'tokens',
-          dailyLimit,
-          usedToday: dailyLimit,
-          remainingToday: 0,
-          resetsAt,
-        });
-      }
-      quota = {
-        unit: 'tokens',
-        tokensUsed,
-        dailyLimit,
-        usedToday: used,
-        remainingToday: Math.max(0, dailyLimit - used),
-        resetsAt,
-      };
-    }
-    return sendJson(res, answer.status, { ...reply, ...quota });
+    reply = await answer.json();
   } catch {
+    if (counted) await refundAiTokens(userId, day, reserved);
     return sendJson(res, 503, { ok: false, error: 'AI is unavailable' });
   }
+  if (!answer.ok) {
+    if (counted) await refundAiTokens(userId, day, reserved);
+    return sendJson(res, answer.status, reply);
+  }
+  if (!counted) return sendJson(res, answer.status, reply);
+
+  // Chỉnh phần giữ chỗ về số thật. Không chỉnh được thì vẫn trả lời, vì người dùng đã bị trừ rồi.
+  const actual = reportedAiTokens(reply);
+  const tokensUsed = actual ?? reserved;
+  if (tokensUsed > reserved) {
+    await consumeAiTokens(userId, NO_LIMIT, day, tokensUsed - reserved);
+  } else if (tokensUsed < reserved) {
+    await refundAiTokens(userId, day, reserved - tokensUsed);
+  }
+  const usedToday = Math.max(0, used - reserved + tokensUsed);
+  const { usage: _usage, ...shown } = reply;
+  return sendJson(res, answer.status, {
+    ...shown,
+    unit: 'tokens',
+    tokensUsed,
+    tokensEstimated: actual === null,
+    dailyLimit,
+    usedToday,
+    remainingToday: Math.max(0, dailyLimit - usedToday),
+    resetsAt,
+  });
 }

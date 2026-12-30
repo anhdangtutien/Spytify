@@ -1,4 +1,4 @@
-// Quyền lợi Free và Premium. Mọi API đều tính quyền ở đây để không nơi nào lệch nơi nào.
+// Quyền lợi Free và Premium. Mọi hạn mức AI ở đây tính bằng token mỗi ngày. Mọi API đều tính quyền ở đây để không nơi nào lệch nơi nào.
 import { buildSupabaseRestHeaders, getSupabaseServerConfig } from './_security.js';
 
 export const DAY_MS = 24 * 60 * 60 * 1000;
@@ -22,7 +22,7 @@ export const DEFAULT_AI_SETTINGS = Object.freeze({
 const SCREEN_SHARE_PRESETS = ['720p30', '720p60', '1080p30', '1080p60'];
 const AI_SETTINGS_ID = 'ai';
 const AI_SETTINGS_TTL_MS = 30_000;
-// Lượt AI tính lại lúc 0 giờ Việt Nam.
+// Hạn mức token AI tính lại lúc 0 giờ Việt Nam.
 const VIETNAM_OFFSET_MS = 7 * 60 * 60 * 1000;
 
 let cachedSettings = null;
@@ -33,7 +33,7 @@ export function resetEntitlementsCacheForTests() {
   cachedSettingsAt = 0;
 }
 
-/** Ngày đang tính lượt và lúc lượt được làm mới. */
+/** Ngày đang tính token và lúc hạn mức được làm mới. */
 export function aiUsageDay(now = Date.now()) {
   const day = new Date(now + VIETNAM_OFFSET_MS).toISOString().slice(0, 10);
   return { day, resetsAt: new Date(Date.parse(`${day}T00:00:00Z`) + DAY_MS - VIETNAM_OFFSET_MS).toISOString() };
@@ -72,7 +72,7 @@ export function resolveEntitlements(profile, { aiSettings, now = Date.now() } = 
   const isPremium = Boolean(hasPlan && (premiumLifetime || Date.parse(profile.premium_expires_at) > now));
 
   // Mức riêng đi theo gói: hết hạn Premium thì mức riêng cũng hết, nếu không
-  // tài khoản được cấp 100 lượt sẽ giữ 100 lượt mãi mãi.
+  // tài khoản được cấp mức cao sẽ giữ mức đó mãi mãi.
   const override = profile?.ai_daily_limit_override;
   const premiumLimit = Number.isInteger(override) && override >= 0 ? override : settings.premiumDailyAiLimit;
   const aiDailyLimit = suspended ? 0 : isPremium ? premiumLimit : settings.freeDailyAiLimit;
@@ -206,7 +206,7 @@ export async function readAiUsage(userId) {
 }
 
 /** Trừ số token AI đã dùng. Trả về tổng token đã dùng, -1 khi hết hạn mức, null khi không đếm được. */
-export async function consumeAiChat(userId, limit, day, amount = 1) {
+export async function consumeAiTokens(userId, limit, day, amount = 1) {
   const step = Math.max(1, Math.floor(Number(amount) || 1));
   const res = await serviceFetch('rpc/spytify_ai_consume', {
     method: 'POST',
@@ -215,7 +215,7 @@ export async function consumeAiChat(userId, limit, day, amount = 1) {
   return res.ok && Number.isInteger(res.data) ? res.data : null;
 }
 
-export async function refundAiChat(userId, day, amount = 1) {
+export async function refundAiTokens(userId, day, amount = 1) {
   const step = Math.max(1, Math.floor(Number(amount) || 1));
   await serviceFetch('rpc/spytify_ai_refund', {
     method: 'POST',

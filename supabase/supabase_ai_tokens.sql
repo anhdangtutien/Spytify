@@ -56,4 +56,14 @@ SET value = jsonb_set(
 WHERE id = 'ai'
   AND COALESCE((value->>'premiumDailyAiLimit')::int, 0) <= 1000;
 
+-- Mức AI riêng của tài khoản và mã quà tặng tạo khi còn tính theo lượt: 30 lượt thành 60.000 token.
+-- Chỉ đổi số từ 1 đến 1000 nên chạy lại không nhân lên lần nữa.
+UPDATE public.spytify_profiles
+SET ai_daily_limit_override = LEAST(ai_daily_limit_override * 2000, 500000)
+WHERE ai_daily_limit_override BETWEEN 1 AND 1000;
+
+UPDATE public.spytify_premium_codes
+SET daily_ai_limit = LEAST(daily_ai_limit * 2000, 500000)
+WHERE daily_ai_limit BETWEEN 1 AND 1000;
+
 NOTIFY pgrst, 'reload schema';

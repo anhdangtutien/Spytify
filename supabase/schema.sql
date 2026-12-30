@@ -403,26 +403,40 @@ END $$;
 REVOKE ALL ON SEQUENCE public.spytify_admin_audit_logs_id_seq FROM anon, authenticated;
 GRANT USAGE, SELECT ON SEQUENCE public.spytify_admin_audit_logs_id_seq TO service_role;
 
--- 5) Trừ một lượt AI. Trả về số lượt đã dùng, hoặc -1 khi đã hết.
-CREATE OR REPLACE FUNCTION public.spytify_ai_consume(p_user_id TEXT, p_day DATE, p_limit INTEGER)
+-- 5) Trừ token AI. Trả về tổng token đã dùng, hoặc -1 khi đã hết hạn mức.
+DROP FUNCTION IF EXISTS public.spytify_ai_consume(TEXT, DATE, INTEGER);
+CREATE OR REPLACE FUNCTION public.spytify_ai_consume(
+    p_user_id TEXT,
+    p_day DATE,
+    p_limit INTEGER,
+    p_amount INTEGER DEFAULT 1
+)
 RETURNS INTEGER LANGUAGE plpgsql SET search_path = '' AS $$
 DECLARE
     v_used INTEGER;
+    v_step INTEGER := GREATEST(COALESCE(p_amount, 1), 1);
 BEGIN
     IF p_limit <= 0 THEN
         RETURN -1;
     END IF;
     INSERT INTO public.spytify_ai_usage_daily AS u (user_id, day, used)
-    VALUES (p_user_id, p_day, 1)
-    ON CONFLICT (day, user_id) DO UPDATE SET used = u.used + 1 WHERE u.used < p_limit
+    VALUES (p_user_id, p_day, v_step)
+    ON CONFLICT (day, user_id) DO UPDATE
+        SET used = u.used + v_step
+        WHERE u.used < p_limit
     RETURNING u.used INTO v_used;
     RETURN COALESCE(v_used, -1);
 END $$;
 
--- Trả lại lượt khi AI không trả lời được.
-CREATE OR REPLACE FUNCTION public.spytify_ai_refund(p_user_id TEXT, p_day DATE)
+DROP FUNCTION IF EXISTS public.spytify_ai_refund(TEXT, DATE);
+CREATE OR REPLACE FUNCTION public.spytify_ai_refund(
+    p_user_id TEXT,
+    p_day DATE,
+    p_amount INTEGER DEFAULT 1
+)
 RETURNS VOID LANGUAGE sql SET search_path = '' AS $$
-    UPDATE public.spytify_ai_usage_daily SET used = GREATEST(used - 1, 0)
+    UPDATE public.spytify_ai_usage_daily
+    SET used = GREATEST(used - GREATEST(COALESCE(p_amount, 1), 1), 0)
     WHERE user_id = p_user_id AND day = p_day;
 $$;
 
@@ -502,7 +516,7 @@ DECLARE
     fn TEXT;
 BEGIN
     FOREACH fn IN ARRAY ARRAY[
-        'spytify_ai_consume(text, date, integer)', 'spytify_ai_refund(text, date)', 'spytify_ai_total(date)',
+        'spytify_ai_consume(text, date, integer, integer)', 'spytify_ai_refund(text, date, integer)', 'spytify_ai_total(date)',
         'spytify_redeem_premium_code(text, text)', 'spytify_revoke_google_sessions(text)'
     ] LOOP
         EXECUTE format('REVOKE ALL ON FUNCTION public.%s FROM PUBLIC, anon, authenticated', fn);

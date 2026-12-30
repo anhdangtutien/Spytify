@@ -553,7 +553,7 @@ export async function premiumStats(count) {
   const now = new Date().toISOString();
   const users = (condition) =>
     count(`spytify_profiles?select=id&and=${encodeURIComponent(`(${condition})`)}&limit=1`);
-  const [premiumActiveCount, premiumExpiring7dCount, openTicketsCount, aiChatsToday] = await Promise.all([
+  const [premiumActiveCount, premiumExpiring7dCount, openTicketsCount, aiTokensToday] = await Promise.all([
     users(activePremium(now)),
     users(expiringSoon(now)),
     loadTickets().then(
@@ -564,7 +564,8 @@ export async function premiumStats(count) {
       res.ok ? Number(res.data) : null
     ),
   ]);
-  return { premiumActiveCount, premiumExpiring7dCount, openTicketsCount, aiChatsToday };
+  // Spytify Admin bản cũ đọc `aiChatsToday` như số lượt, nên trả null để không hiện số token dưới nhãn đó.
+  return { premiumActiveCount, premiumExpiring7dCount, openTicketsCount, aiTokensToday, aiChatsToday: null };
 }
 
 export const ADMIN_READ_ACTIONS = {
