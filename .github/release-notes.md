@@ -1,5 +1,12 @@
 Spytify has been rebuilt from the ground up: a new look, a faster core and, for the first time, versions for Android and iPhone.
 
+### New in 0.1.0
+
+- **Lunar New Year themes & redesigned Recap.** Seasonal Lunar New Year light/dark themes with drifting petals, new theme preview art in Appearance, and a refreshed Recap experience.
+- **Vesper AI token quota & synced pinned playlists.** Daily AI usage is now counted by real tokens (Free 5,000 / Premium 60,000 tokens/day), and pinned Vesper playlists sync privately across your devices.
+- **Smart DJ music-region filter & gift codes.** Filter Smart DJ up-next picks by Auto, V-Pop, US-UK, K-Pop, J-Pop, or C-Pop; redeem Premium gift codes right in Settings → Account & Security; plus in-app network announcements from Spytify Admin.
+- **Reliability fixes.** Fixed album sync dropping same-title tracks, removing the currently playing track from Queue stopping playback, and shuffle Next repeating the same track.
+
 ### New in 0.0.9
 
 - **Vesper-07 AI music agent (early preview).** New "Ask Vesper" panel on My Wave with interactive backdrop ripples, album pinning to My Wave (tap a pinned card to view all tracks, tap ▶ to play immediately), and a 35s request timeout for AI chat.
@@ -120,6 +127,13 @@ The phone versions have not been tested on real phones yet, and voice rooms are 
 ### Tiếng Việt
 
 Spytify được làm lại từ đầu: giao diện mới, lõi nhanh hơn, và lần đầu có bản cho Android và iPhone.
+
+**Mới trong bản 0.1.0**
+
+- **Theme Tết & Recap mới.** Giao diện Tết sáng/tối theo mùa kèm hiệu ứng hoa rơi, thẻ chọn giao diện mới và trải nghiệm Recap được làm lại.
+- **Hạn mức AI Vesper theo token & đồng bộ playlist ghim.** Hạn mức AI tính theo token thực tế (Free 5.000 / Premium 60.000 token mỗi ngày), và playlist ghim từ Vesper tự đồng bộ riêng tư giữa các thiết bị.
+- **Smart DJ lọc dòng nhạc & nhập Giftcode.** Chọn nhạc tiếp theo trong Smart DJ theo Tự động, V-Pop, US-UK, K-Pop, J-Pop hoặc C-Pop; nhập mã Giftcode Premium ngay trong Cài đặt → Tài khoản & bảo mật; bổ sung thông báo mạng trực tiếp từ Spytify Admin.
+- **Sửa lỗi phát nhạc & đồng bộ.** Sửa lỗi đồng bộ album làm mất bài trùng tên, xóa bài đang phát khỏi hàng chờ làm nhạc dừng và bấm Bài tiếp khi trộn bài bị lặp lại bài cũ.
 
 **Mới trong bản 0.0.9**
 
