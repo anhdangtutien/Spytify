@@ -5,7 +5,9 @@ enum SpyThemeMode {
   light,
   liquidGlass,
   christmas,
-  christmasLight;
+  christmasLight,
+  lunar,
+  lunarLight;
 
   /// Đọc tên đã lưu.
   static SpyThemeMode fromName(String name) => switch (name) {
@@ -16,7 +18,8 @@ enum SpyThemeMode {
     _ => dark,
   };
 
-  bool get isLight => this == light || this == christmasLight;
+  bool get isLight =>
+      this == light || this == christmasLight || this == lunarLight;
 
   /// Bản sáng hoặc tối còn lại của cùng một kiểu.
   SpyThemeMode get counterpart => switch (this) {
@@ -25,6 +28,8 @@ enum SpyThemeMode {
     liquidGlass => light,
     christmas => christmasLight,
     christmasLight => christmas,
+    lunar => lunarLight,
+    lunarLight => lunar,
   };
 }
 
@@ -181,7 +186,11 @@ class SpyPalette {
   bool get isLight => mode.isLight;
 
   /// Đen, Trắng và Liquid Glass dùng kính trên nền sóng; Giáng sinh dùng mảng màu đặc.
-  bool get isGlass => !isChristmas;
+  bool get isGlass => !isChristmas && !isLunar;
+  bool get isLunar =>
+      mode == SpyThemeMode.lunar || mode == SpyThemeMode.lunarLight;
+  Color get festiveGold => const Color(0xFFF5C04A);
+  Color get festiveRed => const Color(0xFFD92B2F);
 
   bool get isLiquidGlass => mode == SpyThemeMode.liquidGlass;
 
@@ -300,6 +309,46 @@ class SpyPalette {
           textPrimary: const Color(0xFF14222C),
           textSecondary: const Color(0xFF394B5C),
           textMuted: const Color(0xFF5C6F82),
+          accent: accent,
+          onAccent: onAccent,
+          success: const Color(0xFF059669),
+          warning: const Color(0xFFD97706),
+          danger: const Color(0xFFDC2626),
+        );
+      case SpyThemeMode.lunar:
+        return SpyPalette(
+          mode: mode,
+          canvas: const Color(0xFF1A0607),
+          background: const Color(0xFF1A0607),
+          chrome: const Color(0xFF220A0B),
+          surface: const Color(0xFF2C0E10),
+          surfaceElevated: const Color(0xFF3A1416),
+          sidebarBg: const Color(0xFF220A0B),
+          border: const Color(0xFF4A1D1C),
+          borderStrong: const Color(0xFF6E2E2A),
+          textPrimary: const Color(0xFFFFF3DC),
+          textSecondary: const Color(0xFFE8CDB0),
+          textMuted: const Color(0xFFC29C83),
+          accent: accent,
+          onAccent: onAccent,
+          success: const Color(0xFF34D399),
+          warning: const Color(0xFFFBBF24),
+          danger: const Color(0xFFF87171),
+        );
+      case SpyThemeMode.lunarLight:
+        return SpyPalette(
+          mode: mode,
+          canvas: const Color(0xFFFBEDEE),
+          background: const Color(0xFFFBEDEE),
+          chrome: const Color(0xFFFFF8F7),
+          surface: const Color(0xFFFFF8F7),
+          surfaceElevated: const Color(0xFFF6DDDF),
+          sidebarBg: const Color(0xFFFFF8F7),
+          border: const Color(0xFFEBC6C9),
+          borderStrong: const Color(0xFFDBA5AA),
+          textPrimary: const Color(0xFF3A0D10),
+          textSecondary: const Color(0xFF6A3034),
+          textMuted: const Color(0xFF8A4E52),
           accent: accent,
           onAccent: onAccent,
           success: const Color(0xFF059669),

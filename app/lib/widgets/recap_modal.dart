@@ -14,12 +14,14 @@ import 'package:spytify_ferrum/state/ferrum_controller.dart';
 import 'package:spytify_ferrum/theme/spytify_theme.dart';
 import 'package:spytify_ferrum/widgets/onboarding_modal.dart';
 import 'package:spytify_ferrum/widgets/recap_grains.dart';
+import 'package:spytify_ferrum/widgets/recap_lunar.dart';
 import 'package:spytify_ferrum/widgets/remote_modal.dart';
 import 'package:spytify_ferrum/widgets/spy_controls.dart';
 import 'package:spytify_ferrum/widgets/spy_glass.dart';
 import 'package:spytify_ferrum/widgets/spy_grain.dart';
 import 'package:spytify_ferrum/widgets/spy_material.dart';
 import 'package:spytify_ferrum/widgets/theater_modal.dart';
+import 'package:spytify_ferrum/widgets/vesper_panel.dart';
 import 'package:spytify_ferrum/widgets/window_controls.dart';
 
 enum _Page { hello, artist, hours, look, news, empty }
@@ -111,6 +113,63 @@ List<(String, String)> _totals(RecapSummaryDto recap) => [
   (_number(recap.favoritesCount), tr('bài yêu thích', 'liked songs')),
 ];
 
+RecapLunarArt _lunarArt(SpyPalette p) => RecapLunarArt(
+  logo: p.isLight ? p.festiveRed : p.accent,
+  red: p.festiveRed,
+  gold: p.festiveGold,
+  petal: p.isLight
+      ? Color.lerp(p.festiveRed, Colors.white, 0.42)!
+      : p.festiveGold,
+);
+
+/// Biểu đồ giờ nghe. Với theme Tết, giờ nghe nhiều nhất nở một bông hoa.
+FutureOr<RecapGrains> _hours(
+  Rect box,
+  RecapSummaryDto recap,
+  SpyPalette p,
+  double ratio,
+) {
+  if (!p.isLunar) {
+    return RecapGrains.hours(
+      box,
+      recap.playsByHour,
+      p.textPrimary,
+      p.accent,
+      ratio,
+    );
+  }
+  final slot = box.width / 24;
+  final flower = (slot * 1.7).clamp(34.0, 84.0);
+  final bars = Rect.fromLTRB(
+    box.left,
+    box.top + flower * 0.96,
+    box.right,
+    box.bottom,
+  );
+  final center = Offset(
+    math.min(
+      box.left + (_peakHour(recap) + 0.42) * slot,
+      box.right - flower / 2,
+    ),
+    box.top + flower / 2,
+  );
+  return RecapGrains.picture(
+    Rect.fromCenter(center: center, width: flower, height: flower),
+    RecapLunarArt.size,
+    _lunarArt(p).flower,
+    ratio,
+    columns: (flower / 3.8).round(),
+  ).then(
+    (bloom) => RecapGrains.hours(
+      bars,
+      recap.playsByHour,
+      p.textPrimary,
+      p.festiveRed,
+      ratio,
+    )..addAll(bloom),
+  );
+}
+
 class _Feature {
   const _Feature(this.icon, this.title, this.note, this.open);
 
@@ -121,6 +180,20 @@ class _Feature {
 }
 
 List<_Feature> _features({required bool phone}) => [
+  _Feature(
+    Icons.auto_awesome_rounded,
+    'Vesper-07 beta',
+    phone
+        ? tr(
+            'Kể tâm trạng, Vesper chọn nhạc.',
+            'Say your mood, Vesper picks the music.',
+          )
+        : tr(
+            'Kể tâm trạng, Vesper chọn cả album cho bạn.',
+            'Say how you feel and Vesper builds an album.',
+          ),
+    showVesperPanel,
+  ),
   _Feature(
     Icons.mic_none_rounded,
     'Karaoke',
@@ -164,20 +237,6 @@ List<_Feature> _features({required bool phone}) => [
           ),
     showRemoteModal,
   ),
-  _Feature(
-    Icons.search_rounded,
-    tr('Tìm kiếm', 'Search'),
-    phone
-        ? tr(
-            'YouTube, SoundCloud và Audius.',
-            'YouTube, SoundCloud and Audius.',
-          )
-        : tr(
-            'Một ô tìm cho YouTube, SoundCloud và Audius.',
-            'One search box for YouTube, SoundCloud and Audius.',
-          ),
-    (_, c) => c.setSection(NavSection.search),
-  ),
 ];
 
 class _RecapScreen extends StatefulWidget {
@@ -199,6 +258,7 @@ class _RecapScreenState extends State<_RecapScreen> {
   int _index = 0;
   int _feature = 0;
   ui.Image? _portrait;
+  ui.Image? _vesper;
   bool _saving = false;
   String? _saved;
 
@@ -211,6 +271,16 @@ class _RecapScreenState extends State<_RecapScreen> {
   void initState() {
     super.initState();
     if (widget.pages.contains(_Page.artist)) unawaited(_loadPortrait());
+    if (_afterUpdate) unawaited(_loadVesper());
+  }
+
+  Future<void> _loadVesper() async {
+    final data = await rootBundle.load('assets/vesper/face.webp');
+    final codec = await ui.instantiateImageCodec(data.buffer.asUint8List());
+    final image = (await codec.getNextFrame()).image;
+    codec.dispose();
+    if (!mounted) return image.dispose();
+    setState(() => _vesper = image);
   }
 
   Future<void> _loadPortrait() async {
@@ -230,6 +300,7 @@ class _RecapScreenState extends State<_RecapScreen> {
   @override
   void dispose() {
     _portrait?.dispose();
+    _vesper?.dispose();
     super.dispose();
   }
 
@@ -355,7 +426,13 @@ class _RecapScreenState extends State<_RecapScreen> {
                 ? tr('Biểu đồ giờ nghe', 'Listening hours chart')
                 : null,
             child: RecapGrainView(
-              shape: (_page, _page == _Page.news ? _feature : 0, _portrait),
+              shape: (
+                _page,
+                _page == _Page.news ? _feature : 0,
+                _portrait,
+                _vesper,
+                p.isLunar,
+              ),
               style: (size, p.mode, p.accent),
               build: () => _grains(art, MediaQuery.devicePixelRatioOf(context)),
             ),
@@ -453,31 +530,42 @@ class _RecapScreenState extends State<_RecapScreen> {
 
   FutureOr<RecapGrains> _grains(Rect art, double ratio) {
     final p = c.palette;
+    final lunar = p.isLunar ? _lunarArt(p) : null;
+    Future<RecapGrains> tet(void Function(Canvas) draw) =>
+        RecapGrains.picture(art, RecapLunarArt.size, draw, ratio);
+    Future<RecapGrains> portrait(ui.Image image) => RecapGrains.portrait(
+      art,
+      image,
+      isLight: p.isLight,
+      ratio: ratio,
+      units: RecapLunarArt.size,
+      frame: lunar?.wreath,
+    );
+
     switch (_page) {
       case _Page.hello:
-      case _Page.empty:
-        return RecapGrains.mark(art, p.accent, ratio);
-      case _Page.artist:
-        final portrait = _portrait;
-        return portrait == null
+        return lunar == null
             ? RecapGrains.mark(art, p.accent, ratio)
-            : RecapGrains.portrait(
-                art,
-                portrait,
-                isLight: p.isLight,
-                ratio: ratio,
-              );
+            : tet(lunar.hat);
+      case _Page.empty:
+        return lunar == null
+            ? RecapGrains.mark(art, p.accent, ratio)
+            : tet(lunar.envelope);
+      case _Page.artist:
+        final image = _portrait;
+        if (image != null) return portrait(image);
+        return lunar == null
+            ? RecapGrains.mark(art, p.accent, ratio)
+            : tet(lunar.hat);
       case _Page.hours:
-        return RecapGrains.hours(
-          art,
-          c.recap!.playsByHour,
-          p.textPrimary,
-          p.accent,
-          ratio,
-        );
+        return _hours(art, c.recap!, p, ratio);
       case _Page.look:
-        return RecapGrains.record(art, p.textPrimary, p.accent, ratio);
+        return lunar == null
+            ? RecapGrains.record(art, p.textPrimary, p.accent, ratio)
+            : tet(lunar.lantern);
       case _Page.news:
+        final vesper = _vesper;
+        if (_feature == 0 && vesper != null) return portrait(vesper);
         return RecapGrains.icon(
           art,
           _features(phone: false)[_feature].icon,
@@ -614,7 +702,7 @@ class _RecapScreenState extends State<_RecapScreen> {
       _Page.hello => [
         title(_helloTitle),
         SizedBox(height: gap),
-        lead(_helloText(phone: phone)),
+        lead(_helloText),
       ],
       _Page.empty => [
         title(tr('Chưa có gì để tổng kết', 'Nothing to recap yet')),
@@ -678,7 +766,7 @@ class _RecapScreenState extends State<_RecapScreen> {
       _Page.look => [
         title(tr('Chọn áo cho\u00A0app', 'Pick a look')),
         SizedBox(height: gap),
-        _LookPicker(controller: c, compact: phone),
+        _LookPicker(controller: c, compact: short),
       ],
       _Page.news => [
         title(
@@ -740,21 +828,17 @@ class _RecapScreenState extends State<_RecapScreen> {
       (c.recap?.totalPlays ?? 0) == 0 &&
       c.favorites.isEmpty;
 
-  String get _helloTitle => _isNew
+  String get _helloTitle => c.palette.isLunar
+      ? tr('Chúc mừng năm\u00A0mới', 'Happy Lunar New\u00A0Year')
+      : _isNew
       ? tr('Chào mừng đến Spytify', 'Welcome to Spytify')
-      : tr('Spytify bản beta đây rồi', 'The Spytify beta is here');
+      : tr('Spytify vừa có\u00A0áo\u00A0mới', 'Spytify has a new\u00A0look');
 
-  String _helloText({required bool phone}) {
+  String get _helloText {
     if (_isNew) {
       return tr(
         'Chọn giao diện, xem qua vài tính năng rồi nghe nhạc thôi.',
         'Pick a look, see a few features, then play some music.',
-      );
-    }
-    if (phone) {
-      return tr(
-        'App được làm lại từ đầu, và nay có cả trên điện thoại.',
-        'The app was rebuilt from scratch, and now runs on phones too.',
       );
     }
     // Chỉ bản 1.5.9 trên Windows có thư viện cũ để chép sang.
@@ -766,8 +850,8 @@ class _RecapScreenState extends State<_RecapScreen> {
       );
     }
     return tr(
-      'Bạn đang dùng bản $kSpytifyVersionLabel, với giao diện mới và vài tính năng đáng thử.',
-      'You are on $kSpytifyVersionLabel, with a new look and a few features worth trying.',
+      'Bản $kSpytifyVersionLabel có thêm giao diện Tết, và Vesper-07 chọn nhạc theo tâm trạng của bạn.',
+      'Version $kSpytifyVersionLabel adds a Lunar New Year look, and Vesper-07 picks music for your mood.',
     );
   }
 }
@@ -843,17 +927,26 @@ class _LookPicker extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Row(
-          children: [
-            for (final (index, (mode, label)) in [
-              (SpyThemeMode.dark, tr('Đen', 'Black')),
-              (SpyThemeMode.light, tr('Trắng', 'White')),
-              (SpyThemeMode.christmas, tr('Giáng sinh', 'Christmas')),
-            ].indexed) ...[
-              if (index > 0) SizedBox(width: compact ? 8 : 12),
-              Expanded(child: _tile(mode, label)),
-            ],
-          ],
+        LayoutBuilder(
+          builder: (context, constraints) {
+            final gap = compact ? 8.0 : 12.0;
+            final width = (constraints.maxWidth - gap * 2) / 3;
+            return Wrap(
+              spacing: gap,
+              runSpacing: gap,
+              children: [
+                for (final (mode, label) in [
+                  (SpyThemeMode.lunar, tr('Tết', 'Lunar')),
+                  (SpyThemeMode.lunarLight, tr('Tết sáng', 'Lunar light')),
+                  (SpyThemeMode.liquidGlass, 'Liquid Glass'),
+                  (SpyThemeMode.dark, tr('Đen', 'Black')),
+                  (SpyThemeMode.light, tr('Trắng', 'White')),
+                  (SpyThemeMode.christmas, tr('Giáng sinh', 'Christmas')),
+                ])
+                  SizedBox(width: width, child: _tile(mode, label)),
+              ],
+            );
+          },
         ),
         SizedBox(height: compact ? 14 : 24),
         Wrap(
@@ -887,28 +980,33 @@ class _LookPicker extends StatelessWidget {
       child: Material(
         color: preview.isGlass ? preview.canvas : preview.surface,
         borderRadius: shape,
+        clipBehavior: Clip.antiAlias,
         child: InkWell(
-          borderRadius: shape,
           onTap: () => c.setThemeMode(mode),
-          child: Container(
-            height: compact ? 78 : 112,
-            padding: EdgeInsets.all(compact ? 12 : 16),
-            alignment: Alignment.bottomLeft,
-            decoration: BoxDecoration(
-              borderRadius: shape,
-              border: Border.all(
-                color: selected ? p.accent : p.borderStrong,
-                width: selected ? 3 : 1,
-              ),
-            ),
-            child: Text(
-              label,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(
-                fontSize: compact ? 14 : 16,
-                fontWeight: FontWeight.w700,
-                color: preview.textPrimary,
+          child: Ink(
+            child: CustomPaint(
+              painter: preview.isLunar ? _TileBloom(_lunarArt(preview)) : null,
+              child: Container(
+                height: compact ? 72 : 96,
+                padding: EdgeInsets.all(compact ? 12 : 16),
+                alignment: Alignment.bottomLeft,
+                decoration: BoxDecoration(
+                  borderRadius: shape,
+                  border: Border.all(
+                    color: selected ? p.accent : p.borderStrong,
+                    width: selected ? 3 : 1,
+                  ),
+                ),
+                child: Text(
+                  label,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: compact ? 14 : 16,
+                    fontWeight: FontWeight.w700,
+                    color: preview.textPrimary,
+                  ),
+                ),
               ),
             ),
           ),
@@ -948,6 +1046,31 @@ class _LookPicker extends StatelessWidget {
       ),
     );
   }
+}
+
+/// Nhành hoa ở góc ô chọn theme Tết.
+class _TileBloom extends CustomPainter {
+  const _TileBloom(this.art);
+
+  final RecapLunarArt art;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final scale = math.min(1.0, size.width / 150);
+    canvas
+      ..saveLayer(Offset.zero & size, Paint())
+      ..translate(size.width, 0)
+      ..scale(scale);
+    art
+      ..blossom(canvas, const Offset(-20, 18), 17, 0.2)
+      ..blossom(canvas, const Offset(-46, 14), 10, 0.8)
+      ..blossom(canvas, const Offset(-13, 43), 8, 0.4);
+    canvas.restore();
+  }
+
+  @override
+  bool shouldRepaint(covariant _TileBloom old) =>
+      old.art.petal != art.petal || old.art.red != art.red;
 }
 
 class _FeatureRow extends StatelessWidget {
@@ -1072,13 +1195,18 @@ Future<Uint8List> renderRecapImage(RecapSummaryDto recap, SpyPalette p) async {
   write('Spytify Recap', margin, 70, body(32, bold: true));
   write(_habit(peak).toUpperCase(), margin, 124, display(140));
   write(_peakText(peak), margin, 288, body(32));
+  const corner = Rect.fromLTWH(width - margin - 216, 56, 216, 216);
   paintRecapGrains(
     canvas,
-    RecapGrains.mark(
-      const Rect.fromLTWH(width - margin - 190, 66, 190, 190),
-      p.accent,
-      1,
-    ),
+    p.isLunar
+        ? await RecapGrains.picture(
+            corner,
+            RecapLunarArt.size,
+            _lunarArt(p).hat,
+            1,
+            columns: 72,
+          )
+        : RecapGrains.mark(corner.deflate(13), p.accent, 1),
   );
 
   var x = margin;
@@ -1089,10 +1217,7 @@ Future<Uint8List> renderRecapImage(RecapSummaryDto recap, SpyPalette p) async {
   }
 
   const chart = Rect.fromLTRB(margin, 530, width - margin, 790);
-  paintRecapGrains(
-    canvas,
-    RecapGrains.hours(chart, recap.playsByHour, p.textPrimary, p.accent, 1),
-  );
+  paintRecapGrains(canvas, await _hours(chart, recap, p, 1));
   for (final hour in const [0, 6, 12, 18]) {
     write('${hour}h', chart.left + hour * chart.width / 24, 802, body(24));
   }
