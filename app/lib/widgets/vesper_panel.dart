@@ -325,8 +325,8 @@ class _VesperPanelState extends State<_VesperPanel> {
       ),
       VesperTrouble.notInvited => (
         tr(
-          'Vesper đang thử nghiệm với một nhóm nhỏ. Tài khoản này chưa nằm trong nhóm đó.',
-          'Vesper is being tested with a small group, and this account is not in it yet.',
+          'Vesper trò chuyện với tài khoản Premium. Tài khoản này chưa có Premium.',
+          "Vesper chats with Premium accounts. This account doesn't have Premium.",
         ),
         null,
       ),

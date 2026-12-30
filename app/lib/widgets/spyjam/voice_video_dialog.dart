@@ -296,6 +296,8 @@ class _VoiceVideoDialogState extends State<_VoiceVideoDialog> {
             palette: p,
             resolution: c.screenShareResolution,
             fps: c.screenShareFps,
+            canShare1080p: c.canShare1080p,
+            maxFps: c.maxScreenShareFps,
             onChanged: (resolution, fps) => setState(
               () => c.updateScreenShareConfig(resolution: resolution, fps: fps),
             ),

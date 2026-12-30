@@ -250,13 +250,22 @@ class _NativeLiveKitRoomHostState extends State<NativeLiveKitRoomHost> {
     if (_lastScreen != wantScreen) {
       _lastScreen = wantScreen;
       unawaited(
-        local.setScreenShareEnabled(wantScreen).catchError((Object e) {
-          if (!_disposed && _room == room && wantScreen) {
-            _lastScreen = false;
-            c.voiceDeviceFailed('screen', '$e');
-          }
-          return null;
-        }),
+        local
+            .setScreenShareEnabled(
+              wantScreen,
+              screenShareCaptureOptions: lk.ScreenShareCaptureOptions(
+                params: c.screenShareResolution == '720p'
+                    ? lk.VideoParametersPresets.screenShareH720FPS15
+                    : lk.VideoParametersPresets.screenShareH1080FPS15,
+              ),
+            )
+            .catchError((Object e) {
+              if (!_disposed && _room == room && wantScreen) {
+                _lastScreen = false;
+                c.voiceDeviceFailed('screen', '$e');
+              }
+              return null;
+            }),
       );
     }
 

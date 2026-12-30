@@ -965,8 +965,27 @@ class FerrumController extends ChangeNotifier {
     'Toàn màn hình (Màn hình chính)',
     'Full screen (main display)',
   );
-  String screenShareResolution = '1080p';
+  String screenShareResolution = '720p';
   int screenShareFps = 30;
+
+  /// Quyền theo gói mà máy chủ trả về, kèm tài khoản nó thuộc về.
+  ({String userId, bool fullHd, int maxFps, DateTime? until})? _plan;
+
+  /// Gói của tài khoản đang đăng nhập, `null` khi chưa hỏi được hoặc đã hết hạn.
+  ({String userId, bool fullHd, int maxFps, DateTime? until})? get _livePlan {
+    final plan = _plan;
+    if (plan == null ||
+        !authSession.authenticated ||
+        plan.userId != authSession.userId) {
+      return null;
+    }
+    final until = plan.until;
+    return until == null || until.isAfter(DateTime.now()) ? plan : null;
+  }
+
+  /// 1080p dành cho Premium. Chưa biết gói thì coi như Free.
+  bool get canShare1080p => _livePlan?.fullHd ?? false;
+  int get maxScreenShareFps => _livePlan?.maxFps ?? 60;
   bool get isRadioBotActive =>
       inVoiceCall &&
       activeRadioStreamUrl != null &&
@@ -1234,6 +1253,7 @@ class FerrumController extends ChangeNotifier {
         unawaited(syncAlbums());
         unawaited(syncCloudProfile());
         unawaited(syncLibraryCloud());
+        unawaited(refreshEntitlements());
       } else {
         _presenceService.stop();
         profileAvatarPath = null;
@@ -4860,6 +4880,7 @@ class FerrumController extends ChangeNotifier {
       unawaited(loadCatalog());
       unawaited(syncCloudProfile());
       unawaited(syncLibraryCloud());
+      unawaited(refreshEntitlements());
       return true;
     } catch (e) {
       statusNotice = e.toString();
@@ -4899,6 +4920,7 @@ class FerrumController extends ChangeNotifier {
         unawaited(_loadAccountHistory());
         unawaited(syncLibraryCloud());
         unawaited(_preloadSpyJam());
+        unawaited(refreshEntitlements());
       }
       return true;
     } catch (e) {
@@ -5054,6 +5076,7 @@ class FerrumController extends ChangeNotifier {
     unawaited(_preloadSpyJam());
     unawaited(loadCatalog());
     unawaited(syncCloudProfile());
+    unawaited(refreshEntitlements());
     return authSession.authenticated;
   }
 
@@ -8000,6 +8023,7 @@ class FerrumController extends ChangeNotifier {
       notifyListeners();
       return false;
     }
+    if (on) _fitScreenShareToPlan();
     screenSharing = on;
     notifyListeners();
     return true;
@@ -8133,6 +8157,41 @@ class FerrumController extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Premium vừa hết hạn thì lần chia sẻ tiếp theo tự về 720p, giữ số hình đã chọn.
+  void _fitScreenShareToPlan() {
+    if (!canShare1080p) screenShareResolution = '720p';
+    if (screenShareFps > maxScreenShareFps) screenShareFps = maxScreenShareFps;
+  }
+
+  @visibleForTesting
+  void applyEntitlements(String userId, Map<String, dynamic> data) {
+    final hadFullHd = canShare1080p;
+    final fps = data['maxScreenShareFps'];
+    _plan = (
+      userId: userId,
+      fullHd: data['maxScreenShareResolution'] == '1080p',
+      maxFps: fps is num ? fps.toInt().clamp(15, 60) : 60,
+      until: DateTime.tryParse('${data['premiumExpiresAt']}'),
+    );
+    // Đang chia sẻ thì để yên, đổi giữa chừng làm hình bị ngắt.
+    if (!screenSharing) {
+      if (canShare1080p && !hadFullHd) screenShareResolution = '1080p';
+      _fitScreenShareToPlan();
+    }
+    notifyListeners();
+  }
+
+  /// Hỏi máy chủ tài khoản này đang ở gói nào. Hỏi không được thì giữ gói đã biết.
+  Future<void> refreshEntitlements() async {
+    final userId = authSession.userId;
+    final res = await _postSignedApi('/api/account', {
+      'action': 'get_entitlements',
+    });
+    final data = res?['entitlements'];
+    if (_disposed || data is! Map || userId != authSession.userId) return;
+    applyEntitlements(userId, Map<String, dynamic>.from(data));
+  }
+
   void updateScreenShareConfig({
     String? sourceId,
     String? sourceTitle,
@@ -8151,6 +8210,7 @@ class FerrumController extends ChangeNotifier {
     if (fps != null) {
       screenShareFps = fps.clamp(15, 60);
     }
+    _fitScreenShareToPlan();
     notifyListeners();
   }
 
@@ -10948,6 +11008,8 @@ class FerrumController extends ChangeNotifier {
   /// Xin vé vào phòng. Vé về trễ, khi người dùng đã sang phòng khác, bị bỏ qua.
   void _connectVoiceRoom(String room, String? serverId) {
     final attempt = ++_voiceAttempt;
+    // Gói có thể vừa được cấp hoặc vừa hết hạn từ lúc mở app.
+    unawaited(refreshEntitlements());
     livekitServerUrl = null;
     livekitRoomToken = null;
     final name = authSession.displayName.trim();

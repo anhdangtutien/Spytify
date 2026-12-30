@@ -86,8 +86,12 @@ class VesperChat extends ChangeNotifier {
     checking = false;
     trouble =
         _troubleOf(answer) ??
-        // Máy chủ trả lời được mà không mở là vì tài khoản chưa được thử.
-        (answer?['enabled'] == true ? null : VesperTrouble.notInvited);
+        (answer?['enabled'] == true
+            ? null
+            // Admin tắt AI thì ai cũng nghỉ, còn lại là vì tài khoản chưa có Premium.
+            : answer?['reason'] == 'AI_OFFLINE'
+            ? VesperTrouble.offline
+            : VesperTrouble.notInvited);
     notifyListeners();
   }
 
@@ -165,6 +169,10 @@ class VesperChat extends ChangeNotifier {
 
   static String _errorText(Map<String, dynamic>? answer) =>
       switch (answer?['status']) {
+        429 when '${answer?['error']}'.contains('Daily') => tr(
+          'Bạn đã dùng hết lượt trò chuyện hôm nay. Lượt mới có lúc 0 giờ, giờ Việt Nam.',
+          "You've used today's messages. New ones arrive at midnight, Vietnam time.",
+        ),
         429 => tr(
           'Bạn nhắn nhiều quá rồi. Chờ một lúc rồi thử lại nhé.',
           'That was a lot of messages. Wait a little and try again.',

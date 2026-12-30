@@ -20,24 +20,45 @@ Future<bool> showScreenSharePickerDialog(
     false;
 
 /// Độ nét và độ mượt khi chia sẻ màn hình.
-class ScreenShareQuality extends StatelessWidget {
+class ScreenShareQuality extends StatefulWidget {
   const ScreenShareQuality({
     super.key,
     required this.palette,
     required this.resolution,
     required this.fps,
+    required this.canShare1080p,
+    required this.maxFps,
     required this.onChanged,
   });
 
   final SpyPalette palette;
   final String resolution;
   final int fps;
+
+  /// Tài khoản Free vẫn thấy 1080p nhưng không chọn được.
+  final bool canShare1080p;
+  final int maxFps;
   final void Function(String resolution, int fps) onChanged;
 
   @override
+  State<ScreenShareQuality> createState() => _ScreenShareQualityState();
+}
+
+class _ScreenShareQualityState extends State<ScreenShareQuality> {
+  bool _showPremiumNote = false;
+
+  void _pick(String value) {
+    final locked = value == '1080p' && !widget.canShare1080p;
+    setState(() => _showPremiumNote = locked);
+    if (!locked) widget.onChanged(value, widget.fps);
+  }
+
+  @override
   Widget build(BuildContext context) {
-    final p = palette;
-    return Wrap(
+    final p = widget.palette;
+    final resolution = widget.canShare1080p ? widget.resolution : '720p';
+    final fps = widget.fps;
+    final choices = Wrap(
       spacing: 32,
       runSpacing: 16,
       children: [
@@ -48,13 +69,21 @@ class ScreenShareQuality extends StatelessWidget {
             Row(
               mainAxisSize: MainAxisSize.min,
               children: [
-                for (final value in const ['720p', '1080p'])
-                  SpyChoicePill(
+                SpyChoicePill(
+                  palette: p,
+                  label: '720p',
+                  selected: resolution == '720p',
+                  onTap: () => _pick('720p'),
+                ),
+                Opacity(
+                  opacity: widget.canShare1080p ? 1 : 0.6,
+                  child: SpyChoicePill(
                     palette: p,
-                    label: value,
-                    selected: resolution == value,
-                    onTap: () => onChanged(value, fps),
+                    label: widget.canShare1080p ? '1080p' : '1080p Premium',
+                    selected: resolution == '1080p',
+                    onTap: () => _pick('1080p'),
                   ),
+                ),
               ],
             ),
           ],
@@ -70,15 +99,31 @@ class ScreenShareQuality extends StatelessWidget {
               mainAxisSize: MainAxisSize.min,
               children: [
                 for (final value in const [30, 60])
-                  SpyChoicePill(
-                    palette: p,
-                    label: '$value',
-                    selected: fps == value,
-                    onTap: () => onChanged(resolution, value),
-                  ),
+                  if (value <= widget.maxFps)
+                    SpyChoicePill(
+                      palette: p,
+                      label: '$value',
+                      selected: fps == value,
+                      onTap: () => widget.onChanged(resolution, value),
+                    ),
               ],
             ),
           ],
+        ),
+      ],
+    );
+    if (!_showPremiumNote || widget.canShare1080p) return choices;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        choices,
+        const SizedBox(height: 10),
+        Text(
+          tr(
+            'Chia sẻ 1080p dành cho tài khoản Premium. Bạn vẫn dùng được 720p.',
+            '1080p sharing is for Premium accounts. You can still use 720p.',
+          ),
+          style: TextStyle(fontSize: 15, height: 1.4, color: p.textSecondary),
         ),
       ],
     );
@@ -201,6 +246,8 @@ class _ScreenShareDialogState extends State<_ScreenShareDialog> {
             palette: p,
             resolution: _resolution,
             fps: _fps,
+            canShare1080p: widget.controller.canShare1080p,
+            maxFps: widget.controller.maxScreenShareFps,
             onChanged: (resolution, fps) => setState(() {
               _resolution = resolution;
               _fps = fps;
