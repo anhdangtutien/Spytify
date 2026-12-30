@@ -1861,8 +1861,7 @@ impl AudioEngine {
             let sync_snapshot = |sink_opt: &Option<Sink>,
                                  active_track: &Option<TrackItem>,
                                  duration_sec: u64,
-                                 is_paused: &mut bool,
-                                 start_time: &mut Option<Instant>,
+                                 start_time: Option<Instant>,
                                  elapsed_before_pause: f64,
                                  volume: f32,
                                  last_error: &Option<String>| {
@@ -1874,17 +1873,11 @@ impl AudioEngine {
                     if let Ok(mut sp) = spectrum_24.lock() {
                         *sp = [0.0; 24];
                     }
-                    if active_track.is_some()
-                        && sink_opt.as_ref().map(|s| s.empty()).unwrap_or(true)
-                    {
-                        *is_paused = true;
-                        *start_time = None;
-                    }
                 }
 
                 let mut pos = elapsed_before_pause;
                 if active {
-                    if let Some(st) = *start_time {
+                    if let Some(st) = start_time {
                         pos += played(st);
                     }
                 }
@@ -1975,8 +1968,7 @@ impl AudioEngine {
                                 &sink,
                                 &active_track,
                                 duration_sec,
-                                &mut is_paused,
-                                &mut start_time,
+                                start_time,
                                 elapsed_before_pause,
                                 volume,
                                 &last_error,
@@ -2097,8 +2089,7 @@ impl AudioEngine {
                                     &sink,
                                     &active_track,
                                     duration_sec,
-                                    &mut is_paused,
-                                    &mut start_time,
+                                    start_time,
                                     elapsed_before_pause,
                                     volume,
                                     &last_error,
@@ -2192,8 +2183,7 @@ impl AudioEngine {
                                 &sink,
                                 &active_track,
                                 duration_sec,
-                                &mut is_paused,
-                                &mut start_time,
+                                start_time,
                                 elapsed_before_pause,
                                 volume,
                                 &last_error,
@@ -2230,8 +2220,7 @@ impl AudioEngine {
                                 &sink,
                                 &active_track,
                                 duration_sec,
-                                &mut is_paused,
-                                &mut start_time,
+                                start_time,
                                 elapsed_before_pause,
                                 volume,
                                 &last_error,
@@ -2681,6 +2670,10 @@ impl AudioEngine {
                             }
                         } else if let Some(track) = active_track.as_ref() {
                             recovery = None;
+                            // Chỉ dừng đồng hồ khi đã báo hết bài. Dừng ở chỗ khác thì bài
+                            // hết đúng lúc đó sẽ không được báo và nhạc im luôn.
+                            is_paused = true;
+                            start_time = None;
                             if let Ok(mut guard) = thread_status.lock() {
                                 guard.is_loading = true;
                             }
@@ -2694,8 +2687,7 @@ impl AudioEngine {
                         &sink,
                         &active_track,
                         duration_sec,
-                        &mut is_paused,
-                        &mut start_time,
+                        start_time,
                         elapsed_before_pause,
                         volume,
                         &last_error,

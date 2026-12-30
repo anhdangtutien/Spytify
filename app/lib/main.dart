@@ -17,6 +17,7 @@ import 'package:spytify_ferrum/platform/win32_bridge.dart';
 import 'package:spytify_ferrum/src/rust/frb_generated.dart';
 import 'package:spytify_ferrum/state/ferrum_controller.dart';
 import 'package:spytify_ferrum/theme/spytify_theme.dart';
+import 'package:spytify_ferrum/widgets/announcement_notice.dart';
 import 'package:spytify_ferrum/widgets/wave_picker.dart';
 import 'package:spytify_ferrum/widgets/appearance_picker.dart';
 import 'package:spytify_ferrum/widgets/christmas_snow_overlay.dart';
@@ -510,6 +511,11 @@ class _FerrumShell extends StatelessWidget {
                 !controller.karaokeOpen &&
                 !controller.miniTheatreOpen)
               WaveUnlockNotice(controller: controller)
+            else if (controller.announcement != null &&
+                !controller.karaokeOpen &&
+                !controller.miniTheatreOpen &&
+                !controller.standbyOpen)
+              AnnouncementNotice(controller: controller)
             else if (controller.themeInvite != null &&
                 !controller.karaokeOpen &&
                 !controller.miniTheatreOpen &&

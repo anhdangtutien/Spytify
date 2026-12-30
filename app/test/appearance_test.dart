@@ -42,7 +42,11 @@ void main() {
         listenable: controller,
         builder: (context, _) => MaterialApp(
           theme: buildSpytifyThemeData(controller.palette),
-          home: Scaffold(body: SpyAppearancePicker(controller: controller)),
+          home: Scaffold(
+            body: SingleChildScrollView(
+              child: SpyAppearancePicker(controller: controller),
+            ),
+          ),
         ),
       ),
     );

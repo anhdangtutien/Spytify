@@ -3,6 +3,7 @@ import 'package:spytify_ferrum/state/ferrum_controller.dart';
 import 'package:spytify_ferrum/state/listening_waves.dart';
 import 'package:spytify_ferrum/theme/spytify_theme.dart';
 import 'package:spytify_ferrum/widgets/karaoke_controls.dart';
+import 'package:spytify_ferrum/widgets/notice_card.dart';
 import 'package:spytify_ferrum/widgets/spy_controls.dart';
 import 'package:spytify_ferrum/widgets/spy_glass.dart';
 import 'package:spytify_ferrum/widgets/spy_grain.dart';
@@ -457,77 +458,28 @@ class WaveUnlockNotice extends StatelessWidget {
     final c = controller;
     final p = c.palette;
     final wave = c.unlockedWave!;
-    final phone = MediaQuery.sizeOf(context).width < 700;
     final title = tr('Đã mở ${wave.label}', '${wave.label} unlocked');
-    return Positioned(
-      top: phone ? MediaQuery.paddingOf(context).top + 12 : 84,
-      right: phone ? 12 : 28,
-      left: phone ? 12 : null,
-      width: phone ? null : 372,
-      child: TweenAnimationBuilder<double>(
-        key: ValueKey(wave),
-        tween: Tween(begin: 0, end: 1),
-        duration: MediaQuery.disableAnimationsOf(context)
-            ? Duration.zero
-            : const Duration(milliseconds: 340),
-        curve: Curves.easeOutCubic,
-        builder: (context, t, child) => Opacity(
-          opacity: t,
-          child: Transform.translate(
-            offset: Offset(0, (1 - t) * -8),
-            child: child,
-          ),
-        ),
-        child: Semantics(
-          container: true,
-          liveRegion: true,
-          child: Material(
-            color: p.dialogSurface,
-            borderRadius: BorderRadius.circular(28),
-            elevation: 12,
-            child: Container(
-              padding: const EdgeInsets.fromLTRB(22, 20, 22, 20),
-              decoration: BoxDecoration(
-                borderRadius: BorderRadius.circular(28),
-                border: Border.all(color: p.borderStrong),
-              ),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(title, style: spyDisplayStyle(p, size: 24)),
-                  const SizedBox(height: 6),
-                  Text(
-                    tr(
-                      'Bạn vừa nghe đủ ${listeningTimeLabel(wave.minutes)}.',
-                      "You've listened for ${listeningTimeLabel(wave.minutes)}.",
-                    ),
-                    style: TextStyle(fontSize: 15, color: p.textSecondary),
-                  ),
-                  const SizedBox(height: 14),
-                  Wrap(
-                    spacing: 10,
-                    runSpacing: 10,
-                    children: [
-                      SpyPillButton(
-                        palette: p,
-                        label: tr('Dùng ngay', 'Use it now'),
-                        primary: true,
-                        onTap: () => c.setWave(wave),
-                      ),
-                      SpyPillButton(
-                        palette: p,
-                        label: tr('Để sau', 'Later'),
-                        onTap: c.dismissUnlockedWave,
-                      ),
-                    ],
-                  ),
-                ],
-              ),
-            ),
-          ),
-        ),
+    return NoticeCard(
+      id: wave,
+      palette: p,
+      title: title,
+      body: tr(
+        'Bạn vừa nghe đủ ${listeningTimeLabel(wave.minutes)}.',
+        "You've listened for ${listeningTimeLabel(wave.minutes)}.",
       ),
+      actions: [
+        SpyPillButton(
+          palette: p,
+          label: tr('Dùng ngay', 'Use it now'),
+          primary: true,
+          onTap: () => c.setWave(wave),
+        ),
+        SpyPillButton(
+          palette: p,
+          label: tr('Để sau', 'Later'),
+          onTap: c.dismissUnlockedWave,
+        ),
+      ],
     );
   }
 }

@@ -90,18 +90,36 @@ class _AddToAlbumDialogState extends State<_AddToAlbumDialog> {
   }
 
   Future<void> _addTo(String albumId) async {
+    final messenger = ScaffoldMessenger.maybeOf(context);
     Navigator.of(context).pop();
-    await widget.controller.addTrackToAlbum(albumId, widget.track);
+    await _addAndTell(albumId, messenger);
+  }
+
+  /// Khung đã đóng, nên báo kết quả bằng thanh nhỏ: đã thêm, có sẵn hoặc lỗi.
+  Future<void> _addAndTell(
+    String albumId,
+    ScaffoldMessengerState? messenger,
+  ) async {
+    final c = widget.controller;
+    await c.addTrackToAlbum(albumId, widget.track);
+    final notice = c.statusNotice;
+    if (notice == null || messenger == null || !messenger.mounted) return;
+    messenger
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(content: Text(notice), duration: const Duration(seconds: 3)),
+      );
   }
 
   Future<void> _createAndAdd() async {
     final name = _nameCtrl.text.trim();
     if (name.isEmpty) return;
     final c = widget.controller;
+    final messenger = ScaffoldMessenger.maybeOf(context);
     Navigator.of(context).pop();
     await c.createAlbum(name);
     final albumId = c.selectedAlbumId;
-    if (albumId != null) await c.addTrackToAlbum(albumId, widget.track);
+    if (albumId != null) await _addAndTell(albumId, messenger);
   }
 
   @override
@@ -550,6 +568,8 @@ class _AddTracksToAlbumDialogState extends State<_AddTracksToAlbumDialog> {
     setState(() => _saving = true);
     final messenger = ScaffoldMessenger.of(context);
     final count = _picked.length;
+    // Chỉ còn lời nhắn khi có bài bị bỏ qua vì đã có sẵn.
+    widget.controller.statusNotice = null;
     final ok = await widget.controller.addTracksToAlbum(
       widget.album.id,
       _picked.values.toList(),
@@ -559,14 +579,17 @@ class _AddTracksToAlbumDialogState extends State<_AddTracksToAlbumDialog> {
       setState(() => _saving = false);
       return;
     }
+    final skipped = widget.controller.statusNotice;
     Navigator.of(context).pop();
     messenger.showSnackBar(
       SnackBar(
         content: Text(
-          tr(
-            'Đã thêm $count bài vào "${widget.album.name}".',
-            'Added $count songs to "${widget.album.name}".',
-          ),
+          widget.controller.rustReady && skipped != null
+              ? skipped
+              : tr(
+                  'Đã thêm $count bài vào "${widget.album.name}".',
+                  'Added $count songs to "${widget.album.name}".',
+                ),
         ),
         duration: const Duration(seconds: 2),
       ),

@@ -27,6 +27,21 @@ pub struct AlbumSummary {
     pub created_at: i64,
 }
 
+/// Playlist của Vesper được ghim là một album có id bắt đầu như vậy, nhờ đó đi
+/// theo tài khoản như mọi album khác. Giao diện không xếp nó vào Thư viện.
+const VESPER_PIN_PREFIX: &str = "vesper_";
+
+pub fn is_vesper_pin(album_id: &str) -> bool {
+    album_id.starts_with(VESPER_PIN_PREFIX)
+}
+
+/// Playlist của Vesper mà người dùng đã ghim.
+#[derive(Debug, Clone)]
+pub struct VesperPinDto {
+    pub title: String,
+    pub tracks: Vec<TrackItem>,
+}
+
 fn library_db_path() -> PathBuf {
     snutify_appdata_dir().join("ferrum_library.db")
 }
@@ -976,14 +991,65 @@ impl LibraryDb {
         }
         // Id dùng chung trên đám mây cho mọi tài khoản, nên không được trùng.
         let id = format!("alb_{}", uuid::Uuid::new_v4());
+        self.album_insert(&id, owner, clean)?;
+        self.album_summary(&id)
+    }
+
+    fn album_insert(&self, id: &str, owner: &str, name: &str) -> Result<(), String> {
         self.conn
             .execute(
                 "INSERT INTO albums (id, name, cover_art, created_at, owner)
                  VALUES (?1, ?2, NULL, ?3, ?4)",
-                params![id, clean, now_unix_ms(), owner],
+                params![id, name, now_unix_ms(), owner],
             )
-            .map_err(|e| e.to_string())?;
-        self.album_summary(&id)
+            .map(|_| ())
+            .map_err(|e| e.to_string())
+    }
+
+    /// Các playlist đã ghim, mới nhất trước. Hai máy cùng ghim một tên thì chỉ
+    /// lấy bản mới hơn.
+    pub fn vesper_pins(&self, owner: &str) -> Result<Vec<VesperPinDto>, String> {
+        let mut pins: Vec<VesperPinDto> = Vec::new();
+        for album in self.album_list(owner)? {
+            if !is_vesper_pin(&album.id) || pins.iter().any(|p| p.title == album.name) {
+                continue;
+            }
+            let tracks = self.album_get_tracks(&album.id)?;
+            if !tracks.is_empty() {
+                pins.push(VesperPinDto { title: album.name, tracks });
+            }
+        }
+        Ok(pins)
+    }
+
+    /// Ghim một playlist, thay cho bản đang ghim cùng tên.
+    pub fn vesper_pin(&self, owner: &str, title: &str, tracks: &[TrackItem]) -> Result<(), String> {
+        let title = Some(title.trim()).filter(|t| !t.is_empty()).unwrap_or("Vesper-07");
+        let tx = self.begin()?;
+        self.drop_vesper_pins(owner, title)?;
+        let id = format!("{VESPER_PIN_PREFIX}{}", uuid::Uuid::new_v4());
+        self.album_insert(&id, owner, title)?;
+        for track in tracks {
+            self.album_add_track(&id, track)?;
+        }
+        tx.commit().map_err(|e| e.to_string())
+    }
+
+    pub fn vesper_unpin(&self, owner: &str, title: &str) -> Result<(), String> {
+        let tx = self.begin()?;
+        self.drop_vesper_pins(owner, title)?;
+        tx.commit().map_err(|e| e.to_string())
+    }
+
+    /// Bỏ mọi bản ghim trùng tên, kể cả bản do máy khác ghim.
+    fn drop_vesper_pins(&self, owner: &str, title: &str) -> Result<(), String> {
+        for album in self.album_list(owner)? {
+            if is_vesper_pin(&album.id) && album.name == title {
+                self.mark_album_removed(owner, &album.id)?;
+                self.album_drop(&album.id)?;
+            }
+        }
+        Ok(())
     }
 
     /// Xóa album và ghi nhớ để lần đồng bộ sau xóa theo trên tài khoản `owner`.

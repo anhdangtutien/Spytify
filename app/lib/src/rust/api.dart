@@ -3,6 +3,7 @@
 
 // ignore_for_file: invalid_use_of_internal_member, unused_import, unnecessary_import
 
+import 'announcements.dart';
 import 'audio_engine.dart';
 import 'backend_api.dart';
 import 'catalog.dart';
@@ -322,8 +323,21 @@ Future<AlbumSummary> libraryAlbumUpdate({
   description: description,
 );
 
+/// Album trong Thư viện, không gồm playlist ghim của Vesper.
 Future<List<AlbumSummary>> libraryAlbumList() =>
     RustLib.instance.api.crateApiLibraryAlbumList();
+
+Future<List<VesperPinDto>> libraryVesperPins() =>
+    RustLib.instance.api.crateApiLibraryVesperPins();
+
+Future<void> libraryVesperPin({
+  required String title,
+  required List<TrackItem> tracks,
+}) =>
+    RustLib.instance.api.crateApiLibraryVesperPin(title: title, tracks: tracks);
+
+Future<void> libraryVesperUnpin({required String title}) =>
+    RustLib.instance.api.crateApiLibraryVesperUnpin(title: title);
 
 Future<bool> libraryAlbumAddTrack({
   required String albumId,
@@ -439,6 +453,11 @@ Future<List<String>> dmRecordContact({
 
 /// Theme theo mùa nào đang mở, xem `theme_schedule`.
 ThemePlanDto themePlan() => RustLib.instance.api.crateApiThemePlan();
+
+/// Thông báo từ Admin đang cần hiện, xem `announcements`. `theme_schedule_refresh`
+/// tải bản mới cho cả hai.
+AnnouncementPlanDto announcementPlan() =>
+    RustLib.instance.api.crateApiAnnouncementPlan();
 
 Future<void> themeScheduleRefresh() =>
     RustLib.instance.api.crateApiThemeScheduleRefresh();

@@ -2,6 +2,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:spytify_ferrum/screens/home_screen.dart';
 import 'package:spytify_ferrum/services/local_store.dart';
+import 'package:spytify_ferrum/src/rust/cloud_auth.dart';
 import 'package:spytify_ferrum/src/rust/models.dart';
 import 'package:spytify_ferrum/state/ferrum_controller.dart';
 import 'package:spytify_ferrum/state/vesper_chat.dart';
@@ -24,6 +25,8 @@ VesperChat _chat(
   Future<Map<String, dynamic>?> Function(Map<String, dynamic>) post, {
   List<TrackItem> recent = const [],
   LocalStore? store,
+  VesperPinStore? pinStore,
+  void Function()? onPinsChanged,
   String Function()? account,
 }) => VesperChat(
   post: post,
@@ -31,7 +34,8 @@ VesperChat _chat(
   recent: () => recent,
   store: store ?? LocalStore.memory(),
   account: account ?? () => 'a',
-  toJson: (t) => {'title': t.title},
+  pinStore: pinStore ?? MemoryVesperPinStore(),
+  onPinsChanged: onPinsChanged ?? () {},
   fromJson: (raw) => raw is Map ? _track('${raw['title']}') : null,
 );
 
@@ -86,6 +90,39 @@ void main() {
     expect(chat.pins, isEmpty);
   });
 
+  test('pins saved by older versions move to the account once', () async {
+    final store = LocalStore.memory();
+    await store.write('vesper_pins_a', [
+      for (final title in ['Mới', 'Trùng', 'Cũ'])
+        {
+          'title': title,
+          'tracks': [
+            {'title': 'Bài cũ'},
+          ],
+        },
+    ]);
+    final pinStore = MemoryVesperPinStore();
+    await pinStore.add(VesperPin(title: 'Trùng', tracks: [_track('Bài mới')]));
+    var changes = 0;
+    final chat = _chat(
+      (_) async => null,
+      store: store,
+      pinStore: pinStore,
+      onPinsChanged: () => changes++,
+    );
+    addTearDown(chat.dispose);
+    await chat.loadPins();
+    expect(chat.pins.map((p) => p.title), ['Mới', 'Cũ', 'Trùng']);
+    expect(chat.pins.last.tracks.single.title, 'Bài mới');
+    expect(store.read('vesper_pins_a'), isEmpty);
+
+    // Đã chuyển rồi thì bỏ ghim không bị hiện lại.
+    await chat.unpin('Cũ');
+    await chat.loadPins();
+    expect(chat.pins.map((p) => p.title), ['Mới', 'Trùng']);
+    expect(changes, 2);
+  });
+
   test('errors keep the message so it can be sent again', () async {
     Map<String, dynamic>? answer = {'_httpError': true, 'status': 429};
     final sent = <Map<String, dynamic>>[];
@@ -120,6 +157,38 @@ void main() {
     answer = {'ok': true, 'enabled': true};
     await chat.check();
     expect(chat.trouble, isNull);
+  });
+
+  test('the share of tokens left follows the server', () async {
+    Map<String, dynamic>? answer = {
+      'ok': true,
+      'enabled': true,
+      'dailyLimit': 30,
+      'remainingToday': 15,
+    };
+    final chat = _chat((_) async => answer);
+    // Máy chủ bản cũ đếm theo lượt thì không hiện.
+    await chat.check();
+    expect(chat.tokensLeft, isNull);
+    answer = {
+      'ok': true,
+      'reply': 'Chào',
+      'unit': 'tokens',
+      'dailyLimit': 60000,
+      'remainingToday': 45000,
+    };
+    await chat.send('Chào');
+    expect(chat.tokensLeft, 0.75);
+    answer = {
+      '_httpError': true,
+      'status': 429,
+      'error': 'Daily AI limit reached',
+    };
+    await chat.send('Nữa');
+    expect(chat.tokensLeft, 0);
+    expect(chat.error, contains('token'));
+    chat.clear();
+    expect(chat.tokensLeft, isNull);
   });
 
   Future<void> open(
@@ -166,6 +235,37 @@ void main() {
       );
       expect(find.text('Đăng nhập'), findsOneWidget);
       expect(find.byType(TextField), findsNothing);
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox());
+    });
+  }
+
+  for (final width in [320.0, 1440.0]) {
+    testWidgets('tokens left show under the message box at $width', (
+      tester,
+    ) async {
+      final c = FerrumController(rustReady: false)
+        ..locale = 'vi'
+        ..authSession = const AuthSessionDto(
+          userId: 'a',
+          email: '',
+          displayName: 'a',
+          authenticated: true,
+        );
+      addTearDown(c.dispose);
+      await open(
+        tester,
+        Size(width, 844),
+        (context) => showVesperPanel(context, c),
+      );
+      // Không có máy chủ nên Vesper báo nghỉ, bỏ lỗi đó đi để thấy ô nhắn tin.
+      c.vesper
+        ..trouble = null
+        ..tokensLeft = 0.004;
+      await tester.tap(find.text('Nửa người'));
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+      expect(find.textContaining('Còn 1% token hôm nay'), findsOneWidget);
       expect(tester.takeException(), isNull);
       await tester.pumpWidget(const SizedBox());
     });

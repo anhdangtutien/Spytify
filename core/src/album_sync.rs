@@ -11,7 +11,7 @@ use crate::cloud_auth::{
 };
 use crate::env_config::api_origin;
 use crate::i18n::tr;
-use crate::library_db::{album_key, LibraryDb, StoredAlbum, NO_OWNER, OTHER_OWNER};
+use crate::library_db::{album_key, is_vesper_pin, LibraryDb, StoredAlbum, NO_OWNER, OTHER_OWNER};
 use crate::models::{TrackItem, TrackSource};
 use crate::tr_format;
 use serde::{Deserialize, Serialize};
@@ -233,7 +233,8 @@ fn drop_old_copies(
     new_ids: &HashSet<&str>,
 ) -> Result<Vec<String>, String> {
     let mut albums = Vec::new();
-    for summary in db.album_list(owner)? {
+    // Playlist ghim không nằm trong Thư viện, nên không thay được cho album ở đó.
+    for summary in db.album_list(owner)?.into_iter().filter(|a| !is_vesper_pin(&a.id)) {
         albums.extend(db.album_stored(&summary.id)?);
     }
     albums.sort_by(|a, b| b.id.cmp(&a.id));
@@ -586,6 +587,58 @@ mod tests {
         cloud.sync(&a, "me");
         cloud.sync(&b, "me");
         assert!(cloud.0.is_empty() && view(&a, "me").is_empty() && view(&b, "me").is_empty());
+    }
+
+    fn pins(db: &LibraryDb, owner: &str) -> Vec<(String, Vec<String>)> {
+        let pins = db.vesper_pins(owner).unwrap();
+        pins.into_iter()
+            .map(|p| (p.title, p.tracks.into_iter().map(|t| t.id).collect()))
+            .collect()
+    }
+
+    #[test]
+    fn vesper_pins_follow_the_account() {
+        let (mut cloud, a, b) = (Cloud::default(), device(), device());
+        a.vesper_pin("me", "Đêm", &[track("2"), track("1")]).unwrap();
+        a.vesper_pin("me", "Mưa", &[track("3")]).unwrap();
+        cloud.sync(&a, "me");
+        cloud.sync(&b, "me");
+        assert!(pins(&b, "me").contains(&is("Đêm", &["2", "1"])));
+        assert_eq!(pins(&b, "me").len(), 2);
+        assert!(pins(&b, "other").is_empty());
+
+        // Ghim lại cùng tên thì thay bản cũ, bỏ ghim ở máy này thì máy kia cũng bỏ.
+        b.vesper_pin("me", "Đêm", &[track("4")]).unwrap();
+        b.vesper_unpin("me", "Mưa").unwrap();
+        cloud.sync(&b, "me");
+        cloud.sync(&a, "me");
+        assert_eq!(pins(&a, "me"), [is("Đêm", &["4"])]);
+        assert_eq!(cloud.0.len(), 1);
+
+        // Hai máy cùng ghim một tên khi mất mạng: hiện một bản, bỏ ghim là hết.
+        a.vesper_pin("me", "Nắng", &[track("5")]).unwrap();
+        b.vesper_pin("me", "Nắng", &[track("6")]).unwrap();
+        for db in [&a, &b, &a] {
+            cloud.sync(db, "me");
+        }
+        assert_eq!(pins(&a, "me").iter().filter(|p| p.0 == "Nắng").count(), 1);
+        a.vesper_unpin("me", "Nắng").unwrap();
+        cloud.sync(&a, "me");
+        cloud.sync(&b, "me");
+        assert_eq!(pins(&b, "me"), [is("Đêm", &["4"])]);
+    }
+
+    #[test]
+    fn a_pulled_pin_never_replaces_a_library_album() {
+        let (mut cloud, a, b) = (Cloud::default(), device(), device());
+        a.vesper_pin("me", "Đêm", &[track("1")]).unwrap();
+        cloud.sync(&a, "me");
+        // Album cùng tên, cùng bài do bản cũ của app tạo trên máy kia.
+        b.album_insert_pulled("alb_123", "Đêm", "").unwrap();
+        b.album_add_track("alb_123", &track("1")).unwrap();
+        cloud.sync(&b, "me");
+        assert!(b.album_stored("alb_123").unwrap().is_some());
+        assert_eq!(pins(&b, "me"), [is("Đêm", &["1"])]);
     }
 
     #[test]

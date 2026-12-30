@@ -1,3 +1,4 @@
+use crate::announcements::{self, AnnouncementPlanDto};
 use crate::audio_engine::{self, PlaybackSnapshot};
 use crate::backend_api::{self, CloudLibrarySyncDto, LiveKitJoinInfoDto};
 use crate::catalog::{self, CatalogOverviewDto};
@@ -6,7 +7,7 @@ use crate::cloud_auth::{self, AccountLookupDto, AuthSessionDto};
 use crate::device_info::{self, DeviceInfoDto};
 use crate::discord_rpc;
 use crate::discovery;
-use crate::library_db::{self, AlbumSummary, LibraryDb};
+use crate::library_db::{self, AlbumSummary, LibraryDb, VesperPinDto};
 use crate::livekit_auth;
 use crate::local_store;
 use crate::lyrics::{self, LyricsDataDto};
@@ -359,8 +360,23 @@ pub fn library_album_update(
     LibraryDb::open_default()?.album_update(&album_id, &name, &description)
 }
 
+/// Album trong Thư viện, không gồm playlist ghim của Vesper.
 pub fn library_album_list() -> Result<Vec<AlbumSummary>, String> {
-    LibraryDb::open_default()?.album_list(&crate::cloud_auth::library_owner())
+    let mut albums = LibraryDb::open_default()?.album_list(&crate::cloud_auth::library_owner())?;
+    albums.retain(|a| !library_db::is_vesper_pin(&a.id));
+    Ok(albums)
+}
+
+pub fn library_vesper_pins() -> Result<Vec<VesperPinDto>, String> {
+    LibraryDb::open_default()?.vesper_pins(&crate::cloud_auth::library_owner())
+}
+
+pub fn library_vesper_pin(title: String, tracks: Vec<TrackItem>) -> Result<(), String> {
+    LibraryDb::open_default()?.vesper_pin(&crate::cloud_auth::library_owner(), &title, &tracks)
+}
+
+pub fn library_vesper_unpin(title: String) -> Result<(), String> {
+    LibraryDb::open_default()?.vesper_unpin(&crate::cloud_auth::library_owner(), &title)
 }
 
 pub fn library_album_add_track(album_id: String, track: TrackItem) -> Result<bool, String> {
@@ -481,6 +497,13 @@ pub fn dm_record_contact(owner: String, display_name: String) -> Result<Vec<Stri
 #[flutter_rust_bridge::frb(sync)]
 pub fn theme_plan() -> ThemePlanDto {
     theme_schedule::current_plan()
+}
+
+/// Thông báo từ Admin đang cần hiện, xem `announcements`. `theme_schedule_refresh`
+/// tải bản mới cho cả hai.
+#[flutter_rust_bridge::frb(sync)]
+pub fn announcement_plan() -> AnnouncementPlanDto {
+    announcements::current_plan()
 }
 
 pub async fn theme_schedule_refresh() -> Result<(), String> {

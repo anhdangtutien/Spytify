@@ -87,13 +87,17 @@ pub fn current_plan() -> ThemePlanDto {
         .flatten()
         .and_then(|text| serde_json::from_str(&text).ok())
         .unwrap_or(Value::Null);
-    let now = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_or(0, |d| d.as_millis() as i64);
-    plan_at(&schedule, now)
+    plan_at(&schedule, now_ms())
 }
 
-/// Lấy lịch mới từ máy chủ. Không đọc được thì giữ lịch cũ.
+pub(crate) fn now_ms() -> i64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |d| d.as_millis() as i64)
+}
+
+/// Lấy lịch mới từ máy chủ, kèm thông báo của Admin vì cùng nằm trong một cấu
+/// hình. Không đọc được thì giữ bản cũ.
 pub async fn refresh() -> Result<(), String> {
     let client = reqwest::Client::builder()
         .user_agent("Spytify")
@@ -103,6 +107,7 @@ pub async fn refresh() -> Result<(), String> {
     let config = crate::updater::fetch_remote_config(&client)
         .await
         .ok_or("remote config unavailable")?;
+    crate::announcements::save(&config)?;
     crate::local_store::save(STORE_NAME, &config["themeSchedule"].to_string())
 }
 

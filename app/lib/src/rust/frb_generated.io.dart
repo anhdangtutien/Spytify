@@ -3,6 +3,7 @@
 
 // ignore_for_file: unused_import, unused_element, unnecessary_import, duplicate_ignore, invalid_use_of_internal_member, annotate_overrides, non_constant_identifier_names, curly_braces_in_flow_control_structures, prefer_const_literals_to_create_immutables, unused_field
 
+import 'announcements.dart';
 import 'api.dart';
 import 'audio_engine.dart';
 import 'backend_api.dart';
@@ -66,6 +67,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   AlbumSummary dco_decode_album_summary(dynamic raw);
+
+  @protected
+  AnnouncementDto dco_decode_announcement_dto(dynamic raw);
+
+  @protected
+  AnnouncementPlanDto dco_decode_announcement_plan_dto(dynamic raw);
 
   @protected
   AppSettingsDto dco_decode_app_settings_dto(dynamic raw);
@@ -158,6 +165,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<AlbumSummary> dco_decode_list_album_summary(dynamic raw);
 
   @protected
+  List<AnnouncementDto> dco_decode_list_announcement_dto(dynamic raw);
+
+  @protected
   List<CaptionCueDto> dco_decode_list_caption_cue_dto(dynamic raw);
 
   @protected
@@ -212,6 +222,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   List<TrackItem> dco_decode_list_track_item(dynamic raw);
+
+  @protected
+  List<VesperPinDto> dco_decode_list_vesper_pin_dto(dynamic raw);
 
   @protected
   LiveKitJoinInfoDto dco_decode_live_kit_join_info_dto(dynamic raw);
@@ -349,6 +362,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void dco_decode_unit(dynamic raw);
 
   @protected
+  VesperPinDto dco_decode_vesper_pin_dto(dynamic raw);
+
+  @protected
   YoutubeVideoStreamsDto dco_decode_youtube_video_streams_dto(dynamic raw);
 
   @protected
@@ -372,6 +388,14 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   AlbumSummary sse_decode_album_summary(SseDeserializer deserializer);
+
+  @protected
+  AnnouncementDto sse_decode_announcement_dto(SseDeserializer deserializer);
+
+  @protected
+  AnnouncementPlanDto sse_decode_announcement_plan_dto(
+    SseDeserializer deserializer,
+  );
 
   @protected
   AppSettingsDto sse_decode_app_settings_dto(SseDeserializer deserializer);
@@ -486,6 +510,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  List<AnnouncementDto> sse_decode_list_announcement_dto(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   List<CaptionCueDto> sse_decode_list_caption_cue_dto(
     SseDeserializer deserializer,
   );
@@ -562,6 +591,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   List<TrackItem> sse_decode_list_track_item(SseDeserializer deserializer);
+
+  @protected
+  List<VesperPinDto> sse_decode_list_vesper_pin_dto(
+    SseDeserializer deserializer,
+  );
 
   @protected
   LiveKitJoinInfoDto sse_decode_live_kit_join_info_dto(
@@ -723,6 +757,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_decode_unit(SseDeserializer deserializer);
 
   @protected
+  VesperPinDto sse_decode_vesper_pin_dto(SseDeserializer deserializer);
+
+  @protected
   YoutubeVideoStreamsDto sse_decode_youtube_video_streams_dto(
     SseDeserializer deserializer,
   );
@@ -756,6 +793,18 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_album_summary(AlbumSummary self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_announcement_dto(
+    AnnouncementDto self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_announcement_plan_dto(
+    AnnouncementPlanDto self,
+    SseSerializer serializer,
+  );
 
   @protected
   void sse_encode_app_settings_dto(
@@ -899,6 +948,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_list_announcement_dto(
+    List<AnnouncementDto> self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_list_caption_cue_dto(
     List<CaptionCueDto> self,
     SseSerializer serializer,
@@ -1003,6 +1058,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_list_track_item(
     List<TrackItem> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_vesper_pin_dto(
+    List<VesperPinDto> self,
     SseSerializer serializer,
   );
 
@@ -1215,6 +1276,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_unit(void self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_vesper_pin_dto(VesperPinDto self, SseSerializer serializer);
 
   @protected
   void sse_encode_youtube_video_streams_dto(

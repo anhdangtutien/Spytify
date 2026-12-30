@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:spytify_ferrum/l10n/tr.dart';
 import 'package:spytify_ferrum/services/local_store.dart';
+import 'package:spytify_ferrum/src/rust/api.dart' as rust;
 import 'package:spytify_ferrum/src/rust/models.dart';
 
 /// Một bài Vesper gợi ý, chưa biết nghe được ở đâu.
@@ -28,6 +29,51 @@ class VesperPin {
   final List<TrackItem> tracks;
 }
 
+/// Nơi giữ playlist đã ghim, mới nhất trước. Lõi Rust lưu chúng như album nên
+/// chúng đi theo tài khoản.
+abstract interface class VesperPinStore {
+  Future<List<VesperPin>> list();
+
+  /// Thay bản đang ghim cùng tên nếu có.
+  Future<void> add(VesperPin pin);
+  Future<void> remove(String title);
+}
+
+class RustVesperPinStore implements VesperPinStore {
+  const RustVesperPinStore();
+
+  @override
+  Future<List<VesperPin>> list() async => [
+    for (final pin in await rust.libraryVesperPins())
+      VesperPin(title: pin.title, tracks: pin.tracks),
+  ];
+
+  @override
+  Future<void> add(VesperPin pin) =>
+      rust.libraryVesperPin(title: pin.title, tracks: pin.tracks);
+
+  @override
+  Future<void> remove(String title) => rust.libraryVesperUnpin(title: title);
+}
+
+/// Chỉ giữ trong bộ nhớ, dùng khi không có lõi Rust.
+class MemoryVesperPinStore implements VesperPinStore {
+  final List<VesperPin> _pins = [];
+
+  @override
+  Future<List<VesperPin>> list() async => List.of(_pins);
+
+  @override
+  Future<void> add(VesperPin pin) async {
+    await remove(pin.title);
+    _pins.insert(0, pin);
+  }
+
+  @override
+  Future<void> remove(String title) async =>
+      _pins.removeWhere((pin) => pin.title == title);
+}
+
 class VesperMessage {
   const VesperMessage({required this.mine, required this.text, this.album});
 
@@ -47,8 +93,9 @@ class VesperChat extends ChangeNotifier {
     required this.find,
     required this.recent,
     required this.store,
+    required this.pinStore,
+    required this.onPinsChanged,
     required this.account,
-    required this.toJson,
     required this.fromJson,
   });
 
@@ -58,24 +105,33 @@ class VesperChat extends ChangeNotifier {
   /// Tìm bản nghe được của một bài.
   final Future<TrackItem?> Function(VesperPick pick) find;
   final List<TrackItem> Function() recent;
+
+  /// Nơi bản cũ giữ playlist ghim.
   final LocalStore store;
+  final VesperPinStore pinStore;
+
+  /// Gọi sau khi ghim hoặc bỏ ghim để đồng bộ lên tài khoản.
+  final void Function() onPinsChanged;
   final String Function() account;
-  final Map<String, dynamic> Function(TrackItem) toJson;
   final TrackItem? Function(Object?) fromJson;
 
   static const _maxSent = 12;
-  static const _maxPins = 12;
 
   final List<VesperMessage> messages = [];
   bool replying = false;
   bool checking = false;
   VesperTrouble? trouble;
 
+  /// Phần hạn mức token còn lại hôm nay, từ 0 đến 1. Null khi máy chủ chưa cho biết.
+  double? tokensLeft;
+
   /// Lời báo lỗi của lượt gửi gần nhất, null khi không lỗi.
   String? error;
   int _seq = 0;
   String? _pinAccount;
   List<VesperPin> _pins = const [];
+  int _pinLoads = 0;
+  bool _disposed = false;
 
   /// Hỏi máy chủ xem Vesper có đang nhận tin không.
   Future<void> check() async {
@@ -92,7 +148,16 @@ class VesperChat extends ChangeNotifier {
             : answer?['reason'] == 'AI_OFFLINE'
             ? VesperTrouble.offline
             : VesperTrouble.notInvited);
+    _readTokens(answer);
     notifyListeners();
+  }
+
+  void _readTokens(Map<String, dynamic>? answer) {
+    final limit = answer?['dailyLimit'];
+    final left = answer?['remainingToday'];
+    // Máy chủ bản cũ đếm theo lượt và không gửi `unit`.
+    if (answer?['unit'] != 'tokens' || limit is! num || left is! num) return;
+    tokensLeft = limit > 0 ? (left / limit).clamp(0.0, 1.0).toDouble() : null;
   }
 
   VesperTrouble? _troubleOf(Map<String, dynamic>? answer) {
@@ -145,9 +210,12 @@ class VesperChat extends ChangeNotifier {
     });
     if (seq != _seq) return;
     replying = false;
+    _readTokens(answer);
     final reply = answer?['reply'];
     if (answer?['_httpError'] == true || reply is! String) {
       error = _errorText(answer);
+      // Phần báo lỗi không kèm số liệu, nên tự đặt về 0.
+      if (_outOfTokens(answer)) tokensLeft = 0;
       final found = _troubleOf(answer);
       if (found == VesperTrouble.signedOut ||
           found == VesperTrouble.notInvited) {
@@ -167,9 +235,12 @@ class VesperChat extends ChangeNotifier {
     notifyListeners();
   }
 
+  static bool _outOfTokens(Map<String, dynamic>? answer) =>
+      answer?['status'] == 429 && '${answer?['error']}'.contains('Daily');
+
   static String _errorText(Map<String, dynamic>? answer) =>
       switch (answer?['status']) {
-        429 when '${answer?['error']}'.contains('Daily') => tr(
+        429 when _outOfTokens(answer) => tr(
           'Bạn đã dùng hết hạn mức token AI hôm nay. Hạn mức mới có lúc 0 giờ, giờ Việt Nam.',
           "You've used today's AI token limit. It resets at midnight, Vietnam time.",
         ),
@@ -230,51 +301,85 @@ class VesperChat extends ChangeNotifier {
     return found;
   }
 
-  List<VesperPin> get pins {
+  /// Playlist đã ghim của tài khoản đang dùng, trống khi chưa đọc xong.
+  List<VesperPin> get pins => _pinAccount == account() ? _pins : const [];
+
+  /// Đọc lại playlist đã ghim, chạy khi mở app, đổi tài khoản và sau khi đồng bộ.
+  Future<void> loadPins() async {
     final who = account();
-    if (_pinAccount == who) return _pins;
-    _pinAccount = who;
+    final load = ++_pinLoads;
+    bool stale() => _disposed || load != _pinLoads || account() != who;
+    try {
+      var loaded = await pinStore.list();
+      if (stale()) return;
+      if (await _moveOldPins(who, loaded, stale)) loaded = await pinStore.list();
+      if (stale()) return;
+      _pins = loaded;
+      _pinAccount = who;
+      notifyListeners();
+    } catch (_) {
+      // Giữ danh sách đang có, lần đọc sau thử lại.
+    }
+  }
+
+  /// Bản cũ chỉ ghi playlist ghim trên máy. Chuyển sang chỗ mới một lần, cái cũ
+  /// nhất trước để giữ thứ tự. Lỗi giữa chừng thì lần sau chuyển tiếp.
+  Future<bool> _moveOldPins(
+    String who,
+    List<VesperPin> loaded,
+    bool Function() stale,
+  ) async {
     final raw = store.read('vesper_pins_$who');
-    _pins = [
-      if (raw is List)
-        for (final item in raw)
-          if (item is Map && item['tracks'] is List)
-            VesperPin(
-              title: '${item['title'] ?? ''}',
-              tracks: (item['tracks'] as List)
-                  .map(fromJson)
-                  .whereType<TrackItem>()
-                  .toList(),
-            ),
-    ]..removeWhere((pin) => pin.tracks.isEmpty);
-    return _pins;
+    if (raw is! List || raw.isEmpty) return false;
+    final have = {for (final pin in loaded) pin.title};
+    for (final item in raw.reversed) {
+      if (item is! Map || item['tracks'] is! List) continue;
+      final title = '${item['title'] ?? ''}';
+      final tracks = (item['tracks'] as List)
+          .map(fromJson)
+          .whereType<TrackItem>()
+          .toList();
+      if (tracks.isEmpty || !have.add(title)) continue;
+      if (stale()) return false;
+      await pinStore.add(VesperPin(title: title, tracks: tracks));
+    }
+    await store.write('vesper_pins_$who', const <Object>[]);
+    onPinsChanged();
+    return true;
   }
 
   bool isPinned(String title) => pins.any((pin) => pin.title == title);
 
   Future<void> pin(VesperAlbum album) async {
+    final who = account();
     final tracks = await resolve(album);
-    if (tracks.isEmpty) return;
-    await _savePins([
-      VesperPin(title: album.title, tracks: tracks),
-      for (final pin in pins)
-        if (pin.title != album.title) pin,
-    ]);
+    // Đổi tài khoản trong lúc tìm bài thì không ghim sang tài khoản kia.
+    if (tracks.isEmpty || account() != who) return;
+    final pin = VesperPin(title: album.title, tracks: tracks);
+    await _changePins(() => pinStore.add(pin));
   }
 
-  Future<void> unpin(String title) => _savePins([
-    for (final pin in pins)
-      if (pin.title != title) pin,
-  ]);
+  Future<void> unpin(String title) =>
+      _changePins(() => pinStore.remove(title));
 
-  Future<void> _savePins(List<VesperPin> next) {
-    _pins = next.take(_maxPins).toList();
-    _pinAccount = account();
-    notifyListeners();
-    return store.write('vesper_pins_$_pinAccount', [
-      for (final pin in _pins)
-        {'title': pin.title, 'tracks': pin.tracks.map(toJson).toList()},
-    ]);
+  Future<void> _changePins(Future<void> Function() change) async {
+    try {
+      await change();
+      onPinsChanged();
+    } catch (_) {
+      error = tr(
+        'Chưa lưu được thay đổi ghim. Thử lại nhé.',
+        "Couldn't save the pin change. Try again.",
+      );
+      notifyListeners();
+    }
+    await loadPins();
+  }
+
+  @override
+  void dispose() {
+    _disposed = true;
+    super.dispose();
   }
 
   /// Đổi tài khoản thì không để lại cuộc trò chuyện của người trước.
@@ -284,6 +389,7 @@ class VesperChat extends ChangeNotifier {
     replying = false;
     error = null;
     trouble = null;
+    tokensLeft = null;
     notifyListeners();
   }
 }

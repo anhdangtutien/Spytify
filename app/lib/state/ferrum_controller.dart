@@ -21,6 +21,7 @@ import 'package:spytify_ferrum/services/remote/remote_host.dart';
 import 'package:spytify_ferrum/services/remote/remote_models.dart';
 import 'package:spytify_ferrum/services/voice_sound_service.dart';
 import 'package:spytify_ferrum/services/youtube_video_resolver.dart';
+import 'package:spytify_ferrum/src/rust/announcements.dart';
 import 'package:spytify_ferrum/src/rust/api.dart' as rust;
 import 'package:spytify_ferrum/src/rust/audio_engine.dart';
 import 'package:spytify_ferrum/src/rust/catalog.dart';
@@ -973,10 +974,11 @@ class FerrumController extends ChangeNotifier {
   int screenShareFps = 30;
 
   /// Quyền theo gói mà máy chủ trả về, kèm tài khoản nó thuộc về.
-  ({String userId, bool fullHd, int maxFps, DateTime? until})? _plan;
+  ({String userId, bool premium, bool fullHd, int maxFps, DateTime? until})? _plan;
 
   /// Gói của tài khoản đang đăng nhập, `null` khi chưa hỏi được hoặc đã hết hạn.
-  ({String userId, bool fullHd, int maxFps, DateTime? until})? get _livePlan {
+  ({String userId, bool premium, bool fullHd, int maxFps, DateTime? until})?
+  get _livePlan {
     final plan = _plan;
     if (plan == null ||
         !authSession.authenticated ||
@@ -985,6 +987,19 @@ class FerrumController extends ChangeNotifier {
     }
     final until = plan.until;
     return until == null || until.isAfter(DateTime.now()) ? plan : null;
+  }
+
+  /// Gói để hiện trong Cài đặt, `null` khi chưa hỏi được máy chủ.
+  /// `until` trống khi đang có Premium nghĩa là vĩnh viễn.
+  ({bool premium, DateTime? until})? get plan {
+    final known = _plan;
+    if (known == null ||
+        !authSession.authenticated ||
+        known.userId != authSession.userId) {
+      return null;
+    }
+    final live = _livePlan;
+    return (premium: live?.premium ?? false, until: live?.until);
   }
 
   /// 1080p dành cho Premium. Chưa biết gói thì coi như Free.
@@ -1120,8 +1135,9 @@ class FerrumController extends ChangeNotifier {
     },
     recent: () => history,
     store: _store,
+    pinStore: rustReady ? const RustVesperPinStore() : MemoryVesperPinStore(),
+    onPinsChanged: _syncAlbumsSoon,
     account: _accountHistoryKey,
-    toJson: _trackToJson,
     fromJson: _trackFromJson,
   );
   final Stopwatch _listenClock = Stopwatch()..start();
@@ -2002,6 +2018,52 @@ class FerrumController extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Thông báo gửi từ Spytify Admin. Lõi Rust lọc giờ, phiên bản và link, xem
+  /// `core/src/announcements.rs`.
+  List<AnnouncementDto> _announcements = const [];
+  Timer? _announcementTimer;
+  late final Set<String> _closedAnnouncements = switch (_store.read(
+    'announcements_closed',
+  )) {
+    final List<Object?> ids => ids.whereType<String>().toSet(),
+    _ => {},
+  };
+
+  /// Thông báo cần hiện lúc này, lần lượt từng tin.
+  AnnouncementDto? get announcement => _announcements
+      .where((a) => !_closedAnnouncements.contains(a.id))
+      .firstOrNull;
+
+  void dismissAnnouncement() {
+    final id = announcement?.id;
+    if (id == null) return;
+    _closedAnnouncements.add(id);
+    unawaited(
+      _store.write('announcements_closed', _closedAnnouncements.toList()),
+    );
+    notifyListeners();
+  }
+
+  void openAnnouncement() {
+    final url = announcement?.actionUrl;
+    if (url == null) return;
+    dismissAnnouncement();
+    unawaited(Win32Bridge.openExternalUrl(url));
+  }
+
+  void applyAnnouncementPlan(AnnouncementPlanDto plan) {
+    _announcements = plan.showing;
+    _announcementTimer?.cancel();
+    final wait = plan.nextChangeMs;
+    _announcementTimer = wait == null
+        ? null
+        : Timer(
+            Duration(milliseconds: wait.toInt()),
+            () => applyAnnouncementPlan(rust.announcementPlan()),
+          );
+    notifyListeners();
+  }
+
   /// Áp lịch đã lưu ngay, rồi hỏi lịch mới lúc mở app và 30 phút một lần.
   void startThemeSchedule() {
     if (!rustReady) return;
@@ -2019,7 +2081,10 @@ class FerrumController extends ChangeNotifier {
     } catch (_) {
       // Mất mạng thì vẫn theo lịch cũ.
     }
-    if (_themeRefreshTimer != null) applyThemePlan(rust.themePlan());
+    if (_themeRefreshTimer == null) return;
+    applyThemePlan(rust.themePlan());
+    // Đợi hỏi máy chủ xong mới hiện, để tin Admin vừa gỡ không nháy lên lúc mở app.
+    applyAnnouncementPlan(rust.announcementPlan());
   }
 
   void setAccentPreset(SpyAccentPreset preset) {
@@ -3867,6 +3932,7 @@ class FerrumController extends ChangeNotifier {
       notifyListeners();
       return;
     }
+    unawaited(vesper.loadPins());
     // Lượt đọc cũ về sau khi đã đổi tài khoản thì bỏ đi.
     final load = ++_albumLoads;
     try {
@@ -8330,6 +8396,7 @@ class FerrumController extends ChangeNotifier {
     final fps = data['maxScreenShareFps'];
     _plan = (
       userId: userId,
+      premium: data['isPremium'] == true,
       fullHd: data['maxScreenShareResolution'] == '1080p',
       maxFps: fps is num ? fps.toInt().clamp(15, 60) : 60,
       until: DateTime.tryParse('${data['premiumExpiresAt']}'),
@@ -8351,6 +8418,73 @@ class FerrumController extends ChangeNotifier {
     final data = res?['entitlements'];
     if (_disposed || data is! Map || userId != authSession.userId) return;
     applyEntitlements(userId, Map<String, dynamic>.from(data));
+  }
+
+  /// Đổi giftcode lấy Premium. Trả về lời báo lỗi, `null` khi đã đổi xong.
+  Future<String?> redeemGiftCode(
+    String raw, {
+    @visibleForTesting
+    Future<Map<String, dynamic>?> Function(Map<String, dynamic>)? post,
+  }) async {
+    // Mã dán từ tin nhắn hay kèm khoảng trắng hoặc gạch nối dài.
+    final code = raw
+        .replaceAll(RegExp(r'\s'), '')
+        .replaceAll(RegExp('[\u2010-\u2015]'), '-')
+        .toUpperCase();
+    final wrongCode = tr(
+      'Mã không đúng hoặc đã bị thu hồi.',
+      "This code isn't valid or was withdrawn.",
+    );
+    if (!RegExp(r'^[A-Z0-9-]{6,40}$').hasMatch(code)) return wrongCode;
+    final userId = authSession.userId;
+    final payload = {'action': 'redeem_gift_code', 'code': code};
+    final res = await (post?.call(payload) ??
+        _postSignedApi('/api/account', payload));
+    if (_disposed || userId != authSession.userId) return null;
+    if (res?['ok'] == true) {
+      final data = res?['entitlements'];
+      if (data is Map) {
+        applyEntitlements(userId, Map<String, dynamic>.from(data));
+      } else {
+        unawaited(refreshEntitlements());
+      }
+      return null;
+    }
+    // Mất mạng giữa chừng thì mã có thể đã đổi rồi, nên hỏi lại gói.
+    unawaited(refreshEntitlements());
+    // Lõi Rust chỉ chuyển lại câu báo lỗi, không kèm mã lỗi.
+    final error = '${res?['error'] ?? ''}'.trim();
+    return switch (res?['status']) {
+      400 when error.contains('hết hạn') => tr(
+        'Mã đã hết hạn.',
+        'This code has expired.',
+      ),
+      400 when error.contains('hết lượt') => tr(
+        'Mã đã hết lượt dùng.',
+        'This code has been used up.',
+      ),
+      400 when error.contains('đã dùng mã') => tr(
+        'Tài khoản này đã dùng mã đó rồi.',
+        'This account has already used that code.',
+      ),
+      400 when error.contains('vĩnh viễn') => tr(
+        'Tài khoản đã có Premium vĩnh viễn nên không cần đổi mã.',
+        "This account has Premium for life, so there's no need for a code.",
+      ),
+      400 => wrongCode,
+      401 => tr(
+        'Phiên đăng nhập đã hết. Đăng nhập lại rồi thử tiếp nhé.',
+        'Your session ended. Sign in again and retry.',
+      ),
+      429 => tr(
+        'Bạn thử quá nhiều lần. Chờ 10 phút rồi thử lại nhé.',
+        'Too many tries. Wait 10 minutes and try again.',
+      ),
+      _ => tr(
+        'Chưa đổi được mã. Kiểm tra mạng rồi thử lại nhé.',
+        "Couldn't use the code. Check your connection and try again.",
+      ),
+    };
   }
 
   void updateScreenShareConfig({
@@ -12736,6 +12870,7 @@ class FerrumController extends ChangeNotifier {
     _updateTimer?.cancel();
     _themeRefreshTimer?.cancel();
     _themeRefreshTimer = null;
+    _announcementTimer?.cancel();
     _themeEdgeTimer?.cancel();
     _discordRetryTimer?.cancel();
     if (rustReady) {
@@ -12745,15 +12880,15 @@ class FerrumController extends ChangeNotifier {
   }
 }
 
-const List<String> kSmartDjLanguages = ['auto', 'vi', 'en', 'ja', 'ko', 'zh'];
+const List<String> kSmartDjLanguages = ['auto', 'vi', 'en', 'ko', 'ja', 'zh'];
 
 String smartDjLanguageLabel(String code, {required bool vi}) {
   return switch (code) {
-    'vi' => vi ? 'Tiếng Việt' : 'Vietnamese',
-    'en' => vi ? 'Tiếng Anh' : 'English',
-    'ja' => vi ? 'Tiếng Nhật' : 'Japanese',
-    'ko' => vi ? 'Tiếng Hàn' : 'Korean',
-    'zh' => vi ? 'Tiếng Trung' : 'Chinese',
+    'vi' => 'V-Pop',
+    'en' => 'US-UK',
+    'ko' => 'K-Pop',
+    'ja' => 'J-Pop',
+    'zh' => 'C-Pop',
     _ => vi ? 'Tự động' : 'Auto',
   };
 }

@@ -187,6 +187,8 @@ class _VesperPanelState extends State<_VesperPanel> {
               if (trouble == null) ...[
                 if (!_chat.replying && !typing) _suggestions(p),
                 _composer(p),
+                if (_chat.tokensLeft case final left? when !typing)
+                  _tokens(p, left),
               ],
             ],
           );
@@ -416,6 +418,22 @@ class _VesperPanelState extends State<_VesperPanel> {
             ),
           ],
         ],
+      ),
+    );
+  }
+
+  Widget _tokens(SpyPalette p, double left) {
+    // Còn chút ít thì ghi 1%, để số 0 chỉ hiện khi đã hết hẳn.
+    final percent = left == 0 ? 0 : (left * 100).round().clamp(1, 100);
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+      child: Text(
+        tr(
+          'Còn $percent% token hôm nay, làm mới lúc 0 giờ (giờ Việt Nam)',
+          '$percent% of today\'s tokens left, resets at midnight Vietnam time',
+        ),
+        textAlign: TextAlign.center,
+        style: TextStyle(fontSize: 12, color: p.textSecondary),
       ),
     );
   }

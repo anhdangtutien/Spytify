@@ -4,6 +4,7 @@
 // ignore_for_file: invalid_use_of_internal_member, unused_import, unnecessary_import
 
 import 'frb_generated.dart';
+import 'models.dart';
 
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
@@ -44,4 +45,23 @@ class AlbumSummary {
           coverArt == other.coverArt &&
           trackCount == other.trackCount &&
           createdAt == other.createdAt;
+}
+
+/// Playlist của Vesper mà người dùng đã ghim.
+class VesperPinDto {
+  final String title;
+  final List<TrackItem> tracks;
+
+  const VesperPinDto({required this.title, required this.tracks});
+
+  @override
+  int get hashCode => title.hashCode ^ tracks.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is VesperPinDto &&
+          runtimeType == other.runtimeType &&
+          title == other.title &&
+          tracks == other.tracks;
 }

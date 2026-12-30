@@ -35,6 +35,73 @@ Future<void> showCreateAlbumFromQueueDialog(
   );
 }
 
+/// Lưới lựa chọn đều cột, hiện đủ mọi mục nên không phải vuốt ngang để tìm.
+class _Choices extends StatelessWidget {
+  const _Choices({
+    required this.palette,
+    required this.columns,
+    required this.options,
+    required this.value,
+    required this.onChanged,
+  });
+
+  final SpyPalette palette;
+  final int columns;
+  final List<(String, String)> options;
+  final String value;
+  final ValueChanged<String>? onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = palette;
+    const gap = 6.0;
+    return Column(
+      children: [
+        for (var at = 0; at < options.length; at += columns) ...[
+          if (at > 0) const SizedBox(height: gap),
+          Row(
+            children: [
+              for (final (i, (id, label))
+                  in options.skip(at).take(columns).indexed) ...[
+                if (i > 0) const SizedBox(width: gap),
+                Expanded(
+                  child: Semantics(
+                    button: true,
+                    selected: id == value,
+                    child: Material(
+                      color: id == value ? p.textPrimary : SpySidePanel.fill(p),
+                      borderRadius: BorderRadius.circular(16),
+                      clipBehavior: Clip.antiAlias,
+                      child: InkWell(
+                        onTap: onChanged == null ? null : () => onChanged!(id),
+                        child: SizedBox(
+                          height: 44,
+                          child: Center(
+                            child: Text(
+                              label,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: 14,
+                                fontWeight: FontWeight.w600,
+                                color: id == value ? p.canvas : p.textPrimary,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ],
+          ),
+        ],
+      ],
+    );
+  }
+}
+
 class _QueueDialog extends StatefulWidget {
   const _QueueDialog({required this.controller});
 
@@ -63,6 +130,10 @@ class _QueueDialogState extends State<_QueueDialog> {
   /// null = tất cả nguồn
   TrackSource? _source;
   bool _addingAll = false;
+
+  /// Đang tìm bài của dòng nhạc vừa chọn.
+  bool _findingGenre = false;
+  int _genreSeq = 0;
 
   /// Đang dùng chuột: thay vuốt để xóa bằng nút xóa. Nhích ngang 1 điểm ảnh đã
   /// thành vuốt nên cú kéo đổi thứ tự bị cướp mất.
@@ -114,7 +185,9 @@ class _QueueDialogState extends State<_QueueDialog> {
     final picks = [
       for (final t
           in c.similarTracks.isNotEmpty ? c.similarTracks : c.smartDjTracks)
-        if (!queued.contains(t.id)) t,
+        if (!queued.contains(t.id) &&
+            matchesSmartDjLanguage(t, c.smartDjLanguage))
+          t,
     ];
     final side = phone ? 14.0 : 16.0;
     final swipe = phone && !_mouse;
@@ -378,21 +451,41 @@ class _QueueDialogState extends State<_QueueDialog> {
     ),
   );
 
+  Future<void> _pickGenre(String code) async {
+    if (code == widget.controller.smartDjLanguage) return;
+    final seq = ++_genreSeq;
+    setState(() => _findingGenre = true);
+    await widget.controller.setSmartDjLanguage(code);
+    if (mounted && seq == _genreSeq) setState(() => _findingGenre = false);
+  }
+
   /// Bài app gợi ý để nối tiếp. Bấm dấu cộng thì bài lên phần Bạn chọn.
   Widget _smartDj(SpyPalette p, List<TrackItem> picks) {
     final c = widget.controller;
     final mode = c.queuePlayMode;
-    final lang = c.smartDjLanguage;
-    final note = lang != 'auto'
-        ? tr(
-            'Chỉ gợi ý nhạc ${smartDjLanguageLabel(lang, vi: true)} tiếp theo',
-            'Next up: ${smartDjLanguageLabel(lang, vi: false)} only',
-          )
+    final genre = c.smartDjLanguage;
+    final genreName = smartDjLanguageLabel(genre, vi: c.locale != 'en');
+    final busy = c.queueMixBusy || _findingGenre;
+    final note = _findingGenre
+        ? genre == 'auto'
+              ? tr('Đang tìm bài hợp gu bạn', 'Finding songs you may like')
+              : tr('Đang tìm nhạc $genreName', 'Finding $genreName songs')
         : switch (mode) {
-            'fresh' => tr('Đang ưu tiên bài mới', 'Favouring new songs'),
-            'mix' => tr('Đang xen kẽ bài gợi ý', 'Blending in suggestions'),
-            _ => tr('Gợi ý theo bài đang nghe', 'Based on what is playing'),
+            'fresh' => tr(
+              'Trộn bài và thêm bài mới cùng gu',
+              'Shuffled, with new songs you may like',
+            ),
+            'mix' => tr(
+              'Xen bài gợi ý vào giữa hàng chờ',
+              'Suggestions blended into your queue',
+            ),
+            _ => tr('Phát đúng thứ tự hàng chờ', 'Plays your queue in order'),
           };
+    final label = TextStyle(
+      fontSize: 14,
+      fontWeight: FontWeight.w600,
+      color: p.textSecondary,
+    );
     return DecoratedBox(
       decoration: BoxDecoration(
         color: SpySidePanel.fill(p),
@@ -404,21 +497,15 @@ class _QueueDialogState extends State<_QueueDialog> {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             Padding(
-              padding: const EdgeInsets.only(left: 10, right: 6),
+              padding: const EdgeInsets.only(left: 10, right: 4),
               child: Row(
                 children: [
                   Expanded(
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Text(
-                          'Smart DJ',
-                          style: TextStyle(
-                            fontSize: 17,
-                            fontWeight: FontWeight.w700,
-                            color: p.textPrimary,
-                          ),
-                        ),
+                        Text('Smart DJ', style: spyDisplayStyle(p, size: 24)),
+                        const SizedBox(height: 2),
                         Text(
                           note,
                           maxLines: 1,
@@ -431,24 +518,9 @@ class _QueueDialogState extends State<_QueueDialog> {
                       ],
                     ),
                   ),
-                  IconButton(
-                    tooltip: tr(
-                      'Làm mới gợi ý Smart DJ',
-                      'Refresh Smart DJ picks',
-                    ),
-                    onPressed: () => c.loadSmartDjForCurrentTrack(force: true),
-                    color: p.textPrimary,
-                    iconSize: 20,
-                    constraints: const BoxConstraints(
-                      minWidth: 44,
-                      minHeight: 44,
-                    ),
-                    icon: const Icon(Icons.refresh_rounded),
-                  ),
-                  if (c.queueMixBusy)
-                    SizedBox(
-                      width: 52,
-                      height: 40,
+                  if (busy)
+                    SizedBox.square(
+                      dimension: 44,
                       child: Center(
                         child: SizedBox.square(
                           dimension: 20,
@@ -460,80 +532,96 @@ class _QueueDialogState extends State<_QueueDialog> {
                       ),
                     )
                   else
-                    Tooltip(
-                      message: tr('Ưu tiên bài mới', 'Favour new songs'),
-                      child: Switch(
-                        value: mode == 'fresh',
-                        activeTrackColor: p.accent,
-                        activeThumbColor: p.onAccent,
-                        onChanged: (on) =>
-                            c.setQueuePlayMode(on ? 'fresh' : 'normal'),
+                    IconButton(
+                      tooltip: tr(
+                        'Làm mới gợi ý Smart DJ',
+                        'Refresh Smart DJ picks',
                       ),
+                      onPressed: () =>
+                          c.loadSmartDjForCurrentTrack(force: true),
+                      color: p.textPrimary,
+                      iconSize: 20,
+                      constraints: const BoxConstraints(
+                        minWidth: 44,
+                        minHeight: 44,
+                      ),
+                      icon: const Icon(Icons.refresh_rounded),
                     ),
                 ],
               ),
             ),
             Padding(
-              padding: const EdgeInsets.fromLTRB(8, 6, 8, 4),
-              child: Wrap(
-                spacing: 6,
-                runSpacing: 6,
-                children: [
-                  SpySmallPill(
-                    label: tr('Thêm hết', 'Add all'),
-                    background: p.canvas.withValues(alpha: 0.5),
-                    foreground: p.textPrimary,
-                    onTap: picks.isEmpty || _addingAll
-                        ? null
-                        : () => _addAll(picks),
-                  ),
-                  SpySmallPill(
-                    label: tr('Xen kẽ vào hàng chờ', 'Blend into queue'),
-                    selected: mode == 'mix',
-                    background: mode == 'mix'
-                        ? p.textPrimary
-                        : p.canvas.withValues(alpha: 0.5),
-                    foreground: mode == 'mix' ? p.canvas : p.textPrimary,
-                    onTap: c.queueMixBusy
-                        ? null
-                        : () => c.setQueuePlayMode(
-                            mode == 'mix' ? 'normal' : 'mix',
-                          ),
-                  ),
+              padding: const EdgeInsets.fromLTRB(8, 10, 8, 0),
+              child: _Choices(
+                palette: p,
+                columns: 3,
+                options: [
+                  ('normal', tr('Tuần tự', 'In order')),
+                  ('fresh', tr('Bài mới', 'Fresh')),
+                  ('mix', tr('Xen kẽ', 'Blend')),
                 ],
+                value: mode,
+                onChanged: c.queueMixBusy ? null : c.setQueuePlayMode,
               ),
             ),
-            SizedBox(
-              height: 36,
-              child: ListView(
-                scrollDirection: Axis.horizontal,
-                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-                children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(10, 14, 10, 8),
+              child: Text(tr('Dòng nhạc', 'Music style'), style: label),
+            ),
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 8),
+              child: _Choices(
+                palette: p,
+                columns: 3,
+                options: [
                   for (final code in kSmartDjLanguages)
-                    Padding(
-                      padding: const EdgeInsets.only(right: 6),
-                      child: SpySmallPill(
-                        label: tr(
-                          smartDjLanguageLabel(code, vi: true),
-                          smartDjLanguageLabel(code, vi: false),
+                    (code, smartDjLanguageLabel(code, vi: c.locale != 'en')),
+                ],
+                value: genre,
+                onChanged: _pickGenre,
+              ),
+            ),
+            if (picks.isNotEmpty)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(10, 14, 8, 4),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        tr(
+                          '${picks.length} bài gợi ý',
+                          '${picks.length} suggestions',
                         ),
-                        selected: lang == code,
-                        background: lang == code
-                            ? p.accent
-                            : p.canvas.withValues(alpha: 0.5),
-                        foreground: lang == code ? p.onAccent : p.textPrimary,
-                        onTap: () => c.setSmartDjLanguage(code),
+                        style: label,
                       ),
                     ),
-                ],
+                    SpySmallPill(
+                      label: tr('Thêm hết', 'Add all'),
+                      icon: Icons.add_rounded,
+                      background: SpySidePanel.fill(p),
+                      foreground: p.textPrimary,
+                      onTap: _addingAll ? null : () => _addAll(picks),
+                    ),
+                  ],
+                ),
               ),
-            ),
             if (picks.isEmpty)
               Padding(
-                padding: const EdgeInsets.fromLTRB(10, 4, 10, 10),
+                padding: const EdgeInsets.fromLTRB(10, 14, 10, 12),
                 child: Text(
-                  tr('Chưa có gợi ý mới.', 'No new suggestions yet.'),
-                  style: TextStyle(fontSize: 15, color: p.textSecondary),
+                  _findingGenre
+                      ? tr('Chờ một chút nhé.', 'One moment.')
+                      : genre == 'auto'
+                      ? tr('Chưa có gợi ý mới.', 'No new suggestions yet.')
+                      : tr(
+                          'Chưa tìm được bài $genreName nào. Bấm làm mới hoặc chọn dòng nhạc khác.',
+                          'No $genreName songs found yet. Refresh or pick another style.',
+                        ),
+                  style: TextStyle(
+                    fontSize: 15,
+                    height: 1.45,
+                    color: p.textSecondary,
+                  ),
                 ),
               )
             else

@@ -73,10 +73,11 @@ enum _Category {
     Icons.shield_outlined,
     'Tài khoản và bảo mật',
     'Account and security',
-    'Đăng nhập, mật khẩu và xác thực hai lớp.',
-    'Sign-in, password and two-factor authentication.',
+    'Đăng nhập, gói Premium, giftcode và bảo mật.',
+    'Sign-in, Premium, gift codes and security.',
     'account username email dang nhap dang xuat google mat khau password 2fa '
-        'totp xac thuc security thiet bi xoa tai khoan delete',
+        'totp xac thuc security thiet bi xoa tai khoan delete '
+        'premium goi giftcode gift code nhap ma qua tang redeem',
   ),
   system(
     Icons.computer_rounded,
@@ -1619,9 +1620,9 @@ class _AccountPage extends StatelessWidget {
                 palette: p,
                 title: tr('Bạn chưa đăng nhập', 'You are not signed in'),
                 note: tr(
-                  'Đăng nhập để đồng bộ kho nhạc, tham gia Spy Jam và bảo vệ '
-                      'tài khoản.',
-                  'Sign in to sync your library, join Spy Jam and protect your account.',
+                  'Đăng nhập để đồng bộ kho nhạc, tham gia Spy Jam, nhập '
+                      'giftcode và bảo vệ tài khoản.',
+                  'Sign in to sync your library, join Spy Jam, use a gift code and protect your account.',
                 ),
                 actions: [
                   _button(
@@ -1671,6 +1672,7 @@ class _AccountPage extends StatelessWidget {
             ),
           ],
         ),
+        _PremiumGroup(c, key: ValueKey(session.userId)),
         _Group(
           palette: p,
           title: tr('Bảo mật', 'Security'),
@@ -1733,6 +1735,156 @@ class _AccountPage extends StatelessWidget {
               ],
             ),
           ],
+        ),
+      ],
+    );
+  }
+}
+
+/// Gói đang dùng và ô nhập giftcode.
+class _PremiumGroup extends StatefulWidget {
+  const _PremiumGroup(this.controller, {super.key});
+
+  final FerrumController controller;
+
+  @override
+  State<_PremiumGroup> createState() => _PremiumGroupState();
+}
+
+class _PremiumGroupState extends State<_PremiumGroup> {
+  final TextEditingController _codeCtrl = TextEditingController();
+  bool _sending = false;
+  String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    // Admin có thể vừa cấp gói trong lúc app đang mở.
+    unawaited(widget.controller.refreshEntitlements());
+  }
+
+  @override
+  void dispose() {
+    _codeCtrl.dispose();
+    super.dispose();
+  }
+
+  Future<void> _redeem() async {
+    if (_sending) return;
+    if (_codeCtrl.text.trim().isEmpty) {
+      setState(() => _error = tr('Nhập mã trước đã.', 'Enter a code first.'));
+      return;
+    }
+    setState(() {
+      _sending = true;
+      _error = null;
+    });
+    final error = await widget.controller.redeemGiftCode(_codeCtrl.text);
+    if (!mounted) return;
+    setState(() {
+      _sending = false;
+      _error = error;
+      if (error == null) _codeCtrl.clear();
+    });
+    if (error == null) {
+      _notify(
+        context,
+        tr('Đã đổi mã. Premium đang bật.', 'Code accepted. Premium is on.'),
+      );
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final c = widget.controller;
+    final p = c.palette;
+    final plan = c.plan;
+    final until = plan?.until?.toLocal();
+    return _Group(
+      palette: p,
+      title: tr('Gói Premium', 'Premium plan'),
+      children: [
+        _Setting(
+          palette: p,
+          title: switch (plan) {
+            null => tr('Chưa xem được gói', "Couldn't load your plan"),
+            (premium: true, until: _) => tr(
+              'Đang dùng Premium',
+              'You have Premium',
+            ),
+            _ => tr('Đang dùng gói Free', "You're on Free"),
+          },
+          note: switch (plan) {
+            null => tr(
+              'Kiểm tra mạng rồi mở lại trang này.',
+              'Check your connection and open this page again.',
+            ),
+            (premium: true, until: _) when until == null => tr(
+              'Vĩnh viễn, không cần gia hạn.',
+              'For life, nothing to renew.',
+            ),
+            (premium: true, until: _) => tr(
+              'Đến ${until!.hour.toString().padLeft(2, '0')}:'
+                  '${until.minute.toString().padLeft(2, '0')} ngày '
+                  '${until.day}/${until.month}/${until.year}.',
+              'Until ${until.year}-${until.month.toString().padLeft(2, '0')}-'
+                  '${until.day.toString().padLeft(2, '0')} '
+                  '${until.hour.toString().padLeft(2, '0')}:'
+                  '${until.minute.toString().padLeft(2, '0')}.',
+            ),
+            _ => tr(
+              'Premium có thêm token Vesper và chia sẻ màn hình 1080p.',
+              'Premium adds more Vesper tokens and 1080p screen sharing.',
+            ),
+          },
+        ),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(20, 16, 20, 20),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              SpyFieldLabel(palette: p, label: 'Giftcode'),
+              LayoutBuilder(
+                builder: (context, box) {
+                  final field = SpyField(
+                    palette: p,
+                    controller: _codeCtrl,
+                    hint: 'SPY-XXXX-XXXX-XXXX',
+                    enabled: !_sending,
+                    onChanged: (_) {
+                      if (_error != null) setState(() => _error = null);
+                    },
+                    onSubmitted: (_) => _redeem(),
+                  );
+                  final button = _button(
+                    p,
+                    tr('Đổi mã', 'Redeem'),
+                    _redeem,
+                    primary: true,
+                    busy: _sending,
+                  );
+                  // Mã dài 18 ký tự, đứng chung hàng với nút trên điện thoại thì bị che.
+                  if (box.maxWidth < 380) {
+                    return Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [field, const SizedBox(height: 10), button],
+                    );
+                  }
+                  return Row(
+                    children: [
+                      Expanded(child: field),
+                      const SizedBox(width: 10),
+                      button,
+                    ],
+                  );
+                },
+              ),
+              if (_error case final error?) ...[
+                const SizedBox(height: 10),
+                Text(error, style: TextStyle(fontSize: 14, color: p.danger)),
+              ],
+            ],
+          ),
         ),
       ],
     );

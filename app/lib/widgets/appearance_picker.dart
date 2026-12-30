@@ -5,6 +5,7 @@ import 'package:spytify_ferrum/theme/spytify_theme.dart';
 import 'package:spytify_ferrum/widgets/spy_glass.dart';
 import 'package:spytify_ferrum/widgets/spy_grain.dart';
 import 'package:spytify_ferrum/widgets/spy_material.dart';
+import 'package:spytify_ferrum/widgets/theme_art.dart';
 import 'package:spytify_ferrum/widgets/wave_picker.dart';
 
 /// Chọn nền và màu nhấn, dùng chung cho máy tính và điện thoại.
@@ -19,59 +20,23 @@ class SpyAppearancePicker extends StatelessWidget {
     final p = c.palette;
     final en = c.locale == 'en';
     final custom = c.accentPreset.isCustom;
+    final seasonal = [
+      for (final mode in const [
+        SpyThemeMode.lunar,
+        SpyThemeMode.lunarLight,
+        SpyThemeMode.christmas,
+        SpyThemeMode.christmasLight,
+      ])
+        if (c.isThemeOffered(mode)) mode,
+    ];
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        LayoutBuilder(
-          builder: (context, constraints) {
-            const gap = 10.0;
-            final columns = constraints.maxWidth >= 640 ? 4 : 2;
-            final width =
-                (constraints.maxWidth - gap * (columns - 1)) / columns;
-            return Wrap(
-              spacing: gap,
-              runSpacing: gap,
-              children: [
-                for (final (mode, vi, eng) in [
-                  (SpyThemeMode.dark, tr('Đen', 'Black'), 'Black'),
-                  (SpyThemeMode.light, tr('Trắng', 'White'), 'White'),
-                  (SpyThemeMode.liquidGlass, 'Liquid Glass', 'Liquid Glass'),
-                  (
-                    SpyThemeMode.christmas,
-                    tr('Giáng sinh', 'Christmas'),
-                    'Christmas',
-                  ),
-                  (
-                    SpyThemeMode.christmasLight,
-                    tr('Giáng sinh sáng', 'Light Christmas'),
-                    'Christmas light',
-                  ),
-                  (
-                    SpyThemeMode.lunar,
-                    tr('Tết', 'Lunar New Year'),
-                    'Lunar New Year',
-                  ),
-                  (
-                    SpyThemeMode.lunarLight,
-                    tr('Tết sáng', 'Light Lunar New Year'),
-                    'Lunar New Year light',
-                  ),
-                ])
-                  if (c.isThemeOffered(mode))
-                    SizedBox(
-                      width: width,
-                      child: _ThemeTile(
-                        label: en ? eng : vi,
-                        preview: SpyPalette.of(mode, p.accent),
-                        current: p,
-                        selected: c.themeMode == mode,
-                        onTap: () => c.setThemeMode(mode),
-                      ),
-                    ),
-              ],
-            );
-          },
-        ),
+        _tiles(const [
+          SpyThemeMode.dark,
+          SpyThemeMode.light,
+          SpyThemeMode.liquidGlass,
+        ]),
         if (c.themeMode == SpyThemeMode.liquidGlass) ...[
           const SizedBox(height: 10),
           Container(
@@ -100,6 +65,19 @@ class SpyAppearancePicker extends StatelessWidget {
               ],
             ),
           ),
+        ],
+        if (seasonal.isNotEmpty) ...[
+          const SizedBox(height: 20),
+          Text(
+            tr('Theo mùa', 'Seasonal'),
+            style: TextStyle(
+              fontSize: 14,
+              fontWeight: FontWeight.w600,
+              color: p.textPrimary,
+            ),
+          ),
+          const SizedBox(height: 8),
+          _tiles(seasonal),
         ],
         const SizedBox(height: 20),
         Text(
@@ -187,6 +165,45 @@ class SpyAppearancePicker extends StatelessWidget {
       ],
     );
   }
+
+  /// Ô chọn theme: ba ô một hàng, riêng cặp tối sáng của mùa thì đi theo đôi.
+  Widget _tiles(List<SpyThemeMode> modes) => LayoutBuilder(
+    builder: (context, constraints) {
+      const gap = 10.0;
+      final columns = modes.length == 3
+          ? 3
+          : constraints.maxWidth >= 640 && modes.length > 2
+          ? 4
+          : 2;
+      return Wrap(
+        spacing: gap,
+        runSpacing: gap,
+        children: [
+          for (final mode in modes)
+            SizedBox(
+              width: (constraints.maxWidth - gap * (columns - 1)) / columns,
+              child: _ThemeTile(
+                label: _label(mode),
+                preview: SpyPalette.of(mode, controller.palette.accent),
+                current: controller.palette,
+                selected: controller.themeMode == mode,
+                onTap: () => controller.setThemeMode(mode),
+              ),
+            ),
+        ],
+      );
+    },
+  );
+
+  static String _label(SpyThemeMode mode) => switch (mode) {
+    SpyThemeMode.dark => tr('Đen', 'Black'),
+    SpyThemeMode.light => tr('Trắng', 'White'),
+    SpyThemeMode.liquidGlass => 'Liquid Glass',
+    SpyThemeMode.christmas => tr('Giáng sinh', 'Christmas'),
+    SpyThemeMode.christmasLight => tr('Giáng sinh sáng', 'Light Christmas'),
+    SpyThemeMode.lunar => tr('Tết', 'Lunar New Year'),
+    SpyThemeMode.lunarLight => tr('Tết sáng', 'Light Lunar New Year'),
+  };
 }
 
 /// Bảng Giao diện mở nhanh từ menu, cùng nội dung với trang Cài đặt.
@@ -270,36 +287,67 @@ class _ThemeTile extends StatelessWidget {
           onTap: onTap,
           borderRadius: shape,
           child: Container(
-            height: 56,
-            padding: const EdgeInsets.symmetric(horizontal: 14),
-            decoration: BoxDecoration(
+            height: 92,
+            foregroundDecoration: BoxDecoration(
               borderRadius: shape,
               border: Border.all(
                 color: selected ? current.accent : current.borderStrong,
-                width: selected ? 2 : 1,
+                width: selected ? 3 : 1,
               ),
             ),
-            child: Row(
-              children: [
-                Expanded(
-                  child: Text(
-                    label,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      fontSize: 14,
-                      fontWeight: FontWeight.w600,
-                      color: preview.textPrimary,
+            child: ClipRRect(
+              borderRadius: shape,
+              child: Stack(
+                fit: StackFit.expand,
+                children: [
+                  // Tranh nằm trên, chừa hàng dưới cho tên theme.
+                  Positioned(
+                    left: 0,
+                    top: 0,
+                    right: 0,
+                    height: 58,
+                    child: SpyThemeArt(preview: preview),
+                  ),
+                  Positioned(
+                    left: 10,
+                    right: 8,
+                    bottom: 9,
+                    // Tên dài trên điện thoại thì thu nhỏ thay vì cắt chữ.
+                    child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      alignment: Alignment.centerLeft,
+                      child: Text(
+                        label,
+                        maxLines: 1,
+                        style: TextStyle(
+                          fontSize: 14,
+                          fontWeight: FontWeight.w600,
+                          color: preview.textPrimary,
+                        ),
+                      ),
                     ),
                   ),
-                ),
-                if (selected)
-                  Icon(
-                    Icons.check_rounded,
-                    size: 18,
-                    color: preview.textPrimary,
-                  ),
-              ],
+                  if (selected)
+                    Positioned(
+                      left: 8,
+                      top: 8,
+                      child: DecoratedBox(
+                        decoration: BoxDecoration(
+                          color: current.accent,
+                          shape: BoxShape.circle,
+                        ),
+                        child: Padding(
+                          padding: const EdgeInsets.all(3),
+                          child: Icon(
+                            Icons.check_rounded,
+                            size: 16,
+                            color: current.onAccent,
+                          ),
+                        ),
+                      ),
+                    ),
+                ],
+              ),
             ),
           ),
         ),
