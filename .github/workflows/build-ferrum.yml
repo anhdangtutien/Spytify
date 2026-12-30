@@ -74,6 +74,11 @@ jobs:
         working-directory: app
         run: flutter pub get
 
+      # Bỏ qua audio_engine vì máy GitHub có thể không có loa.
+      - name: Test Rust core
+        working-directory: core
+        run: cargo test --locked -- --skip audio_engine
+
       - name: Build Spytify (Windows Release)
         working-directory: app
         run: flutter build windows --release
