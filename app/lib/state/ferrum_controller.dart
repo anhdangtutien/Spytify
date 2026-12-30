@@ -1011,6 +1011,10 @@ class FerrumController extends ChangeNotifier {
 
   double _preMuteVolume = 0.8;
   String selectedMood = 'US-UK';
+  /// Ngôn ngữ ưu tiên cho Smart DJ & nhạc tự nối tiếp theo:
+  /// `'auto'`, `'vi'`, `'en'`, `'ja'`, `'ko'`, `'zh'`.
+  String smartDjLanguage = 'auto';
+  final Set<String> _autoEnrichedTrackIds = {};
   List<TrackItem> smartDjTracks = [];
   bool smartDjLoading = false;
   bool smartDjFailed = false;
@@ -2393,6 +2397,7 @@ class FerrumController extends ChangeNotifier {
     final initialQueue = rustReady
         ? rust.queueFromSearch(track: track, results: searchPool ?? const [])
         : [track];
+    _autoEnrichedTrackIds.clear();
     final seq = ++_relatedQueueSeq;
     await playTrack(track, queue: initialQueue);
     if (rustReady) {
@@ -2407,11 +2412,36 @@ class FerrumController extends ChangeNotifier {
   }) async {
     bool stale() => seq != _relatedQueueSeq || snapshot.trackId != seed.id;
     try {
+      final lang = smartDjLanguage;
       final related = await rust.relatedTracks(seed: seed, already: already);
+      final picked = <TrackItem>[];
+      final seenIds = {for (final t in already) t.id};
+      final seenKeys = {for (final t in already) _historyDedupeKey(t)};
+
       for (final item in related) {
+        if (!matchesSmartDjLanguage(item, lang)) continue;
+        final key = _historyDedupeKey(item);
+        if (seenIds.add(item.id) && seenKeys.add(key)) {
+          picked.add(item);
+        }
+      }
+
+      if (lang != 'auto' && picked.length < 8) {
+        final extra = await _fetchSmartDjLanguageTracks(
+          seed: seed,
+          lang: lang,
+          excludeIds: seenIds,
+          excludeKeys: seenKeys,
+          needed: 10 - picked.length,
+        );
+        picked.addAll(extra);
+      }
+
+      for (final item in picked) {
         if (stale()) return;
         try {
           await rust.audioAppendToQueue(track: item);
+          _autoEnrichedTrackIds.add(item.id);
         } catch (_) {}
       }
       if (stale()) return;
@@ -3396,6 +3426,7 @@ class FerrumController extends ChangeNotifier {
       ...similarTracks,
       ...smartDjTracks,
     ];
+    final lang = smartDjLanguage;
 
     // Truy vấn thêm bài mainstream cùng gu từ nghệ sĩ / thể loại user hay nghe.
     if (rustReady) {
@@ -3405,9 +3436,12 @@ class FerrumController extends ChangeNotifier {
               : snapshot.artist.trim();
       final moodSeed = selectedMood.trim();
       final queries = <String>[
-        if (seedArtist.isNotEmpty)
+        if (lang != 'auto') ..._smartDjLanguageQueries(lang, seedArtist: seedArtist),
+        if (lang == 'auto' && seedArtist.isNotEmpty)
           '$seedArtist similar mainstream hits official audio',
-        if (moodSeed.isNotEmpty && moodSeed.toLowerCase() != 'all')
+        if (lang == 'auto' &&
+            moodSeed.isNotEmpty &&
+            moodSeed.toLowerCase() != 'all')
           '$moodSeed top mainstream hits official audio',
       ];
       for (final q in queries.take(2)) {
@@ -3416,7 +3450,7 @@ class FerrumController extends ChangeNotifier {
             query: q,
             sourceFilter: 'youtube',
           );
-          for (final item in found.take(6)) {
+          for (final item in found.take(8)) {
             candidates.add(searchResultToTrackItem(item));
           }
         } catch (_) {}
@@ -3425,6 +3459,7 @@ class FerrumController extends ChangeNotifier {
 
     final picks = <TrackItem>[];
     for (final r in candidates) {
+      if (!matchesSmartDjLanguage(r, lang)) continue;
       final key =
           '${r.title.trim().toLowerCase()}|${r.artist.trim().toLowerCase()}';
       if (existingIds.contains(r.id) || existingKeys.contains(key)) continue;
@@ -11412,10 +11447,176 @@ class FerrumController extends ChangeNotifier {
     if (rustReady) rust.clearArtistMixes();
   }
 
+  List<String> _smartDjLanguageQueries(String lang, {String seedArtist = ''}) {
+    final artist = seedArtist.trim();
+    switch (lang) {
+      case 'vi':
+        return [
+          if (artist.isNotEmpty) '$artist nhạc việt vpop official audio',
+          'nhạc việt nam hot nhất v-pop ballad indie official audio',
+          'top nhạc trẻ việt nam hay nhất official audio',
+        ];
+      case 'en':
+        return [
+          if (artist.isNotEmpty) '$artist english pop hits official audio',
+          'us uk top pop hits english songs official audio',
+          'best english indie pop chill songs official audio',
+        ];
+      case 'ja':
+        return [
+          if (artist.isNotEmpty) '$artist j-pop japanese official audio',
+          'j-pop top japanese songs anime hits official audio',
+          'japanese city pop chill songs official audio',
+        ];
+      case 'ko':
+        return [
+          if (artist.isNotEmpty) '$artist k-pop korean official audio',
+          'k-pop top korean hits ost official audio',
+          'korean ballad r&b indie songs official audio',
+        ];
+      case 'zh':
+        return [
+          if (artist.isNotEmpty) '$artist c-pop mandopop official audio',
+          'c-pop mandopop top chinese songs official audio',
+          'nhạc hoa lời trung hay nhất official audio',
+        ];
+      default:
+        return const [];
+    }
+  }
+
+  Future<List<TrackItem>> _fetchSmartDjLanguageTracks({
+    TrackItem? seed,
+    required String lang,
+    required Set<String> excludeIds,
+    required Set<String> excludeKeys,
+    int needed = 12,
+  }) async {
+    if (!rustReady || lang == 'auto' || needed <= 0) return const [];
+    final seedArtist = seed != null && matchesSmartDjLanguage(seed, lang)
+        ? seed.artist.trim()
+        : '';
+    final queries = _smartDjLanguageQueries(lang, seedArtist: seedArtist);
+    final out = <TrackItem>[];
+    for (final q in queries) {
+      if (out.length >= needed) break;
+      try {
+        final found = await rust.searchTracks(query: q, sourceFilter: 'youtube');
+        for (final item in found) {
+          final t = searchResultToTrackItem(item);
+          if (!matchesSmartDjLanguage(t, lang)) continue;
+          final key = _historyDedupeKey(t);
+          if (excludeIds.add(t.id) && excludeKeys.add(key)) {
+            out.add(t);
+            if (out.length >= needed) break;
+          }
+        }
+      } catch (_) {}
+    }
+    return out;
+  }
+
+  /// Chọn ngôn ngữ nhạc tiếp theo cho Smart DJ (`auto`, `vi`, `en`, `ja`, `ko`, `zh`).
+  Future<void> setSmartDjLanguage(String lang) async {
+    const allowed = {'auto', 'vi', 'en', 'ja', 'ko', 'zh'};
+    final next = allowed.contains(lang) ? lang : 'auto';
+    if (smartDjLanguage == next) return;
+    smartDjLanguage = next;
+    _similarSeedId = null;
+
+    if (next != 'auto') {
+      // Lọc bỏ ngay các bài do Smart DJ tự nối trước đó không khớp ngôn ngữ mới.
+      final curIdx = snapshot.hasTrack &&
+              snapshot.queueIndex >= 0 &&
+              snapshot.queueIndex < queue.length
+          ? snapshot.queueIndex
+          : -1;
+      if (rustReady) {
+        for (var i = queue.length - 1; i > curIdx; i--) {
+          final t = queue[i];
+          final isAuto = _autoEnrichedTrackIds.contains(t.id) ||
+              mixedQueueTrackIds.contains(t.id);
+          if (isAuto && !matchesSmartDjLanguage(t, next)) {
+            try {
+              snapshot = await rust.audioRemoveFromQueue(index: i);
+              _autoEnrichedTrackIds.remove(t.id);
+              mixedQueueTrackIds.remove(t.id);
+            } catch (_) {}
+          }
+        }
+        try {
+          queue = await rust.audioGetQueue();
+        } catch (_) {}
+      } else {
+        final kept = <TrackItem>[];
+        for (var i = 0; i < queue.length; i++) {
+          final t = queue[i];
+          final isAuto = _autoEnrichedTrackIds.contains(t.id) ||
+              mixedQueueTrackIds.contains(t.id);
+          if (i <= curIdx || !isAuto || matchesSmartDjLanguage(t, next)) {
+            kept.add(t);
+          } else {
+            _autoEnrichedTrackIds.remove(t.id);
+            mixedQueueTrackIds.remove(t.id);
+          }
+        }
+        queue = kept;
+        snapshot = _copySnapshot(queueLen: kept.length);
+      }
+      similarTracks =
+          similarTracks.where((t) => matchesSmartDjLanguage(t, next)).toList();
+    }
+
+    statusNotice = next == 'auto'
+        ? tr('Smart DJ: Gợi ý tự động theo bài đang nghe.', 'Smart DJ: Auto recommendations.')
+        : tr(
+            'Smart DJ: Ưu tiên nhạc ${smartDjLanguageLabel(next, vi: true)} tiếp theo.',
+            'Smart DJ: ${smartDjLanguageLabel(next, vi: false)} tracks up next.',
+          );
+    notifyListeners();
+
+    await loadSmartDjForCurrentTrack(force: true);
+
+    // Nối thêm bài mới đúng ngôn ngữ vào hàng chờ nếu đang phát và hàng chờ sắp hết.
+    if (rustReady && next != 'auto' && snapshot.hasTrack) {
+      final curIdx = snapshot.queueIndex.clamp(0, queue.length);
+      final remaining = queue.length - curIdx - 1;
+      if (remaining < 5 && similarTracks.isNotEmpty) {
+        final seenIds = {for (final t in queue) t.id};
+        var added = 0;
+        for (final t in similarTracks) {
+          if (seenIds.contains(t.id) || !matchesSmartDjLanguage(t, next)) {
+            continue;
+          }
+          try {
+            await rust.audioAppendToQueue(track: t);
+            _autoEnrichedTrackIds.add(t.id);
+            seenIds.add(t.id);
+            added++;
+            if (added >= 6) break;
+          } catch (_) {}
+        }
+        if (added > 0) {
+          try {
+            queue = await rust.audioGetQueue();
+          } catch (_) {}
+          notifyListeners();
+        }
+      }
+    }
+  }
+
   Future<void> loadSmartDjForCurrentTrack({bool force = false}) async {
     final trackId = snapshot.trackId;
+    final lang = smartDjLanguage;
     if (!rustReady || !snapshot.hasTrack) {
-      similarTracks = [];
+      if (lang != 'auto') {
+        similarTracks = similarTracks
+            .where((t) => matchesSmartDjLanguage(t, lang))
+            .toList();
+      } else {
+        similarTracks = [];
+      }
       _similarSeedId = null;
       if (smartDjTracks.isEmpty) await loadSmartDj(selectedMood);
       notifyListeners();
@@ -11437,11 +11638,36 @@ class FerrumController extends ChangeNotifier {
     try {
       related = await rust.relatedTracks(seed: seed, already: const []);
     } catch (_) {}
-    // Đã sang bài khác trong lúc chờ.
-    if (snapshot.trackId != trackId) return;
-    similarTracks = related.take(12).toList();
-    _similarSeedId = related.isEmpty ? null : trackId;
-    if (related.isEmpty && smartDjTracks.isEmpty) {
+    // Đã sang bài khác hoặc đổi ngôn ngữ trong lúc chờ.
+    if (snapshot.trackId != trackId || smartDjLanguage != lang) return;
+
+    final filtered = <TrackItem>[];
+    final seenIds = <String>{trackId};
+    final seenKeys = <String>{_historyDedupeKey(seed)};
+    for (final item in related) {
+      if (!matchesSmartDjLanguage(item, lang)) continue;
+      final key = _historyDedupeKey(item);
+      if (seenIds.add(item.id) && seenKeys.add(key)) {
+        filtered.add(item);
+        if (filtered.length >= 12) break;
+      }
+    }
+
+    if (lang != 'auto' && filtered.length < 10) {
+      final extra = await _fetchSmartDjLanguageTracks(
+        seed: seed,
+        lang: lang,
+        excludeIds: seenIds,
+        excludeKeys: seenKeys,
+        needed: 12 - filtered.length,
+      );
+      if (snapshot.trackId != trackId || smartDjLanguage != lang) return;
+      filtered.addAll(extra);
+    }
+
+    similarTracks = filtered.take(12).toList();
+    _similarSeedId = similarTracks.isEmpty ? null : trackId;
+    if (similarTracks.isEmpty && smartDjTracks.isEmpty) {
       await loadSmartDj(selectedMood);
     }
     notifyListeners();
@@ -12516,5 +12742,152 @@ class FerrumController extends ChangeNotifier {
       unawaited(VoiceSoundService.stopRingtone());
     }
     super.dispose();
+  }
+}
+
+const List<String> kSmartDjLanguages = ['auto', 'vi', 'en', 'ja', 'ko', 'zh'];
+
+String smartDjLanguageLabel(String code, {required bool vi}) {
+  return switch (code) {
+    'vi' => vi ? 'Tiếng Việt' : 'Vietnamese',
+    'en' => vi ? 'Tiếng Anh' : 'English',
+    'ja' => vi ? 'Tiếng Nhật' : 'Japanese',
+    'ko' => vi ? 'Tiếng Hàn' : 'Korean',
+    'zh' => vi ? 'Tiếng Trung' : 'Chinese',
+    _ => vi ? 'Tự động' : 'Auto',
+  };
+}
+
+final RegExp _kViDiacritics = RegExp(
+  r'[ăâđêôơưĂÂĐÊÔƠƯàáảãạằắẳẵặầấẩẫậèéẻẽẹềếểễệìíỉĩịòóỏõọồốổỗộờớởỡợùúủũụừứửữựỳýỷỹỵ]',
+);
+final RegExp _kJapaneseScript = RegExp(r'[\u3040-\u309F\u30A0-\u30FF]');
+final RegExp _kKoreanScript = RegExp(r'[\uAC00-\uD7AF\u1100-\u11FF\u3130-\u318F]');
+final RegExp _kHanScript = RegExp(r'[\u4E00-\u9FFF]');
+final RegExp _kLatinWord = RegExp(r'[a-zA-Z]{2,}');
+
+const List<String> _kViKeywords = [
+  'v-pop',
+  'vpop',
+  'nhac viet',
+  'nhạc việt',
+  'rap viet',
+  'lofi viet',
+  'indie viet',
+  'son tung',
+  'den vau',
+  'hoang dung',
+  'buitruonglinh',
+  'hieuthuhai',
+  'tlinh',
+  'low g',
+  'amee',
+  'duc phuc',
+  'hoa minzy',
+  'bich phuong',
+  'phan manh quynh',
+  'ha anh tuan',
+  'my tam',
+  'truc nhan',
+  'noo phuoc thinh',
+  'soobin',
+  'justatee',
+  'phuong ly',
+  'van mai huong',
+  'wren evans',
+  'grey d',
+  'vstra',
+  'chillies',
+  'da lab',
+];
+
+const List<String> _kJaKeywords = [
+  'j-pop',
+  'jpop',
+  'japanese',
+  'anime',
+  'vocaloid',
+  'yoasobi',
+  'kenshi yonezu',
+  'radwimps',
+  'aimyon',
+  'official hige dandism',
+  'vaundy',
+  'fujii kaze',
+  'king gnu',
+  'mrs. green apple',
+  'creepy nuts',
+];
+
+const List<String> _kKoKeywords = [
+  'k-pop',
+  'kpop',
+  'korean',
+  'blackpink',
+  'newjeans',
+  'aespa',
+  'seventeen',
+  'stray kids',
+  'le sserafim',
+  'g-dragon',
+  'bigbang',
+  'jungkook',
+  'babymonster',
+  'enhypen',
+];
+
+const List<String> _kZhKeywords = [
+  'c-pop',
+  'cpop',
+  'mandopop',
+  'cantopop',
+  'chinese',
+  'nhạc hoa',
+  'nhac hoa',
+  'douyin',
+];
+
+bool matchesSmartDjLanguage(TrackItem track, String language) {
+  if (language == 'auto' || language.isEmpty) return true;
+  final raw = '${track.title} ${track.artist} ${track.album}';
+  final lower = raw.toLowerCase();
+
+  switch (language) {
+    case 'vi':
+      if (_kJapaneseScript.hasMatch(raw) ||
+          _kKoreanScript.hasMatch(raw) ||
+          _kHanScript.hasMatch(raw)) {
+        return false;
+      }
+      return _kViDiacritics.hasMatch(raw) ||
+          _kViKeywords.any((k) => lower.contains(k));
+    case 'ja':
+      return _kJapaneseScript.hasMatch(raw) ||
+          _kJaKeywords.any((k) => lower.contains(k));
+    case 'ko':
+      return _kKoreanScript.hasMatch(raw) ||
+          _kKoKeywords.any((k) => lower.contains(k));
+    case 'zh':
+      if (_kJapaneseScript.hasMatch(raw) || _kKoreanScript.hasMatch(raw)) {
+        return false;
+      }
+      return _kHanScript.hasMatch(raw) ||
+          _kZhKeywords.any((k) => lower.contains(k));
+    case 'en':
+      if (_kViDiacritics.hasMatch(raw) ||
+          _kJapaneseScript.hasMatch(raw) ||
+          _kKoreanScript.hasMatch(raw) ||
+          _kHanScript.hasMatch(raw)) {
+        return false;
+      }
+      if (_kViKeywords.any((k) => lower.contains(k)) ||
+          _kJaKeywords.any((k) => lower.contains(k)) ||
+          _kKoKeywords.any((k) => lower.contains(k)) ||
+          _kZhKeywords.any((k) => lower.contains(k))) {
+        return false;
+      }
+      return _kLatinWord.hasMatch(raw);
+    default:
+      return true;
   }
 }

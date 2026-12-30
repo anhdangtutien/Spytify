@@ -382,11 +382,17 @@ class _QueueDialogState extends State<_QueueDialog> {
   Widget _smartDj(SpyPalette p, List<TrackItem> picks) {
     final c = widget.controller;
     final mode = c.queuePlayMode;
-    final note = switch (mode) {
-      'fresh' => tr('Đang ưu tiên bài mới', 'Favouring new songs'),
-      'mix' => tr('Đang xen kẽ bài gợi ý', 'Blending in suggestions'),
-      _ => tr('Gợi ý theo bài đang nghe', 'Based on what is playing'),
-    };
+    final lang = c.smartDjLanguage;
+    final note = lang != 'auto'
+        ? tr(
+            'Chỉ gợi ý nhạc ${smartDjLanguageLabel(lang, vi: true)} tiếp theo',
+            'Next up: ${smartDjLanguageLabel(lang, vi: false)} only',
+          )
+        : switch (mode) {
+            'fresh' => tr('Đang ưu tiên bài mới', 'Favouring new songs'),
+            'mix' => tr('Đang xen kẽ bài gợi ý', 'Blending in suggestions'),
+            _ => tr('Gợi ý theo bài đang nghe', 'Based on what is playing'),
+          };
     return DecoratedBox(
       decoration: BoxDecoration(
         color: SpySidePanel.fill(p),
@@ -494,6 +500,31 @@ class _QueueDialogState extends State<_QueueDialog> {
                             mode == 'mix' ? 'normal' : 'mix',
                           ),
                   ),
+                ],
+              ),
+            ),
+            SizedBox(
+              height: 36,
+              child: ListView(
+                scrollDirection: Axis.horizontal,
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                children: [
+                  for (final code in kSmartDjLanguages)
+                    Padding(
+                      padding: const EdgeInsets.only(right: 6),
+                      child: SpySmallPill(
+                        label: tr(
+                          smartDjLanguageLabel(code, vi: true),
+                          smartDjLanguageLabel(code, vi: false),
+                        ),
+                        selected: lang == code,
+                        background: lang == code
+                            ? p.accent
+                            : p.canvas.withValues(alpha: 0.5),
+                        foreground: lang == code ? p.onAccent : p.textPrimary,
+                        onTap: () => c.setSmartDjLanguage(code),
+                      ),
+                    ),
                 ],
               ),
             ),

@@ -170,8 +170,8 @@ class VesperChat extends ChangeNotifier {
   static String _errorText(Map<String, dynamic>? answer) =>
       switch (answer?['status']) {
         429 when '${answer?['error']}'.contains('Daily') => tr(
-          'Bạn đã dùng hết lượt trò chuyện hôm nay. Lượt mới có lúc 0 giờ, giờ Việt Nam.',
-          "You've used today's messages. New ones arrive at midnight, Vietnam time.",
+          'Bạn đã dùng hết hạn mức token AI hôm nay. Hạn mức mới có lúc 0 giờ, giờ Việt Nam.',
+          "You've used today's AI token limit. It resets at midnight, Vietnam time.",
         ),
         429 => tr(
           'Bạn nhắn nhiều quá rồi. Chờ một lúc rồi thử lại nhé.',
