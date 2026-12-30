@@ -38,6 +38,7 @@ pub mod settings_store;
 pub mod song_match;
 pub mod sources;
 pub mod spyjam;
+pub mod theme_schedule;
 pub mod totp;
 pub mod tray_menu;
 pub mod updater;

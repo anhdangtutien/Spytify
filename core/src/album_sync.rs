@@ -708,4 +708,42 @@ mod tests {
         assert!(accepted_ids(403, &json!({ "error": "Bad signature" })).is_err());
         assert!(accepted_ids(200, &Value::Null).is_err());
     }
+
+    #[test]
+    fn sync_keeps_duplicate_title_tracks_across_devices() {
+        let (mut cloud, a, b) = (Cloud::default(), device(), device());
+        let id = a.album_create("me", "Trùng tên").unwrap().id;
+        let same_1 = TrackItem {
+            title: "Đêm nay".into(),
+            artist: "Ca sĩ A".into(),
+            ..track("yt_1")
+        };
+        let same_2 = TrackItem {
+            title: "Đêm nay".into(),
+            artist: "Ca sĩ A".into(),
+            ..track("yt_2")
+        };
+        let third = TrackItem {
+            title: "Bài mới".into(),
+            artist: "Ca sĩ B".into(),
+            ..track("yt_3")
+        };
+
+        // Máy A có 2 bài khác id nhưng cùng tên, cùng nghệ sĩ, cùng nguồn.
+        a.album_add_track(&id, &same_1).unwrap();
+        a.album_add_track(&id, &same_2).unwrap();
+        // Người dùng tự thêm lại bài trùng tên thì báo đã có sẵn (false).
+        assert!(!a.album_add_track_checked(&id, &same_2).unwrap());
+
+        cloud.sync(&a, "me");
+        cloud.sync(&b, "me");
+        assert_eq!(view(&b, "me"), [is("Trùng tên", &["yt_1", "yt_2"])]);
+
+        // Máy B thêm bài thứ 3 rồi đồng bộ ngược lại máy A: cả hai máy giữ đủ 3 bài.
+        assert!(b.album_add_track_checked(&id, &third).unwrap());
+        cloud.sync(&b, "me");
+        cloud.sync(&a, "me");
+        assert_eq!(view(&a, "me"), [is("Trùng tên", &["yt_1", "yt_2", "yt_3"])]);
+        assert_eq!(view(&b, "me"), [is("Trùng tên", &["yt_1", "yt_2", "yt_3"])]);
+    }
 }

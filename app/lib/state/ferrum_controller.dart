@@ -35,6 +35,7 @@ import 'package:spytify_ferrum/src/rust/playlist_import.dart';
 import 'package:spytify_ferrum/src/rust/settings_store.dart';
 import 'package:spytify_ferrum/src/rust/sources/youtube_video.dart';
 import 'package:spytify_ferrum/src/rust/spyjam.dart';
+import 'package:spytify_ferrum/src/rust/theme_schedule.dart';
 import 'package:spytify_ferrum/src/rust/updater.dart';
 import 'package:spytify_ferrum/state/spy_chat_store.dart';
 import 'package:spytify_ferrum/state/listening_waves.dart';
@@ -557,6 +558,7 @@ class FerrumController extends ChangeNotifier {
     final ms = _historyPlayedAt[track.id];
     return ms == null ? null : DateTime.fromMillisecondsSinceEpoch(ms);
   }
+
   List<TrackItem> localTracks = [];
   Set<String> favoriteIds = {};
   String localFolderPath = '';
@@ -629,6 +631,7 @@ class FerrumController extends ChangeNotifier {
           m,
     ];
   }
+
   List<SpyJamMember> spyMembers = [];
   final Set<String> spyFriendUsernames = {};
 
@@ -939,6 +942,7 @@ class FerrumController extends ChangeNotifier {
     }
     notifyListeners();
   }
+
   bool voiceDeafened = false;
   bool screenSharing = false;
 
@@ -1069,6 +1073,7 @@ class FerrumController extends ChangeNotifier {
     }
     notifyListeners();
   }
+
   final Set<String> downloadedVideoTrackIds = {};
   final Map<String, String> downloadedSourceUrls = {};
   final OfflineInstrumentals _offlineInstrumentals = OfflineInstrumentals();
@@ -1922,6 +1927,96 @@ class FerrumController extends ChangeNotifier {
   }
 
   void cycleThemeMode() => setThemeMode(themeMode.counterpart);
+
+  /// Theme theo mùa đang mở, theo lịch đặt trong Spytify Admin. Lõi Rust tính,
+  /// xem `core/src/theme_schedule.rs`.
+  List<ThemeSeasonDto> _themeSeasons = const [];
+  Timer? _themeRefreshTimer;
+  Timer? _themeEdgeTimer;
+  late final Set<String> _answeredThemeInvites = switch (_store.read(
+    'theme_invites',
+  )) {
+    final List<Object?> ids => ids.whereType<String>().toSet(),
+    _ => {},
+  };
+
+  ThemeSeasonDto? _seasonOf(String theme) =>
+      _themeSeasons.where((s) => s.theme == theme).firstOrNull;
+
+  /// Có hiện [mode] trong bảng chọn không. Ai đang dùng theme theo mùa thì vẫn
+  /// thấy nó khi hết mùa, app không tự đổi theme của họ.
+  bool isThemeOffered(SpyThemeMode mode) => switch (mode) {
+    SpyThemeMode.lunar || SpyThemeMode.lunarLight =>
+      palette.isLunar || (_seasonOf('lunar')?.open ?? false),
+    SpyThemeMode.christmas || SpyThemeMode.christmasLight =>
+      palette.isChristmas || (_seasonOf('christmas')?.open ?? true),
+    _ => true,
+  };
+
+  /// Bản sáng hoặc tối của theme theo mùa, theo nền đang dùng.
+  SpyThemeMode themeForSeason(String theme) {
+    final dark = SpyThemeMode.fromName(theme);
+    return themeMode.isLight ? dark.counterpart : dark;
+  }
+
+  /// Đợt đang mời dùng thử mà người dùng chưa trả lời.
+  ThemeSeasonDto? get themeInvite => _themeSeasons
+      .where(
+        (s) =>
+            s.inviteId != null &&
+            !_answeredThemeInvites.contains(s.inviteId) &&
+            !(s.theme == 'lunar' ? palette.isLunar : palette.isChristmas),
+      )
+      .firstOrNull;
+
+  void acceptThemeInvite() {
+    final invite = themeInvite;
+    if (invite == null) return;
+    final next = themeForSeason(invite.theme);
+    dismissThemeInvite();
+    setThemeMode(next);
+  }
+
+  void dismissThemeInvite() {
+    final id = themeInvite?.inviteId;
+    if (id == null) return;
+    _answeredThemeInvites.add(id);
+    unawaited(_store.write('theme_invites', _answeredThemeInvites.toList()));
+    notifyListeners();
+  }
+
+  void applyThemePlan(ThemePlanDto plan) {
+    _themeSeasons = plan.seasons;
+    _themeEdgeTimer?.cancel();
+    final wait = plan.nextChangeMs;
+    _themeEdgeTimer = wait == null
+        ? null
+        : Timer(
+            Duration(milliseconds: wait.toInt()),
+            () => applyThemePlan(rust.themePlan()),
+          );
+    notifyListeners();
+  }
+
+  /// Áp lịch đã lưu ngay, rồi hỏi lịch mới lúc mở app và 30 phút một lần.
+  void startThemeSchedule() {
+    if (!rustReady) return;
+    applyThemePlan(rust.themePlan());
+    unawaited(_refreshThemeSchedule());
+    _themeRefreshTimer ??= Timer.periodic(
+      const Duration(minutes: 30),
+      (_) => _refreshThemeSchedule(),
+    );
+  }
+
+  Future<void> _refreshThemeSchedule() async {
+    try {
+      await rust.themeScheduleRefresh();
+    } catch (_) {
+      // Mất mạng thì vẫn theo lịch cũ.
+    }
+    if (_themeRefreshTimer != null) applyThemePlan(rust.themePlan());
+  }
 
   void setAccentPreset(SpyAccentPreset preset) {
     accentPreset = preset;
@@ -4063,7 +4158,16 @@ class FerrumController extends ChangeNotifier {
       return;
     }
     try {
-      await rust.libraryAlbumAddTrack(albumId: albumId, track: track);
+      final added =
+          await rust.libraryAlbumAddTrack(albumId: albumId, track: track);
+      if (!added) {
+        statusNotice = tr(
+          '"${track.title}" đã có sẵn trong Album.',
+          '"${track.title}" is already in the album.',
+        );
+        notifyListeners();
+        return;
+      }
       _syncAlbumsSoon();
       statusNotice = tr(
         'Đã thêm "${track.title}" vào Album.',
@@ -4087,9 +4191,17 @@ class FerrumController extends ChangeNotifier {
       return true;
     }
     var ok = true;
+    var addedCount = 0;
+    var skippedCount = 0;
     try {
       for (final track in tracks) {
-        await rust.libraryAlbumAddTrack(albumId: albumId, track: track);
+        final added =
+            await rust.libraryAlbumAddTrack(albumId: albumId, track: track);
+        if (added) {
+          addedCount++;
+        } else {
+          skippedCount++;
+        }
       }
     } catch (e) {
       ok = false;
@@ -4099,8 +4211,22 @@ class FerrumController extends ChangeNotifier {
       );
       notifyListeners();
     }
-    _syncAlbumsSoon();
-    await loadAlbums();
+    if (addedCount > 0) {
+      if (ok && skippedCount > 0) {
+        statusNotice = tr(
+          'Đã thêm $addedCount bài ($skippedCount bài đã có sẵn).',
+          'Added $addedCount tracks ($skippedCount already in album).',
+        );
+      }
+      _syncAlbumsSoon();
+      await loadAlbums();
+    } else if (ok && skippedCount > 0) {
+      statusNotice = tr(
+        'Các bài đã chọn đều đã có sẵn trong Album.',
+        'Selected tracks are already in the album.',
+      );
+      notifyListeners();
+    }
     return ok;
   }
 
@@ -12382,6 +12508,9 @@ class FerrumController extends ChangeNotifier {
       ..dispose();
     voiceRoom.dispose();
     _updateTimer?.cancel();
+    _themeRefreshTimer?.cancel();
+    _themeRefreshTimer = null;
+    _themeEdgeTimer?.cancel();
     _discordRetryTimer?.cancel();
     if (rustReady) {
       unawaited(VoiceSoundService.stopRingtone());

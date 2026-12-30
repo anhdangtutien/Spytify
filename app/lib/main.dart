@@ -38,6 +38,7 @@ import 'package:spytify_ferrum/widgets/recap_modal.dart';
 import 'package:spytify_ferrum/widgets/splash_screen.dart';
 import 'package:spytify_ferrum/widgets/spy_material.dart';
 import 'package:spytify_ferrum/widgets/standby_screen.dart';
+import 'package:spytify_ferrum/widgets/theme_invite_notice.dart';
 import 'package:spytify_ferrum/widgets/top_bar.dart';
 import 'package:webview_windows/webview_windows.dart';
 
@@ -84,7 +85,9 @@ Future<void> main(List<String> args) async {
       args.map((arg) => arg.trim()).where(isSpytifyLink).firstOrNull ??
       await PhoneBridge.takeLaunchLink();
   if (link != null) unawaited(controller.openExternalLink(link));
-  controller.startUpdateChecks();
+  controller
+    ..startUpdateChecks()
+    ..startThemeSchedule();
 }
 
 /// Trình duyệt nhúng chỉ phát video và phòng thoại nên không cần nhiều bộ nhớ.
@@ -506,7 +509,12 @@ class _FerrumShell extends StatelessWidget {
             if (controller.unlockedWave != null &&
                 !controller.karaokeOpen &&
                 !controller.miniTheatreOpen)
-              WaveUnlockNotice(controller: controller),
+              WaveUnlockNotice(controller: controller)
+            else if (controller.themeInvite != null &&
+                !controller.karaokeOpen &&
+                !controller.miniTheatreOpen &&
+                !controller.standbyOpen)
+              ThemeInviteNotice(controller: controller),
             Positioned.fill(
               child: IgnorePointer(
                 // Không để tuyết rơi lên video, lớp tuyết đã đọng thì giữ lại.

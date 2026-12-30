@@ -1169,33 +1169,8 @@ impl LibraryDb {
             .map_err(|e| e.to_string())
     }
 
+    /// Ghi thẳng bài vào album, chỉ chống trùng theo `track_id` (dùng cho đồng bộ).
     pub fn album_add_track(&self, album_id: &str, track: &TrackItem) -> Result<(), String> {
-        // Hạn chế trùng cùng bài hát từ cùng nguồn trong một album.
-        let exists_same_song: bool = self
-            .conn
-            .query_row(
-                "SELECT EXISTS(
-                    SELECT 1 FROM album_tracks
-                    WHERE album_id = ?1
-                      AND track_id != ?2
-                      AND source = ?3
-                      AND LOWER(TRIM(title)) = LOWER(TRIM(?4))
-                      AND LOWER(TRIM(artist)) = LOWER(TRIM(?5))
-                )",
-                params![
-                    album_id,
-                    track.id,
-                    track.source.as_str(),
-                    track.title,
-                    track.artist
-                ],
-                |r| r.get(0),
-            )
-            .unwrap_or(false);
-        if exists_same_song {
-            return Ok(());
-        }
-
         let pos: i64 = self
             .conn
             .query_row(
@@ -1235,6 +1210,59 @@ impl LibraryDb {
         Ok(())
     }
 
+    /// Thêm bài khi người dùng tự chọn. Trả `Ok(false)` nếu bài đã có sẵn.
+    pub fn album_add_track_checked(
+        &self,
+        album_id: &str,
+        track: &TrackItem,
+    ) -> Result<bool, String> {
+        let exists_id: bool = self
+            .conn
+            .query_row(
+                "SELECT EXISTS(
+                    SELECT 1 FROM album_tracks
+                    WHERE album_id = ?1 AND track_id = ?2
+                )",
+                params![album_id, track.id],
+                |r| r.get(0),
+            )
+            .unwrap_or(false);
+        if exists_id {
+            return Ok(false);
+        }
+
+        // Hạn chế trùng cùng bài hát từ cùng nguồn khi có tên rõ ràng.
+        if !track.title.trim().is_empty() {
+            let exists_same_song: bool = self
+                .conn
+                .query_row(
+                    "SELECT EXISTS(
+                        SELECT 1 FROM album_tracks
+                        WHERE album_id = ?1
+                          AND track_id != ?2
+                          AND source = ?3
+                          AND LOWER(TRIM(title)) = LOWER(TRIM(?4))
+                          AND LOWER(TRIM(artist)) = LOWER(TRIM(?5))
+                    )",
+                    params![
+                        album_id,
+                        track.id,
+                        track.source.as_str(),
+                        track.title,
+                        track.artist
+                    ],
+                    |r| r.get(0),
+                )
+                .unwrap_or(false);
+            if exists_same_song {
+                return Ok(false);
+            }
+        }
+
+        self.album_add_track(album_id, track)?;
+        Ok(true)
+    }
+
     pub fn album_remove_track(&self, album_id: &str, track_id: &str) -> Result<(), String> {
         self.conn
             .execute(
@@ -1257,17 +1285,8 @@ impl LibraryDb {
             .query_map(params![album_id], map_track_row)
             .map_err(|e| e.to_string())?;
         let mut out = Vec::new();
-        let mut seen = std::collections::HashSet::<(String, String, String)>::new();
         for row in rows {
-            let track = row.map_err(|e| e.to_string())?;
-            let key = (
-                track.source.as_str().to_string(),
-                track.title.trim().to_lowercase(),
-                track.artist.trim().to_lowercase(),
-            );
-            if seen.insert(key) {
-                out.push(track);
-            }
+            out.push(row.map_err(|e| e.to_string())?);
         }
         Ok(out)
     }

@@ -28,6 +28,7 @@ use crate::spyjam::{self, SpyJamChannelDto, SpyJamMessageDto, SpyJamServerDto};
 use crate::presence_identity::PresenceOwner;
 use crate::totp;
 use crate::tray_menu::{self, TrayCoverDto, TrayEventDto, TrayMenuStateDto};
+use crate::theme_schedule::{self, ThemePlanDto};
 use crate::updater::{self, ReleaseInfoDto};
 
 #[derive(Debug, Clone)]
@@ -362,8 +363,8 @@ pub fn library_album_list() -> Result<Vec<AlbumSummary>, String> {
     LibraryDb::open_default()?.album_list(&crate::cloud_auth::library_owner())
 }
 
-pub fn library_album_add_track(album_id: String, track: TrackItem) -> Result<(), String> {
-    LibraryDb::open_default()?.album_add_track(&album_id, &track)
+pub fn library_album_add_track(album_id: String, track: TrackItem) -> Result<bool, String> {
+    LibraryDb::open_default()?.album_add_track_checked(&album_id, &track)
 }
 
 pub fn library_album_remove_track(album_id: String, track_id: String) -> Result<(), String> {
@@ -474,6 +475,16 @@ pub fn dm_list_contacts(owner: String) -> Result<Vec<String>, String> {
 
 pub fn dm_record_contact(owner: String, display_name: String) -> Result<Vec<String>, String> {
     library_db::LibraryDb::open_default()?.dm_record_contact(&owner, &display_name)
+}
+
+/// Theme theo mùa nào đang mở, xem `theme_schedule`.
+#[flutter_rust_bridge::frb(sync)]
+pub fn theme_plan() -> ThemePlanDto {
+    theme_schedule::current_plan()
+}
+
+pub async fn theme_schedule_refresh() -> Result<(), String> {
+    theme_schedule::refresh().await
 }
 
 pub async fn updater_check_for_update() -> Result<ReleaseInfoDto, String> {

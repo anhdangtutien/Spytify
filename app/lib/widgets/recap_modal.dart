@@ -948,7 +948,8 @@ class _LookPicker extends StatelessWidget {
                   (SpyThemeMode.light, tr('Trắng', 'White')),
                   (SpyThemeMode.christmas, tr('Giáng sinh', 'Christmas')),
                 ])
-                  SizedBox(width: width, child: _tile(mode, label)),
+                  if (c.isThemeOffered(mode))
+                    SizedBox(width: width, child: _tile(mode, label)),
               ],
             );
           },

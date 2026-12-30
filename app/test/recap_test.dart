@@ -5,6 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:spytify_ferrum/main.dart';
 import 'package:spytify_ferrum/src/rust/playback_extras.dart';
+import 'package:spytify_ferrum/src/rust/theme_schedule.dart';
 import 'package:spytify_ferrum/state/ferrum_controller.dart';
 import 'package:spytify_ferrum/theme/spytify_theme.dart';
 import 'package:spytify_ferrum/widgets/lunar_petals_overlay.dart';
@@ -94,7 +95,12 @@ void main() {
     tester.platformDispatcher.accessibilityFeaturesTestValue =
         const FakeAccessibilityFeatures(disableAnimations: true);
     addTearDown(tester.platformDispatcher.clearAccessibilityFeaturesTestValue);
-    final c = await open(tester, recap: _recap);
+    final c = (await open(tester, recap: _recap))
+      ..applyThemePlan(
+        const ThemePlanDto(
+          seasons: [ThemeSeasonDto(theme: 'lunar', open: true)],
+        ),
+      );
     for (var i = 0; i < 3; i++) {
       await tap(tester, 'Tiếp');
     }

@@ -57,16 +57,17 @@ class SpyAppearancePicker extends StatelessWidget {
                     'Lunar New Year light',
                   ),
                 ])
-                  SizedBox(
-                    width: width,
-                    child: _ThemeTile(
-                      label: en ? eng : vi,
-                      preview: SpyPalette.of(mode, p.accent),
-                      current: p,
-                      selected: c.themeMode == mode,
-                      onTap: () => c.setThemeMode(mode),
+                  if (c.isThemeOffered(mode))
+                    SizedBox(
+                      width: width,
+                      child: _ThemeTile(
+                        label: en ? eng : vi,
+                        preview: SpyPalette.of(mode, p.accent),
+                        current: p,
+                        selected: c.themeMode == mode,
+                        onTap: () => c.setThemeMode(mode),
+                      ),
                     ),
-                  ),
               ],
             );
           },

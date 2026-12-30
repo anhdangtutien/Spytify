@@ -27,6 +27,7 @@ import 'settings_store.dart';
 import 'sources/youtube_captions.dart';
 import 'sources/youtube_video.dart';
 import 'spyjam.dart';
+import 'theme_schedule.dart';
 import 'tray_menu.dart';
 import 'updater.dart';
 
@@ -324,7 +325,7 @@ Future<AlbumSummary> libraryAlbumUpdate({
 Future<List<AlbumSummary>> libraryAlbumList() =>
     RustLib.instance.api.crateApiLibraryAlbumList();
 
-Future<void> libraryAlbumAddTrack({
+Future<bool> libraryAlbumAddTrack({
   required String albumId,
   required TrackItem track,
 }) => RustLib.instance.api.crateApiLibraryAlbumAddTrack(
@@ -435,6 +436,12 @@ Future<List<String>> dmRecordContact({
   owner: owner,
   displayName: displayName,
 );
+
+/// Theme theo mùa nào đang mở, xem `theme_schedule`.
+ThemePlanDto themePlan() => RustLib.instance.api.crateApiThemePlan();
+
+Future<void> themeScheduleRefresh() =>
+    RustLib.instance.api.crateApiThemeScheduleRefresh();
 
 Future<ReleaseInfoDto> updaterCheckForUpdate() =>
     RustLib.instance.api.crateApiUpdaterCheckForUpdate();

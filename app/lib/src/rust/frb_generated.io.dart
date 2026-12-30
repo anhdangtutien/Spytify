@@ -33,6 +33,7 @@ import 'settings_store.dart';
 import 'sources/youtube_captions.dart';
 import 'sources/youtube_video.dart';
 import 'spyjam.dart';
+import 'theme_schedule.dart';
 import 'tray_menu.dart';
 import 'updater.dart';
 
@@ -83,6 +84,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   ClientAttestation dco_decode_box_autoadd_client_attestation(dynamic raw);
+
+  @protected
+  PlatformInt64 dco_decode_box_autoadd_i_64(dynamic raw);
 
   @protected
   PresenceOwner dco_decode_box_autoadd_presence_owner(dynamic raw);
@@ -204,6 +208,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<SpyJamServerDto> dco_decode_list_spy_jam_server_dto(dynamic raw);
 
   @protected
+  List<ThemeSeasonDto> dco_decode_list_theme_season_dto(dynamic raw);
+
+  @protected
   List<TrackItem> dco_decode_list_track_item(dynamic raw);
 
   @protected
@@ -223,6 +230,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   ClientAttestation? dco_decode_opt_box_autoadd_client_attestation(dynamic raw);
+
+  @protected
+  PlatformInt64? dco_decode_opt_box_autoadd_i_64(dynamic raw);
 
   @protected
   PresenceOwner? dco_decode_opt_box_autoadd_presence_owner(dynamic raw);
@@ -295,6 +305,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   SpyJamServerDto dco_decode_spy_jam_server_dto(dynamic raw);
+
+  @protected
+  ThemePlanDto dco_decode_theme_plan_dto(dynamic raw);
+
+  @protected
+  ThemeSeasonDto dco_decode_theme_season_dto(dynamic raw);
 
   @protected
   TrackItem dco_decode_track_item(dynamic raw);
@@ -378,6 +394,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   ClientAttestation sse_decode_box_autoadd_client_attestation(
     SseDeserializer deserializer,
   );
+
+  @protected
+  PlatformInt64 sse_decode_box_autoadd_i_64(SseDeserializer deserializer);
 
   @protected
   PresenceOwner sse_decode_box_autoadd_presence_owner(
@@ -537,6 +556,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  List<ThemeSeasonDto> sse_decode_list_theme_season_dto(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   List<TrackItem> sse_decode_list_track_item(SseDeserializer deserializer);
 
   @protected
@@ -560,6 +584,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   ClientAttestation? sse_decode_opt_box_autoadd_client_attestation(
     SseDeserializer deserializer,
   );
+
+  @protected
+  PlatformInt64? sse_decode_opt_box_autoadd_i_64(SseDeserializer deserializer);
 
   @protected
   PresenceOwner? sse_decode_opt_box_autoadd_presence_owner(
@@ -652,6 +679,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   SpyJamServerDto sse_decode_spy_jam_server_dto(SseDeserializer deserializer);
+
+  @protected
+  ThemePlanDto sse_decode_theme_plan_dto(SseDeserializer deserializer);
+
+  @protected
+  ThemeSeasonDto sse_decode_theme_season_dto(SseDeserializer deserializer);
 
   @protected
   TrackItem sse_decode_track_item(SseDeserializer deserializer);
@@ -751,6 +784,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_box_autoadd_client_attestation(
     ClientAttestation self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_box_autoadd_i_64(
+    PlatformInt64 self,
     SseSerializer serializer,
   );
 
@@ -956,6 +995,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_list_theme_season_dto(
+    List<ThemeSeasonDto> self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_list_track_item(
     List<TrackItem> self,
     SseSerializer serializer,
@@ -982,6 +1027,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_opt_box_autoadd_client_attestation(
     ClientAttestation? self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_opt_box_autoadd_i_64(
+    PlatformInt64? self,
     SseSerializer serializer,
   );
 
@@ -1111,6 +1162,15 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_spy_jam_server_dto(
     SpyJamServerDto self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_theme_plan_dto(ThemePlanDto self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_theme_season_dto(
+    ThemeSeasonDto self,
     SseSerializer serializer,
   );
 

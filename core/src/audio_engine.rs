@@ -148,6 +148,7 @@ impl Drop for Wanted {
 struct Prefetch {
     id: u64,
     current_id: String,
+    current_removed: bool,
     next_index: usize,
     next_track: TrackItem,
     shuffle: bool,
@@ -167,7 +168,8 @@ impl Prefetch {
     fn matches(&self, queue: &QueueState, current_id: &str) -> bool {
         let id_at = |index: usize| queue.tracks.get(index).map(|t| t.id.as_str());
         self.current_id == current_id
-            && id_at(queue.index) == Some(current_id)
+            && self.current_removed == queue.current_removed
+            && queue.matches_current(current_id)
             && id_at(self.next_index) == Some(self.next_track.id.as_str())
             && self.shuffle == queue.shuffle
             && self.repeat_mode == queue.repeat_mode
@@ -234,10 +236,34 @@ struct QueueState {
     shuffle: bool,
     /// Bài phát ngẫu nhiên đã chọn và mở trước, để nút Bài sau dùng lại.
     upcoming: Option<(usize, String)>,
+    /// Bài đang phát đã bị xóa khỏi hàng chờ; `index` đang trỏ tới bài kế tiếp.
+    current_removed: bool,
+    /// Bài đang phát bị xóa vốn là bài cuối (không còn bài nào phía sau).
+    removed_was_last: bool,
 }
 
 impl QueueState {
+    fn matches_current(&self, current_id: &str) -> bool {
+        self.current_removed
+            || self
+                .tracks
+                .get(self.index)
+                .is_some_and(|t| t.id == current_id)
+    }
+
     fn next_index(&self, seed: u64) -> Option<usize> {
+        if self.tracks.is_empty() {
+            return None;
+        }
+        if self.current_removed {
+            if self.shuffle {
+                return Some((seed % self.tracks.len() as u64) as usize);
+            }
+            if self.removed_was_last {
+                return (self.repeat_mode == "all").then_some(0);
+            }
+            return (self.index < self.tracks.len()).then_some(self.index);
+        }
         next_auto_index(
             self.tracks.len(),
             self.index,
@@ -250,7 +276,7 @@ impl QueueState {
     fn take_upcoming(&mut self) -> Option<usize> {
         let (index, id) = self.upcoming.take()?;
         let still_there = self.tracks.get(index).is_some_and(|t| t.id == id);
-        (still_there && index != self.index).then_some(index)
+        (still_there && (self.current_removed || index != self.index)).then_some(index)
     }
 }
 
@@ -294,10 +320,13 @@ fn compose_snapshot(
 }
 
 fn random_seed() -> u64 {
-    SystemTime::now()
+    static COUNTER: AtomicU64 = AtomicU64::new(1);
+    let n = COUNTER.fetch_add(1, Ordering::Relaxed);
+    let nanos = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map(|d| d.subsec_nanos() as u64)
-        .unwrap_or(0)
+        .unwrap_or(0);
+    nanos ^ n.wrapping_mul(0x9E37_79B9_7F4A_7C15)
 }
 
 fn next_auto_index(
@@ -1392,6 +1421,8 @@ impl AudioEngine {
             repeat_mode: "all".to_string(),
             shuffle: false,
             upcoming: None,
+            current_removed: false,
+            removed_was_last: false,
         }));
         let tracker = Arc::new(PlaybackTracker::default());
 
@@ -2276,7 +2307,7 @@ impl AudioEngine {
                             } else if still_current {
                                 // Dùng lại bài đã mở sẵn, kể cả khi phát ngẫu nhiên.
                                 let next = queue_state.lock().ok().and_then(|mut q| {
-                                    if q.tracks.get(q.index).is_none_or(|t| t.id != track_id) {
+                                    if !q.matches_current(&track_id) {
                                         return None;
                                     }
                                     let next_index = prefetch
@@ -2286,6 +2317,8 @@ impl AudioEngine {
                                         .or_else(|| q.next_index(random_seed()))?;
                                     q.index = next_index;
                                     q.upcoming = None;
+                                    q.current_removed = false;
+                                    q.removed_was_last = false;
                                     Some(q.tracks[next_index].clone())
                                 });
                                 match next {
@@ -2499,7 +2532,7 @@ impl AudioEngine {
                         if prefetch.is_none() {
                             let near_end = remaining <= cf + PREFETCH_LEAD_SECS;
                             let chosen = queue_state.lock().ok().and_then(|mut q| {
-                                if q.tracks.get(q.index).is_none_or(|t| t.id != current_id) {
+                                if !q.matches_current(&current_id) {
                                     return None;
                                 }
                                 let index = q.next_index(shuffle_seed)?;
@@ -2510,9 +2543,21 @@ impl AudioEngine {
                                     return None;
                                 }
                                 q.upcoming = q.shuffle.then(|| (index, track.id.clone()));
-                                Some((index, track, q.shuffle, q.repeat_mode.clone()))
+                                Some((
+                                    index,
+                                    track,
+                                    q.shuffle,
+                                    q.repeat_mode.clone(),
+                                    q.current_removed,
+                                ))
                             });
-                            if let Some((next_index, mut next_track, shuffle, repeat_mode)) = chosen
+                            if let Some((
+                                next_index,
+                                mut next_track,
+                                shuffle,
+                                repeat_mode,
+                                current_removed,
+                            )) = chosen
                             {
                                 if next_track.source == TrackSource::Local
                                     && next_track.cover_art.is_none()
@@ -2541,6 +2586,7 @@ impl AudioEngine {
                                 prefetch = Some(Prefetch {
                                     id,
                                     current_id: current_id.clone(),
+                                    current_removed,
                                     next_index,
                                     next_track,
                                     shuffle,
@@ -2566,6 +2612,8 @@ impl AudioEngine {
                                 if let Ok(mut q) = queue_state.lock() {
                                     q.index = p.next_index;
                                     q.upcoming = None;
+                                    q.current_removed = false;
+                                    q.removed_was_last = false;
                                 }
                                 new_sink.set_volume(0.0);
                                 new_sink.set_speed(speed.get());
@@ -2722,6 +2770,9 @@ impl AudioEngine {
         if let Ok(mut q) = self.queue_state.lock() {
             q.tracks = tracks;
             q.index = idx;
+            q.upcoming = None;
+            q.current_removed = false;
+            q.removed_was_last = false;
         }
         self.play_track(target)?;
         Ok(self.snapshot())
@@ -2738,8 +2789,29 @@ impl AudioEngine {
         if let Ok(mut q) = self.queue_state.lock() {
             if index < q.tracks.len() {
                 q.tracks.remove(index);
+                q.upcoming = None;
                 if q.tracks.is_empty() {
                     q.index = 0;
+                    q.current_removed = true;
+                    q.removed_was_last = true;
+                } else if !q.current_removed && index == q.index {
+                    q.current_removed = true;
+                    if index >= q.tracks.len() {
+                        q.index = 0;
+                        q.removed_was_last = true;
+                    } else {
+                        q.index = index;
+                        q.removed_was_last = false;
+                    }
+                } else if q.current_removed {
+                    if !q.removed_was_last {
+                        if index < q.index {
+                            q.index = q.index.saturating_sub(1);
+                        } else if index == q.index && q.index >= q.tracks.len() {
+                            q.index = 0;
+                            q.removed_was_last = true;
+                        }
+                    }
                 } else if q.index >= q.tracks.len() {
                     q.index = q.tracks.len() - 1;
                 } else if index < q.index {
@@ -2754,6 +2826,10 @@ impl AudioEngine {
         if let Ok(mut q) = self.queue_state.lock() {
             if !q.tracks.iter().any(|t| t.id == track.id) {
                 q.tracks.push(track);
+                if q.current_removed && q.removed_was_last {
+                    q.index = q.tracks.len() - 1;
+                    q.removed_was_last = false;
+                }
             }
         }
         self.snapshot()
@@ -2808,11 +2884,22 @@ impl AudioEngine {
             let upcoming = q.take_upcoming();
             q.index = if let (true, Some(index)) = (q.shuffle, upcoming) {
                 index
+            } else if q.current_removed {
+                if q.shuffle {
+                    (random_seed() % q.tracks.len() as u64) as usize
+                } else if q.removed_was_last {
+                    0
+                } else {
+                    q.index.min(q.tracks.len() - 1)
+                }
             } else if q.shuffle && q.tracks.len() > 1 {
-                (q.index + 3) % q.tracks.len()
+                next_auto_index(q.tracks.len(), q.index, "all", true, random_seed())
+                    .unwrap_or((q.index + 1) % q.tracks.len())
             } else {
                 (q.index + 1) % q.tracks.len()
             };
+            q.current_removed = false;
+            q.removed_was_last = false;
             q.tracks[q.index].clone()
         };
         self.play_track(target)?;
@@ -2833,6 +2920,9 @@ impl AudioEngine {
             } else {
                 q.index - 1
             };
+            q.upcoming = None;
+            q.current_removed = false;
+            q.removed_was_last = false;
             q.tracks[q.index].clone()
         };
         self.play_track(target)?;
@@ -3673,5 +3763,140 @@ mod tests {
         assert!((source.by_ref().count() as f64 / per_sec - secs as f64).abs() < 2.0);
         source.try_seek(Duration::from_secs(secs - 10)).expect("seek");
         assert!((source.count() as f64 / per_sec - 10.0).abs() < 2.0);
+    }
+
+    #[test]
+    fn removing_playing_track_advances_or_stops_according_to_repeat_mode() {
+        let dir = std::env::temp_dir().join(format!("ferrum_remove_playing_{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let make = |ids: &[&str]| ids.iter().map(|id| wav_track(&dir, id, 1)).collect::<Vec<_>>();
+
+        // 1. Xóa bài đầu (repeat = all) -> hết bài A phát sang bài B.
+        {
+            let engine = AudioEngine::new();
+            engine.set_queue_and_play(make(&["r_a", "r_b", "r_c"]), 0).unwrap();
+            engine.remove_from_queue(0);
+            let next = wait_for_snapshot(&engine, Duration::from_secs(5), |s| {
+                s.is_playing && s.track_id == "r_b"
+            })
+            .expect("should advance to second track after removing first");
+            assert_eq!(next.queue_index, 0);
+            engine.stop();
+        }
+
+        // 2. Xóa bài giữa (repeat = all) -> hết bài B phát sang bài C.
+        {
+            let engine = AudioEngine::new();
+            engine.set_queue_and_play(make(&["r_a", "r_b", "r_c"]), 1).unwrap();
+            engine.remove_from_queue(1);
+            let next = wait_for_snapshot(&engine, Duration::from_secs(5), |s| {
+                s.is_playing && s.track_id == "r_c"
+            })
+            .expect("should advance to third track after removing middle");
+            assert_eq!(next.queue_index, 1);
+            engine.stop();
+        }
+
+        // 3. Xóa bài cuối khi repeat = all -> hết bài C quay về bài đầu A.
+        {
+            let engine = AudioEngine::new();
+            engine.set_queue_and_play(make(&["r_a", "r_b", "r_c"]), 2).unwrap();
+            engine.remove_from_queue(2);
+            let next = wait_for_snapshot(&engine, Duration::from_secs(5), |s| {
+                s.is_playing && s.track_id == "r_a"
+            })
+            .expect("should wrap to first track after removing last in repeat=all");
+            assert_eq!(next.queue_index, 0);
+            engine.stop();
+        }
+
+        // 4. Xóa bài cuối khi repeat = off -> hết bài C thì dừng.
+        {
+            let engine = AudioEngine::new();
+            // all -> one -> off
+            engine.cycle_repeat_mode();
+            engine.cycle_repeat_mode();
+            assert_eq!(engine.snapshot().repeat_mode, "off");
+            engine.set_queue_and_play(make(&["r_a", "r_b", "r_c"]), 2).unwrap();
+            engine.remove_from_queue(2);
+            let stopped = wait_for_snapshot(&engine, Duration::from_secs(5), |s| !s.is_playing)
+                .expect("should stop after removing last in repeat=off");
+            assert_eq!(stopped.track_id, "r_c");
+            thread::sleep(Duration::from_millis(300));
+            assert!(!engine.snapshot().is_playing);
+            engine.stop();
+        }
+
+        // 5. Xóa bài duy nhất -> hết bài thì dừng.
+        {
+            let engine = AudioEngine::new();
+            engine.set_queue_and_play(make(&["r_only"]), 0).unwrap();
+            engine.remove_from_queue(0);
+            wait_for_snapshot(&engine, Duration::from_secs(5), |s| !s.is_playing)
+                .expect("should stop after removing the only track");
+            thread::sleep(Duration::from_millis(300));
+            assert!(!engine.snapshot().is_playing);
+            engine.stop();
+        }
+
+        // 6. Lặp một bài (repeat = one) mà xóa bài đang phát -> sang bài kế.
+        {
+            let engine = AudioEngine::new();
+            // all -> one
+            engine.cycle_repeat_mode();
+            assert_eq!(engine.snapshot().repeat_mode, "one");
+            engine.set_queue_and_play(make(&["r_a", "r_b"]), 0).unwrap();
+            engine.remove_from_queue(0);
+            let next = wait_for_snapshot(&engine, Duration::from_secs(5), |s| {
+                s.is_playing && s.track_id == "r_b"
+            })
+            .expect("should advance to next track after removing playing track in repeat=one");
+            assert_eq!(next.queue_index, 0);
+            engine.stop();
+        }
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn shuffle_next_track_never_repeats_current_for_2_3_and_6_tracks() {
+        let dir = std::env::temp_dir().join(format!("ferrum_shuffle_next_{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+
+        for count in [2usize, 3, 6] {
+            let tracks: Vec<_> = (0..count)
+                .map(|i| wav_track(&dir, &format!("shuf_{count}_{i}"), 60))
+                .collect();
+            let engine = AudioEngine::new();
+            engine.toggle_shuffle();
+            // Kể cả khi repeat = one, bấm Bài tiếp vẫn phải sang bài khác.
+            engine.cycle_repeat_mode();
+            assert_eq!(engine.snapshot().repeat_mode, "one");
+
+            engine.set_queue_and_play(tracks, 0).unwrap();
+            let mut prev = engine.snapshot().track_id;
+            let mut seen = std::collections::HashSet::new();
+            seen.insert(prev.clone());
+
+            for _ in 0..8 {
+                let snap = engine.next_track().expect("next_track");
+                assert_ne!(
+                    snap.track_id, prev,
+                    "shuffle next_track repeated {prev} for queue len {count}"
+                );
+                prev = snap.track_id;
+                seen.insert(prev.clone());
+            }
+            if count == 6 {
+                assert!(
+                    seen.len() >= 3,
+                    "queue of 6 should visit more than 2 tracks, got {:?}",
+                    seen
+                );
+            }
+            engine.stop();
+        }
+
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

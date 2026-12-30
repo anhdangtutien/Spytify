@@ -90,7 +90,7 @@ fn is_mandatory(config: &Value, current: &str, has_update: bool) -> bool {
 }
 
 /// Cấu hình từ xa dùng chung với bản 1.x. Không đọc được thì coi như không có.
-async fn fetch_remote_config(client: &reqwest::Client) -> Option<Value> {
+pub(crate) async fn fetch_remote_config(client: &reqwest::Client) -> Option<Value> {
     let anon = crate::env_config::supabase_anon_key();
     let rows: Value = client
         .get(format!(

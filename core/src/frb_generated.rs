@@ -39,7 +39,7 @@ flutter_rust_bridge::frb_generated_boilerplate!(
     default_rust_auto_opaque = RustAutoOpaqueMoi,
 );
 pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_VERSION: &str = "2.13.0";
-pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = -490376407;
+pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = 694114473;
 
 // Section: executor
 
@@ -4200,6 +4200,70 @@ fn wire__crate__api__support_submit_ticket_impl(
         },
     )
 }
+fn wire__crate__api__theme_plan_impl(
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) -> flutter_rust_bridge::for_generated::WireSyncRust2DartSse {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_sync::<flutter_rust_bridge::for_generated::SseCodec, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "theme_plan",
+            port: None,
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Sync,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            deserializer.end();
+            transform_result_sse::<_, ()>((move || {
+                let output_ok = Ok::<_, ()>(crate::api::theme_plan())?;
+                std::result::Result::Ok(output_ok)
+            })())
+        },
+    )
+}
+fn wire__crate__api__theme_schedule_refresh_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_async::<flutter_rust_bridge::for_generated::SseCodec, _, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "theme_schedule_refresh",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            deserializer.end();
+            move |context| async move {
+                transform_result_sse::<_, String>(
+                    (move || async move {
+                        let output_ok = crate::api::theme_schedule_refresh().await?;
+                        std::result::Result::Ok(output_ok)
+                    })()
+                    .await,
+                )
+            }
+        },
+    )
+}
 fn wire__crate__api__title_key_impl(
     ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
     rust_vec_len_: i32,
@@ -5335,6 +5399,20 @@ impl SseDecode for Vec<crate::spyjam::SpyJamServerDto> {
     }
 }
 
+impl SseDecode for Vec<crate::theme_schedule::ThemeSeasonDto> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut len_ = <i32>::sse_decode(deserializer);
+        let mut ans_ = Vec::with_capacity(len_ as usize);
+        for idx_ in 0..len_ {
+            ans_.push(<crate::theme_schedule::ThemeSeasonDto>::sse_decode(
+                deserializer,
+            ));
+        }
+        return ans_;
+    }
+}
+
 impl SseDecode for Vec<crate::models::TrackItem> {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
@@ -5420,6 +5498,17 @@ impl SseDecode for Option<crate::api::ClientAttestation> {
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
         if (<bool>::sse_decode(deserializer)) {
             return Some(<crate::api::ClientAttestation>::sse_decode(deserializer));
+        } else {
+            return None;
+        }
+    }
+}
+
+impl SseDecode for Option<i64> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        if (<bool>::sse_decode(deserializer)) {
+            return Some(<i64>::sse_decode(deserializer));
         } else {
             return None;
         }
@@ -5854,6 +5943,33 @@ impl SseDecode for crate::spyjam::SpyJamServerDto {
     }
 }
 
+impl SseDecode for crate::theme_schedule::ThemePlanDto {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_seasons =
+            <Vec<crate::theme_schedule::ThemeSeasonDto>>::sse_decode(deserializer);
+        let mut var_nextChangeMs = <Option<i64>>::sse_decode(deserializer);
+        return crate::theme_schedule::ThemePlanDto {
+            seasons: var_seasons,
+            next_change_ms: var_nextChangeMs,
+        };
+    }
+}
+
+impl SseDecode for crate::theme_schedule::ThemeSeasonDto {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_theme = <String>::sse_decode(deserializer);
+        let mut var_open = <bool>::sse_decode(deserializer);
+        let mut var_inviteId = <Option<String>>::sse_decode(deserializer);
+        return crate::theme_schedule::ThemeSeasonDto {
+            theme: var_theme,
+            open: var_open,
+            invite_id: var_inviteId,
+        };
+    }
+}
+
 impl SseDecode for crate::models::TrackItem {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
@@ -6158,21 +6274,22 @@ fn pde_ffi_dispatcher_primary_impl(
         115 => wire__crate__api__spyjam_send_message_impl(port, ptr, rust_vec_len, data_len),
         116 => wire__crate__api__supabase_get_profiles_impl(port, ptr, rust_vec_len, data_len),
         117 => wire__crate__api__support_submit_ticket_impl(port, ptr, rust_vec_len, data_len),
-        119 => wire__crate__api__totp_generate_secret_impl(port, ptr, rust_vec_len, data_len),
-        120 => wire__crate__api__totp_qr_modules_impl(port, ptr, rust_vec_len, data_len),
-        121 => wire__crate__api__totp_verify_code_impl(port, ptr, rust_vec_len, data_len),
-        122 => wire__crate__api__tray_menu_available_impl(port, ptr, rust_vec_len, data_len),
-        123 => wire__crate__api__tray_menu_open_impl(port, ptr, rust_vec_len, data_len),
-        124 => wire__crate__api__tray_menu_set_cover_impl(port, ptr, rust_vec_len, data_len),
-        125 => wire__crate__api__tray_menu_update_impl(port, ptr, rust_vec_len, data_len),
-        126 => wire__crate__api__updater_check_for_update_impl(port, ptr, rust_vec_len, data_len),
-        127 => wire__crate__api__updater_download_installer_impl(port, ptr, rust_vec_len, data_len),
-        128 => wire__crate__api__updater_repair_app_impl(port, ptr, rust_vec_len, data_len),
-        129 => wire__crate__api__validate_spytify_token_impl(port, ptr, rust_vec_len, data_len),
-        130 => wire__crate__api__youtube_captions_impl(port, ptr, rust_vec_len, data_len),
-        131 => wire__crate__api__youtube_download_mp4_impl(port, ptr, rust_vec_len, data_len),
-        132 => wire__crate__api__youtube_mp4_url_impl(port, ptr, rust_vec_len, data_len),
-        133 => wire__crate__api__youtube_video_streams_impl(port, ptr, rust_vec_len, data_len),
+        119 => wire__crate__api__theme_schedule_refresh_impl(port, ptr, rust_vec_len, data_len),
+        121 => wire__crate__api__totp_generate_secret_impl(port, ptr, rust_vec_len, data_len),
+        122 => wire__crate__api__totp_qr_modules_impl(port, ptr, rust_vec_len, data_len),
+        123 => wire__crate__api__totp_verify_code_impl(port, ptr, rust_vec_len, data_len),
+        124 => wire__crate__api__tray_menu_available_impl(port, ptr, rust_vec_len, data_len),
+        125 => wire__crate__api__tray_menu_open_impl(port, ptr, rust_vec_len, data_len),
+        126 => wire__crate__api__tray_menu_set_cover_impl(port, ptr, rust_vec_len, data_len),
+        127 => wire__crate__api__tray_menu_update_impl(port, ptr, rust_vec_len, data_len),
+        128 => wire__crate__api__updater_check_for_update_impl(port, ptr, rust_vec_len, data_len),
+        129 => wire__crate__api__updater_download_installer_impl(port, ptr, rust_vec_len, data_len),
+        130 => wire__crate__api__updater_repair_app_impl(port, ptr, rust_vec_len, data_len),
+        131 => wire__crate__api__validate_spytify_token_impl(port, ptr, rust_vec_len, data_len),
+        132 => wire__crate__api__youtube_captions_impl(port, ptr, rust_vec_len, data_len),
+        133 => wire__crate__api__youtube_download_mp4_impl(port, ptr, rust_vec_len, data_len),
+        134 => wire__crate__api__youtube_mp4_url_impl(port, ptr, rust_vec_len, data_len),
+        135 => wire__crate__api__youtube_video_streams_impl(port, ptr, rust_vec_len, data_len),
         _ => unreachable!(),
     }
 }
@@ -6194,7 +6311,8 @@ fn pde_ffi_dispatcher_sync_impl(
         92 => wire__crate__api__presence_sign_impl(ptr, rust_vec_len, data_len),
         93 => wire__crate__api__queue_from_search_impl(ptr, rust_vec_len, data_len),
         106 => wire__crate__api__song_key_impl(ptr, rust_vec_len, data_len),
-        118 => wire__crate__api__title_key_impl(ptr, rust_vec_len, data_len),
+        118 => wire__crate__api__theme_plan_impl(ptr, rust_vec_len, data_len),
+        120 => wire__crate__api__title_key_impl(ptr, rust_vec_len, data_len),
         _ => unreachable!(),
     }
 }
@@ -7013,6 +7131,49 @@ impl flutter_rust_bridge::IntoIntoDart<crate::spyjam::SpyJamServerDto>
     }
 }
 // Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::theme_schedule::ThemePlanDto {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        [
+            self.seasons.into_into_dart().into_dart(),
+            self.next_change_ms.into_into_dart().into_dart(),
+        ]
+        .into_dart()
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for crate::theme_schedule::ThemePlanDto
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<crate::theme_schedule::ThemePlanDto>
+    for crate::theme_schedule::ThemePlanDto
+{
+    fn into_into_dart(self) -> crate::theme_schedule::ThemePlanDto {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::theme_schedule::ThemeSeasonDto {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        [
+            self.theme.into_into_dart().into_dart(),
+            self.open.into_into_dart().into_dart(),
+            self.invite_id.into_into_dart().into_dart(),
+        ]
+        .into_dart()
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for crate::theme_schedule::ThemeSeasonDto
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<crate::theme_schedule::ThemeSeasonDto>
+    for crate::theme_schedule::ThemeSeasonDto
+{
+    fn into_into_dart(self) -> crate::theme_schedule::ThemeSeasonDto {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
 impl flutter_rust_bridge::IntoDart for crate::models::TrackItem {
     fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
         [
@@ -7608,6 +7769,16 @@ impl SseEncode for Vec<crate::spyjam::SpyJamServerDto> {
     }
 }
 
+impl SseEncode for Vec<crate::theme_schedule::ThemeSeasonDto> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <i32>::sse_encode(self.len() as _, serializer);
+        for item in self {
+            <crate::theme_schedule::ThemeSeasonDto>::sse_encode(item, serializer);
+        }
+    }
+}
+
 impl SseEncode for Vec<crate::models::TrackItem> {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
@@ -7673,6 +7844,16 @@ impl SseEncode for Option<crate::api::ClientAttestation> {
         <bool>::sse_encode(self.is_some(), serializer);
         if let Some(value) = self {
             <crate::api::ClientAttestation>::sse_encode(value, serializer);
+        }
+    }
+}
+
+impl SseEncode for Option<i64> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <bool>::sse_encode(self.is_some(), serializer);
+        if let Some(value) = self {
+            <i64>::sse_encode(value, serializer);
         }
     }
 }
@@ -7961,6 +8142,23 @@ impl SseEncode for crate::spyjam::SpyJamServerDto {
         <Option<String>>::sse_encode(self.icon_url, serializer);
         <Option<String>>::sse_encode(self.description, serializer);
         <Option<String>>::sse_encode(self.accent_color, serializer);
+    }
+}
+
+impl SseEncode for crate::theme_schedule::ThemePlanDto {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <Vec<crate::theme_schedule::ThemeSeasonDto>>::sse_encode(self.seasons, serializer);
+        <Option<i64>>::sse_encode(self.next_change_ms, serializer);
+    }
+}
+
+impl SseEncode for crate::theme_schedule::ThemeSeasonDto {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <String>::sse_encode(self.theme, serializer);
+        <bool>::sse_encode(self.open, serializer);
+        <Option<String>>::sse_encode(self.invite_id, serializer);
     }
 }
 

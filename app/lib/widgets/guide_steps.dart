@@ -337,8 +337,8 @@ List<GuideChapter> guideChapters(FerrumController c, {required bool phone}) {
           spot: TourSpot.appearance,
           title: tr('Chọn màu của bạn', 'Pick your colors'),
           body: tr(
-            'Nền đen, trắng, Giáng sinh hoặc Tết, cùng màu nhấn tùy ý.',
-            'Black, white, Christmas or Lunar New Year, with any accent color.',
+            'Nền đen, trắng hoặc theo mùa, cùng màu nhấn tùy ý.',
+            'Black, white or seasonal, with any accent color.',
           ),
           action: tr('Mở Giao diện.', 'Open Theme.'),
           result: tr(
