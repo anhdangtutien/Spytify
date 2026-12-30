@@ -11,6 +11,7 @@ import {
   signLiveKitJwt,
   verifyClientAttestation,
 } from './_security.js';
+import { loadEntitlements } from './_entitlements.js';
 
 const LIVEKIT_ROOM_NAME_RE = /^spytify_(?:srv|dm)_[A-Za-z0-9_-]{3,120}$/;
 const OFFICIAL_SERVER_ID = 'srv_spytify_official';
@@ -417,6 +418,8 @@ export default async function handler(req, res) {
   const rawName = typeof body?.participantName === 'string' ? body.participantName.trim() : '';
   const participantName = rawName.replace(/[\u0000-\u001f\u007f]/g, '').slice(0, 64) || verifiedIdentity;
 
+  // Không đọc được gói thì vẫn cho vào phòng, chỉ chia sẻ màn hình ở mức Free.
+  const { entitlements } = await loadEntitlements(verifiedIdentity);
   const token = signLiveKitJwt({
     apiKey: pool.apiKey,
     apiSecret: pool.apiSecret,
@@ -433,5 +436,11 @@ export default async function handler(req, res) {
     identity: verifiedIdentity,
     poolCount: pools.length,
     poolIndex: selectedPoolIndex,
+    entitlements: {
+      tier: entitlements.tier,
+      maxScreenShareResolution: entitlements.maxScreenShareResolution,
+      maxScreenShareFps: entitlements.maxScreenShareFps,
+      allowedScreenSharePresets: entitlements.allowedScreenSharePresets,
+    },
   });
 }

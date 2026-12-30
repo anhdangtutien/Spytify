@@ -778,15 +778,16 @@ export async function resolveVerifiedSpytifyUserId(auth, requestedId = '') {
 
     if (url && restKey && filters.length > 0) {
       try {
-        const controller = new AbortController();
-        const timer = setTimeout(() => controller.abort(), 5000);
-        const queryUrl = `${url}/rest/v1/spytify_profiles?select=id,email,google_id,two_factor_enabled,two_factor_secret,two_factor_scope&or=(${filters.join(',')})&limit=10`;
-        const res = await fetch(queryUrl, {
-          method: 'GET',
-          headers: buildSupabaseRestHeaders(restKey),
-          signal: controller.signal,
-        });
-        clearTimeout(timer);
+        const query = (columns) =>
+          fetch(`${url}/rest/v1/spytify_profiles?select=${columns}&or=(${filters.join(',')})&limit=10`, {
+            method: 'GET',
+            headers: buildSupabaseRestHeaders(restKey),
+            signal: AbortSignal.timeout(5000),
+          });
+        const columns = 'id,email,google_id,two_factor_enabled,two_factor_secret,two_factor_scope';
+        let res = await query(`${columns},suspended_until`);
+        // Cơ sở dữ liệu chưa chạy SQL Premium thì chưa có cột khóa tài khoản.
+        if (res.status === 400) res = await query(columns);
         if (res.ok) {
           const rows = await res.json();
           if (Array.isArray(rows)) {
@@ -798,6 +799,7 @@ export async function resolveVerifiedSpytifyUserId(auth, requestedId = '') {
             // Phiên Google hoặc email chưa qua bước 2FA, nên không dùng được
             // cho tài khoản bật 2FA; sau khi nhập mã, app nhận phiên Spytify.
             if (owned.some(requiresLoginTwoFactor)) return '';
+            if (owned.some((row) => Date.parse(row?.suspended_until) > now)) return '';
             ownedIds = owned
               .map((row) => (typeof row?.id === 'string' ? row.id.trim() : ''))
               .filter(Boolean);

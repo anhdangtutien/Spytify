@@ -15,6 +15,7 @@ import {
   verifyClientAttestation,
   verifyPasswordHash,
 } from './_security.js';
+import { isSuspended, suspendedPayload } from './_entitlements.js';
 
 const MAX_BODY_BYTES = 8 * 1024;
 const SESSION_TTL_SEC = 30 * 24 * 3600;
@@ -124,6 +125,8 @@ export default async function handler(req, res) {
     if (!valid) {
       return sendJson(res, 401, { ok: false, error: 'Invalid credentials' });
     }
+
+    if (isSuspended(profile)) return sendJson(res, 403, suspendedPayload(profile));
 
     if (needsUpgrade) {
       const upgradedHash = hashPasswordPbkdf2(password, profile.salt);

@@ -24,6 +24,13 @@ import {
   verifyPasswordHash,
   verifyTwoFactorChallengeToken,
 } from './_security.js';
+import {
+  isSuspended,
+  loadAiSettings,
+  loadEntitlements,
+  resolveEntitlements,
+  suspendedPayload,
+} from './_entitlements.js';
 
 const MAX_BODY_BYTES = 128 * 1024;
 const SESSION_TTL_SEC = 30 * 24 * 3600;
@@ -75,6 +82,16 @@ export function isReservedUsernameForEmail(username, email) {
 
 export { isRealPasswordHash };
 
+const GIFT_CODE_ERRORS = {
+  CODE_INVALID: 'Mã không đúng hoặc đã bị thu hồi.',
+  CODE_EXPIRED: 'Mã đã hết hạn.',
+  CODE_EXHAUSTED: 'Mã đã hết lượt dùng.',
+  CODE_ALREADY_USED: 'Tài khoản này đã dùng mã đó rồi.',
+  ALREADY_LIFETIME: 'Tài khoản đã có Premium vĩnh viễn.',
+};
+
+// Gói và hạn dùng cố ý không nằm trong hai danh sách dưới: chúng đi riêng trong
+// `entitlements`, chỉ trả cho chính chủ.
 const PUBLIC_PROFILE_FIELDS = [
   'id',
   'username',
@@ -263,6 +280,10 @@ async function supabaseServiceFetch(path, { method = 'GET', body, prefer } = {})
   }
 }
 
+async function entitlementsOf(profile) {
+  return resolveEntitlements(profile, { aiSettings: await loadAiSettings() });
+}
+
 async function findProfileById(userId) {
   const cleanId = String(userId || '').trim();
   if (!cleanId) return null;
@@ -378,6 +399,8 @@ export default async function handler(req, res) {
         return sendJson(res, 401, { ok: false, error: 'Invalid credentials' });
       }
 
+      if (isSuspended(profile)) return sendJson(res, 403, suspendedPayload(profile));
+
       if (needsUpgrade) {
         const upgradedHash = hashPasswordPbkdf2(password, profile.salt);
         await supabaseServiceFetch(
@@ -409,6 +432,7 @@ export default async function handler(req, res) {
             twoFactorScope,
             requires2fa: false,
             token,
+            entitlements: await entitlementsOf(profile),
           });
         }
 
@@ -446,6 +470,7 @@ export default async function handler(req, res) {
         twoFactorScope,
         requires2fa: false,
         token,
+        entitlements: await entitlementsOf(profile),
       });
     }
 
@@ -635,6 +660,8 @@ export default async function handler(req, res) {
         }
       }
 
+      if (isSuspended(profile)) return sendJson(res, 403, suspendedPayload(profile));
+
       if (requiresLoginTwoFactor(profile)) {
         const secret = getSessionSecret();
         if (!secret) return sendJson(res, 503, { ok: false, error: '2FA is not available right now' });
@@ -767,6 +794,7 @@ export default async function handler(req, res) {
         twoFactorEnabled: Boolean(profile.two_factor_enabled && profile.two_factor_secret),
         twoFactorScope: profile.two_factor_scope || 'both',
         isNewUser,
+        entitlements: await entitlementsOf(profile),
       });
     }
 
@@ -799,6 +827,56 @@ export default async function handler(req, res) {
         twoFactorEnabled: Boolean(profile.two_factor_enabled && profile.two_factor_secret),
         twoFactorScope: profile.two_factor_scope || 'both',
       });
+    }
+
+    if (action === 'get_entitlements' || action === 'redeem_gift_code') {
+      const redeeming = action === 'redeem_gift_code';
+      const auth = await authenticateApiCaller(req);
+      if (!auth.ok) {
+        return sendJson(res, auth.status || 401, { ok: false, error: auth.error });
+      }
+      const userId = await resolveVerifiedSpytifyUserId(auth);
+      if (!userId) {
+        return sendJson(res, 401, { ok: false, error: 'Unable to verify caller identity' });
+      }
+      const limits = redeeming
+        ? [
+            // Chặn dò mã theo cả tài khoản lẫn địa chỉ mạng.
+            { bucket: 'gift_user', limit: 5, windowMs: 10 * 60_000, key: rateLimitAccountKey(userId), failClosed: true },
+            { bucket: 'gift_ip', limit: 15, windowMs: 10 * 60_000, failClosed: true },
+          ]
+        : [{ bucket: 'acct_ent', limit: 30, windowMs: 60_000, key: rateLimitAccountKey(userId) }];
+      for (const limit of limits) {
+        if (!(await checkDistributedRateLimit(req, res, limit))) return;
+      }
+
+      if (redeeming) {
+        const code = typeof body?.code === 'string' ? body.code.trim().toUpperCase() : '';
+        if (!/^[A-Z0-9-]{6,40}$/.test(code)) {
+          return sendJson(res, 400, { ok: false, code: 'CODE_INVALID', error: GIFT_CODE_ERRORS.CODE_INVALID });
+        }
+        const redeemed = await supabaseServiceFetch('rpc/spytify_redeem_premium_code', {
+          method: 'POST',
+          body: { p_code: code, p_user_id: userId },
+        });
+        if (!redeemed.ok) {
+          return sendJson(res, 502, { ok: false, error: 'Chưa đổi được mã. Vui lòng thử lại.' });
+        }
+        if (redeemed.data?.ok !== true) {
+          const reason = redeemed.data?.code;
+          return sendJson(res, 400, {
+            ok: false,
+            code: reason,
+            error: GIFT_CODE_ERRORS[reason] || 'Chưa đổi được mã. Vui lòng thử lại.',
+          });
+        }
+      }
+      const { known, entitlements } = await loadEntitlements(userId);
+      // Đã đổi mã thì vẫn báo thành công dù chưa đọc lại được gói.
+      if (!known && !redeeming) {
+        return sendJson(res, 502, { ok: false, error: 'Unable to load entitlements' });
+      }
+      return sendJson(res, 200, { ok: true, ...(known && { entitlements }) });
     }
 
     if (action === 'update_profile') {
@@ -1088,7 +1166,8 @@ export default async function handler(req, res) {
       invalidateTokenVersionCache(profile.id);
       // An emailed code alone must not sign in to an account that uses 2FA.
       const maySignIn =
-        !requiresLoginTwoFactor(profile) || verifyTotpCode(profile.two_factor_secret, totpCode);
+        !isSuspended(profile) &&
+        (!requiresLoginTwoFactor(profile) || verifyTotpCode(profile.two_factor_secret, totpCode));
       const token = maySignIn
         ? mintOptionalSessionToken(profile.id, profile.username || '', nextTokenVersion)
         : null;
@@ -1205,6 +1284,7 @@ export default async function handler(req, res) {
       );
 
       let token = undefined;
+      if (valid && isSuspended(profile)) return sendJson(res, 403, suspendedPayload(profile));
       if (valid && challengeToken) {
         const challengePayload = verifyTwoFactorChallengeToken(challengeToken, getSessionSecret());
         if (challengePayload && challengePayload.sub === profile.id) {

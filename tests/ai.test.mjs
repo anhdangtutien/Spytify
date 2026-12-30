@@ -14,7 +14,10 @@ const STRANGER = `usr_${'a'.repeat(18)}`;
 const SONG = { title: 'Lạ Lùng', artist: 'Vũ.' };
 let sent = [];
 
-globalThis.fetch = async () => ({ ok: true, status: 200, json: async () => [], text: async () => '[]' });
+globalThis.fetch = async (url) => {
+  const data = String(url).includes('rpc/spytify_ai_consume') ? 1 : [];
+  return { ok: true, status: 200, json: async () => data, text: async () => JSON.stringify(data) };
+};
 
 beforeEach(() => {
   resetRateLimiterForTests();
@@ -40,7 +43,7 @@ async function call(body, userId) {
   return res;
 }
 
-test('chỉ hai tài khoản admin gọi được AI', async () => {
+test('tài khoản Free không gọi được AI, hai tài khoản admin thì được', async () => {
   const body = { action: 'recommend', seeds: [SONG] };
   assert.equal((await call(body)).statusCode, 401);
   assert.equal((await call(body, STRANGER)).statusCode, 403);

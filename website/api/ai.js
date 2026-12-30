@@ -9,15 +9,21 @@ import {
   sendJson,
   verifyClientAttestation,
 } from './_security.js';
+import {
+  aiUsageDay,
+  consumeAiChat,
+  loadEntitlements,
+  readAiUsage,
+  refundAiChat,
+} from './_entitlements.js';
 
 const MAX_BODY_BYTES = 64 * 1024;
 const MAX_SONGS = 50;
 const MAX_MESSAGES = 12;
-const DAY_MS = 24 * 60 * 60 * 1000;
-const CHAT_PER_DAY = 100;
 const TIMEOUT_MS = { recommend: 5000, chat: 30000 };
 
-// Giai đoạn thử: anhdangtutien và spytifycorp. So bằng mã tài khoản vì tên thì đổi được.
+// anhdangtutien và spytifycorp dùng AI ở mức Premium kể cả khi chưa được cấp gói.
+// So bằng mã tài khoản vì tên thì đổi được.
 const DEFAULT_TESTER_IDS = ['usr_ea9b7b2f6f64c38be1', 'usr_9481e0971887170122'];
 
 let aiService = null;
@@ -91,15 +97,41 @@ export default async function handler(req, res) {
     const tooLarge = err?.message === 'Payload too large';
     return sendJson(res, tooLarge ? 413 : 400, { ok: false, error: tooLarge ? 'Payload too large' : 'Invalid JSON body' });
   }
-  // App hỏi trước khi gửi tên bài, để tài khoản không dùng thử thì không gửi gì.
+  if (!userId) {
+    return sendJson(res, 401, { ok: false, error: 'Unable to verify caller identity' });
+  }
+  const { aiSettings, entitlements } = await loadEntitlements(userId);
+  const tester = isAiTester(userId) || aiSettings.testerIds.includes(userId);
+  const dailyLimit =
+    tester && !entitlements.isPremium && !entitlements.isSuspended
+      ? Math.max(entitlements.aiDailyLimit, aiSettings.premiumDailyAiLimit)
+      : entitlements.aiDailyLimit;
+  const online = Boolean(aiService) && aiSettings.aiEnabled;
+  const { day, resetsAt } = aiUsageDay();
+
+  // App hỏi trước khi gửi tên bài, để tài khoản không có quyền thì không gửi gì.
   if (body?.action === 'status') {
-    return sendJson(res, 200, { ok: true, enabled: Boolean(aiService) && isAiTester(userId) });
+    const usedToday = await readAiUsage(userId);
+    return sendJson(res, 200, {
+      ok: true,
+      enabled: online && dailyLimit > 0,
+      ...(!online ? { reason: 'AI_OFFLINE' } : dailyLimit === 0 && { reason: 'PREMIUM_REQUIRED' }),
+      tier: entitlements.tier,
+      dailyLimit,
+      usedToday,
+      remainingToday: Math.max(0, dailyLimit - usedToday),
+      resetsAt,
+      premiumExpiresAt: entitlements.premiumExpiresAt,
+      premiumLifetime: entitlements.premiumLifetime,
+      maxScreenShareResolution: entitlements.maxScreenShareResolution,
+      maxScreenShareFps: entitlements.maxScreenShareFps,
+    });
   }
-  if (!isAiTester(userId)) {
-    return sendJson(res, 403, { ok: false, error: 'AI is not available for this account' });
+  if (dailyLimit === 0) {
+    return sendJson(res, 403, { ok: false, code: 'PREMIUM_REQUIRED', error: 'Premium required' });
   }
-  if (!aiService) {
-    return sendJson(res, 503, { ok: false, error: 'AI is not configured' });
+  if (!online) {
+    return sendJson(res, 503, { ok: false, code: 'AI_OFFLINE', error: 'AI is not available right now' });
   }
 
   const request = buildRequest(body);
@@ -108,12 +140,21 @@ export default async function handler(req, res) {
   }
 
   // Đếm theo tài khoản, không theo địa chỉ mạng, nên đổi mạng không được thêm lượt.
-  const limits = [{ bucket: 'ai_min', limit: 30, windowMs: 60_000, key: userId }];
-  if (request.name === 'chat') {
-    limits.push({ bucket: 'ai_chat_day', limit: CHAT_PER_DAY, windowMs: DAY_MS, key: userId, failClosed: true });
+  if (!(await checkDistributedRateLimit(req, res, { bucket: 'ai_min', limit: 30, windowMs: 60_000, key: userId }))) {
+    return;
   }
-  for (const limit of limits) {
-    if (!(await checkDistributedRateLimit(req, res, limit))) return;
+  const counted = request.name === 'chat';
+  let quota = {};
+  if (counted) {
+    // Đếm trong cơ sở dữ liệu để đúng trên mọi máy chủ và admin xem, đặt lại được.
+    const used = await consumeAiChat(userId, dailyLimit, day);
+    if (used === null) {
+      return sendJson(res, 503, { ok: false, error: 'Unable to check the daily AI limit' });
+    }
+    quota = { dailyLimit, remainingToday: used < 0 ? 0 : Math.max(0, dailyLimit - used), resetsAt };
+    if (used < 0) {
+      return sendJson(res, 429, { ok: false, code: 'DAILY_LIMIT', error: 'Daily AI limit reached', ...quota });
+    }
   }
 
   try {
@@ -123,8 +164,11 @@ export default async function handler(req, res) {
       body: JSON.stringify(request.payload),
       signal: AbortSignal.timeout(TIMEOUT_MS[request.name]),
     });
-    return sendJson(res, answer.status, await answer.json());
+    const reply = await answer.json();
+    if (counted && !answer.ok) await refundAiChat(userId, day);
+    return sendJson(res, answer.status, answer.ok ? { ...reply, ...quota } : reply);
   } catch {
+    if (counted) await refundAiChat(userId, day);
     return sendJson(res, 503, { ok: false, error: 'AI is unavailable' });
   }
 }

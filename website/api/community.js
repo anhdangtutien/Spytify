@@ -486,7 +486,7 @@ async function fetchServerByIdService(serverId) {
   );
   if (commRes.ok && Array.isArray(commRes.data) && commRes.data[0]) {
     const row = commRes.data[0];
-    if (row.deleted) return { id: cleanId, deleted: true };
+    if (row.deleted) return { id: cleanId, deleted: true, moderated: Boolean(row.server_data?.moderated) };
     const parsed = typeof row.server_data === 'string' ? JSON.parse(row.server_data) : row.server_data;
     if (parsed?.id) return parsed;
   }
@@ -1566,6 +1566,10 @@ export default async function handler(req, res) {
       const incoming = body?.server;
       const serverId = typeof incoming?.id === 'string' ? incoming.id.trim() : '';
       const existing = serverId ? await fetchServerByIdService(serverId) : null;
+      // Máy chủ bị admin ẩn: app của chủ phòng tự lưu lại cũng không được mở ra.
+      if (existing?.moderated && existing.deleted) {
+        return sendJson(res, 403, { ok: false, error: 'This server was hidden by Spytify administration' });
+      }
       const isOfficialAdmin = serverId === OFFICIAL_SERVER_ID ? await isVerifiedOfficialAdmin(verifiedUserId) : false;
       if (serverId === OFFICIAL_SERVER_ID && (!existing || existing.deleted) && !isOfficialAdmin) {
         return sendJson(res, 403, {

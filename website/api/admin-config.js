@@ -9,6 +9,12 @@ import {
   sendJson,
   verifyClientAttestation,
 } from './_security.js';
+import {
+  ADMIN_READ_ACTIONS,
+  ADMIN_WRITE_ACTIONS,
+  premiumStats,
+  runAdminAction,
+} from './_admin-actions.js';
 
 const MAX_BODY_BYTES = 128 * 1024;
 const DEFAULT_ADMIN_EMAILS = ['lenguyenminhtriet2077@gmail.com', 'spytifycorp@gmail.com'];
@@ -353,7 +359,7 @@ export default async function handler(req, res) {
   if (
     !(await checkDistributedRateLimit(req, res, {
       bucket: 'admin_cfg',
-      limit: 30,
+      limit: 120,
       windowMs: 60_000,
       keySuffix: verifiedUserId,
     }))
@@ -383,6 +389,35 @@ export default async function handler(req, res) {
   const action = typeof body?.action === 'string' ? body.action.trim() : '';
 
   try {
+    const write = Object.hasOwn(ADMIN_WRITE_ACTIONS, action) ? ADMIN_WRITE_ACTIONS[action] : null;
+    const run = write || (Object.hasOwn(ADMIN_READ_ACTIONS, action) ? ADMIN_READ_ACTIONS[action] : null);
+    if (run) {
+      if (
+        write &&
+        !(await checkDistributedRateLimit(req, res, {
+          bucket: 'admin_write',
+          limit: 30,
+          windowMs: 60_000,
+          keySuffix: verifiedUserId,
+        }))
+      ) {
+        return;
+      }
+      const { status, payload } = await runAdminAction(run, {
+        body,
+        admin: { id: profile.id, username: profile.username || profile.display_name || '' },
+        isAdminProfile: (target) => isAuthorizedAdminProfile(target),
+        fetchPage: async (path) => {
+          const page = await supabaseServiceFetch(path, { prefer: 'count=exact' });
+          if (!page.ok || !Array.isArray(page.data)) {
+            throw new Error('Supabase từ chối yêu cầu. Kiểm tra đã chạy supabase_premium_and_admin.sql chưa.');
+          }
+          return { rows: page.data, total: parseExactCount(page.contentRange) };
+        },
+      });
+      return sendJson(res, status, payload);
+    }
+
     if (action === 'verify_admin') {
       return sendJson(res, 200, {
         ok: true,
@@ -642,6 +677,7 @@ export default async function handler(req, res) {
               memberCount: Array.isArray(srv?.member_ids) ? srv.member_ids.length : 0,
               channelCount: Array.isArray(srv?.channels) ? srv.channels.length : 0,
               deleted: Boolean(srv?.deleted),
+              moderated: Boolean(srv?.moderated),
               updated_at: row?.sent_at || null,
             };
           })
@@ -743,7 +779,7 @@ export default async function handler(req, res) {
           'spytify_direct_messages?select=id,content,sent_at&id=eq.remote_config_current&limit=1'
         );
         if (!cfgRes.ok) {
-          return sendJson(502, { ok: false, error: 'Failed to inspect remote config' });
+          return sendJson(res, 502, { ok: false, error: 'Failed to inspect remote config' });
         }
         const rows = (Array.isArray(cfgRes.data) ? cfgRes.data : []).map((row) => {
           let parsed = null;
@@ -771,7 +807,7 @@ export default async function handler(req, res) {
     }
 
     if (action === 'stats') {
-      const [usersRes, serversRes, dbPoolsRes] = await Promise.all([
+      const [usersRes, serversRes, dbPoolsRes, premium] = await Promise.all([
         supabaseServiceFetch('spytify_profiles?select=id&limit=1', {
           prefer: 'count=exact',
         }),
@@ -782,11 +818,14 @@ export default async function handler(req, res) {
         supabaseServiceFetch(
           'spytify_livekit_pools?select=id,url&enabled=eq.true'
         ).catch(() => ({ ok: false, data: [] })),
+        premiumStats(async (path) => {
+          const counted = await supabaseServiceFetch(path, { prefer: 'count=exact' }).catch(() => null);
+          return counted?.ok ? parseExactCount(counted.contentRange) : null;
+        }),
       ]);
 
       const userCount = parseExactCount(usersRes.contentRange);
       const serverCount = parseExactCount(serversRes.contentRange);
-      const onlineCount = Math.max(1, Math.floor((userCount || 5) * 0.4));
 
       const envPools = getVercelEnvLiveKitPools();
       const dbPoolRows = dbPoolsRes.ok && Array.isArray(dbPoolsRes.data) ? dbPoolsRes.data : [];
@@ -815,8 +854,10 @@ export default async function handler(req, res) {
         ok: true,
         userCount,
         serverCount,
-        onlineCount,
+        // Máy chủ không đếm người đang online; bản cũ trả 40% số tài khoản.
+        onlineCount: null,
         livekitPool,
+        ...premium,
       });
     }
 
