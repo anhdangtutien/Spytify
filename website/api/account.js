@@ -80,6 +80,37 @@ export function isReservedUsernameForEmail(username, email) {
   return RESERVED_USERNAMES.has(cleanUser);
 }
 
+const RESERVED_DISPLAY_COMPACT = new Set([
+  'spytifyadministration',
+  'spytifyadmin',
+  'spytifyofficial',
+  'spytifysupport',
+  'spytifyteam',
+  'spytifystaff',
+  'spytifysystem',
+  'spytify',
+]);
+
+export function normalizeDisplayNameForCheck(displayName) {
+  return String(displayName || '')
+    .normalize('NFKC')
+    .replace(/\p{Cf}|\p{Cc}/gu, '')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .toLowerCase();
+}
+
+export function isReservedDisplayNameForEmail(displayName, email) {
+  const cleanEmail = String(email || '').trim().toLowerCase();
+  if (cleanEmail === OFFICIAL_SPYTIFY_EMAIL) {
+    return false;
+  }
+  const normalized = normalizeDisplayNameForCheck(displayName);
+  if (!normalized) return false;
+  const compact = normalized.replace(/[^a-z0-9]/g, '');
+  return RESERVED_DISPLAY_COMPACT.has(compact);
+}
+
 export { isRealPasswordHash };
 
 const GIFT_CODE_ERRORS = {
@@ -512,6 +543,12 @@ export default async function handler(req, res) {
       const displayName = typeof body?.displayName === 'string' && body.displayName.trim()
         ? body.displayName.trim().slice(0, 64)
         : rawUsername;
+      if (isReservedDisplayNameForEmail(displayName, rawEmail)) {
+        return sendJson(res, 403, {
+          ok: false,
+          error: 'Tên hiển thị này thuộc hệ thống Spytify và không thể sử dụng.',
+        });
+      }
       const rawPassword = typeof body?.password === 'string' ? body.password : '';
 
       let salt = typeof body?.salt === 'string' ? body.salt.trim() : '';
@@ -625,10 +662,18 @@ export default async function handler(req, res) {
       ) {
         return;
       }
-      const fallbackName =
-        (typeof body?.displayName === 'string' ? body.displayName.trim() : '') ||
-        cleanEmail.split('@')[0] ||
-        'Google User';
+      const requestedGoogleName =
+        typeof body?.displayName === 'string' ? body.displayName.trim().slice(0, 64) : '';
+      const emailPrefixName = (cleanEmail.split('@')[0] || '').trim().slice(0, 64);
+      const safeGoogleName =
+        requestedGoogleName && !isReservedDisplayNameForEmail(requestedGoogleName, cleanEmail)
+          ? requestedGoogleName
+          : '';
+      const safeEmailName =
+        emailPrefixName && !isReservedDisplayNameForEmail(emailPrefixName, cleanEmail)
+          ? emailPrefixName
+          : '';
+      const fallbackName = safeGoogleName || safeEmailName || 'Google User';
       const incomingAvatar =
         typeof body?.avatar === 'string' && body.avatar.trim() ? body.avatar.trim() : null;
 
@@ -905,12 +950,13 @@ export default async function handler(req, res) {
         }
       }
 
+      let existingProfile = null;
       if (typeof updatePayload.username === 'string') {
         const cleanUname = updatePayload.username.trim().replace(/^@+/, '').toLowerCase();
         if (!/^[a-z0-9._-]{2,32}$/.test(cleanUname)) {
           return sendJson(res, 400, { ok: false, error: 'Invalid username' });
         }
-        const existingProfile = await findProfileById(userId);
+        existingProfile = await findProfileById(userId);
         if (isReservedUsernameForEmail(cleanUname, existingProfile?.email)) {
           return sendJson(res, 403, { ok: false, error: 'Username này thuộc hệ thống Spytify và không thể sử dụng.' });
         }
@@ -922,6 +968,20 @@ export default async function handler(req, res) {
         if (conflict) {
           return sendJson(res, 409, { ok: false, error: 'Username đã tồn tại. Vui lòng chọn tên khác.' });
         }
+      }
+
+      if (typeof updatePayload.display_name === 'string') {
+        const cleanDisplayName = updatePayload.display_name.trim().slice(0, 64);
+        if (!existingProfile) {
+          existingProfile = await findProfileById(userId);
+        }
+        if (isReservedDisplayNameForEmail(cleanDisplayName, existingProfile?.email)) {
+          return sendJson(res, 403, {
+            ok: false,
+            error: 'Tên hiển thị này thuộc hệ thống Spytify và không thể sử dụng.',
+          });
+        }
+        updatePayload.display_name = cleanDisplayName;
       }
 
       const patchRes = await supabaseServiceFetch(
@@ -1013,7 +1073,14 @@ export default async function handler(req, res) {
       }
 
       if (typeof body?.displayName === 'string' && body.displayName.trim()) {
-        updateFields.display_name = body.displayName.trim().slice(0, 64);
+        const cleanDisplayName = body.displayName.trim().slice(0, 64);
+        if (isReservedDisplayNameForEmail(cleanDisplayName, profile?.email)) {
+          return sendJson(res, 403, {
+            ok: false,
+            error: 'Tên hiển thị này thuộc hệ thống Spytify và không thể sử dụng.',
+          });
+        }
+        updateFields.display_name = cleanDisplayName;
       }
 
       const patchRes = await patchProfileWithTokenVersionFallback(

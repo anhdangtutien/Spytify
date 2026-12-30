@@ -11,7 +11,10 @@ import {
   signSpytifySessionToken,
   verifyPasswordHash,
 } from '../website/api/_security.js';
-import account from '../website/api/account.js';
+import account, {
+  isReservedDisplayNameForEmail,
+  OFFICIAL_SPYTIFY_EMAIL,
+} from '../website/api/account.js';
 import community, {
   isReservedRecordId,
   isUserInDmRoom,
@@ -361,4 +364,41 @@ test('mật khẩu đọc và tạo được khi máy chủ chặn PBKDF2 trên 
 
   const fresh = hashPasswordPbkdf2('mật khẩu', 'muối');
   assert.deepEqual(verifyPasswordHash('mật khẩu', 'muối', fresh), { valid: true, needsUpgrade: false });
+});
+
+test('chặn đặt tên hiển thị giả hệ thống Spytify, chỉ tài khoản chính thức được dùng', async () => {
+  assert.equal(isReservedDisplayNameForEmail('Spytify Administration', 'user@example.com'), true);
+  assert.equal(isReservedDisplayNameForEmail('  spytify\u200B   ADMINISTRATION ', 'user@example.com'), true);
+  assert.equal(isReservedDisplayNameForEmail('Ｓｐｙｔｉｆｙ　Ａｄｍｉｎｉｓｔｒａｔｉｏｎ', 'user@example.com'), true);
+  assert.equal(isReservedDisplayNameForEmail('Spytify.Admin', 'user@example.com'), true);
+  assert.equal(isReservedDisplayNameForEmail('Spytify Administration', OFFICIAL_SPYTIFY_EMAIL), false);
+  assert.equal(isReservedDisplayNameForEmail('Nguyen Van A', 'user@example.com'), false);
+
+  // 1. Đăng ký tài khoản thường với tên giả bị chặn 403.
+  const reg = await call(account, {
+    action: 'register',
+    username: 'normal_user',
+    email: 'normal@example.com',
+    displayName: 'Spytify\u200B Administration',
+    password: 'password123',
+  });
+  assert.equal(reg.statusCode, 403);
+
+  // 2. Đổi tên trong hồ sơ (update_profile) thành tên giả bị chặn 403.
+  answer = (target, method) => {
+    if (method === 'GET' && target.includes('spytify_profiles')) {
+      return [{ id: AN, username: 'an', email: 'an@example.com', token_version: 1 }];
+    }
+    return [];
+  };
+  const upd = await call(
+    account,
+    {
+      action: 'update_profile',
+      userId: AN,
+      fields: { display_name: 'Ｓｐｙｔｉｆｙ Administration' },
+    },
+    { userId: AN }
+  );
+  assert.equal(upd.statusCode, 403);
 });
