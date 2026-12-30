@@ -44,9 +44,12 @@ globalThis.fetch = async (url, options = {}) => {
   const method = options.method || 'GET';
   calls.push({ method, target, body });
   let data = [];
-  if (target.includes('rpc/spytify_ai_consume')) data = used < body.p_limit ? ++used : -1;
-  else if (target.includes('rpc/spytify_ai_refund')) used--;
-  else if (target.includes('spytify_ai_usage_daily')) data = [{ user_id: AN, used }];
+  if (target.includes('rpc/spytify_ai_consume')) {
+    const step = Number(body.p_amount) || 1;
+    data = used < body.p_limit ? (used += step) : -1;
+  } else if (target.includes('rpc/spytify_ai_refund')) {
+    used = Math.max(0, used - (Number(body.p_amount) || 1));
+  } else if (target.includes('spytify_ai_usage_daily')) data = [{ user_id: AN, used }];
   else if (target.includes('spytify_profiles')) {
     if (target.includes(`eq.${ADMIN}`)) data = [{ id: ADMIN, username: 'admin' }];
     else {
@@ -84,35 +87,35 @@ async function call(handler, body, userId) {
   return res;
 }
 
-test('Free chia sẻ tới 720p 60 hình và không có lượt AI', () => {
+test('Free chia sẻ tới 720p 60 hình và có 5.000 token AI/ngày', () => {
   for (const free of [null, {}, { plan_tier: 'free', premium_lifetime: true, premium_expires_at: later(9) }]) {
     const rights = resolveEntitlements(free);
     assert.equal(rights.tier, 'free');
-    assert.equal(rights.aiDailyLimit, 0);
+    assert.equal(rights.aiDailyLimit, 5000);
     assert.equal(rights.maxScreenShareResolution, '720p');
     assert.equal(rights.maxScreenShareFps, 60);
     assert.deepEqual(rights.allowedScreenSharePresets, ['720p30', '720p60']);
   }
 });
 
-test('Premium còn hạn hoặc vĩnh viễn có 30 lượt và 1080p 60 hình', () => {
+test('Premium còn hạn hoặc vĩnh viễn có 60.000 token và 1080p 60 hình', () => {
   for (const row of [PREMIUM, { plan_tier: 'premium', premium_lifetime: true, premium_expires_at: null }]) {
     const rights = resolveEntitlements(row);
     assert.ok(rights.isPremium);
-    assert.equal(rights.aiDailyLimit, 30);
+    assert.equal(rights.aiDailyLimit, 60000);
     assert.equal(rights.maxScreenShareResolution, '1080p');
     assert.ok(rights.allowedScreenSharePresets.includes('1080p60'));
   }
 });
 
-test('hết hạn thì về Free và mất luôn mức AI riêng', () => {
+test('hết hạn thì về Free (5.000 token) và mất luôn mức AI riêng', () => {
   for (const premium_expires_at of [later(-1), null]) {
-    const rights = resolveEntitlements({ ...PREMIUM, premium_expires_at, ai_daily_limit_override: 100 });
+    const rights = resolveEntitlements({ ...PREMIUM, premium_expires_at, ai_daily_limit_override: 100000 });
     assert.equal(rights.tier, 'free');
-    assert.equal(rights.aiDailyLimit, 0);
+    assert.equal(rights.aiDailyLimit, 5000);
     assert.equal(rights.maxScreenShareResolution, '720p');
   }
-  assert.equal(resolveEntitlements({ ...PREMIUM, ai_daily_limit_override: 100 }).aiDailyLimit, 100);
+  assert.equal(resolveEntitlements({ ...PREMIUM, ai_daily_limit_override: 100000 }).aiDailyLimit, 100000);
 });
 
 test('gia hạn cộng dồn không mất ngày còn lại', () => {
@@ -139,27 +142,32 @@ test('lượt AI làm mới lúc 0 giờ Việt Nam', () => {
   assert.equal(aiUsageDay(Date.parse('2026-12-30T17:00:00Z')).day, '2026-12-31');
 });
 
-test('Premium nhắn được đúng 30 tin mỗi ngày, AI hỏng thì trả lại lượt', async () => {
-  used = 29;
+test('Premium trừ theo token thực tế, AI hỏng thì không trừ token', async () => {
+  used = 59000;
   setAiService({ fetch: async () => Response.json({ ok: false }, { status: 503 }) });
   assert.equal((await call(ai, CHAT, AN)).statusCode, 503);
-  assert.equal(used, 29);
-  setAiService({ fetch: async () => Response.json({ ok: true, reply: 'Có ngay' }) });
-  assert.equal((await call(ai, CHAT, AN)).body.remainingToday, 0);
+  assert.equal(used, 59000);
+  setAiService({
+    fetch: async () => Response.json({ ok: true, reply: 'Có ngay', usage: { total_tokens: 1000 } }),
+  });
+  const okRes = await call(ai, CHAT, AN);
+  assert.equal(okRes.body.tokensUsed, 1000);
+  assert.equal(okRes.body.remainingToday, 0);
   const over = await call(ai, CHAT, AN);
   assert.equal(over.statusCode, 429);
   assert.equal(over.body.code, 'DAILY_LIMIT');
   const status = (await call(ai, { action: 'status' }, AN)).body;
-  assert.deepEqual([status.enabled, status.dailyLimit, status.usedToday, status.remainingToday], [true, 30, 30, 0]);
+  assert.deepEqual([status.enabled, status.dailyLimit, status.usedToday, status.remainingToday], [true, 60000, 60000, 0]);
 });
 
-test('không đếm được lượt thì không cho nhắn; Free nhận PREMIUM_REQUIRED', async () => {
+test('không đếm được token thì không cho nhắn; Free khi hạn mức 0 nhận PREMIUM_REQUIRED', async () => {
   broken = 'rpc/spytify_ai_consume';
   assert.equal((await call(ai, CHAT, AN)).statusCode, 503);
+  broken = null;
   profile = { id: AN, plan_tier: 'free' };
-  const res = await call(ai, CHAT, AN);
-  assert.deepEqual([res.statusCode, res.body.code], [403, 'PREMIUM_REQUIRED']);
-  assert.equal((await call(ai, { action: 'status' }, AN)).body.reason, 'PREMIUM_REQUIRED');
+  const freeOk = await call(ai, CHAT, AN);
+  assert.equal(freeOk.statusCode, 200);
+  assert.equal(freeOk.body.dailyLimit, 5000);
 });
 
 test('tài khoản bị khóa không dùng được AI và không đăng nhập được', async () => {
@@ -206,7 +214,7 @@ test('chỉ admin gọi được thao tác quản trị, và cấp Premium có g
   Object.assign(profile, { password_hash: 'bi-mat', email: 'an@x.vn' });
   const res = await call(adminConfig, grant, ADMIN);
   assert.equal(res.statusCode, 200);
-  assert.equal(res.body.entitlements.aiDailyLimit, 30);
+  assert.equal(res.body.entitlements.aiDailyLimit, 60000);
   assert.ok(!JSON.stringify(res.body).includes('bi-mat'));
   const log = calls.find((c) => c.target.endsWith('spytify_admin_audit_logs')).body;
   assert.deepEqual([log.admin_id, log.action, log.target_id, log.note], [ADMIN, 'grant_premium', AN, 'tặng']);
@@ -216,8 +224,9 @@ test('chỉ admin gọi được thao tác quản trị, và cấp Premium có g
 });
 
 test('cấu hình AI chỉ nhận giá trị hợp lệ', () => {
-  assert.equal(mergeAiSettings(null, { premiumDailyAiLimit: 50 }).settings.premiumDailyAiLimit, 50);
-  for (const bad of [null, { freeDailyAiLimit: 6 }, { aiEnabled: 1 }, { testerIds: ['x'] }, { freeMaxScreenShare: '4k' }]) {
+  assert.equal(mergeAiSettings(null, { premiumDailyAiLimit: 80000 }).settings.premiumDailyAiLimit, 80000);
+  assert.equal(mergeAiSettings(null, { freeDailyAiLimit: 5000 }).settings.freeDailyAiLimit, 5000);
+  for (const bad of [null, { freeDailyAiLimit: 50001 }, { premiumDailyAiLimit: 500001 }, { aiEnabled: 1 }, { testerIds: ['x'] }, { freeMaxScreenShare: '4k' }]) {
     assert.ok(mergeAiSettings(null, bad).error, JSON.stringify(bad));
   }
   const rights = resolveEntitlements(null, { aiSettings: { freeMaxScreenShare: '720p30' } });

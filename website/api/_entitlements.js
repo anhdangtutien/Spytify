@@ -2,7 +2,8 @@
 import { buildSupabaseRestHeaders, getSupabaseServerConfig } from './_security.js';
 
 export const DAY_MS = 24 * 60 * 60 * 1000;
-export const MAX_AI_DAILY_LIMIT = 1000;
+export const MAX_AI_DAILY_LIMIT = 500_000;
+export const MAX_FREE_AI_DAILY_LIMIT = 50_000;
 export const ENTITLEMENT_COLUMNS =
   'id,plan_tier,premium_expires_at,premium_lifetime,ai_daily_limit_override,suspended_until,suspended_reason';
 
@@ -11,8 +12,8 @@ export const SUSPENDED_FOREVER = '9999-12-31T00:00:00.000Z';
 
 export const DEFAULT_AI_SETTINGS = Object.freeze({
   aiEnabled: true,
-  premiumDailyAiLimit: 30,
-  freeDailyAiLimit: 0,
+  premiumDailyAiLimit: 60_000,
+  freeDailyAiLimit: 5_000,
   freeMaxScreenShare: '720p60',
   premiumMaxScreenShare: '1080p60',
   testerIds: [],
@@ -131,7 +132,9 @@ export function mergeAiSettings(current, changes) {
           ? Array.isArray(value) && value.length <= 100 && value.every((id) => /^usr_[\w-]{2,64}$/.test(id))
           : key.endsWith('ScreenShare')
             ? SCREEN_SHARE_PRESETS.includes(value)
-            : Number.isInteger(value) && value >= 0 && value <= (key === 'freeDailyAiLimit' ? 5 : MAX_AI_DAILY_LIMIT);
+            : Number.isInteger(value) &&
+              value >= 0 &&
+              value <= (key === 'freeDailyAiLimit' ? MAX_FREE_AI_DAILY_LIMIT : MAX_AI_DAILY_LIMIT);
     if (!valid) return { error: `Giá trị ${key} không hợp lệ.` };
     next[key] = value;
   }
@@ -198,18 +201,24 @@ export async function readAiUsage(userId) {
   const res = await serviceFetch(
     `spytify_ai_usage_daily?select=used&user_id=eq.${encodeURIComponent(userId)}&day=eq.${day}&limit=1`
   );
-  return (res.ok && res.data?.[0]?.used) || 0;
+  if (!res.ok) return null;
+  return Number(res.data?.[0]?.used) || 0;
 }
 
-/** Trừ một lượt AI. Trả về số lượt đã dùng, -1 khi hết lượt, null khi không đếm được. */
-export async function consumeAiChat(userId, limit, day) {
+/** Trừ số token AI đã dùng. Trả về tổng token đã dùng, -1 khi hết hạn mức, null khi không đếm được. */
+export async function consumeAiChat(userId, limit, day, amount = 1) {
+  const step = Math.max(1, Math.floor(Number(amount) || 1));
   const res = await serviceFetch('rpc/spytify_ai_consume', {
     method: 'POST',
-    body: { p_user_id: userId, p_day: day, p_limit: limit },
+    body: { p_user_id: userId, p_day: day, p_limit: limit, p_amount: step },
   });
   return res.ok && Number.isInteger(res.data) ? res.data : null;
 }
 
-export async function refundAiChat(userId, day) {
-  await serviceFetch('rpc/spytify_ai_refund', { method: 'POST', body: { p_user_id: userId, p_day: day } });
+export async function refundAiChat(userId, day, amount = 1) {
+  const step = Math.max(1, Math.floor(Number(amount) || 1));
+  await serviceFetch('rpc/spytify_ai_refund', {
+    method: 'POST',
+    body: { p_user_id: userId, p_day: day, p_amount: step },
+  });
 }

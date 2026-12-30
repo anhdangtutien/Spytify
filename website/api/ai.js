@@ -39,6 +39,32 @@ export function isAiTester(userId, env = process.env) {
   return Boolean(userId) && ids.includes(userId);
 }
 
+export function estimateAiTokens(payload, reply) {
+  const usage = reply?.usage;
+  const total = Number(usage?.total_tokens ?? usage?.totalTokens);
+  if (Number.isFinite(total) && total > 0) {
+    return Math.max(1, Math.round(total));
+  }
+  const prompt = Number(usage?.prompt_tokens ?? usage?.input_tokens ?? 0);
+  const completion = Number(usage?.completion_tokens ?? usage?.output_tokens ?? 0);
+  if (prompt + completion > 0) {
+    return Math.max(1, Math.round(prompt + completion));
+  }
+  const inputChars =
+    1200 +
+    (Array.isArray(payload?.messages)
+      ? payload.messages.reduce((sum, m) => sum + String(m?.content || '').length, 0)
+      : 0) +
+    (Array.isArray(payload?.recent)
+      ? payload.recent.reduce(
+          (sum, s) => sum + String(s?.title || '').length + String(s?.artist || '').length + 6,
+          0
+        )
+      : 0);
+  const outputChars = reply ? JSON.stringify(reply).length : 0;
+  return Math.max(50, Math.ceil((inputChars + outputChars) / 4));
+}
+
 function cleanText(value, limit) {
   return typeof value === 'string' ? value.replace(/[\u0000-\u001f\u007f]/g, ' ').trim().slice(0, limit) : '';
 }
@@ -111,12 +137,13 @@ export default async function handler(req, res) {
 
   // App hỏi trước khi gửi tên bài, để tài khoản không có quyền thì không gửi gì.
   if (body?.action === 'status') {
-    const usedToday = await readAiUsage(userId);
+    const usedToday = (await readAiUsage(userId)) ?? 0;
     return sendJson(res, 200, {
       ok: true,
       enabled: online && dailyLimit > 0,
       ...(!online ? { reason: 'AI_OFFLINE' } : dailyLimit === 0 && { reason: 'PREMIUM_REQUIRED' }),
       tier: entitlements.tier,
+      unit: 'tokens',
       dailyLimit,
       usedToday,
       remainingToday: Math.max(0, dailyLimit - usedToday),
@@ -144,16 +171,23 @@ export default async function handler(req, res) {
     return;
   }
   const counted = request.name === 'chat';
-  let quota = {};
   if (counted) {
-    // Đếm trong cơ sở dữ liệu để đúng trên mọi máy chủ và admin xem, đặt lại được.
-    const used = await consumeAiChat(userId, dailyLimit, day);
-    if (used === null) {
+    // Kiểm tra hạn mức token trước khi gọi AI để không tốn Neurons khi đã hết hạn mức.
+    const usedBefore = await readAiUsage(userId);
+    if (usedBefore === null) {
       return sendJson(res, 503, { ok: false, error: 'Unable to check the daily AI limit' });
     }
-    quota = { dailyLimit, remainingToday: used < 0 ? 0 : Math.max(0, dailyLimit - used), resetsAt };
-    if (used < 0) {
-      return sendJson(res, 429, { ok: false, code: 'DAILY_LIMIT', error: 'Daily AI limit reached', ...quota });
+    if (usedBefore >= dailyLimit) {
+      return sendJson(res, 429, {
+        ok: false,
+        code: 'DAILY_LIMIT',
+        error: 'Daily AI limit reached',
+        unit: 'tokens',
+        dailyLimit,
+        usedToday: usedBefore,
+        remainingToday: 0,
+        resetsAt,
+      });
     }
   }
 
@@ -165,10 +199,39 @@ export default async function handler(req, res) {
       signal: AbortSignal.timeout(TIMEOUT_MS[request.name]),
     });
     const reply = await answer.json();
-    if (counted && !answer.ok) await refundAiChat(userId, day);
-    return sendJson(res, answer.status, answer.ok ? { ...reply, ...quota } : reply);
+    if (!answer.ok) {
+      return sendJson(res, answer.status, reply);
+    }
+    let quota = {};
+    if (counted) {
+      const tokensUsed = estimateAiTokens(request.payload, reply);
+      const used = await consumeAiChat(userId, dailyLimit, day, tokensUsed);
+      if (used === null) {
+        return sendJson(res, 503, { ok: false, error: 'Unable to check the daily AI limit' });
+      }
+      if (used < 0) {
+        return sendJson(res, 429, {
+          ok: false,
+          code: 'DAILY_LIMIT',
+          error: 'Daily AI limit reached',
+          unit: 'tokens',
+          dailyLimit,
+          usedToday: dailyLimit,
+          remainingToday: 0,
+          resetsAt,
+        });
+      }
+      quota = {
+        unit: 'tokens',
+        tokensUsed,
+        dailyLimit,
+        usedToday: used,
+        remainingToday: Math.max(0, dailyLimit - used),
+        resetsAt,
+      };
+    }
+    return sendJson(res, answer.status, { ...reply, ...quota });
   } catch {
-    if (counted) await refundAiChat(userId, day);
     return sendJson(res, 503, { ok: false, error: 'AI is unavailable' });
   }
 }

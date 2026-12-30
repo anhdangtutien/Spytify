@@ -43,12 +43,14 @@ async function call(body, userId) {
   return res;
 }
 
-test('tài khoản Free không gọi được AI, hai tài khoản admin thì được', async () => {
+test('tài khoản Free có hạn mức 5.000 token/ngày, hai tài khoản admin có mức Premium', async () => {
   const body = { action: 'recommend', seeds: [SONG] };
   assert.equal((await call(body)).statusCode, 401);
-  assert.equal((await call(body, STRANGER)).statusCode, 403);
-  assert.equal((await call({ action: 'chat', messages: [{ role: 'user', content: 'hi' }] }, STRANGER)).statusCode, 403);
-  assert.equal(sent.length, 0);
+  const freeStatus = await call({ action: 'status' }, STRANGER);
+  assert.equal(freeStatus.statusCode, 200);
+  assert.equal(freeStatus.body.enabled, true);
+  assert.equal(freeStatus.body.dailyLimit, 5000);
+  assert.equal(freeStatus.body.unit, 'tokens');
   for (const id of [ADMIN, OFFICIAL]) {
     const res = await call(body, id);
     assert.equal(res.statusCode, 200);
@@ -64,8 +66,8 @@ test('danh sách dùng thử đổi được bằng biến môi trường', () =
 });
 
 test('app hỏi quyền trước khi gửi tên bài', async () => {
-  assert.equal((await call({ action: 'status' }, STRANGER)).body.enabled, false);
-  assert.equal((await call({ action: 'status' }, ADMIN)).body.enabled, true);
+  assert.equal((await call({ action: 'status' }, STRANGER)).body.dailyLimit, 5000);
+  assert.equal((await call({ action: 'status' }, ADMIN)).body.dailyLimit, 60000);
   setAiService(null);
   assert.equal((await call({ action: 'status' }, ADMIN)).body.enabled, false);
   assert.equal((await call({ action: 'recommend', seeds: [SONG] }, ADMIN)).statusCode, 503);
