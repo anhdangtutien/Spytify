@@ -22,7 +22,7 @@ $('#head').innerHTML=`<div class="hd"><a class="brand" href="${HOME?'#top':'inde
    part(0,'One queue','Một hàng chờ','YouTube, SoundCloud, Audius, your files.','YouTube, SoundCloud, Audius, file của bạn.'),
    part(1,'Karaoke','Karaoke','Lyrics in time, vocals down.','Lời chạy theo bài, hạ giọng ca sĩ.'),
    part(0,'Equalizer','Chỉnh âm','Ten bands and a sleep timer.','Mười dải tần, có hẹn giờ tắt.'),
-   part(0,'Crossfade','Chuyển bài mượt','No gap between songs.','Không hụt giữa hai bài.'))}${col('Together and on the go','Cùng nhau và mang theo',
+   part(0,'Crossfade','Chuyển bài mượt','No gap between songs.','Không hụt giữa hai bài.'),item(H+'#themes','Five themes','Năm theme','Black, white, glass, Christmas.','Đen, trắng, kính, Giáng sinh.'))}${col('Together and on the go','Cùng nhau và mang theo',
    part(2,'Spy Jam','Spy Jam','Chat, voice and screen sharing.','Chat, phòng thoại, chia sẻ màn hình.'),
    part(2,'Watch together','Xem chung','YouTube in sync for the room.','Cả phòng xem YouTube cùng lúc.'),
    part(3,'Phone remote','Điều khiển từ điện thoại','Run your computer over Wi-Fi.','Điều khiển máy tính qua Wi-Fi.'),

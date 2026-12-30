@@ -1,5 +1,12 @@
+/* Năm theme của app. Chọn ở phần "Trong app" của trang chủ, lưu ở localStorage "spytify_theme".
+   band: dải màu có chấm. app: phần giới thiệu app. get: phần tải app. */
+:root{--band:#ff4163;--dot:#d11c40;--band-ink:#0b0b0b;--app:#000;--app-ink:#fff;--app-dim:#a3a3a3;--app-cap:#d0d0d0;--hot:#ff4163;--wave:#fff;--spy:#ff4163;--get:#fff;--get-ink:#0b0b0b;--num:#d11c40;--soft:#ffe3e8;--snow:none}
+[data-theme=light]{--app:#fff;--app-ink:#0b0b0b;--app-dim:#6b6b6b;--app-cap:#444;--wave:#000;--get:#0b0b0b;--get-ink:#fff;--num:#ff4163;--soft:#2c2c2c}
+[data-theme=glass]{--band:linear-gradient(115deg,#a8465c,#a3479f 42%,#6a5bc4 74%,#3f74a8);--dot:rgba(38,8,70,.3);--band-ink:#fff;--app:radial-gradient(70% 60% at 78% 0,#a3479f,transparent),radial-gradient(60% 70% at 50% 75%,#6250bd,transparent),radial-gradient(60% 60% at 0 20%,#93414f,transparent),linear-gradient(150deg,#7c3a63,#365f8a);--app-dim:rgba(255,255,255,.66);--app-cap:#fff;--hot:#fff;--spy:#fff;--get:#1a1029;--get-ink:#fff;--num:#e79be4;--soft:#3a2757}
+[data-theme=xmas]{--band:#2f9e6d;--dot:#22805a;--app:#06110d;--app-ink:#e6f0eb;--app-dim:#86b59f;--app-cap:#b7d5c5;--wave:#cfe6da;--get:#e6f0eb;--get-ink:#06110d;--soft:#c4ddd0;--snow:#fff}
+[data-theme=xmasl]{--band:#5b93c9;--dot:#477fb5;--app:#edf2f8;--app-ink:#14222c;--app-dim:#5c6f82;--app-cap:#394b5c;--wave:#14222c;--get:#14222c;--get-ink:#f7fafd;--num:#ff7a92;--soft:#2b4152;--snow:#8fb0d0}
 /* Đầu trang, menu và chân trang dùng chung cho mọi trang */
-#head{position:absolute;z-index:5;inset:14px 0 auto;font:500 17px/1.55 "Be Vietnam Pro",system-ui,sans-serif;color:#0b0b0b}
+#head{position:absolute;z-index:5;inset:14px 0 auto;font:500 17px/1.55 "Be Vietnam Pro",system-ui,sans-serif;color:var(--band-ink)}
 .hd{position:relative;display:flex;align-items:center;gap:8px;width:min(1280px,100% - 48px);margin-inline:auto}
 #head button{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:pointer}
 .brand{display:flex;align-items:center;gap:10px;font:800 25px/1 Phudu,"Be Vietnam Pro",Impact,sans-serif;text-decoration:none;color:inherit;text-transform:uppercase;min-height:48px;margin-right:auto}

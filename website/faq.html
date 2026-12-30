@@ -10,6 +10,7 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Phudu:wght@700;800&family=Be+Vietnam+Pro:wght@500;600;700&display=swap">
 <link rel="stylesheet" href="assets/site.css">
+<script>try{var t=localStorage.getItem('spytify_theme');if(/^(light|glass|xmas|xmasl)$/.test(t))document.documentElement.dataset.theme=t}catch(e){}</script>
 <style>
 :root{color-scheme:light;--pink:#ff4163;--ink:#0b0b0b;--head:Phudu,"Be Vietnam Pro",Impact,sans-serif}
 *{box-sizing:border-box;min-width:0}html{scroll-behavior:smooth}
@@ -21,7 +22,7 @@ p{margin:0;text-wrap:pretty}a{color:inherit;text-underline-offset:4px}button{fon
 .btn{display:inline-flex;align-items:center;justify-content:center;min-height:56px;padding:8px 28px;border-radius:28px;background:var(--ink);color:#fff;font-weight:700;font-size:17px;text-decoration:none;text-align:center}
 .btn:hover{background:var(--pink);color:var(--ink)}
 @media(max-width:800px){.wrap{width:calc(100% - 36px)}}
-.faq{padding:120px 0 100px;background:var(--pink) radial-gradient(#d11c40 2.5px,transparent 3px) 0 0/14px 14px}
+.faq{padding:120px 0 100px;background:radial-gradient(var(--dot) 2.5px,transparent 3px) 0 0/14px 14px,var(--band)}
 .faq .wrap{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,2fr);gap:clamp(28px,5vw,80px);align-items:start}
 .lead{position:sticky;top:32px}
 h1{font-size:clamp(48px,6vw,92px);color:#fff}
