@@ -15,6 +15,7 @@ import {
   saveAiSettings,
   serviceFetch,
 } from './_entitlements.js';
+import { CONFIG_ID, mergeThemeSchedule, readThemeSchedule } from './_theme-schedule.js';
 
 const TICKETS_ROOM = 'spytify_support_tickets';
 const SERVERS_ROOM = 'spytify_servers_registry';
@@ -507,6 +508,31 @@ async function updateAiSettings({ body, admin }) {
   return { settings, ...logged };
 }
 
+async function loadRemoteConfig() {
+  const rows = await query(`spytify_direct_messages?select=content&id=eq.${CONFIG_ID}&limit=1`);
+  return parseJson(rows?.[0]?.content) || fail(409, 'Chưa có cấu hình trên máy chủ. Hãy bấm Đồng bộ Cloud một lần trước.');
+}
+
+/** Chỉ sửa phần lịch theme, không đụng thông báo, phiên bản hay bảo trì. */
+async function updateThemeSchedule({ body, admin }) {
+  const config = await loadRemoteConfig();
+  const before = readThemeSchedule(config.themeSchedule);
+  const { schedule, error } = mergeThemeSchedule(before, body.changes);
+  if (error) fail(400, error);
+  const now = new Date().toISOString();
+  const rows = await query(`spytify_direct_messages?id=eq.${CONFIG_ID}&select=id`, {
+    method: 'PATCH',
+    prefer: 'return=representation',
+    body: { content: JSON.stringify({ ...config, themeSchedule: schedule, updatedAt: now }), sent_at: now },
+  });
+  if (!rows?.[0]) fail(502, 'Chưa lưu được lịch theme.');
+  const logged = await audit(admin, 'update_theme_schedule', 'settings', Object.keys(body.changes).join(', '), {
+    before,
+    after: schedule,
+  });
+  return { schedule, ...logged };
+}
+
 async function listAuditLogs({ body, fetchPage }) {
   const action = cleanText(body.actionFilter, 60);
   const search = cleanText(body.search, 80);
@@ -547,6 +573,7 @@ export const ADMIN_READ_ACTIONS = {
   list_support_tickets: listTickets,
   get_ai_settings: async () => ({ settings: await loadAiSettings({ fresh: true }) }),
   list_audit_logs: listAuditLogs,
+  get_theme_schedule: async () => ({ schedule: readThemeSchedule((await loadRemoteConfig()).themeSchedule) }),
 };
 
 export const ADMIN_WRITE_ACTIONS = {
@@ -561,6 +588,7 @@ export const ADMIN_WRITE_ACTIONS = {
   update_support_ticket: updateTicket,
   moderate_server: moderateServer,
   update_ai_settings: updateAiSettings,
+  update_theme_schedule: updateThemeSchedule,
 };
 
 /** Chạy một thao tác và trả về `{ status, payload }`. */

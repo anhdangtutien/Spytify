@@ -15,6 +15,7 @@ import {
   premiumStats,
   runAdminAction,
 } from './_admin-actions.js';
+import { CONFIG_ID } from './_theme-schedule.js';
 
 const MAX_BODY_BYTES = 128 * 1024;
 const DEFAULT_ADMIN_EMAILS = ['lenguyenminhtriet2077@gmail.com', 'spytifycorp@gmail.com'];
@@ -438,6 +439,19 @@ export default async function handler(req, res) {
         return sendJson(res, 400, { ok: false, error: sanitized.error });
       }
       const cleanConfig = sanitized.config;
+      // Lịch theme lưu bằng action riêng. Giữ nguyên ở đây để phát hành hay gửi
+      // thông báo không xóa mất nó.
+      const storedRes = await supabaseServiceFetch(
+        `spytify_direct_messages?select=content&id=eq.${CONFIG_ID}&limit=1`
+      );
+      if (!storedRes.ok) {
+        return sendJson(res, 502, { ok: false, error: 'Không đọc được cấu hình đang lưu nên chưa ghi gì. Hãy thử lại.' });
+      }
+      try {
+        const raw = storedRes.data?.[0]?.content;
+        const stored = typeof raw === 'string' ? JSON.parse(raw) : raw;
+        if (stored?.themeSchedule) cleanConfig.themeSchedule = stored.themeSchedule;
+      } catch {}
       const nowIso = new Date().toISOString();
 
       const dmRes = await supabaseServiceFetch('spytify_direct_messages?on_conflict=id', {

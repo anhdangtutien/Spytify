@@ -13,6 +13,7 @@ import libraryHandler from './api/library.js';
 import livekitTokenHandler from './api/livekit-token.js';
 import r2UploadHandler from './api/r2-upload.js';
 import supportTicketHandler from './api/support-ticket.js';
+import { handleSupportMail } from './api/_support-mail.js';
 import ytSearchHandler from './api/yt-search.js';
 import ytStreamHandler from './api/yt-stream.js';
 
@@ -340,5 +341,10 @@ export default {
 
     // 5. All other static files (index.html, sidestore.json, app/*, etc.)
     return fetchAsset(env, request);
+  },
+
+  async email(message, env) {
+    syncProcessEnv(env);
+    await handleSupportMail(message);
   },
 };

@@ -8,6 +8,7 @@
   },
   "dependencies": {
     "@noble/hashes": "^2.5.1",
-    "@supabase/supabase-js": "^2.119.0"
+    "@supabase/supabase-js": "^2.119.0",
+    "postal-mime": "^4.3.1"
   }
 }
