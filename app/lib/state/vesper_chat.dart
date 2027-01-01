@@ -16,15 +16,63 @@ enum VesperOffer { waiting, accepted, declined }
 
 /// Album Vesper ghép trong lúc trò chuyện.
 class VesperAlbum {
-  VesperAlbum({required this.title, required this.picks});
+  VesperAlbum({
+    required this.title,
+    required this.picks,
+    List<int> sizes = const [],
+    this.premiumSongs,
+  }) : sizes = normalizeSizes(sizes, picks.length) {
+    size = defaultSize(this.sizes, picks.length);
+  }
 
   final String title;
-  final List<VesperPick> picks;
+  List<VesperPick> picks;
+
+  /// Các mức số bài người dùng được chọn, trống khi không cần hỏi.
+  final List<int> sizes;
+
+  /// Số bài tối đa của gói Premium, chỉ có khi đang ở gói Free.
+  final int? premiumSongs;
+
+  /// Mức số bài đang chọn.
+  late int size;
   VesperOffer offer = VesperOffer.waiting;
+
+  /// Các bài thuộc mức đang chọn.
+  Iterable<VesperPick> get chosen => picks.take(size);
 
   /// Các bài đã tìm được bản nghe, null khi chưa tìm.
   List<TrackItem>? tracks;
   bool finding = false;
+
+  /// Đã quét tìm bản nghe tới bài thứ mấy.
+  int foundProgress = 0;
+
+  static List<int> normalizeSizes(List<int> rawSizes, int available) {
+    if (rawSizes.isEmpty || available <= 0) return const [];
+    final sorted = rawSizes.where((s) => s > 0).toSet().toList()..sort();
+    if (sorted.isEmpty) return const [];
+    final out = <int>[];
+    var droppedHigher = false;
+    for (final s in sorted) {
+      if (s <= available) {
+        out.add(s);
+      } else {
+        droppedHigher = true;
+      }
+    }
+    if (droppedHigher && !out.contains(available)) {
+      out.add(available);
+    }
+    if (out.length <= 1) return const [];
+    return out;
+  }
+
+  static int defaultSize(List<int> sizes, int available) {
+    if (sizes.isEmpty) return available;
+    final capped = sizes.where((s) => s <= 20).toList();
+    return capped.isNotEmpty ? capped.last : sizes.first;
+  }
 }
 
 /// Album người dùng ghim lên Sóng.
@@ -147,6 +195,18 @@ class VesperChat extends ChangeNotifier {
   /// Những gì Vesper nhớ về người dùng giữa các lần trò chuyện.
   final VesperMemory memory;
 
+  static const _openedKey = 'vesper_opened';
+
+  /// Đã bấm nút Vesper lần nào trên máy này chưa. Rồi thì thôi mời.
+  late bool opened = store.read(_openedKey) == true;
+
+  void markOpened() {
+    if (opened) return;
+    opened = true;
+    unawaited(store.write(_openedKey, true));
+    notifyListeners();
+  }
+
   /// Câu vừa được chấm mà người dùng chưa trả lời có chia sẻ hay không.
   VesperMessage? askShareFor;
 
@@ -230,19 +290,101 @@ class VesperChat extends ChangeNotifier {
     final last = messages.lastOrNull;
     final album = last?.album;
     messages.add(VesperMessage(mine: true, text: text));
-    if (album?.offer == VesperOffer.waiting &&
-        _acceptsOffer(text, last!.text)) {
-      // Đồng ý thì có album ngay trên máy, không tốn token.
-      accept(album!);
-      return;
+    if (album != null && album.offer == VesperOffer.waiting) {
+      final chosen = _parseChosenSize(text, album);
+      if (chosen != null) {
+        album.size = chosen;
+        accept(album);
+        return;
+      }
+      if (_acceptsOffer(text, last!.text, hasSizes: album.sizes.isNotEmpty)) {
+        // Đồng ý thì có album ngay trên máy, không tốn token.
+        accept(album);
+        return;
+      }
     }
     await _ask();
   }
 
-  static bool _acceptsOffer(String userText, String vesperReply) {
+  static const _sizeFillerWords = {
+    'bài',
+    'bai',
+    'cho',
+    'mình',
+    'minh',
+    'lấy',
+    'lay',
+    'nha',
+    'nhé',
+    'nhe',
+    'đi',
+    'di',
+    'thôi',
+    'thoi',
+    'songs',
+    'song',
+    'please',
+    'pls',
+    'ghép',
+    'ghep',
+    'muốn',
+    'muon',
+    'làm',
+    'lam',
+    'chọn',
+    'chon',
+    'bạn',
+    'ban',
+    'ừ',
+    'ừm',
+    'uh',
+    'ok',
+    'oke',
+    'okay',
+    'được',
+    'dạ',
+    'nè',
+    'ạ',
+    'yes',
+    'sure',
+    'i',
+    'want',
+    'make',
+    'it',
+  };
+
+  static int? _parseChosenSize(String userText, VesperAlbum album) {
+    if (album.sizes.isEmpty) return null;
+    final tokens = RegExp(r'[\p{L}\p{M}\p{N}]+', unicode: true)
+        .allMatches(userText.toLowerCase())
+        .map((m) => m.group(0)!)
+        .toList();
+    if (tokens.isEmpty) return null;
+    int? number;
+    for (final token in tokens) {
+      final parsed = int.tryParse(token);
+      if (parsed != null) {
+        if (number != null) return null;
+        number = parsed;
+      } else if (!_sizeFillerWords.contains(token)) {
+        return null;
+      }
+    }
+    if (number == null) return null;
+    final maxAllowed = album.sizes.last;
+    final minAllowed = min(5, maxAllowed);
+    return number.clamp(minAllowed, maxAllowed);
+  }
+
+  static bool _acceptsOffer(
+    String userText,
+    String vesperReply, {
+    bool hasSizes = false,
+  }) {
     final cleaned = userText.toLowerCase().replaceAll(_notLetters, '');
     if (cleaned == 'ghépđi') return true;
     if (!_genericYes.contains(cleaned)) return false;
+    if (hasSizes) return true;
     final qEnd = vesperReply.lastIndexOf('?');
     if (qEnd < 0) return false;
     var start = 0;
@@ -278,7 +420,18 @@ class VesperChat extends ChangeNotifier {
 
   static final _notLetters = RegExp(r'[^\p{L}\p{M}\p{N}]', unicode: true);
 
-  void accept(VesperAlbum album) => _answer(album, VesperOffer.accepted);
+  void selectSize(VesperAlbum album, int nextSize) {
+    if (album.size == nextSize) return;
+    album.size = nextSize;
+    notifyListeners();
+  }
+
+  void accept(VesperAlbum album) {
+    if (album.sizes.isNotEmpty && album.size < album.picks.length) {
+      album.picks = album.picks.take(album.size).toList();
+    }
+    _answer(album, VesperOffer.accepted);
+  }
 
   void decline(VesperAlbum album) => _answer(album, VesperOffer.declined);
 
@@ -327,7 +480,7 @@ class VesperChat extends ChangeNotifier {
               'album': {
                 'title': album.title,
                 'tracks': [
-                  for (final pick in album.picks.take(30))
+                  for (final pick in album.chosen.take(30))
                     {'title': pick.title, 'artist': pick.artist},
                 ],
               },
@@ -377,7 +530,7 @@ class VesperChat extends ChangeNotifier {
         text: answer?['noMatch'] == true
             ? '$reply\n\n${tr('Mà kho nhạc chưa có bài hợp ý này. Bạn thử tả cách khác nhé.', "The library has nothing that fits yet, though. Try describing it another way.")}'
             : reply,
-        album: _albumFrom(answer?['album']),
+        album: _albumFrom(answer),
         learned: memory.learn(answer?['learned']),
       ),
     );
@@ -496,7 +649,8 @@ class VesperChat extends ChangeNotifier {
         ),
       };
 
-  static VesperAlbum? _albumFrom(Object? raw) {
+  static VesperAlbum? _albumFrom(Map<String, dynamic>? answer) {
+    final raw = answer?['album'];
     if (raw is! Map) return null;
     final picks = <VesperPick>[
       if (raw['tracks'] case final List list)
@@ -505,10 +659,20 @@ class VesperChat extends ChangeNotifier {
             (title: t['title'] as String, artist: '${t['artist'] ?? ''}'),
     ];
     if (picks.isEmpty) return null;
+    final sizes = <int>[
+      if (answer?['albumSizes'] case final List list)
+        for (final s in list)
+          if (s is num && s.isFinite) s.toInt(),
+    ];
+    final premiumSongs = answer?['premiumAlbumSongs'] is num
+        ? (answer!['premiumAlbumSongs'] as num).toInt()
+        : null;
     final title = '${raw['title'] ?? ''}'.trim();
     return VesperAlbum(
       title: title.isEmpty ? tr('Album của Vesper', "Vesper's album") : title,
       picks: picks,
+      sizes: sizes,
+      premiumSongs: premiumSongs,
     );
   }
 
@@ -518,6 +682,7 @@ class VesperChat extends ChangeNotifier {
     if (ready != null) return ready;
     if (album.finding) return const [];
     album.finding = true;
+    album.foundProgress = 0;
     error = null;
     notifyListeners();
     final found = <TrackItem>[];
@@ -529,6 +694,8 @@ class VesperChat extends ChangeNotifier {
       for (final t in part.whereType<TrackItem>()) {
         if (!found.any((f) => f.id == t.id)) found.add(t);
       }
+      album.foundProgress = min(i + 5, album.picks.length);
+      notifyListeners();
     }
     album.finding = false;
     if (found.isEmpty) {

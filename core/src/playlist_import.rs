@@ -266,7 +266,11 @@ pub async fn match_external_track(track: &TrackItem) -> Option<TrackItem> {
     })
 }
 
-async fn fetch_ytm_page(client: &reqwest::Client, key: &str, value: &str) -> Result<Value, String> {
+pub(crate) async fn fetch_ytm_json(
+    client: &reqwest::Client,
+    endpoint: &str,
+    fields: &[(&str, &str)],
+) -> Result<Value, String> {
     let mut payload = json!({
         "context": {
             "client": {
@@ -277,24 +281,44 @@ async fn fetch_ytm_page(client: &reqwest::Client, key: &str, value: &str) -> Res
             }
         }
     });
-    payload[key] = json!(value);
+    for (k, v) in fields {
+        payload[*k] = json!(v);
+    }
+    let url = format!("https://music.youtube.com/youtubei/v1/{endpoint}?prettyPrint=false");
     let resp = client
-        .post("https://music.youtube.com/youtubei/v1/browse?prettyPrint=false")
+        .post(&url)
         .header("Origin", "https://music.youtube.com")
         .json(&payload)
         .send()
         .await
-        .map_err(|e| tr_format!("Không tải được YouTube Playlist: {e}", "Couldn't load the YouTube playlist: {e}"))?;
+        .map_err(|e| format!("{e}"))?;
     if !resp.status().is_success() {
-        return Err(tr(
-            "Playlist YouTube này không công khai hoặc không còn nữa.",
-            "This YouTube playlist isn't public or no longer exists.",
-        )
-        .to_string());
+        return Err(format!("HTTP {}", resp.status().as_u16()));
     }
-    resp.json()
+    resp.json().await.map_err(|e| format!("{e}"))
+}
+
+pub(crate) async fn fetch_ytm_page(
+    client: &reqwest::Client,
+    key: &str,
+    value: &str,
+) -> Result<Value, String> {
+    fetch_ytm_json(client, "browse", &[(key, value)])
         .await
-        .map_err(|e| tr_format!("Lỗi đọc JSON YouTube Playlist: {e}", "Couldn't read the YouTube playlist: {e}"))
+        .map_err(|e| {
+            if e.starts_with("HTTP ") {
+                tr(
+                    "Playlist YouTube này không công khai hoặc không còn nữa.",
+                    "This YouTube playlist isn't public or no longer exists.",
+                )
+                .to_string()
+            } else {
+                tr_format!(
+                    "Không tải được YouTube Playlist: {e}",
+                    "Couldn't load the YouTube playlist: {e}"
+                )
+            }
+        })
 }
 
 /// YouTube Music đọc được cả playlist YouTube thường, và cho tên nghệ sĩ rõ hơn.
@@ -358,7 +382,7 @@ struct YtmList {
     tracks: Vec<TrackItem>,
 }
 
-fn find_value<'a>(val: &'a Value, key: &str) -> Option<&'a Value> {
+pub(crate) fn find_value<'a>(val: &'a Value, key: &str) -> Option<&'a Value> {
     match val {
         Value::Object(map) => map
             .get(key)
@@ -368,7 +392,7 @@ fn find_value<'a>(val: &'a Value, key: &str) -> Option<&'a Value> {
     }
 }
 
-fn runs_text(val: Option<&Value>) -> String {
+pub(crate) fn runs_text(val: Option<&Value>) -> String {
     val.and_then(|v| v.get("runs"))
         .and_then(Value::as_array)
         .map(|runs| {

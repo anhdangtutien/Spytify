@@ -261,12 +261,14 @@ class SpySegments<T> extends StatelessWidget {
     required this.options,
     required this.value,
     required this.onChanged,
+    this.semanticsLabel,
   });
 
   final SpyPalette palette;
   final List<(T, String)> options;
   final T value;
   final ValueChanged<T> onChanged;
+  final String Function(T, String)? semanticsLabel;
 
   @override
   Widget build(BuildContext context) {
@@ -284,6 +286,8 @@ class SpySegments<T> extends StatelessWidget {
               child: Semantics(
                 button: true,
                 selected: id == value,
+                label: semanticsLabel?.call(id, label),
+                excludeSemantics: semanticsLabel != null,
                 child: Material(
                   color: id == value ? p.textPrimary : Colors.transparent,
                   shape: const StadiumBorder(),

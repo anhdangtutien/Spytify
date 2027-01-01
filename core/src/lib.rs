@@ -4,6 +4,7 @@ pub mod android_support;
 pub mod album_sync;
 pub mod announcements;
 pub mod api;
+pub mod artist_albums;
 pub mod audio_dsp;
 pub mod audio_engine;
 pub mod backend_api;

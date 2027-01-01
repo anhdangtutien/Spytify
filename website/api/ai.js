@@ -51,6 +51,11 @@ const REPLY_TOKENS = 500;
 const MAX_SENT_CHARS = 600;
 const MAX_MEMO_CHARS = 400;
 const MAX_ALBUM_SONGS = 30;
+// Album của Vesper: dài tối đa bao nhiêu, và các mức app đưa ra cho người dùng chọn.
+const ALBUM_PLANS = {
+  free: { max: 15, sizes: [12, 15] },
+  premium: { max: MAX_ALBUM_SONGS, sizes: [15, 20, 30] },
+};
 // Worker AI cho mô hình xem chừng này bài của album gần nhất, còn lại chỉ để tránh lặp bài.
 const SEEN_ALBUM_SONGS = 8;
 // Sổ nhớ và gu nhạc do app gửi kèm. Worker AI cắt thêm lần nữa trước khi đưa cho mô hình.
@@ -294,6 +299,9 @@ export default async function handler(req, res) {
 
   const request = buildRequest(body);
   if (request && !tasteAllowed) delete request.payload.taste;
+  // Gói do máy chủ quyết định, app gửi số nào lên cũng bỏ qua.
+  const albumPlan = tasteAllowed ? ALBUM_PLANS.premium : ALBUM_PLANS.free;
+  if (request?.name === 'chat') request.payload.albumMax = albumPlan.max;
   if (!request) {
     return sendJson(res, 400, { ok: false, error: 'Invalid AI request' });
   }
@@ -353,10 +361,12 @@ export default async function handler(req, res) {
     await refundAiTokens(userId, day, reserved - tokensUsed);
   }
   const usedToday = Math.max(0, used - reserved + tokensUsed);
-  const { usage: _usage, ...shown } = reply;
+  const { usage: _usage, pickSize, ...shown } = reply;
   return sendJson(res, answer.status, {
     ...shown,
     tasteAllowed,
+    ...(pickSize && { albumSizes: albumPlan.sizes }),
+    ...(!tasteAllowed && reply.album && { premiumAlbumSongs: ALBUM_PLANS.premium.max }),
     unit: 'tokens',
     tokensUsed,
     tokensEstimated: actual === null,

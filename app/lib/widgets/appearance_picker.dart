@@ -1,10 +1,12 @@
 import 'package:spytify_ferrum/l10n/tr.dart';
 import 'package:flutter/services.dart';
 import 'package:spytify_ferrum/state/ferrum_controller.dart';
+import 'package:spytify_ferrum/state/vesper_spot.dart';
 import 'package:spytify_ferrum/theme/spytify_theme.dart';
 import 'package:spytify_ferrum/widgets/spy_glass.dart';
 import 'package:spytify_ferrum/widgets/spy_grain.dart';
 import 'package:spytify_ferrum/widgets/spy_material.dart';
+import 'package:spytify_ferrum/widgets/spyjam/option_card.dart';
 import 'package:spytify_ferrum/widgets/theme_art.dart';
 import 'package:spytify_ferrum/widgets/wave_picker.dart';
 
@@ -130,6 +132,77 @@ class SpyAppearancePicker extends StatelessWidget {
         SpyWaveTile(controller: c),
         const SizedBox(height: 20),
         Text(
+          'Vesper',
+          style: TextStyle(
+            fontSize: 14,
+            fontWeight: FontWeight.w600,
+            color: p.textPrimary,
+          ),
+        ),
+        const SizedBox(height: 8),
+        LayoutBuilder(
+          builder: (context, constraints) {
+            final cards = [
+              _style(
+                VesperStyle.mixed,
+                tr('Kết hợp', 'Mixed'),
+                tr(
+                  'Chibi trên Sóng, anime khi trò chuyện',
+                  'Chibi on My Wave, anime in chat',
+                ),
+                Icons.auto_awesome_rounded,
+              ),
+              _style(
+                VesperStyle.chibi,
+                'Chibi',
+                tr('Nhỏ nhắn ở mọi chỗ', 'Small and cute everywhere'),
+                Icons.child_care_rounded,
+              ),
+              _style(
+                VesperStyle.anime,
+                'Anime',
+                tr('Dáng người thật ở mọi chỗ', 'Full-size everywhere'),
+                Icons.face_rounded,
+              ),
+            ];
+            if (constraints.maxWidth < 420) {
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                spacing: 12,
+                children: cards,
+              );
+            }
+            return IntrinsicHeight(
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                spacing: 12,
+                children: [for (final card in cards) Expanded(child: card)],
+              ),
+            );
+          },
+        ),
+        const SizedBox(height: 14),
+        Text(
+          tr('Chỗ đứng trên Sóng', 'Place on My Wave'),
+          style: TextStyle(fontSize: 14, color: p.textSecondary),
+        ),
+        const SizedBox(height: 8),
+        SpyOptionPair(
+          left: _vesper(
+            VesperSpot.stand,
+            tr('Đứng ở góc', 'In the corner'),
+            tr('Luôn thấy cả người', 'Always in full view'),
+            Icons.accessibility_new_rounded,
+          ),
+          right: _vesper(
+            VesperSpot.card,
+            tr('Thẻ gọn', 'Compact card'),
+            tr('Không che nội dung', 'Covers nothing'),
+            Icons.view_agenda_rounded,
+          ),
+        ),
+        const SizedBox(height: 20),
+        Text(
           en ? 'Icon set' : tr('Bộ icon', 'Icon set'),
           style: TextStyle(
             fontSize: 14,
@@ -165,6 +238,34 @@ class SpyAppearancePicker extends StatelessWidget {
       ],
     );
   }
+
+  Widget _style(
+    VesperStyle style,
+    String title,
+    String subtitle,
+    IconData icon,
+  ) => SpyOptionCard(
+    palette: controller.palette,
+    title: title,
+    subtitle: subtitle,
+    icon: icon,
+    selected: controller.vesperStyle == style,
+    onTap: () => controller.vesperStyle = style,
+  );
+
+  Widget _vesper(
+    VesperSpot spot,
+    String title,
+    String subtitle,
+    IconData icon,
+  ) => SpyOptionCard(
+    palette: controller.palette,
+    title: title,
+    subtitle: subtitle,
+    icon: icon,
+    selected: controller.vesperSpot == spot,
+    onTap: () => controller.vesperSpot = spot,
+  );
 
   /// Ô chọn theme: ba ô một hàng, riêng cặp tối sáng của mùa thì đi theo đôi.
   Widget _tiles(List<SpyThemeMode> modes) => LayoutBuilder(

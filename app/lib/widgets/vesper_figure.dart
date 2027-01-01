@@ -8,6 +8,7 @@ import 'package:spytify_ferrum/state/vesper_outfit.dart';
 import 'package:spytify_ferrum/theme/spytify_theme.dart';
 import 'package:spytify_ferrum/widgets/spy_material.dart';
 import 'package:spytify_ferrum/widgets/vesper_casual.dart';
+import 'package:spytify_ferrum/widgets/vesper_chibi.dart' as toy;
 import 'package:spytify_ferrum/widgets/vesper_rig.dart';
 
 class _VesperArt {
@@ -74,7 +75,28 @@ class VesperFigure extends StatefulWidget {
     this.fullBody = false,
     this.quiet = false,
     this.poses = 0,
-  });
+    this.chibi = false,
+  }) : crop = null,
+       sleeping = false,
+       greeting = false,
+       still = false;
+
+  /// Chỉ Vesper trên nền trong suốt, không nhận chạm và không nói, để đặt trong
+  /// nút trên Sóng.
+  const VesperFigure.cutout({
+    super.key,
+    required this.crop,
+    this.outfit = VesperOutfit.spy,
+    this.lost = false,
+    this.thinking = false,
+    this.dancing = false,
+    this.sleeping = false,
+    this.greeting = false,
+    this.still = false,
+    this.poses = 0,
+  }) : chibi = false,
+       fullBody = crop == toy.VesperCrop.full,
+       quiet = true;
 
   final VesperOutfit outfit;
 
@@ -90,13 +112,33 @@ class VesperFigure extends StatefulWidget {
   /// Tăng lên một thì Vesper tạo dáng một lần.
   final int poses;
 
+  /// Vẽ Vesper bản chibi trên cùng nền và cùng câu thoại.
+  final bool chibi;
+
+  /// Phần được vẽ khi không có nền, null là bản đủ nền.
+  final toy.VesperCrop? crop;
+  final bool sleeping;
+
+  /// Con trỏ đang ở trên nút.
+  final bool greeting;
+
+  /// Giữ yên hình, chỉ đổi dáng.
+  final bool still;
+
   @override
   State<VesperFigure> createState() => _VesperFigureState();
 }
 
 class _VesperFigureState extends State<VesperFigure>
     with SingleTickerProviderStateMixin {
-  late final Ticker _ticker = createTicker(_tick);
+  Ticker? _ticker;
+
+  /// Bản không nền nằm trên Trang chủ, nên chạy bằng [Timer] như chibi để app
+  /// không phải dựng lại mọi khung hình.
+  Timer? _timer;
+  static const _beat = Duration(milliseconds: 40);
+  double _settleAt = 0;
+  final _chibiMood = ValueNotifier(toy.VesperMood.idle);
   final _rig = VesperRig();
   final _frame = ValueNotifier(0);
   final _line = ValueNotifier<String?>(null);
@@ -115,8 +157,20 @@ class _VesperFigureState extends State<VesperFigure>
     _rig
       ..thinking = widget.thinking
       ..dancing = widget.dancing;
+    if (widget.crop != null) _rig.sleeping = widget.sleeping;
     _dress();
-    _ticker.start();
+    if (widget.crop == null) _ticker = createTicker(_tick)..start();
+  }
+
+  /// Khi phải đứng yên thì chạy tới lúc đổi dáng xong rồi dừng hẳn.
+  void _wake() {
+    if (widget.crop == null) return;
+    _settleAt = _rig.t + 3;
+    if (_timer?.isActive ?? false) return;
+    _timer = Timer.periodic(_beat, (timer) {
+      _advance(_beat.inMilliseconds / 1000);
+      if (_rig.still && _rig.t > _settleAt && !_rig.blinking) timer.cancel();
+    });
   }
 
   /// Nạp hình của bộ đang mặc rồi cho Vesper bật lên chào.
@@ -124,24 +178,32 @@ class _VesperFigureState extends State<VesperFigure>
     final outfit = widget.outfit;
     _casual?.dispose();
     _casual = null;
-    bool worn() => mounted && widget.outfit == outfit;
+    if (widget.chibi) {
+      _rig
+        ..outfit = outfit
+        ..enter();
+      return;
+    }
+    bool worn() => mounted && !widget.chibi && widget.outfit == outfit;
     void wearSpy() => unawaited(
       _VesperArt.load().then((art) {
-        if (!mounted || _casual != null) return;
+        if (!mounted || widget.chibi || _casual != null) return;
         setState(() => _art = art);
         _rig
           ..outfit = VesperOutfit.spy
           ..enter();
+        _wake();
       }, onError: (Object _) {}),
     );
     if (outfit == VesperOutfit.spy) return wearSpy();
     unawaited(
-      VesperCasualMotion.load().then((motion) {
-        if (!worn()) return;
-        setState(() => _casual = VesperCasual(motion)..play('greeting'));
+      VesperCasual.load().then((casual) {
+        if (!worn()) return casual.dispose();
+        setState(() => _casual = casual);
         _rig
           ..outfit = outfit
           ..enter();
+        _wake();
         // Không đọc được hình thì vẫn có Vesper bộ điệp viên.
       }, onError: (Object _) => worn() ? wearSpy() : null),
     );
@@ -150,16 +212,27 @@ class _VesperFigureState extends State<VesperFigure>
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    _rig.still = MediaQuery.disableAnimationsOf(context);
+    _hold();
+  }
+
+  void _hold() {
+    _rig.still = widget.still || MediaQuery.disableAnimationsOf(context);
+    _wake();
   }
 
   @override
   void didUpdateWidget(VesperFigure old) {
     super.didUpdateWidget(old);
+    _hold();
+    if (widget.crop != null) _rig.sleeping = widget.sleeping;
+    if (widget.greeting && !old.greeting) {
+      _rig.greet();
+      _casual?.play('greeting');
+    }
     _rig
       ..thinking = widget.thinking
       ..dancing = widget.dancing;
-    if (old.outfit != widget.outfit) _dress();
+    if (old.outfit != widget.outfit || old.chibi != widget.chibi) _dress();
     if (old.thinking && !widget.thinking) {
       _rig.mumble();
       if (!widget.lost) _casual?.play('talking');
@@ -173,7 +246,9 @@ class _VesperFigureState extends State<VesperFigure>
 
   @override
   void dispose() {
-    _ticker.dispose();
+    _ticker?.dispose();
+    _timer?.cancel();
+    _chibiMood.dispose();
     _casual?.dispose();
     _frame.dispose();
     _line.dispose();
@@ -181,14 +256,33 @@ class _VesperFigureState extends State<VesperFigure>
   }
 
   void _tick(Duration now) {
-    final dt = (now - _last).inMicroseconds / 1e6;
+    _advance((now - _last).inMicroseconds / 1e6);
+    _last = now;
+  }
+
+  void _advance(double dt) {
     _rig.frame(dt);
     _casual?.frame(_rig, dt);
-    _last = now;
+    _chibiMood.value = _asChibi;
     _waves.removeWhere((w) => _rig.t - w.$2 > _Stage.waveLife);
     _line.value = _rig.line;
     _frame.value++;
   }
+
+  /// Dáng chibi gần nhất với nét mặt đang có.
+  toy.VesperMood get _asChibi => switch (_rig.mood) {
+    VesperMood.calm ||
+    VesperMood.groove when widget.lost => toy.VesperMood.confused,
+    VesperMood.calm => toy.VesperMood.idle,
+    VesperMood.groove => toy.VesperMood.music,
+    VesperMood.thinking || VesperMood.shy => toy.VesperMood.thinking,
+    VesperMood.sleepy => toy.VesperMood.sleep,
+    VesperMood.annoyed => toy.VesperMood.annoyed,
+    VesperMood.happy || VesperMood.pose => toy.VesperMood.found,
+    VesperMood.surprised ||
+    VesperMood.wink ||
+    VesperMood.cool => toy.VesperMood.greeting,
+  };
 
   void _look(Offset local) {
     final size = context.size;
@@ -228,12 +322,76 @@ class _VesperFigureState extends State<VesperFigure>
     });
   }
 
-  _Stage _stage(Size size) => _casual == null
+  _Stage _stage(Size size) => widget.chibi
+      ? _ChibiStage(size, widget.fullBody, widget.outfit)
+      : _casual == null
       ? _Stage(size, widget.fullBody)
       : _CasualStage(size, widget.fullBody);
 
+  Widget _chibi() => LayoutBuilder(
+    builder: (context, box) {
+      final stage = _ChibiStage(box.biggest, widget.fullBody, widget.outfit);
+      return ClipRect(
+        child: Stack(
+          children: [
+            if (widget.fullBody)
+              Positioned.fromRect(
+                rect: Rect.fromCenter(
+                  center: stage.origin + const Offset(1020, 1945) * stage.scale,
+                  width: 620 * stage.scale,
+                  height: 70 * stage.scale,
+                ),
+                child: const DecoratedBox(
+                  decoration: ShapeDecoration(
+                    shape: OvalBorder(),
+                    color: Color(0x40000000),
+                  ),
+                ),
+              ),
+            Positioned.fromRect(
+              rect: stage.figure,
+              child: AnimatedBuilder(
+                animation: _frame,
+                builder: (context, child) => Transform.translate(
+                  offset: Offset(0, _rig.rise * box.maxHeight),
+                  child: child,
+                ),
+                child: ValueListenableBuilder(
+                  valueListenable: _chibiMood,
+                  builder: (context, mood, _) => toy.VesperChibi(
+                    mood: mood,
+                    outfit: widget.outfit,
+                    crop: stage.crop,
+                    size: stage.figure.size,
+                    still: _rig.still,
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
+      );
+    },
+  );
+
   @override
   Widget build(BuildContext context) {
+    final painted = RepaintBoundary(
+      child: CustomPaint(
+        size: Size.infinite,
+        painter: _VesperPainter(
+          widget.chibi ? null : _art,
+          _casual,
+          _rig,
+          _waves,
+          _frame,
+          fullBody: widget.fullBody,
+          wordmark: !widget.quiet,
+          crop: widget.crop,
+        ),
+      ),
+    );
+    if (widget.crop != null) return painted;
     return MouseRegion(
       onHover: (e) => _look(e.localPosition),
       child: GestureDetector(
@@ -250,20 +408,8 @@ class _VesperFigureState extends State<VesperFigure>
         child: Stack(
           fit: StackFit.expand,
           children: [
-            RepaintBoundary(
-              child: CustomPaint(
-                size: Size.infinite,
-                painter: _VesperPainter(
-                  _art,
-                  _casual,
-                  _rig,
-                  _waves,
-                  _frame,
-                  fullBody: widget.fullBody,
-                  wordmark: !widget.quiet,
-                ),
-              ),
-            ),
+            painted,
+            if (widget.chibi) IgnorePointer(child: _chibi()),
             if (!widget.quiet)
               LayoutBuilder(
                 builder: (context, box) => Stack(
@@ -289,6 +435,107 @@ class _VesperFigureState extends State<VesperFigure>
       ),
     );
   }
+}
+
+/// Vị trí chibi trong khung trò chuyện, tính theo ảnh gốc 2048.
+class _ChibiStage extends _Stage {
+  _ChibiStage(Size size, bool full, this.outfit)
+    : super.at(
+        size,
+        full,
+        full
+            ? math.min(
+                size.width * 0.46 / 1000,
+                (size.height - _Stage._fullTop) / 1880,
+              )
+            : math.min(
+                size.width / _bust.width,
+                (size.height - _Stage._halfTop(size)) / (_bust.bottom - 90),
+              ),
+      );
+
+  static final _bust = toy.VesperCrop.half.rect;
+  final VesperOutfit outfit;
+
+  toy.VesperCrop get crop => full ? toy.VesperCrop.full : toy.VesperCrop.half;
+
+  @override
+  Offset get origin => full
+      ? Offset(
+          size.width * 0.66 - 1020 * scale,
+          size.height - 14 - 1960 * scale,
+        )
+      : Offset(
+          size.width * (size.width > size.height * 1.5 ? 0.6 : 0.5) -
+              1020 * scale,
+          size.height - _bust.bottom * scale,
+        );
+
+  /// Chỗ đặt hình trong khung.
+  Rect get figure =>
+      (origin + crop.rect.topLeft * scale) & (crop.rect.size * scale);
+
+  @override
+  double get left => origin.dx + 520 * scale;
+
+  @override
+  Offset get face => origin + const Offset(1020, 800) * scale;
+
+  @override
+  VesperZone? zoneAt(Offset local) {
+    final at = (local - origin) / scale;
+    if (at.dx < 560 || at.dx > 1500 || at.dy < 100 || at.dy > 1960) return null;
+    if (at.dy < 520 && at.dx < 1060) return VesperZone.hat;
+    if (at.dy < 1000) {
+      return at.dy > 600 && at.dx > 780 && at.dx < 1270
+          ? VesperZone.face
+          : VesperZone.hair;
+    }
+    final casual = outfit == VesperOutfit.casual;
+    final tapes = casual
+        ? const [Offset(1205, 1430)]
+        : const [Offset(870, 1280), Offset(1180, 1260)];
+    if (tapes.any((tape) => (at - tape).distance < (casual ? 130 : 90))) {
+      return VesperZone.tape;
+    }
+    if (at.dy < 1400) return VesperZone.coat;
+    if (at.dy > 1740) return VesperZone.shoes;
+    return casual ? null : VesperZone.shorts;
+  }
+}
+
+/// Vị trí khi không có nền: phần cần thấy nằm vừa khung, chạm đáy khung.
+class _CutoutStage extends _Stage {
+  _CutoutStage._(Size size, bool full, this.view)
+    : super.at(
+        size,
+        full,
+        math.min(size.width / view.width, size.height / view.height),
+      );
+
+  factory _CutoutStage(
+    Size size,
+    toy.VesperCrop crop, {
+    required bool casual,
+  }) => _CutoutStage._(size, crop == toy.VesperCrop.full, switch (crop) {
+    toy.VesperCrop.full => casual ? _CasualStage._whole : _Stage._fullView,
+    toy.VesperCrop.half =>
+      casual
+          ? const Rect.fromLTRB(212, 48, 512, 350)
+          : const Rect.fromLTRB(80, 90, 1560, 1700),
+    toy.VesperCrop.face =>
+      casual
+          ? const Rect.fromLTRB(277, 150, 447, 320)
+          : const Rect.fromLTRB(280, 400, 1320, 1440),
+  });
+
+  final Rect view;
+
+  @override
+  Offset get origin => Offset(
+    size.width / 2 - view.center.dx * scale,
+    size.height - view.bottom * scale,
+  );
 }
 
 /// Bong bóng thoại viền mực, đuôi hướng về phía nhân vật.
@@ -543,6 +790,7 @@ class _VesperPainter extends CustomPainter {
     Listenable repaint, {
     required this.fullBody,
     required this.wordmark,
+    this.crop,
   }) : super(repaint: repaint);
 
   final _VesperArt? art;
@@ -551,6 +799,7 @@ class _VesperPainter extends CustomPainter {
   final List<(Offset, double)> waves;
   final bool fullBody;
   final bool wordmark;
+  final toy.VesperCrop? crop;
 
   static const _coral = Color(0xFFFF4163);
   static const _imageSize = Size(1728, 2000);
@@ -573,10 +822,12 @@ class _VesperPainter extends CustomPainter {
     canvas
       ..save()
       ..clipRect(Offset.zero & size);
-    _halftone(canvas, size);
+    if (crop == null) _halftone(canvas, size);
     if (wordmark) _wordmark(canvas, size);
     if (casual case final casual?) {
-      final stage = _CasualStage(size, fullBody);
+      final stage = crop == null
+          ? _CasualStage(size, fullBody)
+          : _CutoutStage(size, crop!, casual: true);
       final at = stage.origin;
       canvas
         ..translate(at.dx, at.dy + rig.rise * size.height)
@@ -591,9 +842,13 @@ class _VesperPainter extends CustomPainter {
           Paint()..color = const Color(0x40000000),
         );
       }
+      // Bản nửa người và khuôn mặt không để lộ mẩu tay ở mép.
+      if (stage is _CutoutStage && !fullBody) canvas.clipRect(stage.view);
       casual.paint(canvas);
     } else if (art case final art?) {
-      final stage = _Stage(size, fullBody);
+      final stage = crop == null
+          ? _Stage(size, fullBody)
+          : _CutoutStage(size, crop!, casual: false);
       final at = stage.origin;
       canvas
         ..translate(at.dx, at.dy + rig.rise * size.height)
@@ -958,5 +1213,6 @@ class _VesperPainter extends CustomPainter {
       old.art != art ||
       old.casual != casual ||
       old.fullBody != fullBody ||
-      old.wordmark != wordmark;
+      old.wordmark != wordmark ||
+      old.crop != crop;
 }

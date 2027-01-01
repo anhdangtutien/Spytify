@@ -9,6 +9,8 @@ import 'package:spytify_ferrum/widgets/spy_glass.dart';
 import 'package:spytify_ferrum/widgets/spy_material.dart';
 import 'package:spytify_ferrum/widgets/track_row.dart';
 
+typedef AlbumMixLoadResult = ({List<TrackItem> tracks, int? total});
+
 Future<void> showAlbumMixModal(
   BuildContext context,
   FerrumController controller, {
@@ -16,10 +18,14 @@ Future<void> showAlbumMixModal(
   required String title,
   required String subtitle,
   required String artistName,
+  List<String>? mixArtists,
   String? coverUrl,
   List<String> moreCovers = const [],
-  required List<TrackItem> tracks,
+  List<TrackItem> tracks = const [],
   bool fixedTracks = false,
+  Future<AlbumMixLoadResult> Function()? load,
+  Future<void> Function()? onSave,
+  String? saveLabel,
 }) async {
   await showDialog<void>(
     context: context,
@@ -30,10 +36,14 @@ Future<void> showAlbumMixModal(
       title: title,
       subtitle: subtitle,
       artistName: artistName,
+      mixArtists: mixArtists,
       coverUrl: coverUrl,
       moreCovers: moreCovers,
       tracks: tracks,
       fixedTracks: fixedTracks,
+      load: load,
+      onSave: onSave,
+      saveLabel: saveLabel,
     ),
   );
 }
@@ -46,9 +56,13 @@ class _AlbumMixDialog extends StatefulWidget {
     required this.subtitle,
     required this.artistName,
     required this.tracks,
+    this.mixArtists,
     this.coverUrl,
     this.moreCovers = const [],
     this.fixedTracks = false,
+    this.load,
+    this.onSave,
+    this.saveLabel,
   });
 
   final FerrumController controller;
@@ -56,6 +70,7 @@ class _AlbumMixDialog extends StatefulWidget {
   final String title;
   final String subtitle;
   final String artistName;
+  final List<String>? mixArtists;
   final String? coverUrl;
 
   /// Ảnh các nghệ sĩ còn lại trong mix nhiều người.
@@ -65,40 +80,106 @@ class _AlbumMixDialog extends StatefulWidget {
   /// Danh sách đã chốt, không tự tìm thêm bài của nghệ sĩ.
   final bool fixedTracks;
 
+  /// Nạp danh sách bài bất đồng bộ sau khi mở khung.
+  final Future<AlbumMixLoadResult> Function()? load;
+
+  /// Ghi đè hành động lưu album (ví dụ nhập kèm ảnh bìa).
+  final Future<void> Function()? onSave;
+
+  /// Nhãn tùy chỉnh cho nút lưu.
+  final String? saveLabel;
+
   @override
   State<_AlbumMixDialog> createState() => _AlbumMixDialogState();
 }
 
 class _AlbumMixDialogState extends State<_AlbumMixDialog> {
   late List<TrackItem> _tracks;
+  int? _totalCount;
+  bool _loading = false;
+  String? _loadError;
   bool _hydrating = false;
   bool _savingAlbum = false;
+
+  List<String> get _normalizedMixArtists {
+    final raw = widget.mixArtists ?? [widget.artistName];
+    final out = <String>[];
+    final seen = <String>{};
+    for (final a in raw) {
+      final clean = FerrumController.canonicalArtistName(a);
+      if (clean.isNotEmpty && seen.add(clean.toLowerCase())) {
+        out.add(clean);
+      }
+    }
+    return out;
+  }
 
   @override
   void initState() {
     super.initState();
+    if (widget.load != null) {
+      _tracks = List<TrackItem>.from(widget.tracks);
+      _loadTracks();
+      return;
+    }
     if (widget.fixedTracks) {
       _tracks = widget.tracks;
       return;
     }
-    _tracks = widget.controller.getCachedArtistMix(
-      widget.artistName,
-      seedTracks: widget.tracks,
-    );
+    final artists = _normalizedMixArtists;
+    _tracks = artists.length > 1
+        ? widget.controller.getCachedGroupMix(
+            artists,
+            seedTracks: widget.tracks,
+          )
+        : widget.controller.getCachedArtistMix(
+            artists.isNotEmpty ? artists.first : widget.artistName,
+            seedTracks: widget.tracks,
+          );
     if (widget.controller.rustReady &&
-        _tracks.length < 10 &&
-        widget.artistName.trim().isNotEmpty) {
+        _tracks.length < FerrumController.mixEnough &&
+        artists.isNotEmpty) {
       _hydrateMixTracks();
+    }
+  }
+
+  Future<void> _loadTracks() async {
+    final loader = widget.load;
+    if (loader == null) return;
+    setState(() {
+      _loading = true;
+      _loadError = null;
+    });
+    try {
+      final res = await loader();
+      if (!mounted) return;
+      setState(() {
+        _tracks = res.tracks;
+        _totalCount = res.total;
+        _loading = false;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _loadError = e.toString().replaceFirst(RegExp(r'^Exception:\s*'), '');
+        _loading = false;
+      });
     }
   }
 
   Future<void> _hydrateMixTracks() async {
     setState(() => _hydrating = true);
     try {
-      final hydrated = await widget.controller.fetchArtistMix(
-        widget.artistName,
-        seedTracks: _tracks,
-      );
+      final artists = _normalizedMixArtists;
+      final hydrated = artists.length > 1
+          ? await widget.controller.fetchGroupMix(
+              artists,
+              seedTracks: _tracks,
+            )
+          : await widget.controller.fetchArtistMix(
+              artists.isNotEmpty ? artists.first : widget.artistName,
+              seedTracks: _tracks,
+            );
       if (!mounted) return;
       setState(() {
         _tracks = hydrated;
@@ -125,6 +206,23 @@ class _AlbumMixDialogState extends State<_AlbumMixDialog> {
     setState(() => _savingAlbum = true);
     final c = widget.controller;
     try {
+      if (widget.onSave != null) {
+        await widget.onSave!();
+        if (!mounted) return;
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              tr(
+                'Đã lưu "${widget.title}" (${_tracks.length} bài) vào thư viện.',
+                'Saved "${widget.title}" (${_tracks.length} songs) to your library.',
+              ),
+              style: const TextStyle(fontSize: 14),
+            ),
+            duration: const Duration(seconds: 2),
+          ),
+        );
+        return;
+      }
       await c.createAlbum(widget.title);
       final albumId = c.selectedAlbumId;
       if (albumId != null) {
@@ -143,6 +241,17 @@ class _AlbumMixDialogState extends State<_AlbumMixDialog> {
             style: const TextStyle(fontSize: 14),
           ),
           duration: const Duration(seconds: 2),
+        ),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            e.toString().replaceFirst(RegExp(r'^Exception:\s*'), ''),
+            style: const TextStyle(fontSize: 14),
+          ),
+          duration: const Duration(seconds: 3),
         ),
       );
     } finally {
@@ -258,15 +367,19 @@ class _AlbumMixDialogState extends State<_AlbumMixDialog> {
         );
         final save = SpyPillButton(
           palette: p,
-          label: tr('Lưu thành album', 'Save as album'),
+          label:
+              widget.saveLabel ??
+              (widget.onSave != null
+                  ? tr('Lưu vào thư viện', 'Save to library')
+                  : tr('Lưu thành album', 'Save as album')),
           icon: Icons.library_add_outlined,
           busy: _savingAlbum,
-          onTap: empty ? null : _saveAsAlbum,
+          onTap: (empty || _hydrating) ? null : _saveAsAlbum,
         );
         final count = Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            if (_hydrating) ...[
+            if (_loading || _hydrating) ...[
               SizedBox.square(
                 dimension: 14,
                 child: CircularProgressIndicator(
@@ -278,8 +391,17 @@ class _AlbumMixDialogState extends State<_AlbumMixDialog> {
             ],
             Flexible(
               child: Text(
-                _hydrating
+                _loading
+                    ? tr('Đang tải danh sách bài', 'Loading tracks')
+                    : _hydrating
                     ? tr('Đang tìm thêm bài', 'Finding more songs')
+                    : _loadError != null
+                    ? ''
+                    : (_totalCount != null && tracks.length < _totalCount!)
+                    ? tr(
+                        '${tracks.length}/$_totalCount bài nghe được, ${_formatTotalDuration(tracks)}',
+                        '${tracks.length}/$_totalCount playable songs, ${_formatTotalDuration(tracks)}',
+                      )
                     : tr(
                         '${tracks.length} bài, ${_formatTotalDuration(tracks)}',
                         '${tracks.length} songs, ${_formatTotalDuration(tracks)}',
@@ -340,7 +462,44 @@ class _AlbumMixDialogState extends State<_AlbumMixDialog> {
                       ),
               ),
               Expanded(
-                child: empty
+                child: _loading
+                    ? Center(
+                        child: CircularProgressIndicator(
+                          color: p.accent,
+                          semanticsLabel: tr('Đang tải', 'Loading'),
+                        ),
+                      )
+                    : _loadError != null
+                    ? Center(
+                        child: Padding(
+                          padding: const EdgeInsets.all(24),
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Text(
+                                _loadError!.isEmpty
+                                    ? tr(
+                                        'Không tải được album.',
+                                        "Couldn't load album.",
+                                      )
+                                    : _loadError!,
+                                textAlign: TextAlign.center,
+                                style: TextStyle(
+                                  fontSize: 15,
+                                  color: p.textSecondary,
+                                ),
+                              ),
+                              const SizedBox(height: 14),
+                              SpyPillButton(
+                                palette: p,
+                                label: tr('Thử lại', 'Try again'),
+                                onTap: _loadTracks,
+                              ),
+                            ],
+                          ),
+                        ),
+                      )
+                    : empty
                     ? Center(
                         child: Text(
                           tr(

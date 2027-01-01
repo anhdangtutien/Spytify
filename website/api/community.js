@@ -12,6 +12,7 @@ import {
   sendJson,
   verifyClientAttestation,
 } from './_security.js';
+import { loadEntitlements } from './_entitlements.js';
 import { realtimeTopicsFor, sendToInbox } from './_realtime.js';
 
 const MAX_BODY_BYTES = 256 * 1024;
@@ -247,12 +248,14 @@ function mergePreservedServerMembers(existingMembers, incomingMembers, kickedIds
   return Array.from(next).slice(0, 500);
 }
 
-/** Badges and the deleted mark are never taken from a client. */
+/** Badges, the creator and the deleted mark are never taken from a client. */
 function protectedServerFields(existing, isOfficialAdmin, incoming) {
   const source = isOfficialAdmin ? { ...existing, ...incoming } : existing;
   return {
     is_verified: Boolean(source?.is_verified),
     is_official: Boolean(source?.is_official),
+    // Giới hạn số máy chủ tính theo người tạo, nên chuyển chủ không lấy lại được chỗ trống.
+    created_by: existing?.created_by || existing?.owner_id,
     deleted: undefined,
   };
 }
@@ -293,6 +296,7 @@ export function validateServerMutation({
       icon: sanitizeServerIcon(incomingServer.icon, '🎧'),
       banner: sanitizeServerSafeUrl(incomingServer.banner, true) || undefined,
       ...protectedServerFields(null, isOfficialAdmin, incomingServer),
+      created_by: cleanActor,
     };
     return { ok: true, mergedServer };
   }
@@ -613,36 +617,84 @@ async function hasPendingInvite(serverId, userId) {
   return [invite, legacy].some((r) => r.ok && Array.isArray(r.data) && r.data.length > 0);
 }
 
+/** Dòng của máy chủ trong sổ đăng ký. Bản thật lưu mọi máy chủ ở đây. */
+function registryRow(server, updatedAt) {
+  return {
+    id: `srv_reg_${server.id}`,
+    room_id: SERVERS_REGISTRY_ROOM_ID,
+    sender_id: server.owner_id,
+    receiver_id: server.id,
+    sender_username: server.name || 'Server',
+    sender_display_name: server.name || 'Server',
+    sender_avatar: server.icon || '🎧',
+    content: JSON.stringify(server),
+    created_at: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+    sent_at: updatedAt,
+  };
+}
+
+/** Bảng này chưa có trên bản thật, khi đó lệnh ghi chỉ trả về lỗi. */
+function saveToCommunityTable(server, updatedAt) {
+  return supabaseServiceFetch('spytify_community_servers?on_conflict=id', {
+    method: 'POST',
+    prefer: 'resolution=merge-duplicates',
+    body: {
+      id: server.id,
+      owner_id: server.owner_id,
+      server_data: server,
+      deleted: false,
+      updated_at: updatedAt,
+    },
+  });
+}
+
+/**
+ * Tạo máy chủ nếu người này còn chỗ trống. Đếm và ghi nằm chung một hàm SQL có khóa,
+ * nên hai yêu cầu cùng lúc không vượt được giới hạn.
+ */
+async function createServerWithinLimit(server, userId) {
+  const unavailable = { status: 503, body: { ok: false, error: 'Unable to create the server right now' } };
+  const { known, aiSettings, entitlements } = await loadEntitlements(userId);
+  // Không đọc được gói thì báo thử lại, để người có Premium không bị tính theo mức Free.
+  if (!known) return unavailable;
+  const updatedAt = new Date().toISOString();
+  const res = await supabaseServiceFetch('rpc/spytify_create_server', {
+    method: 'POST',
+    body: { p_user_id: userId, p_row: registryRow(server, updatedAt), p_limit: entitlements.maxServers },
+  });
+  if (!res.ok || !res.data) {
+    console.error('spytify_create_server failed', res.status);
+    return unavailable;
+  }
+  if (res.data.code === 'SERVER_LIMIT_REACHED') {
+    return {
+      // Lõi Rust bỏ hết chi tiết của câu trả lời khác 2xx, nên trả 200 để app đọc được giới hạn.
+      status: 200,
+      body: {
+        ok: false,
+        code: 'SERVER_LIMIT_REACHED',
+        error: `Server limit reached (${entitlements.maxServers})`,
+        owned: res.data.owned,
+        limit: entitlements.maxServers,
+        isPremium: entitlements.isPremium,
+        premiumLimit: aiSettings.premiumMaxServers,
+      },
+    };
+  }
+  if (!res.data.ok) return { status: 409, body: { ok: false, error: 'This server already exists' } };
+  await saveToCommunityTable(server, updatedAt).catch(() => {});
+  return { status: 200, body: { ok: true, server } };
+}
+
 /** Writes a server to both the community table and the legacy registry. */
 async function persistServer(server) {
   const updatedAt = new Date().toISOString();
   const [commSave, legSave] = await Promise.all([
-    supabaseServiceFetch('spytify_community_servers?on_conflict=id', {
-      method: 'POST',
-      prefer: 'resolution=merge-duplicates',
-      body: {
-        id: server.id,
-        owner_id: server.owner_id,
-        server_data: server,
-        deleted: false,
-        updated_at: updatedAt,
-      },
-    }),
+    saveToCommunityTable(server, updatedAt),
     supabaseServiceFetch('spytify_direct_messages?on_conflict=id', {
       method: 'POST',
       prefer: 'resolution=merge-duplicates',
-      body: {
-        id: `srv_reg_${server.id}`,
-        room_id: SERVERS_REGISTRY_ROOM_ID,
-        sender_id: server.owner_id,
-        receiver_id: server.id,
-        sender_username: server.name || 'Server',
-        sender_display_name: server.name || 'Server',
-        sender_avatar: server.icon || '🎧',
-        content: JSON.stringify(server),
-        created_at: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-        sent_at: updatedAt,
-      },
+      body: registryRow(server, updatedAt),
     }),
   ]);
   return commSave.ok || legSave.ok;
@@ -1589,6 +1641,10 @@ export default async function handler(req, res) {
       }
       const cleanServer = validation.mergedServer;
       if (!cleanServer.owner_id) cleanServer.owner_id = verifiedUserId;
+      if ((!existing || existing.deleted) && serverId !== OFFICIAL_SERVER_ID) {
+        const created = await createServerWithinLimit(cleanServer, verifiedUserId);
+        return sendJson(res, created.status, created.body);
+      }
       return sendJson(res, 200, {
         ok: await persistServer(cleanServer),
         server: cleanServer,

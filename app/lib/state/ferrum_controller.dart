@@ -23,6 +23,7 @@ import 'package:spytify_ferrum/services/voice_sound_service.dart';
 import 'package:spytify_ferrum/services/youtube_video_resolver.dart';
 import 'package:spytify_ferrum/src/rust/announcements.dart';
 import 'package:spytify_ferrum/src/rust/api.dart' as rust;
+import 'package:spytify_ferrum/src/rust/artist_albums.dart';
 import 'package:spytify_ferrum/src/rust/audio_engine.dart';
 import 'package:spytify_ferrum/src/rust/catalog.dart';
 import 'package:spytify_ferrum/src/rust/cloud_auth.dart';
@@ -42,6 +43,7 @@ import 'package:spytify_ferrum/state/spy_chat_store.dart';
 import 'package:spytify_ferrum/state/listening_waves.dart';
 import 'package:spytify_ferrum/state/vesper_chat.dart';
 import 'package:spytify_ferrum/state/vesper_outfit.dart';
+import 'package:spytify_ferrum/state/vesper_spot.dart';
 import 'package:spytify_ferrum/state/room_bot.dart';
 import 'package:spytify_ferrum/state/voice_room.dart';
 import 'package:spytify_ferrum/state/voice_settings.dart';
@@ -400,6 +402,10 @@ class FerrumController extends ChangeNotifier {
     _presenceService.onVoiceInviteReceived = _handleIncomingVoiceInvite;
     _presenceService.onVoiceInviteCancelled = _handleIncomingVoiceCancel;
     _presenceService.onDirectMessage = _handleDirectMessage;
+    _presenceService.onEntitlementsChanged = (data) {
+      if (!authSession.authenticated) return;
+      applyEntitlements(authSession.userId, data);
+    };
     _presenceService.onChannelMessagePing = _handleChannelMessagePing;
     if (!rustReady && initError != null && initError.isNotEmpty) {
       statusNotice = tr(
@@ -537,10 +543,25 @@ class FerrumController extends ChangeNotifier {
   int _playSeq = 0;
   bool _resolvingTrack = false;
 
+  static const String catalogAlbumPrefix = 'catalog:';
+
+  static bool isCatalogAlbumHit(AlbumHitDto album) =>
+      album.id.startsWith(catalogAlbumPrefix);
+
+  static String catalogAlbumId(AlbumHitDto album) =>
+      album.id.substring(catalogAlbumPrefix.length);
+
   String searchQuery = '';
   String searchFilter = 'all';
   bool searchLoading = false;
+  bool searchTracksFailed = false;
   List<TrackItem> searchResults = [];
+  List<AlbumHitDto> searchAlbums = [];
+  AlbumArtistDto? searchAlbumArtist;
+  bool searchAlbumsLoading = false;
+  bool searchAlbumsFailed = false;
+  bool _lastSearchWithAlbums = true;
+  bool get lastSearchWithAlbums => _lastSearchWithAlbums;
   List<String> searchHistory = [];
 
   List<TrackItem> favorites = [];
@@ -1019,14 +1040,53 @@ class FerrumController extends ChangeNotifier {
   /// Hết Premium thì Vesper mặc lại bộ điệp viên. Lựa chọn vẫn được nhớ, nên có
   /// Premium lại thì không phải chọn lần nữa.
   VesperOutfit get vesperOutfit =>
-      canChangeOutfit && _store.read(_outfitKey) == VesperOutfit.casual.name
-      ? VesperOutfit.casual
-      : VesperOutfit.spy;
+      canChangeOutfit ? _savedOutfit : VesperOutfit.spy;
+
+  /// Nút Vesper hỏi lại mỗi lần app báo thay đổi, nên chỉ đọc đĩa một lần cho
+  /// mỗi tài khoản.
+  VesperOutfit get _savedOutfit {
+    final key = _outfitKey;
+    if (_outfitRead?.$1 != key) {
+      final casual = _store.read(key) == VesperOutfit.casual.name;
+      _outfitRead = (key, casual ? VesperOutfit.casual : VesperOutfit.spy);
+    }
+    return _outfitRead!.$2;
+  }
+
+  (String, VesperOutfit)? _outfitRead;
   set vesperOutfit(VesperOutfit outfit) {
     if (!canChangeOutfit) return;
+    _outfitRead = (_outfitKey, outfit);
     unawaited(_store.write(_outfitKey, outfit.name));
     notifyListeners();
   }
+
+  static const _spotKey = 'vesper_spot';
+
+  /// Cách Vesper hiện trên Sóng, nhớ theo máy.
+  VesperSpot get vesperSpot => _spot;
+  late VesperSpot _spot = _store.read(_spotKey) == VesperSpot.card.name
+      ? VesperSpot.card
+      : VesperSpot.stand;
+  set vesperSpot(VesperSpot spot) {
+    _spot = spot;
+    unawaited(_store.write(_spotKey, spot.name));
+    notifyListeners();
+  }
+
+  static const _styleKey = 'vesper_style';
+
+  /// Kiểu vẽ Vesper, nhớ theo máy.
+  VesperStyle get vesperStyle => _style;
+  late VesperStyle _style =
+      VesperStyle.values.asNameMap()[_store.read(_styleKey)] ??
+      VesperStyle.mixed;
+  set vesperStyle(VesperStyle style) {
+    _style = style;
+    unawaited(_store.write(_styleKey, style.name));
+    notifyListeners();
+  }
+
   bool get isRadioBotActive =>
       inVoiceCall &&
       activeRadioStreamUrl != null &&
@@ -1562,6 +1622,69 @@ class FerrumController extends ChangeNotifier {
     return out;
   }
 
+  /// Album app tự ghép nhắm tới chừng này bài.
+  static const int mixSize = 25;
+
+  /// Ít hơn mức này thì tìm thêm.
+  static const int mixEnough = 20;
+
+  static String canonicalArtistName(String raw) {
+    var s = raw.trim();
+    if (s.isEmpty) return '';
+    // Tách nghệ sĩ chính nếu bài là collab (feat. / ft. / , / & / x / ×).
+    s = s
+        .split(
+          RegExp(
+            r'\s*(?:,|;|\b(?:feat\.?|ft\.?|featuring)\b|\s+[&x×]\s+)',
+            caseSensitive: false,
+          ),
+        )
+        .first
+        .trim();
+    s = s.replaceFirst(
+      RegExp(r'^(?:the\s+)?official\s+', caseSensitive: false),
+      '',
+    );
+    // Bỏ các hậu tố kênh kiểu "(Official)", "[Official]", "- Topic", "Official Music/Video/Channel", "VEVO".
+    s = s.replaceAll(
+      RegExp(
+        r'\s*[\(\[]\s*official(?:\s+(?:music|video|channel|audio))?\s*[\)\]]\s*',
+        caseSensitive: false,
+      ),
+      ' ',
+    );
+    s = s.replaceFirst(
+      RegExp(
+        r'\s*(?:-\s*topic|official\s*(?:music|video|audio|channel|youtube)?|vevo)\s*$',
+        caseSensitive: false,
+      ),
+      '',
+    );
+    s = s.replaceAll(RegExp(r'\s+'), ' ').trim();
+    return s.isEmpty ? raw.trim() : s;
+  }
+
+  List<TrackItem> _topUpDailyMixGroup(List<TrackItem> group) {
+    if (group.length >= mixEnough) return group;
+    final artists = <String>[];
+    final seenArtists = <String>{};
+    for (final t in group) {
+      final name = canonicalArtistName(t.artist);
+      if (name.isNotEmpty && seenArtists.add(name.toLowerCase())) {
+        artists.add(name);
+      }
+    }
+    if (artists.isEmpty) return group;
+    final extra = getCachedGroupMix(artists, seedTracks: group);
+    if (extra.length <= group.length) return group;
+    final baseIds = {for (final t in group) t.id};
+    return dedupeWaveMixTracks([
+      ...group,
+      for (final t in extra)
+        if (!baseIds.contains(t.id)) t,
+    ], limit: mixSize);
+  }
+
   /// Giữ cố định các mix trong "Hồ sơ nhạc hôm nay" suốt 6 tiếng mỗi đợt,
   /// kể cả khi nghe thêm bài mới hoặc tắt mở lại app.
   List<List<TrackItem>> dailyMixGroupsForHome(
@@ -1583,7 +1706,7 @@ class FerrumController extends ChangeNotifier {
         if (rawGroup is List) {
           final tracks = dedupeWaveMixTracks(
             rawGroup.map(_trackFromJson).whereType<TrackItem>(),
-            limit: 12,
+            limit: mixSize,
           );
           if (tracks.isNotEmpty) restored.add(tracks);
         }
@@ -1597,7 +1720,7 @@ class FerrumController extends ChangeNotifier {
     }
 
     final fresh = compute()
-        .map((g) => dedupeWaveMixTracks(g, limit: 12))
+        .map((g) => _topUpDailyMixGroup(dedupeWaveMixTracks(g, limit: mixSize)))
         .where((g) => g.isNotEmpty)
         .toList();
     if (fresh.isNotEmpty) {
@@ -2238,7 +2361,11 @@ class FerrumController extends ChangeNotifier {
     searchFilter = nextFilter;
     notifyListeners();
     if (searchQuery.trim().isNotEmpty) {
-      search(searchQuery, filter: nextFilter);
+      search(
+        searchQuery,
+        filter: nextFilter,
+        withAlbums: _lastSearchWithAlbums,
+      );
     }
   }
 
@@ -2269,11 +2396,140 @@ class FerrumController extends ChangeNotifier {
   /// Tăng mỗi lần tìm, để lượt cũ về muộn không đè lên lượt mới.
   int _searchRun = 0;
 
-  Future<void> search(String query, {String? filter}) async {
+  List<AlbumHitDto> _matchingCatalogAlbums(String loweredQuery) {
+    final overview = catalogOverview;
+    if (overview == null || loweredQuery.isEmpty) return const [];
+    return [
+      for (final album in overview.albums)
+        if (album.title.toLowerCase().contains(loweredQuery) ||
+            album.artist.toLowerCase().contains(loweredQuery))
+          AlbumHitDto(
+            id: '$catalogAlbumPrefix${album.id}',
+            title: album.title,
+            artist: album.artist,
+            year: album.releaseYear,
+            coverArt: album.coverUrl,
+            kind: AlbumKind.album,
+          ),
+    ];
+  }
+
+  Future<List<TrackItem>> readSearchTracks(
+    String query,
+    String sourceFilter,
+  ) async {
+    if (!rustReady) {
+      final mock = [
+        TrackItem(
+          id: 'yt_mock1',
+          title: '$query (Official Audio)',
+          artist: 'Spytify Artist',
+          album: 'YouTube Music',
+          durationSecs: BigInt.from(214),
+          pathOrUrl: 'mock_vid_1',
+          source: TrackSource.youTube,
+        ),
+        TrackItem(
+          id: 'aud_mock2',
+          title: '$query (320K Lossless Mix)',
+          artist: 'Audius Producer',
+          album: 'Audius Open Music',
+          durationSecs: BigInt.from(196),
+          pathOrUrl: 'https://api.audius.co/v1/tracks/mock2/stream',
+          source: TrackSource.audius,
+        ),
+      ];
+      return switch (sourceFilter) {
+        'youtube' =>
+          mock.where((t) => t.source == TrackSource.youTube).toList(),
+        'audius' => mock.where((t) => t.source == TrackSource.audius).toList(),
+        'soundcloud' => const [],
+        _ => mock,
+      };
+    }
+    final raw = await rust.searchTracks(
+      query: query,
+      sourceFilter: sourceFilter,
+    );
+    return raw.map(searchResultToTrackItem).toList();
+  }
+
+  Future<AlbumSearchDto> readAlbums(String query) async {
+    if (!rustReady) return const AlbumSearchDto(artist: null, albums: []);
+    return rust.searchAlbums(query: query);
+  }
+
+  Future<ArtistAlbumsDto> readArtistAlbums(String artistId) async {
+    if (!rustReady) {
+      return ArtistAlbumsDto(
+        artist: AlbumArtistDto(id: artistId, name: ''),
+        albums: const [],
+        singles: const [],
+      );
+    }
+    return rust.artistAlbums(artistId: artistId);
+  }
+
+  Future<void> _loadSearchAlbums(
+    String query,
+    int run, {
+    List<AlbumHitDto> catalogHits = const [],
+  }) async {
+    searchAlbumsLoading = true;
+    searchAlbumsFailed = false;
+    try {
+      final result = await readAlbums(query);
+      if (run != _searchRun) return;
+      final seen = <String>{for (final a in catalogHits) a.id};
+      searchAlbums = [
+        ...catalogHits,
+        for (final a in result.albums)
+          if (seen.add(a.id)) a,
+      ];
+      searchAlbumArtist = result.artist;
+      searchAlbumsFailed = false;
+    } catch (_) {
+      if (run != _searchRun) return;
+      searchAlbums = List<AlbumHitDto>.from(catalogHits);
+      searchAlbumArtist = null;
+      searchAlbumsFailed = true;
+    } finally {
+      if (run == _searchRun) {
+        searchAlbumsLoading = false;
+        notifyListeners();
+      }
+    }
+  }
+
+  Future<void> retrySearchAlbums() async {
+    final clean = searchQuery.trim();
+    if (clean.isEmpty) return;
+    if (searchFilter != 'all' && searchFilter != 'youtube') return;
+    final run = _searchRun;
+    final catalogHits = searchFilter == 'all'
+        ? _matchingCatalogAlbums(clean.toLowerCase())
+        : const <AlbumHitDto>[];
+    searchAlbumsLoading = true;
+    searchAlbumsFailed = false;
+    notifyListeners();
+    await _loadSearchAlbums(clean, run, catalogHits: catalogHits);
+  }
+
+  Future<void> search(
+    String query, {
+    String? filter,
+    bool withAlbums = true,
+  }) async {
     final run = ++_searchRun;
     final clean = query.trim();
     searchQuery = clean;
     if (filter != null) searchFilter = filter;
+    _lastSearchWithAlbums = withAlbums;
+    searchTracksFailed = false;
+    searchAlbums = [];
+    searchAlbumArtist = null;
+    searchAlbumsLoading = false;
+    searchAlbumsFailed = false;
     if (clean.isEmpty) {
       searchResults = [];
       searchLoading = false;
@@ -2284,7 +2540,6 @@ class FerrumController extends ChangeNotifier {
 
     searchLoading = true;
     statusNotice = null;
-    notifyListeners();
 
     final lowered = clean.toLowerCase();
     bool matches(TrackItem t) {
@@ -2307,6 +2562,7 @@ class FerrumController extends ChangeNotifier {
     }
 
     if (searchFilter == 'catalog') {
+      notifyListeners();
       if (rustReady && catalogOverview == null) {
         try {
           catalogOverview = await rust.fetchCatalogOverview();
@@ -2316,8 +2572,11 @@ class FerrumController extends ChangeNotifier {
       searchResults = (catalogOverview?.tracks ?? const <TrackItem>[])
           .where(matches)
           .toList();
+      if (withAlbums) {
+        searchAlbums = _matchingCatalogAlbums(lowered);
+      }
       searchLoading = false;
-      if (searchResults.isEmpty) {
+      if (searchResults.isEmpty && searchAlbums.isEmpty) {
         statusNotice = tr(
           'Không tìm thấy kết quả phù hợp trong Spytify Artist.',
           'No matches in Spytify Artist.',
@@ -2327,53 +2586,30 @@ class FerrumController extends ChangeNotifier {
       return;
     }
 
-    if (!rustReady) {
-      final mock = [
-        TrackItem(
-          id: 'yt_mock1',
-          title: '$clean (Official Audio)',
-          artist: 'Spytify Artist',
-          album: 'YouTube Music',
-          durationSecs: BigInt.from(214),
-          pathOrUrl: 'mock_vid_1',
-          source: TrackSource.youTube,
-        ),
-        TrackItem(
-          id: 'aud_mock2',
-          title: '$clean (320K Lossless Mix)',
-          artist: 'Audius Producer',
-          album: 'Audius Open Music',
-          durationSecs: BigInt.from(196),
-          pathOrUrl: 'https://api.audius.co/v1/tracks/mock2/stream',
-          source: TrackSource.audius,
-        ),
-      ];
-      searchResults = switch (searchFilter) {
-        'youtube' =>
-          mock.where((t) => t.source == TrackSource.youTube).toList(),
-        'audius' => mock.where((t) => t.source == TrackSource.audius).toList(),
-        'soundcloud' => const [],
-        _ => mock,
-      };
-      searchLoading = false;
-      if (searchResults.isEmpty) {
-        statusNotice = tr(
-          'Không tìm thấy kết quả phù hợp.',
-          'No matches found.',
-        );
-      }
-      notifyListeners();
-      return;
+    final wantYtmAlbums =
+        withAlbums && (searchFilter == 'all' || searchFilter == 'youtube');
+    final catalogHits = (withAlbums && searchFilter == 'all')
+        ? _matchingCatalogAlbums(lowered)
+        : const <AlbumHitDto>[];
+    if (catalogHits.isNotEmpty) {
+      searchAlbums = catalogHits;
+    }
+    if (wantYtmAlbums) {
+      searchAlbumsLoading = true;
+    }
+    notifyListeners();
+
+    if (wantYtmAlbums) {
+      unawaited(_loadSearchAlbums(clean, run, catalogHits: catalogHits));
     }
 
     try {
-      final raw = await rust.searchTracks(
-        query: clean,
-        sourceFilter: searchFilter,
-      );
+      final results = await readSearchTracks(clean, searchFilter);
       if (run != _searchRun) return;
-      searchResults = raw.map(searchResultToTrackItem).toList();
-      if (searchResults.isEmpty) {
+      searchResults = results;
+      if (searchResults.isEmpty &&
+          searchAlbums.isEmpty &&
+          !searchAlbumsLoading) {
         statusNotice = tr(
           'Không tìm thấy kết quả phù hợp.',
           'No matches found.',
@@ -2382,6 +2618,7 @@ class FerrumController extends ChangeNotifier {
     } catch (e) {
       if (run != _searchRun) return;
       searchResults = [];
+      searchTracksFailed = true;
       statusNotice = tr('Lỗi tìm kiếm: $e', 'Search failed: $e');
     } finally {
       if (run == _searchRun) {
@@ -5461,6 +5698,34 @@ class FerrumController extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Lời báo khi máy chủ Spytify không cho tạo thêm, hoặc khi mất mạng.
+  @visibleForTesting
+  static String createServerError(Map<String, dynamic>? res) {
+    if (res?['code'] != 'SERVER_LIMIT_REACHED') {
+      return tr(
+        'Chưa tạo được máy chủ. Kiểm tra mạng rồi thử lại.',
+        "Couldn't create the server. Check your connection and try again.",
+      );
+    }
+    final limit = res?['limit'];
+    final owned = res?['owned'];
+    final premiumLimit = res?['premiumLimit'];
+    final canUpgrade =
+        res?['isPremium'] != true &&
+        limit is num &&
+        premiumLimit is num &&
+        premiumLimit > limit;
+    return !canUpgrade
+        ? tr(
+            'Gói của bạn tạo được tối đa $limit máy chủ, bạn đang có $owned. Xóa bớt máy chủ cũ để tạo máy chủ mới.',
+            'Your plan lets you create up to $limit servers and you have $owned. Delete an old one to create a new one.',
+          )
+        : tr(
+            'Tài khoản Free tạo được tối đa $limit máy chủ, bạn đang có $owned. Xóa bớt máy chủ cũ, hoặc lên Premium để tạo tối đa $premiumLimit.',
+            'Free accounts can create up to $limit servers and you have $owned. Delete an old one, or get Premium to create up to $premiumLimit.',
+          );
+  }
+
   /// Tạo máy chủ và lưu lên cloud. Chỉ hiện trong danh sách khi đã lưu được,
   /// lỗi thì trả về `false` và [statusNotice] nói lý do.
   Future<bool> createSpyJamServer({
@@ -5511,6 +5776,7 @@ class FerrumController extends ChangeNotifier {
     ];
     if (rustReady) {
       final selfId = authSession.userId.trim();
+      Map<String, dynamic>? failure;
       final ok = await _saveServerToCloud(id, create: true, (data) {
         data.addAll({
           'name': cleanName,
@@ -5527,12 +5793,9 @@ class FerrumController extends ChangeNotifier {
               {'id': ch.id, 'name': ch.name, 'type': ch.kind},
           ],
         });
-      });
+      }, onFailed: (res) => failure = res);
       if (!ok) {
-        statusNotice = tr(
-          'Chưa tạo được máy chủ. Kiểm tra mạng rồi thử lại.',
-          "Couldn't create the server. Check your connection and try again.",
-        );
+        statusNotice = createServerError(failure);
         notifyListeners();
         return false;
       }
@@ -6599,6 +6862,7 @@ class FerrumController extends ChangeNotifier {
     String serverId,
     void Function(Map<String, dynamic> data) mutate, {
     bool create = false,
+    void Function(Map<String, dynamic>? res)? onFailed,
   }) async {
     if (!rustReady || !authSession.authenticated) return false;
     final existing = _rawServerDataById[serverId];
@@ -6624,6 +6888,8 @@ class FerrumController extends ChangeNotifier {
       _rawServerDataById[serverId] = serverData is Map
           ? Map<String, dynamic>.from(serverData)
           : copy;
+    } else {
+      onFailed?.call(res);
     }
     return ok;
   }
@@ -11642,7 +11908,7 @@ class FerrumController extends ChangeNotifier {
     rustReady
         ? rust.cachedArtistMix(artist: artistName, seeds: seedTracks)
         : seedTracks,
-    limit: 15,
+    limit: mixSize,
   );
 
   Future<List<TrackItem>> fetchArtistMix(
@@ -11652,8 +11918,40 @@ class FerrumController extends ChangeNotifier {
     rustReady
         ? await rust.artistMix(artist: artistName, seeds: seedTracks)
         : seedTracks,
-    limit: 15,
+    limit: mixSize,
   );
+
+  List<TrackItem> getCachedGroupMix(
+    List<String> artists, {
+    List<TrackItem> seedTracks = const [],
+  }) {
+    final clean = [
+      for (final a in artists)
+        if (canonicalArtistName(a).isNotEmpty) canonicalArtistName(a),
+    ];
+    return dedupeWaveMixTracks(
+      rustReady && clean.isNotEmpty
+          ? rust.cachedGroupMix(artists: clean, seeds: seedTracks)
+          : seedTracks,
+      limit: mixSize,
+    );
+  }
+
+  Future<List<TrackItem>> fetchGroupMix(
+    List<String> artists, {
+    List<TrackItem> seedTracks = const [],
+  }) async {
+    final clean = [
+      for (final a in artists)
+        if (canonicalArtistName(a).isNotEmpty) canonicalArtistName(a),
+    ];
+    return dedupeWaveMixTracks(
+      rustReady && clean.isNotEmpty
+          ? await rust.groupMix(artists: clean, seeds: seedTracks)
+          : seedTracks,
+      limit: mixSize,
+    );
+  }
 
   Future<void> prefetchTopArtistMixes() async {
     if (!rustReady) return;
@@ -11661,6 +11959,32 @@ class FerrumController extends ChangeNotifier {
       await rust.prepareArtistMixes(
         library_: [...history, ...favorites, ...localTracks],
       );
+      final groups = _cachedDailyMixGroups;
+      final slot = _cachedDailyMixSlot;
+      final acct = _cachedDailyMixAccount;
+      if (groups != null &&
+          slot != null &&
+          acct != null &&
+          groups.any((g) => g.length < mixEnough)) {
+        var changed = false;
+        final updated = <List<TrackItem>>[];
+        for (final g in groups) {
+          final next = _topUpDailyMixGroup(g);
+          if (next.length != g.length) changed = true;
+          updated.add(next);
+        }
+        if (changed) {
+          _cachedDailyMixGroups = updated;
+          unawaited(
+            _store.write('daily_mix_cache_$acct', {
+              'slot': slot,
+              'groups': [
+                for (final group in updated) group.map(_trackToJson).toList(),
+              ],
+            }),
+          );
+        }
+      }
       notifyListeners();
     } catch (_) {}
   }

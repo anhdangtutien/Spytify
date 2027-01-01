@@ -4,6 +4,7 @@ import { buildSupabaseRestHeaders, getSupabaseServerConfig } from './_security.j
 export const DAY_MS = 24 * 60 * 60 * 1000;
 export const MAX_AI_DAILY_LIMIT = 500_000;
 export const MAX_FREE_AI_DAILY_LIMIT = 50_000;
+export const MAX_SERVERS_LIMIT = 50;
 export const ENTITLEMENT_COLUMNS =
   'id,plan_tier,premium_expires_at,premium_lifetime,ai_daily_limit_override,suspended_until,suspended_reason';
 
@@ -16,6 +17,9 @@ export const DEFAULT_AI_SETTINGS = Object.freeze({
   freeDailyAiLimit: 5_000,
   freeMaxScreenShare: '720p60',
   premiumMaxScreenShare: '1080p60',
+  // Số máy chủ Spy Jam mỗi người tự tạo được. Máy chủ của người khác không tính.
+  freeMaxServers: 2,
+  premiumMaxServers: 5,
   testerIds: [],
 });
 
@@ -85,6 +89,7 @@ export function resolveEntitlements(profile, { aiSettings, now = Date.now() } = 
     premiumExpiresAt: isPremium && !premiumLifetime ? profile.premium_expires_at : null,
     premiumLifetime,
     aiDailyLimit,
+    maxServers: isPremium ? settings.premiumMaxServers : settings.freeMaxServers,
     maxScreenShareResolution: `${max.height}p`,
     maxScreenShareFps: max.fps,
     allowedScreenSharePresets: SCREEN_SHARE_PRESETS.filter((preset) => {
@@ -132,9 +137,11 @@ export function mergeAiSettings(current, changes) {
           ? Array.isArray(value) && value.length <= 100 && value.every((id) => /^usr_[\w-]{2,64}$/.test(id))
           : key.endsWith('ScreenShare')
             ? SCREEN_SHARE_PRESETS.includes(value)
-            : Number.isInteger(value) &&
-              value >= 0 &&
-              value <= (key === 'freeDailyAiLimit' ? MAX_FREE_AI_DAILY_LIMIT : MAX_AI_DAILY_LIMIT);
+            : key.endsWith('MaxServers')
+              ? Number.isInteger(value) && value >= 1 && value <= MAX_SERVERS_LIMIT
+              : Number.isInteger(value) &&
+                value >= 0 &&
+                value <= (key === 'freeDailyAiLimit' ? MAX_FREE_AI_DAILY_LIMIT : MAX_AI_DAILY_LIMIT);
     if (!valid) return { error: `Giá trị ${key} không hợp lệ.` };
     next[key] = value;
   }

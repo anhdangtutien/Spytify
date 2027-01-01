@@ -6,6 +6,7 @@ import 'package:spytify_ferrum/services/realtime_presence_service.dart';
 import 'package:spytify_ferrum/src/rust/models.dart';
 import 'package:spytify_ferrum/state/ferrum_controller.dart';
 import 'package:spytify_ferrum/state/vesper_chat.dart';
+import 'package:spytify_ferrum/state/vesper_spot.dart';
 import 'package:spytify_ferrum/theme/spytify_theme.dart';
 import 'package:spytify_ferrum/widgets/mix_cover.dart';
 import 'package:spytify_ferrum/widgets/album_mix_modal.dart';
@@ -177,41 +178,8 @@ class _HomeScreenState extends State<HomeScreen> {
     }
   }
 
-  static String _canonicalArtistName(String raw) {
-    var s = raw.trim();
-    if (s.isEmpty) return '';
-    // Tách nghệ sĩ chính nếu bài là collab (feat. / ft. / , / & / x / ×).
-    s = s
-        .split(
-          RegExp(
-            r'\s*(?:,|;|\b(?:feat\.?|ft\.?|featuring)\b|\s+[&x×]\s+)',
-            caseSensitive: false,
-          ),
-        )
-        .first
-        .trim();
-    s = s.replaceFirst(
-      RegExp(r'^(?:the\s+)?official\s+', caseSensitive: false),
-      '',
-    );
-    // Bỏ các hậu tố kênh kiểu "(Official)", "[Official]", "- Topic", "Official Music/Video/Channel", "VEVO".
-    s = s.replaceAll(
-      RegExp(
-        r'\s*[\(\[]\s*official(?:\s+(?:music|video|channel|audio))?\s*[\)\]]\s*',
-        caseSensitive: false,
-      ),
-      ' ',
-    );
-    s = s.replaceFirst(
-      RegExp(
-        r'\s*(?:-\s*topic|official\s*(?:music|video|audio|channel|youtube)?|vevo)\s*$',
-        caseSensitive: false,
-      ),
-      '',
-    );
-    s = s.replaceAll(RegExp(r'\s+'), ' ').trim();
-    return s.isEmpty ? raw.trim() : s;
-  }
+  static String _canonicalArtistName(String raw) =>
+      FerrumController.canonicalArtistName(raw);
 
   List<_ArtistStat> _buildArtists() {
     final names = <String, String>{};
@@ -275,7 +243,7 @@ class _HomeScreenState extends State<HomeScreen> {
       await _playAll(c.smartDjTracks);
     } else {
       c.setSection(NavSection.search);
-      await c.search('$mood mix');
+      await c.search('$mood mix', withAlbums: false);
     }
   }
 
@@ -290,16 +258,17 @@ class _HomeScreenState extends State<HomeScreen> {
     List<_ArtistStat> guests = const [],
   ]) {
     final c = widget.controller;
-    final cached = c.getCachedArtistMix(
-      artist.name,
-      seedTracks: [
-        ..._tracksBy({artist.name.toLowerCase()}),
-        ..._tracksBy({for (final g in guests) g.name.toLowerCase()}),
-      ],
-    );
+    final mixArtists = [artist.name, for (final g in guests) g.name];
+    final seeds = [
+      ..._tracksBy({artist.name.toLowerCase()}),
+      ..._tracksBy({for (final g in guests) g.name.toLowerCase()}),
+    ];
+    final cached = guests.isEmpty
+        ? c.getCachedArtistMix(artist.name, seedTracks: seeds)
+        : c.getCachedGroupMix(mixArtists, seedTracks: seeds);
     final tracks = cached.isNotEmpty
         ? cached
-        : c.realArtistHistory.take(12).toList();
+        : c.realArtistHistory.take(FerrumController.mixSize).toList();
     showAlbumMixModal(
       context,
       c,
@@ -312,6 +281,7 @@ class _HomeScreenState extends State<HomeScreen> {
             )
           : [artist, ...guests].map((a) => a.name).join(', '),
       artistName: artist.name,
+      mixArtists: mixArtists,
       coverUrl:
           artist.artUrl ?? (tracks.isNotEmpty ? tracks.first.coverArt : null),
       moreCovers: [for (final g in guests) ?g.artUrl],
@@ -327,6 +297,7 @@ class _HomeScreenState extends State<HomeScreen> {
       title: mix.title,
       subtitle: mix.artists.join(', '),
       artistName: mix.artists.first,
+      mixArtists: mix.artists,
       coverUrl: mix.coverUrl,
       tracks: mix.tracks,
     );
@@ -355,7 +326,7 @@ class _HomeScreenState extends State<HomeScreen> {
         for (var i = 0; i < count; i++)
           FerrumController.dedupeWaveMixTracks([
             for (var g = i; g < groups.length; g += count) ...groups[g],
-          ], limit: 12),
+          ], limit: FerrumController.mixSize),
       ];
     });
     return [
@@ -365,7 +336,7 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   _DailyMix _makeDailyMix(int index, List<TrackItem> pool) {
-    final tracks = pool.take(12).toList();
+    final tracks = pool.take(FerrumController.mixSize).toList();
     final artists = <String>{
       for (final t in tracks)
         if (t.artist.trim().isNotEmpty) t.artist.trim(),
@@ -534,14 +505,16 @@ class _HomeScreenState extends State<HomeScreen> {
         );
         // Cột phải có thêm bài tiếp theo thì cao hơn một hàng bìa nhạc.
         final trendingBeside = beside && upNext != null && hasHistory;
-        final ask = VesperButton(controller: c);
+        // Vesper đứng ở góc thì nổi trên trang, còn thẻ thì nằm trong trang.
+        final standing = c.vesperSpot == VesperSpot.stand;
+        final card = standing ? null : VesperButton.card(controller: c);
         final list = ListView(
           padding: EdgeInsets.fromLTRB(
             compact ? 16 : 4,
             0,
             compact ? 0 : 16,
             // Chừa chỗ cho nút Vesper nổi ở góc.
-            80 + MediaQuery.paddingOf(context).bottom,
+            (standing ? (c.vesperStyle.chibiOnWave ? 150 : 200) : 80) + MediaQuery.paddingOf(context).bottom,
           ),
           children: [
             // Bấm vào chỗ trống của phần mở đầu là đổi sóng; các nút bên trong
@@ -556,13 +529,21 @@ class _HomeScreenState extends State<HomeScreen> {
                 onPlay: () => _playMood(c.selectedMood),
                 onMood: c.loadSmartDj,
                 onMoreMoods: _pickMood,
-                vesper: compact ? ask : null,
               ),
             ),
             SizedBox(height: compact ? 24 : 20),
-            if (!compact && !beside) ...[
-              Align(alignment: Alignment.centerRight, child: ask),
-              const SizedBox(height: 16),
+            if (card != null && !beside) ...[
+              Padding(
+                padding: EdgeInsets.only(right: compact ? 16 : 0),
+                child: Align(
+                  alignment: Alignment.centerRight,
+                  child: SizedBox(
+                    width: compact ? double.infinity : 330,
+                    child: card,
+                  ),
+                ),
+              ),
+              SizedBox(height: compact ? 26 : 16),
             ],
             if (beside)
               Row(
@@ -583,8 +564,7 @@ class _HomeScreenState extends State<HomeScreen> {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.end,
                       children: [
-                        ask,
-                        const SizedBox(height: 14),
+                        if (card != null) ...[card, const SizedBox(height: 16)],
                         if (upNext != null) ...[
                           upNext,
                           const SizedBox(height: 16),
@@ -666,6 +646,8 @@ class _HomeScreenState extends State<HomeScreen> {
           explicitChildNodes: true,
           child: Stack(
             fit: StackFit.expand,
+            // Chibi đứng sát thanh phát nhạc, thấp hơn mép trang một chút.
+            clipBehavior: Clip.none,
             children: [
               NotificationListener<ScrollUpdateNotification>(
                 onNotification: (scroll) {
@@ -676,21 +658,32 @@ class _HomeScreenState extends State<HomeScreen> {
                 },
                 child: list,
               ),
-              Positioned(
-                right: 16,
-                bottom: compact ? MediaQuery.paddingOf(context).bottom + 12 : 4,
-                child: ValueListenableBuilder(
-                  valueListenable: _pastHero,
-                  builder: (context, past, _) => AnimatedSwitcher(
-                    duration: const Duration(milliseconds: 220),
-                    transitionBuilder: (child, animation) =>
-                        FadeTransition(opacity: animation, child: child),
-                    child: past
-                        ? VesperButton(controller: c, round: true)
-                        : const SizedBox.shrink(),
+              if (standing)
+                Positioned(
+                  right: compact ? 4 : 12,
+                  bottom: compact
+                      ? MediaQuery.paddingOf(context).bottom + 6
+                      : -12,
+                  child: VesperButton.stand(controller: c, compact: compact),
+                )
+              else
+                Positioned(
+                  right: 16,
+                  bottom: compact
+                      ? MediaQuery.paddingOf(context).bottom + 12
+                      : 4,
+                  child: ValueListenableBuilder(
+                    valueListenable: _pastHero,
+                    builder: (context, past, _) => AnimatedSwitcher(
+                      duration: const Duration(milliseconds: 220),
+                      transitionBuilder: (child, animation) =>
+                          FadeTransition(opacity: animation, child: child),
+                      child: past
+                          ? VesperButton.round(controller: c)
+                          : const SizedBox.shrink(),
+                    ),
                   ),
                 ),
-              ),
             ],
           ),
         );
@@ -756,7 +749,6 @@ class _Hero extends StatelessWidget {
     required this.onPlay,
     required this.onMood,
     required this.onMoreMoods,
-    this.vesper,
   });
 
   final FerrumController controller;
@@ -765,9 +757,6 @@ class _Hero extends StatelessWidget {
   final VoidCallback onPlay;
   final ValueChanged<String> onMood;
   final ValueChanged<BuildContext> onMoreMoods;
-
-  /// Nút mở trò chuyện, nằm cạnh nút phát trên điện thoại.
-  final Widget? vesper;
 
   @override
   Widget build(BuildContext context) {
@@ -868,15 +857,7 @@ class _Hero extends StatelessWidget {
           ...copy,
           Padding(
             padding: const EdgeInsets.only(right: 16),
-            child: Row(
-              children: [
-                play,
-                if (vesper != null) ...[
-                  const SizedBox(width: 12),
-                  Flexible(child: vesper!),
-                ],
-              ],
-            ),
+            child: Align(alignment: Alignment.centerLeft, child: play),
           ),
           const SizedBox(height: 12),
           SingleChildScrollView(scrollDirection: Axis.horizontal, child: moods),

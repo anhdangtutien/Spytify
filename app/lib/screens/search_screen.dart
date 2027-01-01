@@ -1,9 +1,15 @@
+import 'dart:math' as math;
+
 import 'package:spytify_ferrum/l10n/tr.dart';
+import 'package:spytify_ferrum/screens/catalog_screen.dart'
+    show trackInCatalogAlbum;
+import 'package:spytify_ferrum/src/rust/artist_albums.dart';
 import 'package:spytify_ferrum/src/rust/models.dart';
 import 'package:spytify_ferrum/state/ferrum_controller.dart';
 import 'package:spytify_ferrum/theme/ref_art.dart';
 import 'package:spytify_ferrum/theme/spytify_theme.dart';
 import 'package:spytify_ferrum/widgets/album_mix_modal.dart';
+import 'package:spytify_ferrum/widgets/artist_albums_modal.dart';
 import 'package:spytify_ferrum/widgets/cover_image.dart';
 import 'package:spytify_ferrum/widgets/spy_controls.dart';
 import 'package:spytify_ferrum/widgets/spy_glass.dart';
@@ -35,8 +41,10 @@ const Map<String, String> _kGenreMainstreamQueries = {
   'J-Pop & Anime': 'YOASOBI Kenshi Yonezu Fujii Kaze J-Pop hits official',
   'US/UK Pop': 'The Weeknd Billie Eilish Bruno Mars Taylor Swift hits official',
   'Bảng xếp hạng': 'Billboard Hot 100 top hits 2025 2026 official audio',
-  'Phát hành mới': 'new pop hits 2025 2026 Sabrina Carpenter Billie Eilish official',
-  'Hip-Hop & Rap': 'Kendrick Lamar Travis Scott Drake Metro Boomin hits official',
+  'Phát hành mới':
+      'new pop hits 2025 2026 Sabrina Carpenter Billie Eilish official',
+  'Hip-Hop & Rap':
+      'Kendrick Lamar Travis Scott Drake Metro Boomin hits official',
   'EDM & Festival': 'Calvin Harris Avicii Martin Garrix David Guetta EDM hits',
   'Lo-Fi & Chill': 'Lofi Girl Joji Keshi chill beats official',
   'Tập trung': 'Hans Zimmer Ludovico Einaudi instrumental focus music',
@@ -191,18 +199,37 @@ class SearchScreen extends StatelessWidget {
       );
     }
     final results = c.searchResults;
-    if (results.isEmpty) {
+    final hasAlbumSection =
+        c.searchAlbums.isNotEmpty ||
+        c.searchAlbumsLoading ||
+        (c.searchAlbumsFailed && results.isNotEmpty);
+    if (results.isEmpty && !hasAlbumSection) {
       final notice = c.statusNotice;
+      final failed = c.searchTracksFailed || c.searchAlbumsFailed;
       return _Message(
         palette: p,
         title: tr('Chưa bắt được sóng', 'No signal found'),
-        detail: notice != null && notice.startsWith(tr('Lỗi', 'Error'))
+        detail: c.searchTracksFailed && notice != null
+            ? notice
+            : c.searchAlbumsFailed
+            ? tr(
+                'Không tải được kết quả tìm kiếm. Kiểm tra mạng rồi thử lại.',
+                "Couldn't load search results. Check your connection and try again.",
+              )
+            : notice != null && notice.startsWith(tr('Lỗi', 'Error'))
             ? notice
             : tr(
                 'Không có bài nào khớp với “${c.searchQuery}”. Thử tên khác ngắn hơn.',
                 'Nothing matches “${c.searchQuery}”. Try a shorter name.',
               ),
-        action: c.searchFilter == 'all'
+        action: failed
+            ? SpyPillButton(
+                palette: p,
+                label: tr('Thử lại', 'Try again'),
+                onTap: () =>
+                    c.search(c.searchQuery, withAlbums: c.lastSearchWithAlbums),
+              )
+            : c.searchFilter == 'all'
             ? null
             : SpyPillButton(
                 palette: p,
@@ -221,6 +248,79 @@ class SearchScreen extends StatelessWidget {
             compact: compact,
             onOpenArtist: (artist) => _openArtistSongs(context, artist),
           );
+    final albumStrip = hasAlbumSection
+        ? _SearchAlbumsStrip(
+            controller: c,
+            compact: compact,
+            onOpenAlbum: (album) => _openSearchAlbum(context, album),
+            onSeeAll: c.searchAlbumArtist == null
+                ? null
+                : () => showArtistAlbumsModal(
+                    context,
+                    c,
+                    artist: c.searchAlbumArtist!,
+                    onOpenAlbum: (album) => _openSearchAlbum(context, album),
+                  ),
+          )
+        : null;
+
+    if (results.isEmpty) {
+      return SingleChildScrollView(
+        padding: EdgeInsets.only(
+          right: compact ? 0 : 16,
+          bottom: 24 + MediaQuery.paddingOf(context).bottom,
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            albumStrip!,
+            const SizedBox(height: 18),
+            if (c.searchTracksFailed)
+              Wrap(
+                spacing: 12,
+                runSpacing: 10,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  Text(
+                    c.statusNotice ??
+                        tr('Không tải được bài hát.', "Couldn't load songs."),
+                    style: TextStyle(fontSize: 14.5, color: p.textSecondary),
+                  ),
+                  SpyPillButton(
+                    palette: p,
+                    label: tr('Thử lại', 'Try again'),
+                    height: 40,
+                    onTap: () => c.search(
+                      c.searchQuery,
+                      withAlbums: c.lastSearchWithAlbums,
+                    ),
+                  ),
+                ],
+              )
+            else
+              Text(
+                tr(
+                  'Không có bài nào khớp với “${c.searchQuery}”.',
+                  'No songs match “${c.searchQuery}”.',
+                ),
+                style: TextStyle(fontSize: 14.5, color: p.textSecondary),
+              ),
+          ],
+        ),
+      );
+    }
+
+    final rightHeader = (artistStrip == null && albumStrip == null)
+        ? null
+        : Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              ?artistStrip,
+              if (artistStrip != null && albumStrip != null)
+                const SizedBox(height: 18),
+              ?albumStrip,
+            ],
+          );
 
     final others = results.sublist(1);
     return LayoutBuilder(
@@ -234,6 +334,10 @@ class SearchScreen extends StatelessWidget {
               children: [
                 if (artistStrip != null) ...[
                   artistStrip,
+                  const SizedBox(height: 18),
+                ],
+                if (albumStrip != null) ...[
+                  albumStrip,
                   const SizedBox(height: 18),
                 ],
                 _TopResult(
@@ -265,16 +369,66 @@ class SearchScreen extends StatelessWidget {
               ),
             ),
             const SizedBox(width: 40),
-            Expanded(
-              child: _buildList(
-                context,
-                others,
-                header: artistStrip,
-              ),
-            ),
+            Expanded(child: _buildList(context, others, header: rightHeader)),
           ],
         );
       },
+    );
+  }
+
+  void _openSearchAlbum(BuildContext context, AlbumHitDto album) {
+    final c = controller;
+    final subtitle = [
+      if (album.artist.trim().isNotEmpty) album.artist.trim(),
+      if (album.year != null) '${album.year}',
+    ].join(', ');
+    final badge = switch (album.kind) {
+      AlbumKind.ep => 'EP',
+      AlbumKind.single => tr('Đĩa đơn', 'Single'),
+      AlbumKind.album => 'Album',
+    };
+
+    if (FerrumController.isCatalogAlbumHit(album)) {
+      final rawId = FerrumController.catalogAlbumId(album);
+      final overview = c.catalogOverview;
+      final catAlbum = overview?.albums.where((a) => a.id == rawId).firstOrNull;
+      final tracks = (overview != null && catAlbum != null)
+          ? overview.tracks
+                .where((t) => trackInCatalogAlbum(t, catAlbum))
+                .toList()
+          : const <TrackItem>[];
+      showAlbumMixModal(
+        context,
+        c,
+        badgeLabel: badge,
+        title: album.title,
+        subtitle: subtitle,
+        artistName: album.artist,
+        coverUrl: album.coverArt,
+        tracks: tracks,
+        fixedTracks: true,
+      );
+      return;
+    }
+
+    final url = 'https://music.youtube.com/browse/${album.id}';
+    showAlbumMixModal(
+      context,
+      c,
+      badgeLabel: badge,
+      title: album.title,
+      subtitle: subtitle,
+      artistName: album.artist,
+      coverUrl: album.coverArt,
+      fixedTracks: true,
+      load: () async {
+        final res = await c.readExternalPlaylist(url);
+        return (tracks: res.tracks, total: res.total);
+      },
+      onSave: () async {
+        await c.importPlaylistUrl(url, name: album.title);
+      },
+      saveLabel: tr('Lưu vào thư viện', 'Save to library'),
     );
   }
 
@@ -283,10 +437,17 @@ class SearchScreen extends StatelessWidget {
     final lower = artist.name.toLowerCase();
     final extraSeeds = [
       ...artist.tracks,
-      for (final t in [...c.favorites, ...c.realArtistHistory, ...c.localTracks])
+      for (final t in [
+        ...c.favorites,
+        ...c.realArtistHistory,
+        ...c.localTracks,
+      ])
         if (t.artist.toLowerCase().contains(lower)) t,
     ];
-    final seeds = FerrumController.dedupeWaveMixTracks(extraSeeds, limit: 15);
+    final seeds = FerrumController.dedupeWaveMixTracks(
+      extraSeeds,
+      limit: FerrumController.mixSize,
+    );
     showAlbumMixModal(
       context,
       c,
@@ -580,7 +741,10 @@ class _GenreGrid extends StatelessWidget {
                   compact: compact,
                   onTap: () {
                     final genre = _kGenres[index];
-                    controller.search(_kGenreMainstreamQueries[genre] ?? genre);
+                    controller.search(
+                      _kGenreMainstreamQueries[genre] ?? genre,
+                      withAlbums: false,
+                    );
                   },
                 ),
               ),
@@ -777,12 +941,7 @@ List<_SearchArtist> _extractSearchArtists(
   final byKey =
       <
         String,
-        ({
-          String display,
-          List<TrackItem> tracks,
-          String? cover,
-          int firstRank,
-        })
+        ({String display, List<TrackItem> tracks, String? cover, int firstRank})
       >{};
   for (var i = 0; i < results.length; i++) {
     final track = results[i];
@@ -894,6 +1053,12 @@ class _SearchArtistsStrip extends StatelessWidget {
     final p = controller.palette;
     final avatarSize = compact ? 92.0 : 108.0;
     final itemWidth = compact ? 104.0 : 122.0;
+    // Phần chữ dưới ảnh cao theo cỡ chữ hệ thống, để chữ to không bị tràn.
+    final scaler = MediaQuery.textScalerOf(context);
+    final labelHeight = math.max(
+      52.0,
+      (10 + (scaler.scale(13.5) + scaler.scale(11.5)) * 1.45).ceilToDouble(),
+    );
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -903,7 +1068,7 @@ class _SearchArtistsStrip extends StatelessWidget {
         ),
         const SizedBox(height: 12),
         SizedBox(
-          height: avatarSize + 52,
+          height: avatarSize + labelHeight,
           child: ListView.separated(
             scrollDirection: Axis.horizontal,
             itemCount: artists.length,
@@ -990,6 +1155,205 @@ class _SearchArtistsStrip extends StatelessWidget {
             },
           ),
         ),
+      ],
+    );
+  }
+}
+
+class _SearchAlbumsStrip extends StatelessWidget {
+  const _SearchAlbumsStrip({
+    required this.controller,
+    required this.compact,
+    required this.onOpenAlbum,
+    this.onSeeAll,
+  });
+
+  final FerrumController controller;
+  final bool compact;
+  final ValueChanged<AlbumHitDto> onOpenAlbum;
+  final VoidCallback? onSeeAll;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = controller;
+    final p = c.palette;
+    final albums = c.searchAlbums;
+    final coverSize = compact ? 140.0 : 176.0;
+    final listHeight = albumCardHeight(context, coverSize);
+
+    final distinctArtists = albums
+        .map((a) => a.artist.trim().toLowerCase())
+        .where((a) => a.isNotEmpty)
+        .toSet();
+    final singleArtist = distinctArtists.length <= 1;
+
+    Widget content;
+    if (c.searchAlbumsLoading && albums.isEmpty) {
+      content = SizedBox(
+        key: const Key('search_albums_skeleton'),
+        height: listHeight,
+        child: ListView.separated(
+          scrollDirection: Axis.horizontal,
+          physics: const NeverScrollableScrollPhysics(),
+          itemCount: 4,
+          separatorBuilder: (_, _) => const SizedBox(width: 16),
+          itemBuilder: (context, index) => SizedBox(
+            width: coverSize,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Container(
+                  width: coverSize,
+                  height: coverSize,
+                  decoration: BoxDecoration(
+                    color: p.surfaceElevated,
+                    borderRadius: BorderRadius.circular(20),
+                  ),
+                ),
+                const SizedBox(height: 10),
+                Container(
+                  width: coverSize * 0.78,
+                  height: 15,
+                  decoration: BoxDecoration(
+                    color: p.surfaceElevated,
+                    borderRadius: BorderRadius.circular(6),
+                  ),
+                ),
+                const SizedBox(height: 6),
+                Container(
+                  width: coverSize * 0.42,
+                  height: 13,
+                  decoration: BoxDecoration(
+                    color: p.surfaceElevated,
+                    borderRadius: BorderRadius.circular(6),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+    } else if (c.searchAlbumsFailed && albums.isEmpty) {
+      content = Container(
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+        decoration: BoxDecoration(
+          color: p.surfaceElevated,
+          borderRadius: BorderRadius.circular(20),
+          border: Border.all(color: p.border),
+        ),
+        child: Row(
+          children: [
+            Expanded(
+              child: Text(
+                tr('Không tải được album.', "Couldn't load albums."),
+                style: TextStyle(fontSize: 14.5, color: p.textSecondary),
+              ),
+            ),
+            const SizedBox(width: 12),
+            SpyPillButton(
+              palette: p,
+              label: tr('Thử lại', 'Try again'),
+              height: 40,
+              onTap: c.retrySearchAlbums,
+            ),
+          ],
+        ),
+      );
+    } else {
+      content = SizedBox(
+        height: listHeight,
+        child: ListView.separated(
+          scrollDirection: Axis.horizontal,
+          itemCount: albums.length,
+          separatorBuilder: (_, _) => const SizedBox(width: 16),
+          itemBuilder: (context, index) {
+            final album = albums[index];
+            final subtitle = singleArtist
+                ? (album.year != null ? '${album.year}' : '')
+                : [
+                    if (album.artist.trim().isNotEmpty) album.artist.trim(),
+                    if (album.year != null) '${album.year}',
+                  ].join(', ');
+            return SizedBox(
+              width: coverSize,
+              child: InkWell(
+                onTap: () => onOpenAlbum(album),
+                borderRadius: BorderRadius.circular(20),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    SizedBox.square(
+                      dimension: coverSize,
+                      child: SpyArt(
+                        palette: p,
+                        url: album.coverArt,
+                        label: album.title,
+                        radius: 20,
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    Text(
+                      album.title,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 15,
+                        fontWeight: FontWeight.w700,
+                        color: p.textPrimary,
+                      ),
+                    ),
+                    if (subtitle.isNotEmpty) ...[
+                      const SizedBox(height: 2),
+                      Text(
+                        subtitle,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(fontSize: 13, color: p.textSecondary),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+            );
+          },
+        ),
+      );
+    }
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          children: [
+            Expanded(
+              child: Text(
+                tr('Album', 'Albums'),
+                style: spyDisplayStyle(p, size: compact ? 24 : 28),
+              ),
+            ),
+            if (onSeeAll != null)
+              TextButton(
+                onPressed: onSeeAll,
+                style: TextButton.styleFrom(
+                  foregroundColor: p.textSecondary,
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 6,
+                  ),
+                ),
+                child: Text(
+                  tr('Xem tất cả', 'See all'),
+                  style: TextStyle(
+                    fontSize: 14,
+                    fontWeight: FontWeight.w600,
+                    color: p.textSecondary,
+                  ),
+                ),
+              ),
+          ],
+        ),
+        const SizedBox(height: 12),
+        content,
       ],
     );
   }

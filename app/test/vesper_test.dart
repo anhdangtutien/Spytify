@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/rendering.dart' show RenderParagraph;
@@ -12,6 +13,7 @@ import 'package:spytify_ferrum/src/rust/models.dart';
 import 'package:spytify_ferrum/state/ferrum_controller.dart';
 import 'package:spytify_ferrum/state/vesper_chat.dart';
 import 'package:spytify_ferrum/theme/spytify_theme.dart' show kSpyTextFont;
+import 'package:spytify_ferrum/widgets/album_mix_modal.dart';
 import 'package:spytify_ferrum/widgets/queue_modal.dart';
 import 'package:spytify_ferrum/widgets/spy_controls.dart';
 import 'package:spytify_ferrum/widgets/vesper_figure.dart';
@@ -924,4 +926,320 @@ void main() {
       await tester.pumpWidget(const SizedBox());
     });
   }
+
+  test('Daily Mix caps 40 songs to 25 and tops up short groups at the end', () {
+    final c = _MixTestController();
+    addTearDown(c.dispose);
+    final forty = [for (var i = 0; i < 40; i++) _track('Forty $i')];
+    final short = [for (var i = 0; i < 6; i++) _track('Short $i')];
+    c.extraGroupTracks = [for (var i = 0; i < 20; i++) _track('Extra $i')];
+
+    final groups = c.dailyMixGroupsForHome(() => [forty, short]);
+    expect(groups, hasLength(2));
+    expect(groups[0], hasLength(FerrumController.mixSize));
+    expect(groups[1].length, FerrumController.mixSize);
+    expect(
+      groups[1].take(6).map((t) => t.title),
+      [for (var i = 0; i < 6; i++) 'Short $i'],
+    );
+    expect(groups[1][6].title, 'Extra 0');
+  });
+
+  test('choosing 12 cuts picks to 12 and sends 12 songs on next message', () async {
+    final sent = <Map<String, dynamic>>[];
+    var replyCount = 0;
+    final chat = _chat((payload) async {
+      sent.add(payload);
+      replyCount++;
+      if (replyCount == 1) {
+        return {
+          'ok': true,
+          'reply': 'Bạn muốn mấy bài nè?',
+          'albumSizes': [12, 15],
+          'premiumAlbumSongs': 30,
+          'album': {
+            'title': 'Đêm mưa',
+            'tracks': [
+              for (var i = 0; i < 15; i++) {'title': 'Bài $i', 'artist': 'A'},
+            ],
+          },
+        };
+      }
+      return {'ok': true, 'reply': 'Đã thêm.', 'album': null};
+    });
+    addTearDown(chat.dispose);
+
+    await chat.send('nhạc mưa');
+    final album = chat.messages.last.album!;
+    expect(album.sizes, [12, 15]);
+    expect(album.size, 15);
+    expect(album.premiumSongs, 30);
+
+    chat.selectSize(album, 12);
+    chat.accept(album);
+    expect(album.picks, hasLength(12));
+
+    await chat.send('thêm nữa');
+    final lastAlbum =
+        ((sent.last['messages'] as List)[1] as Map)['album'] as Map;
+    expect(lastAlbum['tracks'], hasLength(12));
+  });
+
+  test('typing size or yes accepts without calling server; extra words call server', () async {
+    var calls = 0;
+    Map<String, dynamic> offerAnswer() => {
+      'ok': true,
+      'reply': 'Bạn muốn mấy bài nè?',
+      'albumSizes': [15, 20, 30],
+      'album': {
+        'title': 'Đêm mưa',
+        'tracks': [
+          for (var i = 0; i < 30; i++) {'title': 'Bài $i', 'artist': 'A'},
+        ],
+      },
+    };
+    final chat = _chat((_) async {
+      calls++;
+      return offerAnswer();
+    });
+    addTearDown(chat.dispose);
+
+    await chat.send('nhạc mưa');
+    expect(calls, 1);
+    await chat.send('20 bài');
+    expect(calls, 1);
+    expect(chat.messages[1].album!.offer, VesperOffer.accepted);
+    expect(chat.messages[1].album!.picks, hasLength(20));
+
+    // Thử trả lời "ừ" khi có sizes.
+    await chat.send('nhạc vui');
+    expect(calls, 2);
+    await chat.send('ừ');
+    expect(calls, 2);
+    expect(chat.messages[4].album!.offer, VesperOffer.accepted);
+    expect(chat.messages[4].album!.picks, hasLength(20));
+
+    // Câu có thêm yêu cầu khác vẫn gửi lên máy chủ.
+    await chat.send('nhạc buồn');
+    expect(calls, 3);
+    await chat.send('20 bài nhưng buồn hơn');
+    expect(calls, 4);
+
+    // Các câu tự nhiên có số bài nhận album mà không gọi máy chủ.
+    for (final phrase in [
+      'ghép 20 bài đi',
+      'ừ 20 bài',
+      'mình muốn 20 bài',
+    ]) {
+      final before = calls;
+      await chat.send('nhạc đêm');
+      expect(calls, before + 1);
+      await chat.send(phrase);
+      expect(calls, before + 1, reason: phrase);
+      expect(chat.currentAlbum!.offer, VesperOffer.accepted);
+      expect(chat.currentAlbum!.picks, hasLength(20));
+    }
+
+    // "thêm 5 bài" và "ghép album khác 20 bài" vẫn gọi máy chủ.
+    for (final phrase in ['thêm 5 bài', 'ghép album khác 20 bài']) {
+      final before = calls;
+      await chat.send('nhạc chiều');
+      expect(calls, before + 1);
+      await chat.send(phrase);
+      expect(calls, before + 2, reason: phrase);
+    }
+  });
+
+  test('waiting album sends only the chosen size when user asks for more', () async {
+    final sent = <Map<String, dynamic>>[];
+    final chat = _chat((payload) async {
+      sent.add(payload);
+      return {
+        'ok': true,
+        'reply': 'Bạn muốn mấy bài nè?',
+        'albumSizes': [15, 20, 30],
+        'album': {
+          'title': 'Đêm mưa',
+          'tracks': [
+            for (var i = 0; i < 30; i++) {'title': 'Bài $i', 'artist': 'A'},
+          ],
+        },
+      };
+    });
+    addTearDown(chat.dispose);
+
+    await chat.send('nhạc mưa');
+    expect(chat.messages.last.album!.offer, VesperOffer.waiting);
+    expect(chat.messages.last.album!.size, 20);
+
+    await chat.send('thêm nữa');
+    final album =
+        ((sent.last['messages'] as List)[1] as Map)['album'] as Map;
+    expect(album['tracks'], hasLength(20));
+  });
+
+  testWidgets(
+    'album offer shows Free and Premium sizes, legacy offer without sizes, and fits 320px large text',
+    (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(320, 1800);
+      addTearDown(tester.view.reset);
+
+      final c = FerrumController(rustReady: false)..locale = 'vi';
+      addTearDown(c.dispose);
+      c.vesper.messages.addAll([
+        VesperMessage(
+          mine: false,
+          text: 'Bạn muốn mấy bài nè?',
+          album: VesperAlbum(
+            title: 'Đêm mưa Free',
+            picks: [for (var i = 0; i < 15; i++) (title: 'F$i', artist: 'A')],
+            sizes: const [12, 15],
+            premiumSongs: 30,
+          ),
+        ),
+        VesperMessage(
+          mine: false,
+          text: 'Bạn muốn mấy bài nè?',
+          album: VesperAlbum(
+            title: 'Đêm mưa Pro',
+            picks: [for (var i = 0; i < 30; i++) (title: 'P$i', artist: 'A')],
+            sizes: const [15, 20, 30],
+          ),
+        ),
+        VesperMessage(
+          mine: false,
+          text: 'Ghép album này nha?',
+          album: VesperAlbum(
+            title: 'Bản cũ',
+            picks: [for (var i = 0; i < 9; i++) (title: 'L$i', artist: 'A')],
+          ),
+        ),
+        VesperMessage(
+          mine: false,
+          text: 'Có 15 bài nha?',
+          album: VesperAlbum(
+            title: 'Free xin 30',
+            picks: [for (var i = 0; i < 15; i++) (title: 'S$i', artist: 'A')],
+            premiumSongs: 30,
+          ),
+        ),
+      ]);
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: MediaQuery(
+            data: const MediaQueryData(
+              size: Size(320, 1800),
+              textScaler: TextScaler.linear(1.4),
+            ),
+            child: Scaffold(
+              body: Builder(
+                builder: (ctx) => TextButton(
+                  onPressed: () => showVesperPanel(ctx, c),
+                  child: const Text('Mở Vesper'),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.text('Mở Vesper'));
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+
+      expect(find.text('Bạn muốn mấy bài?'), findsNWidgets(2));
+      expect(find.text('12'), findsOneWidget);
+      expect(find.text('15'), findsNWidgets(2));
+      expect(find.text('20'), findsOneWidget);
+      expect(find.text('30'), findsOneWidget);
+      expect(find.text('Premium ghép được tới 30 bài.'), findsNWidgets(2));
+      expect(find.text('9 bài'), findsOneWidget);
+      expect(find.text('15 bài'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox());
+    },
+  );
+
+  testWidgets('album mix modal disables Save while hydrating more songs', (
+    tester,
+  ) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(1280, 900);
+    addTearDown(tester.view.reset);
+
+    final pending = Completer<List<TrackItem>>();
+    final c = _HydratingMixController(pending);
+    addTearDown(c.dispose);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: Builder(
+            builder: (ctx) => TextButton(
+              onPressed: () => showAlbumMixModal(
+                ctx,
+                c,
+                badgeLabel: 'Album Mix',
+                title: 'Vũ. Mix',
+                subtitle: 'Những bài hay nhất',
+                artistName: 'Vũ.',
+                tracks: [_track('Lạ Lùng')],
+              ),
+              child: const Text('Mở'),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('Mở'));
+    await tester.pump();
+    await tester.pump();
+
+    expect(find.text('Đang tìm thêm bài'), findsOneWidget);
+    final saveButton = find.widgetWithText(FilledButton, 'Lưu thành album');
+    expect(tester.widget<FilledButton>(saveButton).onPressed, isNull);
+    final playButton = find.widgetWithText(FilledButton, 'Phát');
+    expect(tester.widget<FilledButton>(playButton).onPressed, isNotNull);
+
+    pending.complete([_track('Lạ Lùng'), _track('Bước Qua Nhau')]);
+    await tester.pumpAndSettle();
+    expect(tester.widget<FilledButton>(saveButton).onPressed, isNotNull);
+    await tester.pumpWidget(const SizedBox());
+  });
+}
+
+class _MixTestController extends FerrumController {
+  _MixTestController() : super(rustReady: false);
+
+  List<TrackItem> extraGroupTracks = const [];
+
+  @override
+  List<TrackItem> getCachedGroupMix(
+    List<String> artists, {
+    List<TrackItem> seedTracks = const [],
+  }) => FerrumController.dedupeWaveMixTracks(
+    [...seedTracks, ...extraGroupTracks],
+    limit: FerrumController.mixSize,
+  );
+}
+
+class _HydratingMixController extends FerrumController {
+  _HydratingMixController(this.pending) : super(rustReady: true) {
+    locale = 'vi';
+  }
+
+  final Completer<List<TrackItem>> pending;
+
+  @override
+  List<TrackItem> getCachedArtistMix(
+    String artistName, {
+    List<TrackItem> seedTracks = const [],
+  }) => seedTracks;
+
+  @override
+  Future<List<TrackItem>> fetchArtistMix(
+    String artistName, {
+    List<TrackItem> seedTracks = const [],
+  }) => pending.future;
 }

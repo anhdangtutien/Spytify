@@ -89,6 +89,9 @@ class VesperRig {
   bool dancing = false;
   bool thinking = false;
 
+  /// Ngủ hay thức theo ý bên ngoài. Null thì để yên một lúc là tự ngủ.
+  bool? sleeping;
+
   /// Máy bật giảm chuyển động: vẫn đổi nét mặt, nhưng không lắc và nảy.
   bool still = false;
 
@@ -165,6 +168,7 @@ class VesperRig {
   /// Đang nhún nhạc thì chỉ thỉnh thoảng mới híp mắt, để còn thấy ánh nhìn.
   bool get arcEyes =>
       mood.arc || (mood == VesperMood.groove && _beat % 16 >= 12);
+  bool get blinking => t > _blinkAt;
   bool get winking => mood == VesperMood.wink;
 
   /// 0 là mở, 6 là khép.
@@ -220,6 +224,12 @@ class VesperRig {
             ),
       t + 0.5,
     );
+  }
+
+  /// Nháy mắt rồi cười, khi con trỏ vừa tới.
+  void greet() {
+    _lastInput = t;
+    _act(VesperMood.wink, [(VesperMood.happy, 1.2)]);
   }
 
   /// Giơ hai ngón, lè lưỡi một lúc rồi trở về như cũ.
@@ -393,6 +403,8 @@ class VesperRig {
 
   VesperMood get _rest => thinking
       ? VesperMood.thinking
+      : sleeping ?? false
+      ? VesperMood.sleepy
       : dancing
       ? VesperMood.groove
       : VesperMood.calm;
@@ -421,9 +433,13 @@ class VesperRig {
       final rest = _rest;
       final passing = mood.hold > 0;
       if (mood != rest &&
-          (passing ? since > mood.hold : !asleep || rest != VesperMood.calm)) {
+          (passing
+              ? since > mood.hold
+              : !asleep || rest != VesperMood.calm || sleeping == false)) {
         _go(rest);
-      } else if (mood == VesperMood.calm && t - _lastInput > _sleepAfter) {
+      } else if (sleeping == null &&
+          mood == VesperMood.calm &&
+          t - _lastInput > _sleepAfter) {
         _go(VesperMood.sleepy);
       }
     }

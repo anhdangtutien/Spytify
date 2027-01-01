@@ -31,7 +31,7 @@ class _Artist {
       .firstOrNull;
 }
 
-bool _inAlbum(TrackItem track, CatalogAlbumDto album) =>
+bool trackInCatalogAlbum(TrackItem track, CatalogAlbumDto album) =>
     track.album == album.title || track.album == album.id;
 
 /// Bài hát chung ghi nhiều tên nghệ sĩ, nên xét cả album chứa bài đó.
@@ -51,7 +51,7 @@ List<_Artist> _artistsOf(CatalogOverviewDto overview) {
         for (final track in overview.tracks)
           if (track.artist.trim().replaceAll(RegExp(r'\s+'), ' ').toLowerCase() ==
                   entry.key ||
-              entry.value.any((album) => _inAlbum(track, album)))
+              entry.value.any((album) => trackInCatalogAlbum(track, album)))
             track,
       ]),
   ];
@@ -133,7 +133,7 @@ class _CatalogScreenState extends State<CatalogScreen> {
             album: album,
             tracks: [
               for (final track in overview!.tracks)
-                if (_inAlbum(track, album)) track,
+                if (trackInCatalogAlbum(track, album)) track,
             ],
             compact: compact,
           )

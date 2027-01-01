@@ -1,4 +1,4 @@
-import 'dart:convert';
+import 'dart:io';
 import 'dart:ui' as ui;
 
 import 'package:flutter_test/flutter_test.dart';
@@ -27,34 +27,28 @@ void _plan(
 }) =>
     c.applyEntitlements(id, {'isPremium': premium, 'premiumExpiresAt': until});
 
-/// Bảng tối thiểu: mỗi động tác hai giây rưỡi, cùng một hình.
-VesperCasual _player() => VesperCasual(
-  VesperCasualMotion.parse(
-    jsonEncode({
-      'heads': [
-        [1, 0, 0, 0, 1, 0],
-      ],
-      'actions': {
-        for (final name in [
-          'idle',
-          'thinking',
-          'music',
-          'talking',
-          'greeting',
-          'sleep',
-          'wake',
-          'tap_hat',
-        ])
-          name: List.filled(60, {'k': 0}),
-      },
-    }),
-  ),
-  image: (_) async {
+/// Ảnh động giả: mỗi động tác sáu mươi khung trong hai giây rưỡi.
+class _Reel implements ui.Codec {
+  @override
+  int get frameCount => 60;
+  @override
+  int get repetitionCount => -1;
+  @override
+  void dispose() {}
+  @override
+  Future<ui.FrameInfo> getNextFrame() async => _Still();
+}
+
+class _Still implements ui.FrameInfo {
+  @override
+  final Duration duration = const Duration(microseconds: 41667);
+  @override
+  late final ui.Image image = () {
     final recorder = ui.PictureRecorder();
     Canvas(recorder);
     return recorder.endRecording().toImageSync(1, 1);
-  },
-);
+  }();
+}
 
 void main() {
   test(
@@ -111,43 +105,80 @@ void main() {
     });
   }
 
-  test('the casual player follows what vesper is doing', () {
+  test('the casual player follows what vesper is doing', () async {
     final rig = VesperRig()..outfit = VesperOutfit.casual;
-    final player = _player();
+    final player = VesperCasual((_) async => _Reel());
     addTearDown(player.dispose);
-    void run(double seconds) {
+    Future<void> run(double seconds) async {
       for (var i = 0; i < seconds * 60; i++) {
         rig.frame(1 / 60);
         player.frame(rig, 1 / 60);
+        await pumpEventQueue(times: 12);
       }
     }
 
+    // Vào là chào, xong thì đứng chờ.
+    expect(player.action, 'greeting');
+    await run(3);
+    expect(player.action, 'idle');
+
     player.play('tap_hat');
-    run(1);
+    await run(1);
     expect(player.action, 'tap_hat');
-    run(2);
+    await run(2);
     expect(player.action, 'idle');
 
     // Nghĩ thì cắt ngang động tác đang dở.
     player.play('tap_hat');
     rig.thinking = true;
-    run(0.1);
+    await run(0.1);
     expect(player.action, 'thinking');
     rig.thinking = false;
     rig.dancing = true;
-    run(0.1);
+    await run(0.1);
     expect(player.action, 'music');
 
     rig.dancing = false;
-    run(20);
-    expect(player.action, 'sleep');
+    await run(20);
+    expect(player.action, 'doze');
     // Đang ngủ mà bị chạm thì giật mình dậy trước.
     rig.tap(VesperZone.hat);
     player.play('tap_hat');
-    run(0.5);
+    await run(0.5);
     expect(player.action, 'wake');
-    run(3);
+    await run(3);
     expect(player.action, 'idle');
+  });
+
+  test('a missing clip does not get vesper stuck', () async {
+    final rig = VesperRig()..outfit = VesperOutfit.casual;
+    final player = VesperCasual(
+      (action) async => action == 'tap_bag' ? throw StateError('') : _Reel(),
+    )..play('tap_bag');
+    addTearDown(player.dispose);
+    for (var i = 0; i < 10; i++) {
+      player.frame(rig, 1 / 60);
+      await pumpEventQueue();
+    }
+    expect(player.action, 'idle');
+  });
+
+  test('every casual action ships as a readable clip', () async {
+    for (final action in VesperCasual.actions) {
+      final codec = await ui.instantiateImageCodec(
+        File('${VesperCasual.folder}/$action.webp').readAsBytesSync(),
+      );
+      final frame = await codec.getNextFrame();
+      expect(codec.frameCount, greaterThan(20), reason: action);
+      expect(frame.duration, greaterThan(Duration.zero), reason: action);
+      expect(
+        frame.image.width / frame.image.height,
+        closeTo(608 / 1280, 0.01),
+        reason: action,
+      );
+      frame.image.dispose();
+      codec.dispose();
+    }
   });
 
   test('every spot has its own casual line', () {

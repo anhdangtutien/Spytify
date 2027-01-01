@@ -137,7 +137,7 @@ test('sổ nhớ và gu nhạc được làm sạch rồi gửi kèm, không lư
   assert.deepEqual(body.taste, { artists: ['Vũ.'], albums: [{ title: 'Chill', songs: 9, tracks: Array(15).fill(SONG) }] });
   // App bản cũ, hoặc người dùng tắt ghi nhớ.
   await call({ ...chat, known }, ADMIN);
-  assert.deepEqual(Object.keys(sent[1].body), ['messages', 'recent']);
+  assert.deepEqual(Object.keys(sent[1].body), ['messages', 'recent', 'albumMax']);
   assert.equal(stored.length, 0);
 });
 
@@ -204,4 +204,26 @@ test('đoạn chat chỉ được lưu sau khi xóa thông tin riêng, và xóa 
   assert.equal((await call({ action: 'forget_feedback', ids: [id, 'x),id=gt.(0'] }, STRANGER)).statusCode, 200);
   assert.deepEqual(stored.map((s) => [s.method, s.query]), [['DELETE', `id=in.(${id})`]]);
   assert.equal((await call({ action: 'forget_feedback', ids: ['x'] }, STRANGER)).statusCode, 400);
+});
+
+test('album của Vesper: Free tối đa 15 bài, Premium 30 bài, app không tự nâng được', async () => {
+  let pickSize = true;
+  setAiService({
+    async fetch(url, options) {
+      sent.push({ url, body: JSON.parse(options.body) });
+      return Response.json({ ok: true, reply: 'Bạn muốn mấy bài nè?', pickSize, album: { title: 'Mưa', tracks: [SONG] } });
+    },
+  });
+  const body = { action: 'chat', messages: [{ role: 'user', content: 'nhạc mưa' }], albumMax: 99 };
+  const free = await call(body, STRANGER);
+  assert.equal(sent[0].body.albumMax, 15);
+  assert.deepEqual(free.body.albumSizes, [12, 15]);
+  assert.equal(free.body.premiumAlbumSongs, 30);
+  const premium = await call(body, ADMIN);
+  assert.equal(sent[1].body.albumMax, 30);
+  assert.deepEqual(premium.body.albumSizes, [15, 20, 30]);
+  assert.equal('premiumAlbumSongs' in premium.body, false);
+  // Người dùng đã nói số bài thì không hỏi lại.
+  pickSize = false;
+  assert.equal('albumSizes' in (await call(body, ADMIN)).body, false);
 });

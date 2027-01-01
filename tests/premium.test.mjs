@@ -35,6 +35,9 @@ const CHAT = { action: 'chat', messages: [{ role: 'user', content: 'nhạc mưa'
 
 let profile;
 let used;
+let servers;
+let registry;
+let brokenStatus;
 let calls;
 let broken;
 
@@ -49,7 +52,12 @@ globalThis.fetch = async (url, options = {}) => {
     data = used < body.p_limit ? (used += step) : -1;
   } else if (target.includes('rpc/spytify_ai_refund')) {
     used = Math.max(0, used - (Number(body.p_amount) || 1));
-  } else if (target.includes('spytify_ai_usage_daily')) data = [{ user_id: AN, used }];
+  } else if (target.includes('rpc/spytify_server_counts')) data = servers;
+  else if (target.includes('srv_reg_')) {
+    if (method === 'PATCH') registry = registry.map((row) => ({ ...row, ...body }));
+    data = registry;
+  }
+  else if (target.includes('spytify_ai_usage_daily')) data = [{ user_id: AN, used }];
   else if (target.includes('spytify_profiles')) {
     if (target.includes(`eq.${ADMIN}`)) data = [{ id: ADMIN, username: 'admin' }];
     else {
@@ -58,7 +66,7 @@ globalThis.fetch = async (url, options = {}) => {
     }
   }
   const ok = !(broken && target.includes(broken));
-  return { ok, status: ok ? 200 : 400, json: async () => data, text: async () => JSON.stringify(data) };
+  return { ok, status: ok ? 200 : brokenStatus, json: async () => data, text: async () => JSON.stringify(data) };
 };
 
 beforeEach(() => {
@@ -66,6 +74,9 @@ beforeEach(() => {
   resetEntitlementsCacheForTests();
   profile = { ...PREMIUM };
   used = 0;
+  servers = [];
+  registry = [];
+  brokenStatus = 400;
   calls = [];
   broken = null;
   setAiService({ fetch: async () => Response.json({ ok: true, reply: 'Có ngay' }) });
@@ -275,14 +286,75 @@ test('chỉ admin gọi được thao tác quản trị, và cấp Premium có g
   assert.equal((await call(adminConfig, { action: 'constructor' }, ADMIN)).statusCode, 400);
 });
 
+test('cấp, thu hồi, khóa và mở khóa đều báo ngay gói mới vào kênh riêng', async () => {
+  const told = async (body) => {
+    calls = [];
+    assert.equal((await call(adminConfig, { userId: AN, ...body }, ADMIN)).statusCode, 200);
+    const sent = calls.filter((c) => c.target.endsWith('/realtime/v1/api/broadcast'));
+    assert.equal(sent.length, 1);
+    const [message] = sent[0].body.messages;
+    assert.match(message.topic, /^spytify_inbox_/);
+    assert.equal(message.event, 'entitlements_changed');
+    return message.payload.entitlements.isPremium;
+  };
+  assert.equal(await told({ action: 'suspend_user', untilIso: null, reason: 'x' }), false);
+  assert.equal(await told({ action: 'unsuspend_user' }), true);
+  assert.equal(await told({ action: 'revoke_premium' }), false);
+  assert.equal(await told({ action: 'grant_premium', mode: 'lifetime' }), true);
+  // Kênh báo hỏng thì thao tác vẫn thành công.
+  broken = 'realtime/v1';
+  assert.equal(await told({ action: 'revoke_premium' }), false);
+});
+
 test('cấu hình AI chỉ nhận giá trị hợp lệ', () => {
   assert.equal(mergeAiSettings(null, { premiumDailyAiLimit: 80000 }).settings.premiumDailyAiLimit, 80000);
   assert.equal(mergeAiSettings(null, { freeDailyAiLimit: 5000 }).settings.freeDailyAiLimit, 5000);
-  for (const bad of [null, { freeDailyAiLimit: 50001 }, { premiumDailyAiLimit: 500001 }, { aiEnabled: 1 }, { testerIds: ['x'] }, { freeMaxScreenShare: '4k' }]) {
+  for (const bad of [null, { freeDailyAiLimit: 50001 }, { premiumDailyAiLimit: 500001 }, { aiEnabled: 1 }, { testerIds: ['x'] }, { freeMaxScreenShare: '4k' }, { freeMaxServers: 0 }, { premiumMaxServers: 51 }, { freeMaxServers: '3' }]) {
     assert.ok(mergeAiSettings(null, bad).error, JSON.stringify(bad));
   }
   const rights = resolveEntitlements(null, { aiSettings: { freeMaxScreenShare: '720p30' } });
   assert.deepEqual(rights.allowedScreenSharePresets, ['720p30']);
+});
+
+test('mức máy chủ đổi được trong cấu hình, người dùng hiện số máy chủ đã tạo', async () => {
+  const { settings } = mergeAiSettings({ freeDailyAiLimit: 7000 }, { freeMaxServers: 3, premiumMaxServers: 8 });
+  assert.equal(settings.freeDailyAiLimit, 7000);
+  assert.equal(resolveEntitlements(null, { aiSettings: settings }).maxServers, 3);
+  assert.equal(resolveEntitlements(PREMIUM, { aiSettings: settings }).maxServers, 8);
+  // Cấu hình lưu từ bản trước chưa có mức máy chủ thì dùng mức mặc định.
+  assert.equal(resolveEntitlements(PREMIUM, { aiSettings: { freeDailyAiLimit: 1 } }).maxServers, 5);
+
+  const list = async () => (await call(adminConfig, { action: 'list_users' }, ADMIN)).body.rows[0];
+  servers = [{ user_id: AN, owned: 4 }];
+  assert.deepEqual([(await list()).ownedServers, (await list()).maxServers], [4, 5]);
+  servers = [];
+  assert.equal((await list()).ownedServers, 0);
+  broken = 'spytify_server_counts';
+  assert.equal((await list()).ownedServers, null);
+});
+
+test('ẩn và khôi phục máy chủ khi bản thật chưa có bảng cộng đồng', async () => {
+  const room = { id: 'srv_a', name: 'Phòng', owner_id: AN, created_by: AN };
+  registry = [{ id: 'srv_reg_srv_a', content: JSON.stringify(room) }];
+  broken = 'spytify_community_servers';
+  brokenStatus = 404;
+  const moderate = (deleted) =>
+    call(adminConfig, { action: 'moderate_server', serverId: 'srv_a', deleted, reason: 'spam' }, ADMIN);
+
+  assert.equal((await moderate(true)).statusCode, 200);
+  assert.deepEqual(JSON.parse(registry[0].content), { ...room, deleted: true, moderated: true });
+  assert.equal((await moderate(false)).statusCode, 200);
+  assert.deepEqual(JSON.parse(registry[0].content), room);
+  assert.equal(calls.filter((c) => c.target.endsWith('spytify_admin_audit_logs')).length, 2);
+
+  // Bảng có nhưng đọc lỗi thì dừng, không sửa một nửa.
+  brokenStatus = 500;
+  assert.equal((await moderate(true)).statusCode, 502);
+  assert.deepEqual(JSON.parse(registry[0].content), room);
+
+  brokenStatus = 404;
+  registry = [];
+  assert.equal((await moderate(true)).statusCode, 404);
 });
 
 test('trạng thái giftcode và ticket cũ', () => {

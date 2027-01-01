@@ -15,6 +15,7 @@ import {
   saveAiSettings,
   serviceFetch,
 } from './_entitlements.js';
+import { sendToInbox } from './_realtime.js';
 import { CONFIG_ID, mergeThemeSchedule, readThemeSchedule } from './_theme-schedule.js';
 
 const TICKETS_ROOM = 'spytify_support_tickets';
@@ -75,6 +76,13 @@ async function query(path, options) {
   return res.data;
 }
 
+/** Bảng cộng đồng chưa có trên bản thật. Thiếu bảng thì trả null, lỗi khác vẫn báo như thường. */
+async function queryCommunityServers(path, options) {
+  const res = await serviceFetch(`spytify_community_servers?${path}`, options);
+  if (!res.ok && res.status !== 404) fail(502, 'Supabase từ chối yêu cầu. Thử lại sau ít phút.');
+  return res.ok ? res.data : null;
+}
+
 const setProfile = async (userId, fields) => {
   const rows = await query(`spytify_profiles?id=${eq(userId)}&select=${USER_COLUMNS}`, {
     method: 'PATCH',
@@ -91,7 +99,7 @@ async function findUser(userId) {
   return rows?.[0] || fail(404, 'Không tìm thấy tài khoản.');
 }
 
-function userRow(row, aiSettings, aiUsedToday) {
+function userRow(row, aiSettings, aiUsedToday, ownedServers) {
   const rights = resolveEntitlements(row, { aiSettings });
   const avatar = String(row.avatar || '');
   return {
@@ -113,6 +121,8 @@ function userRow(row, aiSettings, aiUsedToday) {
     aiDailyLimit: rights.aiDailyLimit,
     aiUsedToday,
     maxScreenShareResolution: rights.maxScreenShareResolution,
+    ownedServers,
+    maxServers: rights.maxServers,
     suspended_until: row.suspended_until,
     suspended_reason: row.suspended_reason,
     updated_at: row.updated_at,
@@ -126,6 +136,13 @@ async function usageOf(userIds) {
     `spytify_ai_usage_daily?select=user_id,used&day=eq.${aiUsageDay().day}&user_id=in.(${list})`
   );
   return new Map(rows.map((row) => [row.user_id, row.used]));
+}
+
+/** Số máy chủ mỗi người đang có. Trả null khi chưa đếm được, để trang Người dùng vẫn mở. */
+async function serverCountsOf(userIds) {
+  if (userIds.length === 0) return new Map();
+  const res = await serviceFetch('rpc/spytify_server_counts', { method: 'POST', body: { p_user_ids: userIds } });
+  return res.ok && Array.isArray(res.data) ? new Map(res.data.map((row) => [row.user_id, row.owned])) : null;
 }
 
 const audited = (row) => Object.fromEntries(AUDITED_FIELDS.map((key) => [key, row?.[key] ?? null]));
@@ -178,8 +195,21 @@ async function listUsers({ body, fetchPage }) {
       `&order=updated_at.desc.nullslast,id.asc&limit=${clampInt(body.limit, 1, 100, 50)}` +
       `&offset=${clampInt(body.offset, 0, 1_000_000, 0)}`
   );
-  const [aiSettings, usage] = await Promise.all([loadAiSettings(), usageOf(rows.map((row) => row.id))]);
-  return { total, rows: rows.map((row) => userRow(row, aiSettings, usage.get(row.id) || 0)) };
+  const ids = rows.map((row) => row.id);
+  const [aiSettings, usage, servers] = await Promise.all([loadAiSettings(), usageOf(ids), serverCountsOf(ids)]);
+  return {
+    total,
+    rows: rows.map((row) =>
+      userRow(row, aiSettings, usage.get(row.id) || 0, servers && (servers.get(row.id) || 0))
+    ),
+  };
+}
+
+/** Báo gói mới cho app đang mở để quyền đổi ngay. Gửi hỏng thì app biết ở lần hỏi gói kế tiếp. */
+async function tellPlan(saved, aiSettings) {
+  const entitlements = resolveEntitlements(saved, { aiSettings });
+  await sendToInbox(saved.id, 'entitlements_changed', { entitlements });
+  return entitlements;
 }
 
 async function grantPremium({ body, admin }) {
@@ -209,10 +239,14 @@ async function grantPremium({ body, admin }) {
     after: audited(saved),
     note: body.note,
   });
-  const usage = await usageOf([user.id]);
+  const [usage, servers, entitlements] = await Promise.all([
+    usageOf([user.id]),
+    serverCountsOf([user.id]),
+    tellPlan(saved, aiSettings),
+  ]);
   return {
-    user: userRow(saved, aiSettings, usage.get(user.id) || 0),
-    entitlements: resolveEntitlements(saved, { aiSettings }),
+    user: userRow(saved, aiSettings, usage.get(user.id) || 0, servers && (servers.get(user.id) || 0)),
+    entitlements,
     ...logged,
   };
 }
@@ -230,8 +264,7 @@ async function revokePremium({ body, admin }) {
     after: audited(saved),
     note: body.note,
   });
-  const aiSettings = await loadAiSettings();
-  return { userId: user.id, entitlements: resolveEntitlements(saved, { aiSettings }), ...logged };
+  return { userId: user.id, entitlements: await tellPlan(saved, await loadAiSettings()), ...logged };
 }
 
 async function resetUserAiQuota({ body, admin }) {
@@ -287,6 +320,7 @@ async function suspendUser({ body, admin, isAdminProfile }) {
     after: audited(saved),
     note: reason,
   });
+  await tellPlan(saved, await loadAiSettings());
   return { userId: user.id, suspendedUntil: until, ...google, ...logged };
 }
 
@@ -298,6 +332,7 @@ async function unsuspendUser({ body, admin }) {
     after: audited(saved),
     note: body.note,
   });
+  await tellPlan(saved, await loadAiSettings());
   return { userId: user.id, ...logged };
 }
 
@@ -464,7 +499,7 @@ async function moderateServer({ body, admin }) {
   if (!serverId || typeof body.deleted !== 'boolean') fail(400, 'Thiếu serverId hoặc deleted.');
   if (serverId === OFFICIAL_SERVER_ID) fail(403, 'Không ẩn được máy chủ chính thức.');
   const [community, registry] = await Promise.all([
-    query(`spytify_community_servers?select=server_data,deleted&id=${eq(serverId)}&limit=1`),
+    queryCommunityServers(`select=server_data,deleted&id=${eq(serverId)}&limit=1`),
     query(
       `spytify_direct_messages?select=id,content&id=${eq(`srv_reg_${serverId}`)}&room_id=eq.${SERVERS_ROOM}&limit=1`
     ),
@@ -480,7 +515,7 @@ async function moderateServer({ body, admin }) {
   const { deleted: _deleted, moderated: _moderated, ...server } = stored;
   const next = body.deleted ? { ...server, deleted: true, moderated: true } : server;
   const now = new Date().toISOString();
-  await query('spytify_community_servers?on_conflict=id', {
+  await queryCommunityServers('on_conflict=id', {
     method: 'POST',
     prefer: 'resolution=merge-duplicates',
     body: { id: serverId, owner_id: server.owner_id, server_data: next, deleted: body.deleted, updated_at: now },

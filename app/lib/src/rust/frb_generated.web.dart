@@ -8,6 +8,7 @@
 
 import 'announcements.dart';
 import 'api.dart';
+import 'artist_albums.dart';
 import 'audio_engine.dart';
 import 'backend_api.dart';
 import 'catalog.dart';
@@ -69,6 +70,18 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   AccountLookupDto dco_decode_account_lookup_dto(dynamic raw);
 
   @protected
+  AlbumArtistDto dco_decode_album_artist_dto(dynamic raw);
+
+  @protected
+  AlbumHitDto dco_decode_album_hit_dto(dynamic raw);
+
+  @protected
+  AlbumKind dco_decode_album_kind(dynamic raw);
+
+  @protected
+  AlbumSearchDto dco_decode_album_search_dto(dynamic raw);
+
+  @protected
   AlbumSummary dco_decode_album_summary(dynamic raw);
 
   @protected
@@ -81,10 +94,16 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   AppSettingsDto dco_decode_app_settings_dto(dynamic raw);
 
   @protected
+  ArtistAlbumsDto dco_decode_artist_albums_dto(dynamic raw);
+
+  @protected
   AuthSessionDto dco_decode_auth_session_dto(dynamic raw);
 
   @protected
   bool dco_decode_bool(dynamic raw);
+
+  @protected
+  AlbumArtistDto dco_decode_box_autoadd_album_artist_dto(dynamic raw);
 
   @protected
   AppSettingsDto dco_decode_box_autoadd_app_settings_dto(dynamic raw);
@@ -165,6 +184,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<String> dco_decode_list_String(dynamic raw);
 
   @protected
+  List<AlbumHitDto> dco_decode_list_album_hit_dto(dynamic raw);
+
+  @protected
   List<AlbumSummary> dco_decode_list_album_summary(dynamic raw);
 
   @protected
@@ -243,6 +265,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   String? dco_decode_opt_String(dynamic raw);
+
+  @protected
+  AlbumArtistDto? dco_decode_opt_box_autoadd_album_artist_dto(dynamic raw);
 
   @protected
   bool? dco_decode_opt_box_autoadd_bool(dynamic raw);
@@ -399,6 +424,18 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   AccountLookupDto sse_decode_account_lookup_dto(SseDeserializer deserializer);
 
   @protected
+  AlbumArtistDto sse_decode_album_artist_dto(SseDeserializer deserializer);
+
+  @protected
+  AlbumHitDto sse_decode_album_hit_dto(SseDeserializer deserializer);
+
+  @protected
+  AlbumKind sse_decode_album_kind(SseDeserializer deserializer);
+
+  @protected
+  AlbumSearchDto sse_decode_album_search_dto(SseDeserializer deserializer);
+
+  @protected
   AlbumSummary sse_decode_album_summary(SseDeserializer deserializer);
 
   @protected
@@ -413,10 +450,18 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   AppSettingsDto sse_decode_app_settings_dto(SseDeserializer deserializer);
 
   @protected
+  ArtistAlbumsDto sse_decode_artist_albums_dto(SseDeserializer deserializer);
+
+  @protected
   AuthSessionDto sse_decode_auth_session_dto(SseDeserializer deserializer);
 
   @protected
   bool sse_decode_bool(SseDeserializer deserializer);
+
+  @protected
+  AlbumArtistDto sse_decode_box_autoadd_album_artist_dto(
+    SseDeserializer deserializer,
+  );
 
   @protected
   AppSettingsDto sse_decode_box_autoadd_app_settings_dto(
@@ -515,6 +560,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   List<String> sse_decode_list_String(SseDeserializer deserializer);
+
+  @protected
+  List<AlbumHitDto> sse_decode_list_album_hit_dto(SseDeserializer deserializer);
 
   @protected
   List<AlbumSummary> sse_decode_list_album_summary(
@@ -627,6 +675,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   String? sse_decode_opt_String(SseDeserializer deserializer);
+
+  @protected
+  AlbumArtistDto? sse_decode_opt_box_autoadd_album_artist_dto(
+    SseDeserializer deserializer,
+  );
 
   @protected
   bool? sse_decode_opt_box_autoadd_bool(SseDeserializer deserializer);
@@ -817,6 +870,24 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_album_artist_dto(
+    AlbumArtistDto self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_album_hit_dto(AlbumHitDto self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_album_kind(AlbumKind self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_album_search_dto(
+    AlbumSearchDto self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_album_summary(AlbumSummary self, SseSerializer serializer);
 
   @protected
@@ -838,6 +909,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_artist_albums_dto(
+    ArtistAlbumsDto self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_auth_session_dto(
     AuthSessionDto self,
     SseSerializer serializer,
@@ -845,6 +922,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_bool(bool self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_box_autoadd_album_artist_dto(
+    AlbumArtistDto self,
+    SseSerializer serializer,
+  );
 
   @protected
   void sse_encode_box_autoadd_app_settings_dto(
@@ -965,6 +1048,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_list_String(List<String> self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_list_album_hit_dto(
+    List<AlbumHitDto> self,
+    SseSerializer serializer,
+  );
 
   @protected
   void sse_encode_list_album_summary(
@@ -1112,6 +1201,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_opt_String(String? self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_opt_box_autoadd_album_artist_dto(
+    AlbumArtistDto? self,
+    SseSerializer serializer,
+  );
 
   @protected
   void sse_encode_opt_box_autoadd_bool(bool? self, SseSerializer serializer);

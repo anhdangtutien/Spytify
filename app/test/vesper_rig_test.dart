@@ -42,6 +42,23 @@ void main() {
     }
   });
 
+  test('she sleeps and wakes when told, and never dozes off on her own', () {
+    final r = rig()..sleeping = false;
+    run(r, 30);
+    expect(r.mood, VesperMood.calm);
+    r.sleeping = true;
+    run(r, 1);
+    expect(r.asleep, isTrue);
+    r.greet();
+    run(r, 0.5);
+    expect(r.mood, VesperMood.wink);
+    run(r, 6);
+    expect(r.asleep, isTrue);
+    r.sleeping = false;
+    run(r, 1);
+    expect(r.mood, VesperMood.calm);
+  });
+
   test('she ponders while waiting, glances around and blinks', () {
     final r = rig()..thinking = true;
     run(r, 0.5);

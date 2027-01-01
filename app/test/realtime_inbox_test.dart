@@ -3,8 +3,10 @@ import 'dart:convert';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:spytify_ferrum/services/realtime_presence_service.dart';
+import 'package:spytify_ferrum/src/rust/cloud_auth.dart';
 import 'package:spytify_ferrum/src/rust/presence_identity.dart';
 import 'package:spytify_ferrum/state/ferrum_controller.dart';
+import 'package:spytify_ferrum/state/vesper_outfit.dart';
 import 'package:spytify_ferrum/widgets/google_two_factor_dialog.dart';
 
 const _topics = RealtimeTopics(
@@ -97,6 +99,41 @@ void main() {
       );
     expect(calls, isEmpty);
     expect(notices, isEmpty);
+  });
+
+  test('gói đổi thì báo quyền mới, chỉ nghe từ kênh riêng', () {
+    final plans = <Object?>[];
+    service.onEntitlementsChanged = (data) => plans.add(data['isPremium']);
+    const free = {
+      'entitlements': {'isPremium': false},
+    };
+    service
+      ..handleRawMessage(_frame('chung', 'entitlements_changed', free))
+      ..handleRawMessage(_frame('hop_thu', 'entitlements_changed', const {}));
+    expect(plans, isEmpty);
+    service.handleRawMessage(_frame('hop_thu', 'entitlements_changed', free));
+    expect(plans, [false]);
+  });
+
+  test('thu hồi Premium thì Vesper về bộ điệp viên ngay', () {
+    final c = FerrumController(presence: service)
+      ..authSession = const AuthSessionDto(
+        userId: 'usr_toi',
+        email: '',
+        displayName: 'Tôi',
+        authenticated: true,
+      )
+      ..applyEntitlements('usr_toi', {'isPremium': true})
+      ..vesperOutfit = VesperOutfit.casual;
+    addTearDown(c.dispose);
+    expect(c.vesperOutfit, VesperOutfit.casual);
+    service.handleRawMessage(
+      _frame('hop_thu', 'entitlements_changed', {
+        'entitlements': {'isPremium': false},
+      }),
+    );
+    expect(c.vesperOutfit, VesperOutfit.spy);
+    expect(c.canShare1080p, isFalse);
   });
 
   test('trạng thái mang mã và tên do máy chủ xác nhận', () {

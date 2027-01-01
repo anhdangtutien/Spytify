@@ -74,7 +74,8 @@ flutter:
     - assets/sounds/
     - assets/voice/
     - assets/vesper/
-    - assets/vesper/casual/
+    - assets/vesper/casual/clip/
+    - assets/vesper/chibi/
 
   shaders:
     - shaders/liquid_glass.frag

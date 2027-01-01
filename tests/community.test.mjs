@@ -1,6 +1,8 @@
 // Chạy: node --test tests/
 import assert from 'node:assert/strict';
-import { test } from 'node:test';
+import { beforeEach, test } from 'node:test';
+import { resetEntitlementsCacheForTests } from '../website/api/_entitlements.js';
+import { resetRateLimiterForTests, signSpytifySessionToken } from '../website/api/_security.js';
 import handler, {
   toCommunityListing,
   toInvitePreview,
@@ -93,4 +95,131 @@ test('link mời sai định dạng trả 404, không cần đăng nhập', asyn
   const res = { headers: {}, setHeader() {}, end(body) { this.body = body; } };
   await handler({ method: 'GET', url: '/api/community?invite=a%20b', headers: {} }, res);
   assert.equal(res.statusCode, 404);
+});
+
+// Từ đây cơ sở dữ liệu là giả, không chạm máy chủ thật.
+process.env.SUPABASE_URL = 'https://db.test';
+process.env.SUPABASE_SERVICE_ROLE_KEY = 'test-only';
+process.env.SPYTIFY_SESSION_SECRET = 'test-only-session-secret';
+
+const AN = `usr_${'a'.repeat(18)}`;
+let profile;
+let stored;
+let rpc;
+let calls;
+let broken;
+let settings;
+
+beforeEach(() => {
+  resetRateLimiterForTests();
+  resetEntitlementsCacheForTests();
+  profile = { id: AN, username: 'an', token_version: 1, plan_tier: 'free' };
+  stored = null;
+  rpc = { ok: true, owned: 1 };
+  calls = [];
+  broken = null;
+  settings = [];
+});
+
+async function save(incoming) {
+  globalThis.fetch = async (url, options = {}) => {
+    const target = decodeURIComponent(String(url));
+    calls.push({ target, method: options.method || 'GET', body: options.body && JSON.parse(options.body) });
+    let data = [];
+    if (target.includes('rpc/spytify_create_server')) data = rpc;
+    else if (target.includes('spytify_profiles')) data = [profile];
+    else if (target.includes('spytify_admin_settings')) data = settings;
+    else if (target.includes('spytify_community_servers?select') && stored) data = [stored];
+    const ok = !(broken && target.includes(broken));
+    return { ok, status: ok ? 200 : 400, json: async () => data, text: async () => JSON.stringify(data) };
+  };
+  const res = { setHeader() {}, end(text) { this.body = JSON.parse(text); } };
+  const token = signSpytifySessionToken({ userId: AN, secret: process.env.SPYTIFY_SESSION_SECRET });
+  await handler(
+    {
+      method: 'POST',
+      url: '/api/community',
+      headers: { authorization: `Bearer ${token}` },
+      body: { action: 'save_server', server: incoming },
+    },
+    res
+  );
+  return res;
+}
+
+const created = () => calls.find((c) => c.target.includes('rpc/spytify_create_server'));
+const NEW = { id: 'srv_new', name: 'Mới', owner_id: 'usr_khac', created_by: 'usr_khac' };
+
+test('tạo máy chủ: Free được 2, Premium được 5, người tạo không giả được', async () => {
+  const res = await save(NEW);
+  assert.ok(res.body.ok, JSON.stringify(res.body));
+  assert.equal(created().body.p_limit, 2);
+  assert.equal(created().body.p_user_id, AN);
+  const { p_row: row } = created().body;
+  assert.deepEqual([row.id, row.sender_id, row.receiver_id], ['srv_reg_srv_new', AN, 'srv_new']);
+  assert.equal(JSON.parse(row.content).created_by, AN);
+
+  calls = [];
+  profile = { ...profile, plan_tier: 'premium', premium_expires_at: new Date(Date.now() + 86_400_000).toISOString() };
+  await save(NEW);
+  assert.equal(created().body.p_limit, 5);
+
+  calls = [];
+  profile.premium_expires_at = '2020-01-01T00:00:00Z';
+  await save(NEW);
+  assert.equal(created().body.p_limit, 2);
+});
+
+test('bản thật không có bảng cộng đồng thì vẫn tạo và sửa được máy chủ', async () => {
+  broken = 'spytify_community_servers';
+  assert.ok((await save(NEW)).body.ok);
+});
+
+test('đủ chỗ thì báo rõ giới hạn và không ghi gì', async () => {
+  rpc = { ok: false, code: 'SERVER_LIMIT_REACHED', owned: 4 };
+  const res = await save(NEW);
+  assert.equal(res.statusCode, 200);
+  const { error, ...body } = res.body;
+  assert.deepEqual(body, {
+    ok: false,
+    code: 'SERVER_LIMIT_REACHED',
+    owned: 4,
+    limit: 2,
+    isPremium: false,
+    premiumLimit: 5,
+  });
+  assert.ok(!calls.some((c) => c.target.includes('on_conflict')));
+});
+
+test('mức admin đặt được dùng ngay, kể cả trong lời báo', async () => {
+  settings = [{ value: { freeMaxServers: 3, premiumMaxServers: 8 } }];
+  rpc = { ok: false, code: 'SERVER_LIMIT_REACHED', owned: 3 };
+  const res = await save(NEW);
+  assert.equal(created().body.p_limit, 3);
+  assert.deepEqual([res.body.limit, res.body.premiumLimit], [3, 8]);
+});
+
+test('máy chủ đang có vẫn sửa được dù đã quá giới hạn, chuyển chủ vẫn nhớ người tạo', async () => {
+  stored = { id: 'srv_a', owner_id: AN, deleted: false, server_data: server({ owner_id: AN }) };
+  const res = await save({ id: 'srv_a', name: 'Tên mới', owner_id: 'usr_b', created_by: 'usr_b' });
+  assert.ok(res.body.ok);
+  assert.equal(created(), undefined);
+  assert.equal(res.body.server.owner_id, 'usr_b');
+  assert.equal(res.body.server.created_by, AN);
+});
+
+test('tạo lại máy chủ đã xóa cũng tính vào giới hạn', async () => {
+  stored = { id: 'srv_new', owner_id: '', deleted: true, server_data: { id: 'srv_new', deleted: true } };
+  await save(NEW);
+  assert.ok(created());
+});
+
+test('không đọc được gói hoặc hàm đếm lỗi thì không tạo', async () => {
+  for (const part of ['plan_tier', 'rpc/spytify_create_server']) {
+    broken = part;
+    calls = [];
+    const res = await save(NEW);
+    assert.equal(res.statusCode, 503, part);
+    assert.ok(!calls.some((c) => c.target.includes('on_conflict')));
+  }
 });

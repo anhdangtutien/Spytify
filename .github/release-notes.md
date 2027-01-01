@@ -1,5 +1,15 @@
 Spytify has been rebuilt from the ground up: a new look, a faster core and, for the first time, versions for Android and iPhone.
 
+### New in 0.1.1
+
+- **Vesper remembers you.** Tell Vesper your name and what you like or can't stand, and it keeps that in a notebook stored on your device. You can edit or clear it any time. With Premium, Vesper can also use your listening taste and albums, after asking you first.
+- **Casual outfit for Vesper (Premium).** A new hoodie look with its own movements: tap the hat, hair, bag or shoes to see how Vesper reacts.
+- **Chibi Vesper.** A small Vesper now lives on My Wave, standing in the corner or inside a card. Pick Mixed, Chibi or Anime in Appearance.
+- **Albums in Search.** Search for an artist to see their real albums, singles and EPs, then play, shuffle or save a whole album.
+- **Longer albums.** Artist mixes now hold 20 to 25 songs, and Vesper asks how many you want: up to 15 on Free, up to 30 with Premium.
+- **👍 👎 for Vesper.** Rate an answer to help Vesper improve. Nothing is sent until you agree.
+- **Spy Jam.** You can create up to 2 servers on Free and 5 with Premium. Servers you already have stay.
+
 ### New in 0.1.0
 
 - **Lunar New Year themes & redesigned Recap.** Seasonal Lunar New Year light/dark themes with drifting petals, new theme preview art in Appearance, and a refreshed Recap experience.
@@ -127,6 +137,16 @@ The phone versions have not been tested on real phones yet, and voice rooms are 
 ### Tiếng Việt
 
 Spytify được làm lại từ đầu: giao diện mới, lõi nhanh hơn, và lần đầu có bản cho Android và iPhone.
+
+**Mới trong bản 0.1.1**
+
+- **Vesper nhớ bạn.** Nói cho Vesper biết tên, thứ bạn thích và không thích, Vesper sẽ ghi vào sổ nhớ nằm trên máy bạn. Bạn sửa hoặc xóa sổ lúc nào cũng được. Với Premium, Vesper còn dựa vào gu nhạc và album của bạn, sau khi hỏi bạn trước.
+- **Trang phục thường ngày của Vesper (Premium).** Áo hoodie mới với bộ động tác riêng: chạm vào mũ, tóc, túi hoặc giày để xem Vesper phản ứng.
+- **Vesper chibi.** Vesper nhỏ nhắn có mặt trên Sóng, đứng ở góc màn hình hoặc nằm trong một thẻ. Chọn Kết hợp, Chibi hoặc Anime trong phần Giao diện.
+- **Tìm album.** Tìm tên nghệ sĩ là thấy album, đĩa đơn và EP thật của họ, rồi phát, trộn hoặc lưu cả album.
+- **Album dài hơn.** Mix nghệ sĩ giờ có 20 đến 25 bài, và Vesper hỏi bạn muốn bao nhiêu bài: tối đa 15 bài với Free, 30 bài với Premium.
+- **👍 👎 cho Vesper.** Chấm câu trả lời để Vesper tốt hơn. Chưa có gì được gửi đi khi bạn chưa đồng ý.
+- **Spy Jam.** Mỗi người tạo được tối đa 2 máy chủ với Free và 5 với Premium. Máy chủ đang có vẫn giữ nguyên.
 
 **Mới trong bản 0.1.0**
 

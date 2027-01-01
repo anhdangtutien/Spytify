@@ -401,6 +401,16 @@ pub async fn import_external_playlist(url: String) -> Result<ExternalPlaylistRes
     playlist_import::import_external_playlist(&url).await
 }
 
+pub async fn search_albums(query: String) -> Result<crate::artist_albums::AlbumSearchDto, String> {
+    crate::artist_albums::search_albums(&query).await
+}
+
+pub async fn artist_albums(
+    artist_id: String,
+) -> Result<crate::artist_albums::ArtistAlbumsDto, String> {
+    crate::artist_albums::artist_albums(&artist_id).await
+}
+
 /// Dữ liệu JSON nhỏ của app, xem `local_store`.
 #[flutter_rust_bridge::frb(sync)]
 pub fn local_data_load(name: String) -> Result<Option<String>, String> {
@@ -447,6 +457,15 @@ pub fn cached_artist_mix(artist: String, seeds: Vec<TrackItem>) -> Vec<TrackItem
 
 pub async fn artist_mix(artist: String, seeds: Vec<TrackItem>) -> Vec<TrackItem> {
     discovery::artist_mix(&artist, seeds).await
+}
+
+#[flutter_rust_bridge::frb(sync)]
+pub fn cached_group_mix(artists: Vec<String>, seeds: Vec<TrackItem>) -> Vec<TrackItem> {
+    discovery::cached_group_mix(&artists, seeds)
+}
+
+pub async fn group_mix(artists: Vec<String>, seeds: Vec<TrackItem>) -> Vec<TrackItem> {
+    discovery::group_mix(&artists, seeds).await
 }
 
 pub async fn prepare_artist_mixes(library: Vec<TrackItem>) {

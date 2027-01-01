@@ -259,6 +259,9 @@ class RealtimePresenceService {
   /// Có người vừa nhắn riêng cho mình, kèm id người gửi.
   ValueChanged<String>? onDirectMessage;
 
+  /// Gói của tài khoản vừa đổi, kèm quyền mới do máy chủ gửi.
+  ValueChanged<Map<String, dynamic>>? onEntitlementsChanged;
+
   /// Có tin nhắn mới / sửa / xóa trong kênh chat (nhận tức thì qua broadcast).
   void Function(String chatKey, Map<String, dynamic>? delta)?
   onChannelMessagePing;
@@ -460,6 +463,7 @@ class RealtimePresenceService {
     onVoiceInviteReceived = null;
     onVoiceInviteCancelled = null;
     onDirectMessage = null;
+    onEntitlementsChanged = null;
     stop();
   }
 
@@ -776,6 +780,10 @@ class RealtimePresenceService {
 
     if (bEvent == 'dm_message_notify') {
       if (text('senderId').isNotEmpty) onDirectMessage?.call(text('senderId'));
+    } else if (bEvent == 'entitlements_changed') {
+      if (inner['entitlements'] case final Map<dynamic, dynamic> rights) {
+        onEntitlementsChanged?.call(Map<String, dynamic>.from(rights));
+      }
     } else if (bEvent == 'voice_call_cancel') {
       onVoiceInviteCancelled?.call(text('callId'));
     } else if (bEvent == 'voice_call_invite') {

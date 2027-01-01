@@ -4,6 +4,7 @@
 // ignore_for_file: invalid_use_of_internal_member, unused_import, unnecessary_import
 
 import 'announcements.dart';
+import 'artist_albums.dart';
 import 'audio_engine.dart';
 import 'backend_api.dart';
 import 'catalog.dart';
@@ -369,6 +370,12 @@ Future<List<TrackItem>> libraryAlbumGetTracks({required String albumId}) =>
 Future<ExternalPlaylistResult> importExternalPlaylist({required String url}) =>
     RustLib.instance.api.crateApiImportExternalPlaylist(url: url);
 
+Future<AlbumSearchDto> searchAlbums({required String query}) =>
+    RustLib.instance.api.crateApiSearchAlbums(query: query);
+
+Future<ArtistAlbumsDto> artistAlbums({required String artistId}) =>
+    RustLib.instance.api.crateApiArtistAlbums(artistId: artistId);
+
 /// Dữ liệu JSON nhỏ của app, xem `local_store`.
 String? localDataLoad({required String name}) =>
     RustLib.instance.api.crateApiLocalDataLoad(name: name);
@@ -417,6 +424,17 @@ Future<List<TrackItem>> artistMix({
   required String artist,
   required List<TrackItem> seeds,
 }) => RustLib.instance.api.crateApiArtistMix(artist: artist, seeds: seeds);
+
+List<TrackItem> cachedGroupMix({
+  required List<String> artists,
+  required List<TrackItem> seeds,
+}) =>
+    RustLib.instance.api.crateApiCachedGroupMix(artists: artists, seeds: seeds);
+
+Future<List<TrackItem>> groupMix({
+  required List<String> artists,
+  required List<TrackItem> seeds,
+}) => RustLib.instance.api.crateApiGroupMix(artists: artists, seeds: seeds);
 
 Future<void> prepareArtistMixes({required List<TrackItem> library_}) =>
     RustLib.instance.api.crateApiPrepareArtistMixes(library_: library_);

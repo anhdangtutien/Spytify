@@ -508,7 +508,7 @@ pub(crate) fn ytm_cover(row: &Value, video_id: &str) -> String {
 
 /// Lấy ảnh vuông lớn nhất trong `sizes` rồi xin bản 544 px, cỡ mà trình phát của
 /// YouTube Music dùng.
-fn square_cover(sizes: &Value) -> Option<String> {
+pub(crate) fn square_cover(sizes: &Value) -> Option<String> {
     let cover = sizes.as_array()?.last()?;
     if cover.get("width")?.as_u64()? != cover.get("height")?.as_u64()? {
         return None;

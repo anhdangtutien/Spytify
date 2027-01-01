@@ -303,6 +303,8 @@ class _VesperPanelState extends State<_VesperPanel>
                               _AlbumOffer(
                                 palette: p,
                                 album: album,
+                                onSelectSize: (size) =>
+                                    _chat.selectSize(album, size),
                                 onAccept: () => _accept(album),
                                 onDecline: () => _chat.decline(album),
                               )
@@ -395,6 +397,7 @@ class _VesperPanelState extends State<_VesperPanel>
             VesperFigure(
               key: const ValueKey('vesper'),
               outfit: widget.controller.vesperOutfit,
+              chibi: widget.controller.vesperStyle.chibiInChat,
               lost: _chat.error != null,
               thinking: _chat.replying,
               dancing: widget.controller.snapshot.isPlaying,
@@ -935,18 +938,21 @@ class _AlbumOffer extends StatelessWidget {
   const _AlbumOffer({
     required this.palette,
     required this.album,
+    required this.onSelectSize,
     required this.onAccept,
     required this.onDecline,
   });
 
   final SpyPalette palette;
   final VesperAlbum album;
+  final ValueChanged<int> onSelectSize;
   final VoidCallback onAccept;
   final VoidCallback onDecline;
 
   @override
   Widget build(BuildContext context) {
     final p = palette;
+    final hasSizes = album.sizes.isNotEmpty;
     return DecoratedBox(
       decoration: BoxDecoration(
         color: SpySidePanel.fill(p),
@@ -970,15 +976,37 @@ class _AlbumOffer extends StatelessWidget {
                   ),
                   const SizedBox(height: 4),
                   Text(
-                    tr(
-                      '${album.picks.length} bài',
-                      '${album.picks.length} songs',
-                    ),
+                    hasSizes
+                        ? tr('Bạn muốn mấy bài?', 'How many songs?')
+                        : tr(
+                            '${album.picks.length} bài',
+                            '${album.picks.length} songs',
+                          ),
                     style: TextStyle(fontSize: 14, color: p.textSecondary),
                   ),
                 ],
               ),
             ),
+            if (hasSizes) ...[
+              const SizedBox(height: 8),
+              SpySegments<int>(
+                palette: p,
+                value: album.size,
+                options: [for (final s in album.sizes) (s, '$s')],
+                semanticsLabel: (s, _) => tr('$s bài', '$s songs'),
+                onChanged: onSelectSize,
+              ),
+            ],
+            if (album.premiumSongs case final max?) ...[
+              const SizedBox(height: 8),
+              Text(
+                tr(
+                  'Premium ghép được tới $max bài.',
+                  'Premium albums go up to $max songs.',
+                ),
+                style: TextStyle(fontSize: 14, color: p.textSecondary),
+              ),
+            ],
             const SizedBox(height: 10),
             // Khung hẹp hay chữ to thì nút phụ xuống dòng, không bị cắt chữ.
             Wrap(
@@ -1058,10 +1086,15 @@ class _AlbumCard extends StatelessWidget {
                       ),
                       const SizedBox(height: 4),
                       Text(
-                        tr(
-                          '${tracks?.length ?? album.picks.length} bài',
-                          '${tracks?.length ?? album.picks.length} songs',
-                        ),
+                        album.finding
+                            ? tr(
+                                'Đang tìm ${album.foundProgress}/${album.picks.length} bài',
+                                'Finding ${album.foundProgress} of ${album.picks.length} songs',
+                              )
+                            : tr(
+                                '${tracks?.length ?? album.picks.length} bài',
+                                '${tracks?.length ?? album.picks.length} songs',
+                              ),
                         style: TextStyle(fontSize: 14, color: p.textSecondary),
                       ),
                     ],
