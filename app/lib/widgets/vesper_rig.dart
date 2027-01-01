@@ -290,6 +290,9 @@ class VesperRig {
       case VesperZone.tape:
         _act(VesperMood.happy);
         _squash.v += 1.6;
+      case VesperZone.shorts when outfit == VesperOutfit.casual:
+        _act(VesperMood.annoyed);
+        _headX.v += 120;
       case VesperZone.shorts:
         _act(VesperMood.shy, [(VesperMood.wink, 1.2)]);
         _lean.v += 40;
@@ -366,7 +369,11 @@ class VesperRig {
       tr('Ghim này tớ tự chọn đó.', 'I picked these pins myself.'),
     ],
     VesperZone.hair => [tr('Ưm… xoa nhẹ thôi nha.', 'Mm… gently, please.')],
-    VesperZone.coat || VesperZone.shorts => [
+    VesperZone.shorts => [
+      tr('Ê, đừng chọc. Chọn nhạc đi!', 'Hey, no poking. Pick a song!'),
+      tr('Chỗ này không có nút Phát đâu.', "There's no play button here."),
+    ],
+    VesperZone.coat => [
       tr('Hoodie này mềm lắm.', 'This hoodie is really soft.'),
       tr('Đừng kéo dây áo tớ.', "Don't pull my strings."),
     ],

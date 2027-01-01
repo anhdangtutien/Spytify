@@ -307,6 +307,10 @@ class _VesperFigureState extends State<VesperFigure>
     final sulking = _rig.sulking;
     _rig.tap(zone);
     if (sulking) return;
+    if (zone == VesperZone.shorts) {
+      _casual?.play('annoyed');
+      return;
+    }
     if (_rig.sulking) {
       _casual?.play(_sulked ? 'annoyed' : 'tap_many');
       _sulked = !_sulked;
@@ -316,9 +320,10 @@ class _VesperFigureState extends State<VesperFigure>
       VesperZone.face => 'tap_face',
       VesperZone.hat => 'tap_hat',
       VesperZone.hair => 'tap_hair',
-      VesperZone.coat || VesperZone.shorts => 'tap_top',
+      VesperZone.coat => 'tap_top',
       VesperZone.tape => 'tap_bag',
       VesperZone.shoes => 'tap_shoes',
+      VesperZone.shorts => 'annoyed',
     });
   }
 
@@ -500,7 +505,7 @@ class _ChibiStage extends _Stage {
     }
     if (at.dy < 1400) return VesperZone.coat;
     if (at.dy > 1740) return VesperZone.shoes;
-    return casual ? null : VesperZone.shorts;
+    return VesperZone.shorts;
   }
 }
 
@@ -662,8 +667,10 @@ class _CasualStage extends _Stage {
     if (at.dy < 305) {
       return at.dx > 305 && at.dx < 420 ? VesperZone.face : VesperZone.hair;
     }
-    if (at.dy < 510) return VesperZone.coat;
-    return at.dy > 1090 ? VesperZone.shoes : null;
+    if (at.dy < 485) return VesperZone.coat;
+    if (at.dy > 1090) return VesperZone.shoes;
+    // Từ bụng xuống chân, chỉ tính khi chạm trúng người.
+    return at.dx > 265 && at.dx < 470 ? VesperZone.shorts : null;
   }
 }
 

@@ -7,6 +7,7 @@ import 'package:spytify_ferrum/src/rust/cloud_auth.dart';
 import 'package:spytify_ferrum/state/ferrum_controller.dart';
 import 'package:spytify_ferrum/state/vesper_outfit.dart';
 import 'package:spytify_ferrum/widgets/vesper_casual.dart';
+import 'package:spytify_ferrum/widgets/vesper_figure.dart';
 import 'package:spytify_ferrum/widgets/vesper_rig.dart';
 import 'package:spytify_ferrum/widgets/vesper_wardrobe.dart';
 
@@ -181,16 +182,76 @@ void main() {
     }
   });
 
+  test('poking her belly or legs in casual gets a refusal', () {
+    final rig = VesperRig()
+      ..outfit = VesperOutfit.casual
+      ..tap(VesperZone.shorts);
+    expect(rig.sulking, isTrue);
+    final line = rig.line;
+    // Đang dỗi thì chọc thêm cũng không đổi câu.
+    rig.tap(VesperZone.shorts);
+    expect(rig.line, line);
+    for (var i = 0; i < 60 * 5; i++) {
+      rig.frame(1 / 60);
+    }
+    expect(rig.sulking, isFalse);
+  });
+
+  // Toạ độ trong ảnh gốc của bộ casual.
+  for (final (name, at, refuses) in const [
+    ('belly', Offset(365, 535), true),
+    ('thigh', Offset(330, 760), true),
+    ('hoodie', Offset(365, 420), false),
+    ('beside the legs', Offset(240, 760), null),
+  ]) {
+    testWidgets('tapping $name in casual', (tester) async {
+      const size = Size(420, 560);
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Center(
+            child: SizedBox.fromSize(
+              size: size,
+              child: const VesperFigure(
+                outfit: VesperOutfit.casual,
+                fullBody: true,
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(seconds: 2)),
+      );
+      for (var i = 0; i < 300; i++) {
+        await tester.pump(const Duration(milliseconds: 40));
+      }
+      final scale = (size.height - 42) / 1208;
+      final origin = Offset(size.width * 0.62 - 365 * scale, 42 - 48 * scale);
+      await tester.tapAt(
+        tester.getTopLeft(find.byType(VesperFigure)) + origin + at * scale,
+      );
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(
+        find.textContaining(RegExp('đừng chọc|no poking')),
+        refuses == true ? findsOneWidget : findsNothing,
+      );
+      expect(
+        find.textContaining(RegExp('Hoodie|hoodie')),
+        refuses == false ? findsOneWidget : findsNothing,
+      );
+      await tester.pumpWidget(const SizedBox());
+    });
+  }
+
   test('every spot has its own casual line', () {
     final lines = <String?>{};
     for (final zone in VesperZone.values) {
-      if (zone == VesperZone.shorts) continue;
       final rig = VesperRig()
         ..outfit = VesperOutfit.casual
         ..tap(zone);
       lines.add(rig.line);
     }
-    expect(lines, hasLength(VesperZone.values.length - 1));
+    expect(lines, hasLength(VesperZone.values.length));
     expect(lines, isNot(contains(null)));
   });
 }
