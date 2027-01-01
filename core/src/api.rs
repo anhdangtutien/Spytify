@@ -31,6 +31,7 @@ use crate::totp;
 use crate::tray_menu::{self, TrayCoverDto, TrayEventDto, TrayMenuStateDto};
 use crate::theme_schedule::{self, ThemePlanDto};
 use crate::updater::{self, ReleaseInfoDto};
+use crate::vesper_taste::{self, VesperTasteDto};
 
 #[derive(Debug, Clone)]
 pub struct CoreInfo {
@@ -377,6 +378,11 @@ pub fn library_vesper_pin(title: String, tracks: Vec<TrackItem>) -> Result<(), S
 
 pub fn library_vesper_unpin(title: String) -> Result<(), String> {
     LibraryDb::open_default()?.vesper_unpin(&crate::cloud_auth::library_owner(), &title)
+}
+
+/// Gu nhạc và album để gửi cho Vesper, xem `vesper_taste`. Không chặn giao diện.
+pub fn library_vesper_taste(recent: Vec<TrackItem>, said: String) -> Result<VesperTasteDto, String> {
+    vesper_taste::taste(&LibraryDb::open_default()?, &crate::cloud_auth::library_owner(), &recent, &said)
 }
 
 pub fn library_album_add_track(album_id: String, track: TrackItem) -> Result<bool, String> {

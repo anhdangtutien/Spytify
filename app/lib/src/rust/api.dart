@@ -31,6 +31,7 @@ import 'spyjam.dart';
 import 'theme_schedule.dart';
 import 'tray_menu.dart';
 import 'updater.dart';
+import 'vesper_taste.dart';
 
 // These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `clone`, `clone`, `fmt`, `fmt`, `fmt`
 
@@ -338,6 +339,13 @@ Future<void> libraryVesperPin({
 
 Future<void> libraryVesperUnpin({required String title}) =>
     RustLib.instance.api.crateApiLibraryVesperUnpin(title: title);
+
+/// Gu nhạc và album để gửi cho Vesper, xem `vesper_taste`. Không chặn giao diện.
+Future<VesperTasteDto> libraryVesperTaste({
+  required List<TrackItem> recent,
+  required String said,
+}) =>
+    RustLib.instance.api.crateApiLibraryVesperTaste(recent: recent, said: said);
 
 Future<bool> libraryAlbumAddTrack({
   required String albumId,

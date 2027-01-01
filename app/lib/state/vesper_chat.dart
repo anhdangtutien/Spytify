@@ -1,13 +1,18 @@
 import 'dart:async';
+import 'dart:math';
 
 import 'package:flutter/foundation.dart';
 import 'package:spytify_ferrum/l10n/tr.dart';
 import 'package:spytify_ferrum/services/local_store.dart';
 import 'package:spytify_ferrum/src/rust/api.dart' as rust;
 import 'package:spytify_ferrum/src/rust/models.dart';
+import 'package:spytify_ferrum/state/vesper_memory.dart';
 
 /// Một bài Vesper gợi ý, chưa biết nghe được ở đâu.
 typedef VesperPick = ({String title, String artist});
+
+/// Người dùng đã đồng ý ghép album Vesper đề nghị chưa.
+enum VesperOffer { waiting, accepted, declined }
 
 /// Album Vesper ghép trong lúc trò chuyện.
 class VesperAlbum {
@@ -15,6 +20,7 @@ class VesperAlbum {
 
   final String title;
   final List<VesperPick> picks;
+  VesperOffer offer = VesperOffer.waiting;
 
   /// Các bài đã tìm được bản nghe, null khi chưa tìm.
   List<TrackItem>? tracks;
@@ -75,11 +81,28 @@ class MemoryVesperPinStore implements VesperPinStore {
 }
 
 class VesperMessage {
-  const VesperMessage({required this.mine, required this.text, this.album});
+  VesperMessage({
+    required this.mine,
+    required this.text,
+    this.album,
+    this.learned,
+  });
 
   final bool mine;
   final String text;
   final VesperAlbum? album;
+
+  /// Điều Vesper vừa ghi vào sổ nhớ nhờ tin trước câu này.
+  final VesperLearned? learned;
+
+  /// Người dùng thích hay không thích câu này, null khi chưa chấm.
+  bool? liked;
+
+  /// Mã của đoạn đã chia sẻ, null khi chưa chia sẻ.
+  String? sharedId;
+
+  /// Câu chỉ số cấp cứu thì không mời chấm và không bao giờ chia sẻ.
+  late final bool canRate = !mine && !RegExp(r'\b11[35]\b').hasMatch(text);
 }
 
 /// Vì sao chưa nói chuyện được với Vesper.
@@ -97,7 +120,10 @@ class VesperChat extends ChangeNotifier {
     required this.onPinsChanged,
     required this.account,
     required this.fromJson,
-  });
+    required this.taste,
+  }) : memory = VesperMemory(store: store, account: account) {
+    memory.addListener(notifyListeners);
+  }
 
   /// Gửi một yêu cầu đã ký. Trả null khi chưa đăng nhập hoặc mất mạng.
   final Future<Map<String, dynamic>?> Function(Map<String, dynamic>) post;
@@ -115,7 +141,19 @@ class VesperChat extends ChangeNotifier {
   final String Function() account;
   final TrackItem? Function(Object?) fromJson;
 
+  /// Gu nhạc và album, `said` là lời người dùng vừa nói. Chỉ gọi khi đã được phép.
+  final Future<Map<String, dynamic>?> Function(String said) taste;
+
+  /// Những gì Vesper nhớ về người dùng giữa các lần trò chuyện.
+  final VesperMemory memory;
+
+  /// Câu vừa được chấm mà người dùng chưa trả lời có chia sẻ hay không.
+  VesperMessage? askShareFor;
+
   static const _maxSent = 12;
+
+  /// Chia sẻ câu được chấm và vài tin ngay trước nó.
+  static const _maxShared = 4;
 
   final List<VesperMessage> messages = [];
   bool replying = false;
@@ -125,8 +163,22 @@ class VesperChat extends ChangeNotifier {
   /// Phần hạn mức token còn lại hôm nay, từ 0 đến 1. Null khi máy chủ chưa cho biết.
   double? tokensLeft;
 
+  /// Tài khoản được dùng gu nhạc và album, quyền lợi Premium. Máy chủ quyết định,
+  /// null khi chưa biết.
+  bool? tasteAllowed;
+
+  /// Lúc có hạn mức mới, theo máy chủ. Null khi máy chủ chưa cho biết.
+  DateTime? tokensResetAt;
+
   /// Lời báo lỗi của lượt gửi gần nhất, null khi không lỗi.
   String? error;
+
+  /// Tin cuối gửi chưa được, nên gửi lại được.
+  bool canRetry = false;
+
+  /// Ý chính của đoạn chat do Vesper ghi lại, gửi kèm để nhớ cả tin đã cũ.
+  /// Chỉ nằm trong bộ nhớ, mất khi đóng app.
+  String? _memo;
   int _seq = 0;
   String? _pinAccount;
   List<VesperPin> _pins = const [];
@@ -148,16 +200,18 @@ class VesperChat extends ChangeNotifier {
             : answer?['reason'] == 'AI_OFFLINE'
             ? VesperTrouble.offline
             : VesperTrouble.notInvited);
-    _readTokens(answer);
+    _readLimits(answer);
     notifyListeners();
   }
 
-  void _readTokens(Map<String, dynamic>? answer) {
+  void _readLimits(Map<String, dynamic>? answer) {
+    if (answer?['tasteAllowed'] case final bool allowed) tasteAllowed = allowed;
     final limit = answer?['dailyLimit'];
     final left = answer?['remainingToday'];
     // Máy chủ bản cũ đếm theo lượt và không gửi `unit`.
     if (answer?['unit'] != 'tokens' || limit is! num || left is! num) return;
     tokensLeft = limit > 0 ? (left / limit).clamp(0.0, 1.0).toDouble() : null;
+    tokensResetAt = DateTime.tryParse('${answer?['resetsAt']}');
   }
 
   VesperTrouble? _troubleOf(Map<String, dynamic>? answer) {
@@ -173,28 +227,115 @@ class VesperChat extends ChangeNotifier {
   Future<void> send(String raw) async {
     final text = raw.trim();
     if (text.isEmpty || replying) return;
+    final last = messages.lastOrNull;
+    final album = last?.album;
     messages.add(VesperMessage(mine: true, text: text));
+    if (album?.offer == VesperOffer.waiting &&
+        _acceptsOffer(text, last!.text)) {
+      // Đồng ý thì có album ngay trên máy, không tốn token.
+      accept(album!);
+      return;
+    }
     await _ask();
+  }
+
+  static bool _acceptsOffer(String userText, String vesperReply) {
+    final cleaned = userText.toLowerCase().replaceAll(_notLetters, '');
+    if (cleaned == 'ghépđi') return true;
+    if (!_genericYes.contains(cleaned)) return false;
+    final qEnd = vesperReply.lastIndexOf('?');
+    if (qEnd < 0) return false;
+    var start = 0;
+    for (var i = qEnd - 1; i >= 0; i--) {
+      final c = vesperReply[i];
+      if (c == '.' || c == '!' || c == '?' || c == '\n') {
+        start = i + 1;
+        break;
+      }
+    }
+    final question = vesperReply.substring(start, qEnd + 1).toLowerCase();
+    return const [
+      'ghép',
+      'danh sách',
+      'album này',
+      'một album',
+      'this album',
+      'an album',
+    ].any(question.contains);
+  }
+
+  static const _genericYes = {
+    'ừ',
+    'ừm',
+    'uh',
+    'ok',
+    'oke',
+    'okay',
+    'được',
+    'yes',
+    'sure',
+  };
+
+  static final _notLetters = RegExp(r'[^\p{L}\p{M}\p{N}]', unicode: true);
+
+  void accept(VesperAlbum album) => _answer(album, VesperOffer.accepted);
+
+  void decline(VesperAlbum album) => _answer(album, VesperOffer.declined);
+
+  void _answer(VesperAlbum album, VesperOffer offer) {
+    album.offer = offer;
+    error = null;
+    notifyListeners();
+  }
+
+  /// Album gần nhất, null khi chưa có hoặc người dùng đã từ chối.
+  VesperAlbum? get currentAlbum {
+    final album = messages.map((m) => m.album).nonNulls.lastOrNull;
+    return album?.offer == VesperOffer.declined ? null : album;
   }
 
   /// Gửi lại câu cuối sau khi lỗi.
   Future<void> retry() async {
-    if (replying || messages.isEmpty || !messages.last.mine) return;
+    if (replying || !canRetry) return;
     await _ask();
   }
 
   Future<void> _ask() async {
     final seq = ++_seq;
     replying = true;
+    canRetry = false;
     error = null;
     notifyListeners();
     final from = messages.length > _maxSent ? messages.length - _maxSent : 0;
+    Map<String, dynamic>? liking;
+    if (memory.taste == true && tasteAllowed == true) {
+      // Hai tin cuối của người dùng, để "bài đầu của nó" vẫn hiểu là album vừa nhắc.
+      final said = messages.reversed.where((m) => m.mine).take(2);
+      liking = await taste(said.map((m) => m.text).join('\n'));
+      if (seq != _seq) return;
+    }
     final answer = await post({
       'action': 'chat',
       'messages': [
         for (final m in messages.skip(from))
-          {'role': m.mine ? 'user' : 'assistant', 'content': m.text},
+          {
+            'role': m.mine ? 'user' : 'assistant',
+            'content': m.text,
+            // Để Vesper hiểu "thêm nữa" hay "nhanh hơn" là nói về album nào.
+            if (m.album case final album?
+                when album.offer != VesperOffer.declined)
+              'album': {
+                'title': album.title,
+                'tracks': [
+                  for (final pick in album.picks.take(30))
+                    {'title': pick.title, 'artist': pick.artist},
+                ],
+              },
+          },
       ],
+      'memo': ?_memo,
+      ...memory.toRequest(),
+      'taste': ?liking,
       'recent': [
         // Bài trong máy và bài SoundCloud là chuyện riêng, không gửi đi.
         for (final t
@@ -210,10 +351,11 @@ class VesperChat extends ChangeNotifier {
     });
     if (seq != _seq) return;
     replying = false;
-    _readTokens(answer);
+    _readLimits(answer);
     final reply = answer?['reply'];
     if (answer?['_httpError'] == true || reply is! String) {
       error = _errorText(answer);
+      canRetry = true;
       // Phần báo lỗi không kèm số liệu, nên tự đặt về 0.
       if (_outOfTokens(answer)) tokensLeft = 0;
       final found = _troubleOf(answer);
@@ -225,14 +367,114 @@ class VesperChat extends ChangeNotifier {
       return;
     }
     trouble = null;
+    if (answer?['memo'] case final String memo when memo.isNotEmpty) {
+      _memo = memo;
+    }
     messages.add(
       VesperMessage(
         mine: false,
-        text: reply,
+        // Vesper tưởng đã có album, nhưng kho không có bài nào hợp.
+        text: answer?['noMatch'] == true
+            ? '$reply\n\n${tr('Mà kho nhạc chưa có bài hợp ý này. Bạn thử tả cách khác nhé.', "The library has nothing that fits yet, though. Try describing it another way.")}'
+            : reply,
         album: _albumFrom(answer?['album']),
+        learned: memory.learn(answer?['learned']),
       ),
     );
     notifyListeners();
+  }
+
+  /// Chấm một câu trả lời. Bấm lại đúng nút đó thì bỏ chấm, và xóa đoạn đã chia sẻ.
+  Future<void> rate(VesperMessage message, bool good) async {
+    if (!message.canRate) return;
+    error = null;
+    final undo = message.liked == good;
+    message.liked = undo ? null : good;
+    askShareFor = !undo && memory.share == null ? message : null;
+    notifyListeners();
+    if (undo) {
+      if (message.sharedId case final id?) {
+        message.sharedId = null;
+        await _forget([id]);
+      }
+    } else if (memory.share == true) {
+      await _shareChat(message);
+    }
+  }
+
+  /// Trả lời thẻ hỏi chia sẻ. Lựa chọn được nhớ, đổi lại trong sổ nhớ.
+  Future<void> answerShare(bool yes) async {
+    final message = askShareFor;
+    askShareFor = null;
+    memory.share = yes;
+    if (yes && message != null) await _shareChat(message);
+  }
+
+  Future<void> _shareChat(VesperMessage message) async {
+    final end = messages.indexOf(message) + 1;
+    final good = message.liked;
+    if (end == 0 || good == null) return;
+    final id = message.sharedId ??= _newId();
+    // Ghi mã trước khi gửi, để mất mạng giữa chừng vẫn xóa được đoạn đã tới nơi.
+    memory.addShared(id);
+    final answer = await post({
+      'action': 'feedback',
+      'id': id,
+      'good': good,
+      'name': memory.name,
+      'messages': [
+        for (final m in messages.sublist(max(0, end - _maxShared), end))
+          {'role': m.mine ? 'user' : 'assistant', 'content': m.text},
+      ],
+    });
+    if (answer?['ok'] == true && answer?['_httpError'] != true) return;
+    if (message.liked == good) message.liked = null;
+    error = tr(
+      'Chưa gửi được đánh giá. Thử lại nhé.',
+      "Couldn't send your rating. Try again.",
+    );
+    notifyListeners();
+  }
+
+  /// Xóa khỏi máy chủ mọi đoạn đã chia sẻ từ máy này.
+  Future<bool> forgetShared() => _forget(memory.shared);
+
+  Future<bool> _forget(List<String> ids) async {
+    final who = account();
+    for (var i = 0; i < ids.length; i += 100) {
+      final part = ids.skip(i).take(100).toList();
+      final answer = await post({'action': 'forget_feedback', 'ids': part});
+      if (account() != who) return false;
+      if (answer?['ok'] != true || answer?['_httpError'] == true) {
+        error = tr(
+          'Chưa xóa được đoạn đã chia sẻ. Thử lại trong sổ nhớ nhé.',
+          "Couldn't delete the shared chat. Try again from the notebook.",
+        );
+        notifyListeners();
+        return false;
+      }
+      memory.dropShared(part);
+      for (final m in messages) {
+        if (part.contains(m.sharedId)) m.sharedId = null;
+      }
+    }
+    return true;
+  }
+
+  /// UUID v4. Không đoán được, vì ai có mã thì xóa được đoạn đó.
+  static String _newId() {
+    final random = Random.secure();
+    final bytes = List.generate(16, (_) => random.nextInt(256));
+    bytes[6] = bytes[6] & 0x0f | 0x40;
+    bytes[8] = bytes[8] & 0x3f | 0x80;
+    final hex = [for (final b in bytes) b.toRadixString(16).padLeft(2, '0')];
+    return [
+      hex.sublist(0, 4),
+      hex.sublist(4, 6),
+      hex.sublist(6, 8),
+      hex.sublist(8, 10),
+      hex.sublist(10),
+    ].map((part) => part.join()).join('-');
   }
 
   static bool _outOfTokens(Map<String, dynamic>? answer) =>
@@ -359,8 +601,7 @@ class VesperChat extends ChangeNotifier {
     await _changePins(() => pinStore.add(pin));
   }
 
-  Future<void> unpin(String title) =>
-      _changePins(() => pinStore.remove(title));
+  Future<void> unpin(String title) => _changePins(() => pinStore.remove(title));
 
   Future<void> _changePins(Future<void> Function() change) async {
     try {
@@ -379,17 +620,23 @@ class VesperChat extends ChangeNotifier {
   @override
   void dispose() {
     _disposed = true;
+    memory.dispose();
     super.dispose();
   }
 
   /// Đổi tài khoản thì không để lại cuộc trò chuyện của người trước.
   void clear() {
     _seq++;
+    _memo = null;
+    askShareFor = null;
     messages.clear();
     replying = false;
+    canRetry = false;
     error = null;
     trouble = null;
     tokensLeft = null;
+    tokensResetAt = null;
+    tasteAllowed = null;
     notifyListeners();
   }
 }

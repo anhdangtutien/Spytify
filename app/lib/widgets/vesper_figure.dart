@@ -4,12 +4,22 @@ import 'dart:ui' as ui;
 
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
+import 'package:spytify_ferrum/state/vesper_outfit.dart';
 import 'package:spytify_ferrum/theme/spytify_theme.dart';
 import 'package:spytify_ferrum/widgets/spy_material.dart';
+import 'package:spytify_ferrum/widgets/vesper_casual.dart';
 import 'package:spytify_ferrum/widgets/vesper_rig.dart';
 
 class _VesperArt {
-  const _VesperArt(this.head, this.body, this.atlas, this.torso, this.arms);
+  const _VesperArt(
+    this.head,
+    this.body,
+    this.atlas,
+    this.torso,
+    this.arms,
+    this.pose,
+    this.thinking,
+  );
 
   final ui.Image head;
   final ui.Image body;
@@ -18,6 +28,13 @@ class _VesperArt {
   /// Thân cả người, hai tay nằm lớp riêng phía sau để đung đưa.
   final ui.Image torso;
   final ui.Image arms;
+
+  /// Nửa người lúc giơ hai ngón, vẽ liền một lớp, đầu trùng chỗ với [head].
+  final ui.Image pose;
+
+  /// Nửa người lúc chống cằm suy nghĩ. Dưới hình là ba hàng mắt: liếc sang bên
+  /// kia, khép hờ và nhắm, mỗi hàng hai ô cho hai mắt.
+  final ui.Image thinking;
 
   static Future<_VesperArt>? _loading;
 
@@ -29,9 +46,18 @@ class _VesperArt {
     }
 
     final all = await Future.wait([
-      for (final name in ['head', 'body', 'atlas', 'torso', 'arms']) read(name),
+      for (final name in [
+        'head',
+        'body',
+        'atlas',
+        'torso',
+        'arms',
+        'pose',
+        'thinking',
+      ])
+        read(name),
     ]);
-    return _VesperArt(all[0], all[1], all[2], all[3], all[4]);
+    return _VesperArt(all[0], all[1], all[2], all[3], all[4], all[5], all[6]);
   }();
 }
 
@@ -41,18 +67,28 @@ class _VesperArt {
 class VesperFigure extends StatefulWidget {
   const VesperFigure({
     super.key,
+    this.outfit = VesperOutfit.spy,
+    this.lost = false,
     this.thinking = false,
     this.dancing = false,
     this.fullBody = false,
     this.quiet = false,
+    this.poses = 0,
   });
 
+  final VesperOutfit outfit;
+
+  /// Vesper vừa không trả lời được.
+  final bool lost;
   final bool thinking;
   final bool dancing;
   final bool fullBody;
 
   /// Khung đang thu nhỏ, không đủ chỗ cho bong bóng thoại.
   final bool quiet;
+
+  /// Tăng lên một thì Vesper tạo dáng một lần.
+  final int poses;
 
   @override
   State<VesperFigure> createState() => _VesperFigureState();
@@ -66,6 +102,10 @@ class _VesperFigureState extends State<VesperFigure>
   final _line = ValueNotifier<String?>(null);
   final List<(Offset, double)> _waves = [];
   _VesperArt? _art;
+
+  /// Chỉ có khi đang mặc bộ casual và đã nạp xong.
+  VesperCasual? _casual;
+  bool _sulked = false;
   Offset _dragFrom = Offset.zero;
   Duration _last = Duration.zero;
 
@@ -75,14 +115,36 @@ class _VesperFigureState extends State<VesperFigure>
     _rig
       ..thinking = widget.thinking
       ..dancing = widget.dancing;
-    unawaited(
+    _dress();
+    _ticker.start();
+  }
+
+  /// Nạp hình của bộ đang mặc rồi cho Vesper bật lên chào.
+  void _dress() {
+    final outfit = widget.outfit;
+    _casual?.dispose();
+    _casual = null;
+    bool worn() => mounted && widget.outfit == outfit;
+    void wearSpy() => unawaited(
       _VesperArt.load().then((art) {
-        if (!mounted) return;
+        if (!mounted || _casual != null) return;
         setState(() => _art = art);
-        _rig.enter();
+        _rig
+          ..outfit = VesperOutfit.spy
+          ..enter();
       }, onError: (Object _) {}),
     );
-    _ticker.start();
+    if (outfit == VesperOutfit.spy) return wearSpy();
+    unawaited(
+      VesperCasualMotion.load().then((motion) {
+        if (!worn()) return;
+        setState(() => _casual = VesperCasual(motion)..play('greeting'));
+        _rig
+          ..outfit = outfit
+          ..enter();
+        // Không đọc được hình thì vẫn có Vesper bộ điệp viên.
+      }, onError: (Object _) => worn() ? wearSpy() : null),
+    );
   }
 
   @override
@@ -97,19 +159,31 @@ class _VesperFigureState extends State<VesperFigure>
     _rig
       ..thinking = widget.thinking
       ..dancing = widget.dancing;
-    if (old.thinking && !widget.thinking) _rig.mumble();
+    if (old.outfit != widget.outfit) _dress();
+    if (old.thinking && !widget.thinking) {
+      _rig.mumble();
+      if (!widget.lost) _casual?.play('talking');
+    }
+    if (!old.lost && widget.lost) _casual?.play('confused');
+    if (old.poses != widget.poses) {
+      _rig.pose();
+      _casual?.play('found');
+    }
   }
 
   @override
   void dispose() {
     _ticker.dispose();
+    _casual?.dispose();
     _frame.dispose();
     _line.dispose();
     super.dispose();
   }
 
   void _tick(Duration now) {
-    _rig.frame((now - _last).inMicroseconds / 1e6);
+    final dt = (now - _last).inMicroseconds / 1e6;
+    _rig.frame(dt);
+    _casual?.frame(_rig, dt);
     _last = now;
     _waves.removeWhere((w) => _rig.t - w.$2 > _Stage.waveLife);
     _line.value = _rig.line;
@@ -119,7 +193,7 @@ class _VesperFigureState extends State<VesperFigure>
   void _look(Offset local) {
     final size = context.size;
     if (size == null || size.isEmpty) return;
-    final face = _Stage(size, widget.fullBody).face;
+    final face = _stage(size).face;
     _rig.lookAt(
       Offset(
         (local.dx - face.dx) / (size.width / 2),
@@ -134,9 +208,29 @@ class _VesperFigureState extends State<VesperFigure>
     final at = tap.localPosition;
     if (!_rig.still) _waves.add((at, _rig.t));
     if (_waves.length > 4) _waves.removeAt(0);
-    final zone = _Stage(size, widget.fullBody).zoneAt(at);
-    zone == null ? _look(at) : _rig.tap(zone);
+    final zone = _stage(size).zoneAt(at);
+    if (zone == null) return _look(at);
+    final sulking = _rig.sulking;
+    _rig.tap(zone);
+    if (sulking) return;
+    if (_rig.sulking) {
+      _casual?.play(_sulked ? 'annoyed' : 'tap_many');
+      _sulked = !_sulked;
+      return;
+    }
+    _casual?.play(switch (zone) {
+      VesperZone.face => 'tap_face',
+      VesperZone.hat => 'tap_hat',
+      VesperZone.hair => 'tap_hair',
+      VesperZone.coat || VesperZone.shorts => 'tap_top',
+      VesperZone.tape => 'tap_bag',
+      VesperZone.shoes => 'tap_shoes',
+    });
   }
+
+  _Stage _stage(Size size) => _casual == null
+      ? _Stage(size, widget.fullBody)
+      : _CasualStage(size, widget.fullBody);
 
   @override
   Widget build(BuildContext context) {
@@ -161,6 +255,7 @@ class _VesperFigureState extends State<VesperFigure>
                 size: Size.infinite,
                 painter: _VesperPainter(
                   _art,
+                  _casual,
                   _rig,
                   _waves,
                   _frame,
@@ -177,7 +272,7 @@ class _VesperFigureState extends State<VesperFigure>
                       left: 14,
                       top: 62,
                       width: widget.fullBody
-                          ? _Stage(box.biggest, true).left - 22
+                          ? _stage(box.biggest).left - 22
                           : math.min(270, box.maxWidth * 0.62),
                       child: IgnorePointer(
                         child: ValueListenableBuilder(
@@ -267,8 +362,68 @@ class _SpeechState extends State<_Speech> {
   }
 }
 
+/// Vị trí bộ casual. Cả người và nửa người dùng chung một ảnh.
+class _CasualStage extends _Stage {
+  _CasualStage(Size size, bool full)
+    : super.at(
+        size,
+        full,
+        full
+            ? math.min(
+                size.width / _whole.width,
+                (size.height - _Stage._fullTop) / _whole.height,
+              )
+            // Khung cao và hẹp thì phóng to, để không thấy chân cụt.
+            : math.max(
+                math.min(
+                  size.width / _bust.width,
+                  (size.height - _Stage._halfTop(size)) /
+                      (265 + 185 * _Stage._room(size)),
+                ),
+                (size.height - _Stage._halfTop(size)) / 1100,
+              ),
+      );
+
+  static const _whole = Rect.fromLTRB(205, 48, 525, 1256);
+  static const _bust = Rect.fromLTRB(212, 48, 512, 500);
+
+  @override
+  Offset get origin => full
+      ? Offset(
+          size.width * 0.62 - _whole.center.dx * scale,
+          _Stage._fullTop - _whole.top * scale,
+        )
+      : Offset(
+          size.width * (size.width > size.height * 1.5 ? 0.6 : 0.5) -
+              _bust.center.dx * scale,
+          _Stage._halfTop(size) - _bust.top * scale,
+        );
+
+  @override
+  double get left => origin.dx + 225 * scale;
+
+  @override
+  Offset get face => origin + const Offset(362, 240) * scale;
+
+  @override
+  VesperZone? zoneAt(Offset local) {
+    final at = (local - origin) / scale;
+    if (at.dx < 225 || at.dx > 500 || at.dy < 60 || at.dy > 1250) return null;
+    if ((at - const Offset(455, 614)).distance < 58) return VesperZone.tape;
+    if (at.dy < 165 && at.dx < 375) return VesperZone.hat;
+    if (at.dy < 200) return VesperZone.hair;
+    if (at.dy < 305) {
+      return at.dx > 305 && at.dx < 420 ? VesperZone.face : VesperZone.hair;
+    }
+    if (at.dy < 510) return VesperZone.coat;
+    return at.dy > 1090 ? VesperZone.shoes : null;
+  }
+}
+
 /// Vị trí nhân vật trong khung, dùng chung cho phần vẽ và phần nhận chạm.
 class _Stage {
+  _Stage.at(this.size, this.full, this.scale);
+
   _Stage(this.size, this.full)
     : scale = full
           ? math.min(
@@ -277,12 +432,24 @@ class _Stage {
             )
           // Luôn thấy đủ bề ngang gương mặt, khung thấp thì cắt bớt phần dưới.
           : math.max(
-              math.min(size.width / _view.width, size.height / _view.height),
-              size.height / 1180,
+              math.min(
+                size.width / _view.width,
+                (size.height - _halfTop(size)) / _halfSeen(size),
+              ),
+              // Khung cao và hẹp thì phóng to, để ảnh vẫn chạm đáy khung.
+              (size.height - _halfTop(size)) / 1850,
             );
 
-  /// Vùng nhìn thấy trong ảnh gốc: đủ mũ, tới cổ áo.
-  static const _view = Rect.fromLTRB(80, 90, 1560, 1560);
+  /// Vùng nhìn thấy trong ảnh gốc: đủ mũ, tới thân trên.
+  static const _view = Rect.fromLTRB(80, 90, 1560, 1700);
+
+  /// 0 khi khung thu nhỏ lúc gõ phím, 1 khi đủ cao để thấy cả thân trên.
+  static double _room(Size size) => ((size.height - 96) / 64).clamp(0.0, 1.0);
+  static double _halfTop(Size size) => _fullTop * _room(size);
+
+  /// Bề cao ảnh gốc lọt trong khung. Khung quá thấp thì chỉ lấy gương mặt.
+  static double _halfSeen(Size size) =>
+      1180 + (_view.height - 1180) * _room(size);
 
   /// Ảnh cả người có hệ toạ độ riêng; đầu dùng chung với bản nửa người.
   static const _fullView = Rect.fromLTRB(300, 130, 1220, 2650);
@@ -310,7 +477,7 @@ class _Stage {
       : Offset(
           size.width * (size.width > size.height * 1.5 ? 0.6 : 0.5) -
               _view.center.dx * scale,
-          -_view.top * scale,
+          _halfTop(size) - _view.top * scale,
         );
 
   /// Mép trái của nhân vật khi đứng cả người.
@@ -370,6 +537,7 @@ class _Stage {
 class _VesperPainter extends CustomPainter {
   _VesperPainter(
     this.art,
+    this.casual,
     this.rig,
     this.waves,
     Listenable repaint, {
@@ -378,6 +546,7 @@ class _VesperPainter extends CustomPainter {
   }) : super(repaint: repaint);
 
   final _VesperArt? art;
+  final VesperCasual? casual;
   final VesperRig rig;
   final List<(Offset, double)> waves;
   final bool fullBody;
@@ -385,6 +554,13 @@ class _VesperPainter extends CustomPainter {
 
   static const _coral = Color(0xFFFF4163);
   static const _imageSize = Size(1728, 2000);
+  static const _poseSize = Size(2008, 2304);
+
+  /// Chỗ đặt ảnh suy nghĩ, để gương mặt trùng cỡ và trùng chỗ với [_bust].
+  static const _thinkAt = Offset(-213, -135);
+  static const _thinkSize = Size(994, 1214);
+  static const _thinkEyes = [Offset(357, 462), Offset(532, 462)];
+  static const _thinkEye = Size(122, 90);
   static const _fullSize = Size(1512, 2688);
   static const _shoulders = [Offset(540, 760), Offset(1010, 760)];
   static const _feet = 2560.0;
@@ -399,7 +575,24 @@ class _VesperPainter extends CustomPainter {
       ..clipRect(Offset.zero & size);
     _halftone(canvas, size);
     if (wordmark) _wordmark(canvas, size);
-    if (art case final art?) {
+    if (casual case final casual?) {
+      final stage = _CasualStage(size, fullBody);
+      final at = stage.origin;
+      canvas
+        ..translate(at.dx, at.dy + rig.rise * size.height)
+        ..scale(stage.scale);
+      if (fullBody) {
+        canvas.drawOval(
+          Rect.fromCenter(
+            center: const Offset(368, 1240),
+            width: 250,
+            height: 26,
+          ),
+          Paint()..color = const Color(0x40000000),
+        );
+      }
+      casual.paint(canvas);
+    } else if (art case final art?) {
       final stage = _Stage(size, fullBody);
       final at = stage.origin;
       canvas
@@ -485,13 +678,17 @@ class _VesperPainter extends CustomPainter {
     text.dispose();
   }
 
-  void _layer(Canvas canvas, ui.Image image, [Size size = _imageSize]) =>
-      canvas.drawImageRect(
-        image,
-        Offset.zero & Size(image.width.toDouble(), image.height.toDouble()),
-        Offset.zero & size,
-        _paint,
-      );
+  void _layer(
+    Canvas canvas,
+    ui.Image image, [
+    Size size = _imageSize,
+    Paint? paint,
+  ]) => canvas.drawImageRect(
+    image,
+    Offset.zero & Size(image.width.toDouble(), image.height.toDouble()),
+    Offset.zero & size,
+    paint ?? _paint,
+  );
 
   void _half(Canvas canvas, _VesperArt art) {
     // Thân nghiêng và nhún từ hông.
@@ -500,13 +697,68 @@ class _VesperPainter extends CustomPainter {
       ..rotate(rig.lean * 0.6 * math.pi / 180)
       ..scale(1 + rig.squash * 0.35, 1 - rig.squash * 0.7)
       ..translate(-900, -2000);
+    final posing = rig.posing;
+    final pondering = rig.pondering;
+    if (posing < 1 && pondering < 1) {
+      // Hai dáng khác viền nhau, nên dáng thường cũng mờ dần ở nửa sau.
+      pondering > 0.5
+          ? canvas.saveLayer(null, _fade(2 - pondering * 2))
+          : canvas.save();
+      _bust(canvas, art, 1 - math.max(posing, pondering));
+      canvas.restore();
+    }
+    if (pondering > 0) _thinking(canvas, art, pondering);
+    if (posing > 0) {
+      _layer(canvas, art.pose, _poseSize, _fade(posing));
+    }
+  }
+
+  static Paint _fade(double opacity) => Paint()
+    ..filterQuality = FilterQuality.medium
+    ..color = Color.fromRGBO(0, 0, 0, opacity);
+
+  void _thinking(Canvas canvas, _VesperArt art, double opacity) {
+    final paint = _fade(opacity);
+    canvas
+      ..save()
+      ..translate(_thinkAt.dx, _thinkAt.dy)
+      // Ảnh lưu bằng nửa cỡ gốc.
+      ..scale(2)
+      ..drawImageRect(
+        art.thinking,
+        Offset.zero & _thinkSize,
+        Offset.zero & _thinkSize,
+        paint,
+      );
+    final row = switch (rig.lid) {
+      >= 4 => 2,
+      >= 2 => 1,
+      _ => rig.glancing ? 0 : null,
+    };
+    if (row != null) {
+      // Các ô cách nhau một khoảng, để viền ô bên cạnh không lem sang.
+      for (final (i, at) in _thinkEyes.indexed) {
+        canvas.drawImageRect(
+          art.thinking,
+          Offset(8 + i * 138, 1226 + row * 98) & _thinkEye,
+          at & _thinkEye,
+          paint,
+        );
+      }
+    }
+    canvas.restore();
+  }
+
+  /// Thân và đầu dáng thường. [loose] về 0 thì đầu đứng thẳng lại, trùng khít
+  /// với ảnh tạo dáng.
+  void _bust(Canvas canvas, _VesperArt art, double loose) {
     _layer(canvas, art.body);
     canvas
       ..translate(
-        _Stage.neck.dx + rig.shift.dx * 0.45,
-        _Stage.neck.dy + rig.shift.dy * 0.6,
+        _Stage.neck.dx + rig.shift.dx * 0.45 * loose,
+        _Stage.neck.dy + rig.shift.dy * 0.6 * loose,
       )
-      ..rotate(rig.nod * math.pi / 180)
+      ..rotate(rig.nod * loose * math.pi / 180)
       ..translate(-_Stage.neck.dx, -_Stage.neck.dy);
     _head(canvas, art, 1.15);
   }
@@ -703,5 +955,8 @@ class _VesperPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(_VesperPainter old) =>
-      old.art != art || old.fullBody != fullBody || old.wordmark != wordmark;
+      old.art != art ||
+      old.casual != casual ||
+      old.fullBody != fullBody ||
+      old.wordmark != wordmark;
 }

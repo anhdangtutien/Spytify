@@ -1952,8 +1952,9 @@ class _VoiceProfileCardState extends State<_VoiceProfileCard> {
     final thought = c.profileThought.trim().isNotEmpty
         ? c.profileThought.trim()
         : _presenceLabel(c.spyPresenceStatus);
+    final micHint = c.micHint;
 
-    return CompositedTransformTarget(
+    final card = CompositedTransformTarget(
       link: _profileLink,
       child: Row(
         children: [
@@ -2015,9 +2016,12 @@ class _VoiceProfileCardState extends State<_VoiceProfileCard> {
           _RoundButton(
             palette: p,
             icon: c.micMuted ? Icons.mic_off_rounded : Icons.mic_none_rounded,
-            tooltip: c.micMuted
-                ? tr('Bật Mic', 'Unmute mic')
-                : tr('Tắt Mic', 'Mute mic'),
+            tooltip: [
+              c.micMuted
+                  ? tr('Bật Mic', 'Unmute mic')
+                  : tr('Tắt Mic', 'Mute mic'),
+              ?micHint,
+            ].join('\n'),
             onTap: c.toggleMicMute,
             filled: false,
             color: c.micMuted ? p.danger : null,
@@ -2031,6 +2035,19 @@ class _VoiceProfileCardState extends State<_VoiceProfileCard> {
           ),
         ],
       ),
+    );
+    if (micHint == null) return card;
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        card,
+        Text(
+          micHint,
+          textAlign: TextAlign.end,
+          style: TextStyle(fontSize: 13, color: p.textSecondary),
+        ),
+      ],
     );
   }
 }

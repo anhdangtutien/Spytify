@@ -28,6 +28,12 @@ class MainFlutterWindow: NSWindow {
     super.awakeFromNib()
   }
 
+  // Nút đóng chỉ ẩn cửa sổ, app cần biết để tắt mic đang mở.
+  override func close() {
+    super.close()
+    channel?.invokeMethod("trayAction", arguments: "hidden")
+  }
+
   /// Các lệnh từ `lib/platform/win32_bridge.dart`.
   private func handle(_ call: FlutterMethodCall, _ result: @escaping FlutterResult) {
     let app = NSApp.delegate as? AppDelegate
@@ -56,6 +62,7 @@ class MainFlutterWindow: NSWindow {
       result(nil)
     case "windowHideToTray":
       orderOut(nil)
+      channel?.invokeMethod("trayAction", arguments: "hidden")
       result(nil)
     case "windowClose":
       result(nil)

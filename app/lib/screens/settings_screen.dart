@@ -33,6 +33,14 @@ const String _siteUrl = 'https://www.spytify.stream';
 
 /// Các nhóm cài đặt. `keywords` viết không dấu, dùng cho ô tìm cài đặt.
 enum _Category {
+  profile(
+    Icons.person_outline_rounded,
+    'Hồ sơ',
+    'Profile',
+    'Tên, ảnh và lời giới thiệu bạn bè nhìn thấy.',
+    'The name, picture and bio your friends see.',
+    'avatar anh dai dien anh bia banner ten hien thi tieu su bio display name',
+  ),
   appearance(
     Icons.palette_outlined,
     'Giao diện',
@@ -43,14 +51,6 @@ enum _Category {
         'tet nguyen dan lunar new year hoa mai dao canh hoa petal '
         'kinh glass dark light fps hieu nang do muot ngon ngu language english '
         'tieng viet',
-  ),
-  profile(
-    Icons.person_outline_rounded,
-    'Hồ sơ',
-    'Profile',
-    'Tên, ảnh và lời giới thiệu bạn bè nhìn thấy.',
-    'The name, picture and bio your friends see.',
-    'avatar anh dai dien anh bia banner ten hien thi tieu su bio display name',
   ),
   audio(
     Icons.graphic_eq_rounded,
@@ -186,7 +186,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
             );
     }
 
-    final selected = _opened ?? _Category.appearance;
+    final selected = _opened ?? _Category.values.first;
     return Padding(
       padding: const EdgeInsets.only(top: 12, right: ShellMetrics.margin),
       child: Row(
@@ -432,7 +432,7 @@ class _AllCategoriesState extends State<_AllCategories> {
   /// phần nhìn thấy phải dựng lại.
   final Map<_Category, Widget> _built = {};
   Object? _look;
-  _Category _current = _Category.appearance;
+  _Category _current = _Category.values.first;
   bool _jumping = false;
 
   @override

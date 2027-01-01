@@ -14,7 +14,11 @@ const STRANGER = `usr_${'a'.repeat(18)}`;
 const SONG = { title: 'Lạ Lùng', artist: 'Vũ.' };
 let sent = [];
 
-globalThis.fetch = async (url) => {
+let stored = [];
+globalThis.fetch = async (url, options) => {
+  if (String(url).includes('spytify_vesper_feedback')) {
+    stored.push({ method: options.method, query: String(url).split('?')[1], body: options.body && JSON.parse(options.body) });
+  }
   const data = String(url).includes('rpc/spytify_ai_consume') ? 1 : [];
   return { ok: true, status: 200, json: async () => data, text: async () => JSON.stringify(data) };
 };
@@ -22,6 +26,7 @@ globalThis.fetch = async (url) => {
 beforeEach(() => {
   resetRateLimiterForTests();
   sent = [];
+  stored = [];
   setAiService({
     async fetch(url, options) {
       sent.push({ url, body: JSON.parse(options.body) });
@@ -84,6 +89,22 @@ test('chỉ chuyển đi phần đã làm sạch', async () => {
   assert.equal(sent.length, 2);
 });
 
+test('album cũ và ghi chú đoạn chat đi kèm tin nhắn', async () => {
+  const album = { title: 'Đêm mưa', tracks: Array(40).fill(SONG), id: 'x' };
+  const messages = [
+    { role: 'user', content: 'nhạc mưa', album },
+    { role: 'assistant', content: 'Đây.', album },
+    { role: 'user', content: 'thêm nữa' },
+  ];
+  await call({ action: 'chat', messages, memo: ` Tên Nam\n${'a'.repeat(900)}` }, ADMIN);
+  const { body } = sent[0];
+  assert.deepEqual(body.messages[0], { role: 'user', content: 'nhạc mưa' });
+  assert.deepEqual(body.messages[1].album, { title: 'Đêm mưa', tracks: Array(30).fill(SONG) });
+  assert.equal(body.memo.length, 400);
+  await call({ action: 'chat', messages: [{ role: 'user', content: 'a' }], memo: {} }, ADMIN);
+  assert.equal('memo' in sent[1].body, false);
+});
+
 test('quá 30 lượt mỗi phút thì bị chặn, đổi mạng cũng không thêm lượt', async () => {
   const body = { action: 'recommend', seeds: [SONG] };
   for (let i = 0; i < 30; i++) assert.equal((await call(body, ADMIN)).statusCode, 200);
@@ -96,4 +117,91 @@ test('Worker AI hỏng thì trả lỗi gọn', async () => {
   const res = await call({ action: 'recommend', seeds: [SONG] }, ADMIN);
   assert.equal(res.statusCode, 503);
   assert.equal(res.body.error, 'AI is unavailable');
+});
+
+test('sổ nhớ và gu nhạc được làm sạch rồi gửi kèm, không lưu lại', async () => {
+  const chat = { action: 'chat', messages: [{ role: 'user', content: 'chào' }] };
+  const known = { name: ` Triết\n${'a'.repeat(90)}`, likes: ['indie', '', 5, ...Array(30).fill('x')], dislikes: 'rap', secret: 1 };
+  const taste = {
+    artists: ['Vũ.'],
+    albums: [{ title: 'Chill', songs: 9, tracks: Array(40).fill({ ...SONG, path: 'C:' }) }, { title: '' }, null],
+  };
+  await call({ ...chat, remember: true, known, taste }, ADMIN);
+  const { body } = sent[0];
+  assert.equal(body.remember, true);
+  assert.equal(body.known.name.length, 40);
+  assert.equal(body.known.likes[0], 'indie');
+  assert.ok(body.known.likes.length <= 12);
+  assert.deepEqual(body.known.dislikes, []);
+  assert.equal('secret' in body.known, false);
+  assert.deepEqual(body.taste, { artists: ['Vũ.'], albums: [{ title: 'Chill', songs: 9, tracks: Array(15).fill(SONG) }] });
+  // App bản cũ, hoặc người dùng tắt ghi nhớ.
+  await call({ ...chat, known }, ADMIN);
+  assert.deepEqual(Object.keys(sent[1].body), ['messages', 'recent']);
+  assert.equal(stored.length, 0);
+});
+
+test('chỉ Premium gửi được gu nhạc và album, Free vẫn có sổ nhớ', async () => {
+  const body = {
+    action: 'chat',
+    messages: [{ role: 'user', content: 'ghép nhạc' }],
+    remember: true,
+    known: { name: 'Triết', likes: ['indie'] },
+    taste: { artists: ['Vũ.'], albums: [] },
+  };
+  assert.equal((await call({ action: 'status' }, STRANGER)).body.tasteAllowed, false);
+  assert.equal((await call(body, STRANGER)).body.tasteAllowed, false);
+  assert.equal('taste' in sent[0].body, false);
+  assert.equal(sent[0].body.known.name, 'Triết');
+
+  // Tài khoản trả phí thật, không nằm trong danh sách dùng thử.
+  const plain = globalThis.fetch;
+  globalThis.fetch = async (url, options) =>
+    String(url).includes('spytify_profiles')
+      ? new Response(JSON.stringify([{ id: STRANGER, plan_tier: 'premium', premium_lifetime: true }]))
+      : plain(url, options);
+  try {
+    assert.equal((await call({ action: 'status' }, STRANGER)).body.tasteAllowed, true);
+    await call(body, STRANGER);
+    assert.deepEqual(sent[1].body.taste, body.taste);
+  } finally {
+    globalThis.fetch = plain;
+  }
+  assert.equal((await call({ action: 'status' }, ADMIN)).body.tasteAllowed, true);
+});
+
+test('đoạn chat chỉ được lưu sau khi xóa thông tin riêng, và xóa lại được', async () => {
+  const id = '3f0f2c6e-8a51-4c1d-9c55-0d8a3f2b1c77';
+  const messages = [{ role: 'user', content: 'mình tên Nam' }, { role: 'assistant', content: 'Chào Nam' }];
+  const clean = [{ role: 'user', content: 'mình tên [tên]' }, { role: 'assistant', content: 'Chào [tên]' }];
+  const feedback = { action: 'feedback', id, good: true, messages, name: 'Nam' };
+  let scrubbed = { ok: true, messages: clean };
+  setAiService({
+    async fetch(url, options) {
+      sent.push({ url, body: JSON.parse(options.body) });
+      return Response.json(scrubbed);
+    },
+  });
+  assert.equal((await call(feedback)).statusCode, 401);
+  const saved = await call(feedback, STRANGER);
+  assert.deepEqual([saved.statusCode, saved.body.saved], [200, true]);
+  assert.deepEqual(sent[0], { url: 'https://spytify-ai/scrub', body: { messages, name: 'Nam' } });
+  // Không lưu tài khoản nào đã gửi.
+  assert.deepEqual(stored.find((s) => s.method === 'POST').body, { id, good: true, messages: clean });
+  assert.match(stored.find((s) => s.method === 'DELETE').query, /^created_at=lt\.20/);
+
+  stored = [];
+  scrubbed = { ok: true, messages: null };
+  assert.equal((await call(feedback, STRANGER)).body.saved, false);
+  scrubbed = { ok: false, error: 'Not found' };
+  assert.equal((await call(feedback, STRANGER)).statusCode, 503);
+  for (const bad of [{ id: 'x' }, { good: 1 }, { messages: [] }, { messages: messages.slice(0, 1) }]) {
+    assert.equal((await call({ ...feedback, ...bad }, STRANGER)).statusCode, 400);
+  }
+  assert.equal(stored.length, 0);
+
+  setAiService(null);
+  assert.equal((await call({ action: 'forget_feedback', ids: [id, 'x),id=gt.(0'] }, STRANGER)).statusCode, 200);
+  assert.deepEqual(stored.map((s) => [s.method, s.query]), [['DELETE', `id=in.(${id})`]]);
+  assert.equal((await call({ action: 'forget_feedback', ids: ['x'] }, STRANGER)).statusCode, 400);
 });

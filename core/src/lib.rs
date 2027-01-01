@@ -43,3 +43,4 @@ pub mod theme_schedule;
 pub mod totp;
 pub mod tray_menu;
 pub mod updater;
+pub mod vesper_taste;

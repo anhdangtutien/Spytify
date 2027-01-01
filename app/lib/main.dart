@@ -148,6 +148,8 @@ class _SpytifyFerrumAppState extends State<SpytifyFerrumApp> {
             widget.controller.prevTrack();
           case 'next':
             widget.controller.nextTrack();
+          case 'hidden':
+            widget.controller.onHiddenToTray();
         }
       },
       onTrayMenu: _trayMenu.open,

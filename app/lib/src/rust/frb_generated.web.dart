@@ -39,6 +39,7 @@ import 'spyjam.dart';
 import 'theme_schedule.dart';
 import 'tray_menu.dart';
 import 'updater.dart';
+import 'vesper_taste.dart';
 
 abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   RustLibApiImplPlatform({
@@ -229,6 +230,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<VesperPinDto> dco_decode_list_vesper_pin_dto(dynamic raw);
 
   @protected
+  List<VesperTasteAlbumDto> dco_decode_list_vesper_taste_album_dto(dynamic raw);
+
+  @protected
   LiveKitJoinInfoDto dco_decode_live_kit_join_info_dto(dynamic raw);
 
   @protected
@@ -365,6 +369,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   VesperPinDto dco_decode_vesper_pin_dto(dynamic raw);
+
+  @protected
+  VesperTasteAlbumDto dco_decode_vesper_taste_album_dto(dynamic raw);
+
+  @protected
+  VesperTasteDto dco_decode_vesper_taste_dto(dynamic raw);
 
   @protected
   YoutubeVideoStreamsDto dco_decode_youtube_video_streams_dto(dynamic raw);
@@ -600,6 +610,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  List<VesperTasteAlbumDto> sse_decode_list_vesper_taste_album_dto(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   LiveKitJoinInfoDto sse_decode_live_kit_join_info_dto(
     SseDeserializer deserializer,
   );
@@ -760,6 +775,14 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   VesperPinDto sse_decode_vesper_pin_dto(SseDeserializer deserializer);
+
+  @protected
+  VesperTasteAlbumDto sse_decode_vesper_taste_album_dto(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  VesperTasteDto sse_decode_vesper_taste_dto(SseDeserializer deserializer);
 
   @protected
   YoutubeVideoStreamsDto sse_decode_youtube_video_streams_dto(
@@ -1070,6 +1093,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_list_vesper_taste_album_dto(
+    List<VesperTasteAlbumDto> self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_live_kit_join_info_dto(
     LiveKitJoinInfoDto self,
     SseSerializer serializer,
@@ -1281,6 +1310,18 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_vesper_pin_dto(VesperPinDto self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_vesper_taste_album_dto(
+    VesperTasteAlbumDto self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_vesper_taste_dto(
+    VesperTasteDto self,
+    SseSerializer serializer,
+  );
 
   @protected
   void sse_encode_youtube_video_streams_dto(

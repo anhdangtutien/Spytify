@@ -240,8 +240,7 @@ bool FlutterWindow::OnCreate() {
           result->Success();
         } else if (method == "windowHideToTray") {
           if (hwnd) {
-            ShowTrayIcon(hwnd);
-            ShowWindow(hwnd, SW_HIDE);
+            HideToTray(hwnd);
           }
           result->Success();
         } else if (method == "windowShow") {
@@ -441,6 +440,16 @@ void FlutterWindow::HideTrayIcon() {
   tray_icon_visible_ = false;
 }
 
+void FlutterWindow::HideToTray(HWND hwnd) {
+  ShowTrayIcon(hwnd);
+  ShowWindow(hwnd, SW_HIDE);
+  if (platform_channel_) {
+    platform_channel_->InvokeMethod(
+        "trayAction",
+        std::make_unique<flutter::EncodableValue>(std::string("hidden")));
+  }
+}
+
 void FlutterWindow::RestoreFromTray(HWND hwnd) {
   ShowWindow(hwnd, SW_SHOW);
   if (IsIconic(hwnd)) {
@@ -606,8 +615,7 @@ FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
     }
     case WM_CLOSE: {
       if (minimize_to_tray_ && !force_exit_) {
-        ShowTrayIcon(hwnd);
-        ShowWindow(hwnd, SW_HIDE);
+        HideToTray(hwnd);
         return 0;
       }
       HideTrayIcon();

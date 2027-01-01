@@ -2,6 +2,7 @@ import 'dart:math' as math;
 import 'dart:ui';
 
 import 'package:spytify_ferrum/l10n/tr.dart';
+import 'package:spytify_ferrum/state/vesper_outfit.dart';
 
 /// Nét mặt của Vesper-07.
 enum VesperMood {
@@ -11,6 +12,9 @@ enum VesperMood {
   wink(tilt: 7, take: 0.5, hold: 1.5, mouth: 5, blush: 0.6),
   cool(eye: 0.62, tilt: -5, take: 0.3, hold: 1.8, mouth: 0),
   shy(eye: 0.8, tilt: -7, take: 0.4, hold: 1.9, mouth: 4, blush: 1),
+
+  /// Giơ hai ngón và lè lưỡi, bản nửa người có ảnh vẽ riêng.
+  pose(take: 1, hold: 2.4, mouth: 2, blush: 0.4),
   groove(take: 0.3, mouth: 2, blush: 0.4),
   thinking(eye: 0.9, tilt: 6, take: 0.3, mouth: 4),
   sleepy(eye: 0.16, tilt: 6, mouth: 0, blush: 0.2),
@@ -68,6 +72,15 @@ class VesperRig {
   static const _letter = 0.042;
   static const _tempo = 84 / 60;
 
+  /// Chờ khung đổi cỡ gần xong rồi mới tạo dáng.
+  static const _poseAfter = 0.2;
+  static const _poseFade = 0.12;
+
+  /// Lúc nghĩ thì cứ [_ponder] giây lại liếc sang bên kia một lúc.
+  static const _ponder = 4.4;
+  static const _glanceAt = 2.6;
+
+  VesperOutfit outfit = VesperOutfit.spy;
   double t = 0;
   VesperMood mood = VesperMood.calm;
 
@@ -96,6 +109,9 @@ class VesperRig {
   double _talkFrom = 0;
   double _talkUntil = 0;
   double _hideAt = 0;
+  double _pose = 0;
+  double _think = 0;
+  bool _glance = false;
   (String, double)? _later;
 
   final _eyeX = _Spring(420, 34);
@@ -131,7 +147,20 @@ class VesperRig {
   double get pulse =>
       dancing && !still ? math.pow(1 - _beat % 1, 3).toDouble() : 0;
 
+  /// 1 là đang tạo dáng, 0 là dáng thường.
+  double get posing => _pose;
+
+  /// 1 là đang chống cằm suy nghĩ, 0 là dáng thường.
+  double get pondering => _think;
+
+  /// Đang nghĩ và liếc sang bên kia.
+  bool get glancing => _glance;
+
   bool get asleep => mood == VesperMood.sleepy;
+
+  /// Đang dỗi vì bị chọc nhiều.
+  bool get sulking =>
+      mood == VesperMood.annoyed || _next?.$1 == VesperMood.annoyed;
 
   /// Đang nhún nhạc thì chỉ thỉnh thoảng mới híp mắt, để còn thấy ánh nhìn.
   bool get arcEyes =>
@@ -180,12 +209,28 @@ class VesperRig {
     }
     _act(VesperMood.surprised, [(VesperMood.wink, 0.8)]);
     _later = (
-      tr(
-        'Vesper-07 đây. Tối nay nghe gì?',
-        'Vesper-07 here. What are we playing?',
-      ),
+      outfit == VesperOutfit.casual
+          ? tr(
+              'Ơ, chào cậu. Nay tớ mặc đồ ở nhà.',
+              'Oh, hi. I dressed down today.',
+            )
+          : tr(
+              'Vesper-07 đây. Tối nay nghe gì?',
+              'Vesper-07 here. What are we playing?',
+            ),
       t + 0.5,
     );
+  }
+
+  /// Giơ hai ngón, lè lưỡi một lúc rồi trở về như cũ.
+  void pose() {
+    _lastInput = t;
+    // Bỏ câu đang nói để bong bóng không che mặt.
+    _later = null;
+    line = null;
+    _talkUntil = t;
+    _queue.clear();
+    _next = (VesperMood.pose, t + _poseAfter);
   }
 
   void lookAt(Offset at) {
@@ -206,7 +251,7 @@ class VesperRig {
   void tap(VesperZone zone) {
     if (_wake()) return;
     // Đang dỗi thì chọc thêm cũng không đổi.
-    if (mood == VesperMood.annoyed || _next?.$1 == VesperMood.annoyed) return;
+    if (sulking) return;
     _later = null;
     _taps
       ..removeWhere((at) => t - at > 2.6)
@@ -250,7 +295,9 @@ class VesperRig {
           ][_faceTaps++ % 3],
         );
     }
-    final lines = _lines(zone);
+    final lines = outfit == VesperOutfit.casual
+        ? _casualLines(zone)
+        : _lines(zone);
     final n = _said[zone] ?? 0;
     _said[zone] = n + 1;
     say(lines[n % lines.length]);
@@ -296,6 +343,31 @@ class VesperRig {
     VesperZone.shoes => [
       tr('Giày này chạy trốn nhanh lắm.', 'These shoes are made for escapes.'),
       tr('Nhảy một cái nè!', 'Watch me jump!'),
+    ],
+  };
+
+  static List<String> _casualLines(VesperZone zone) => switch (zone) {
+    VesperZone.face => [
+      tr('G-gần quá rồi đó.', "Th-that's too close."),
+      tr('Đừng nhìn tớ hoài mà.', 'Stop staring at me.'),
+    ],
+    VesperZone.hat => [
+      tr('Để tớ trốn một chút.', 'Let me hide for a second.'),
+      tr('Ghim này tớ tự chọn đó.', 'I picked these pins myself.'),
+    ],
+    VesperZone.hair => [tr('Ưm… xoa nhẹ thôi nha.', 'Mm… gently, please.')],
+    VesperZone.coat || VesperZone.shorts => [
+      tr('Hoodie này mềm lắm.', 'This hoodie is really soft.'),
+      tr('Đừng kéo dây áo tớ.', "Don't pull my strings."),
+    ],
+    VesperZone.tape => [
+      tr(
+        'Trong túi là cuộn băng tớ thích nhất.',
+        'My favourite tape is in this bag.',
+      ),
+    ],
+    VesperZone.shoes => [
+      tr('Dây giày hồng… hợp không?', 'Pink laces… do they suit me?'),
     ],
   };
 
@@ -360,12 +432,17 @@ class VesperRig {
     final move = still ? 0.0 : 1.0;
     final sway =
         move * (dancing ? math.sin(_beat * math.pi) : math.sin(t * 0.9) * 0.25);
+    final glance =
+        mood == VesperMood.thinking && !still && since % _ponder > _glanceAt;
+    // Đổi hướng nhìn trong lúc chớp mắt, nên không thấy tròng mắt nhảy.
+    if (glance != _glance && t < _blinkAt) _blinkAt = t;
     var blink = 1.0;
     if (t > _blinkAt) {
       final p = (t - _blinkAt) / 0.17;
       if (p < 1) {
         blink = (p * 2 - 1).abs();
       } else {
+        _glance = glance;
         _blinkAt = t + 1.6 + (math.sin(t * 91.7) + 1) * 1.8;
       }
     }
@@ -373,7 +450,7 @@ class VesperRig {
     final idle = t - _lastInput > 4 && !still;
     final to = switch (mood) {
       VesperMood.shy => const Offset(-0.8, 0.6),
-      VesperMood.thinking => const Offset(0.6, -0.9),
+      VesperMood.thinking => Offset(_glance ? -0.6 : 0.6, -0.9),
       VesperMood.annoyed => const Offset(-0.9, 0),
       VesperMood.sleepy => const Offset(0, 0.5),
       _ when idle => Offset(
@@ -404,6 +481,12 @@ class VesperRig {
       h,
     );
     _blush.step(mood.blush, h);
+    _pose = (_pose + (mood == VesperMood.pose ? h : -h) / _poseFade).clamp(
+      0.0,
+      1.0,
+    );
+    _think = (_think + (mood == VesperMood.thinking ? h : -h) / _poseFade)
+        .clamp(0.0, 1.0);
     _rise.step(0, h);
     _hop.step(0, h);
   }

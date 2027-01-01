@@ -10,11 +10,13 @@ import {
   verifyClientAttestation,
 } from './_security.js';
 import {
+  DAY_MS,
   aiUsageDay,
   consumeAiTokens,
   loadEntitlements,
   readAiUsage,
   refundAiTokens,
+  serviceFetch,
 } from './_entitlements.js';
 
 const MAX_BODY_BYTES = 64 * 1024;
@@ -41,17 +43,37 @@ export function isAiTester(userId, env = process.env) {
   return Boolean(userId) && ids.includes(userId);
 }
 
-// Lời nhắc hệ thống của Vesper khoảng 450 token, cộng khuôn tin nhắn.
-const PROMPT_TOKENS = 500;
+// Lời nhắc hệ thống của Vesper khoảng 700 token, tính cả khuôn tin nhắn.
+const PROMPT_TOKENS = 700;
 // Câu trả lời kèm album mẫu thường dưới mức này.
 const REPLY_TOKENS = 500;
 // Worker AI chỉ gửi cho mô hình 600 ký tự đầu của mỗi tin.
 const MAX_SENT_CHARS = 600;
+const MAX_MEMO_CHARS = 400;
+const MAX_ALBUM_SONGS = 30;
+// Worker AI cho mô hình xem chừng này bài của album gần nhất, còn lại chỉ để tránh lặp bài.
+const SEEN_ALBUM_SONGS = 8;
+// Sổ nhớ và gu nhạc do app gửi kèm. Worker AI cắt thêm lần nữa trước khi đưa cho mô hình.
+const MAX_NOTES = 12;
+const MAX_NOTE_CHARS = 40;
+const MAX_TASTE_ALBUMS = 8;
+const MAX_TASTE_ALBUM_SONGS = 15;
+// Đoạn chat được chia sẻ: chỉ vài tin quanh câu được chấm, và tự xóa sau chừng này ngày.
+const MAX_SHARED_MESSAGES = 4;
+const SHARED_DAYS = 180;
+const MAX_FORGET_IDS = 100;
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
+
+function notesLength({ known, taste }) {
+  return (known ? JSON.stringify(known).length : 0) + (taste ? JSON.stringify(taste).length : 0);
+}
 
 /** Ước lượng để giữ chỗ trước khi gọi AI. `recent` không gửi cho mô hình nên không tính. */
 export function estimateAiTokens(payload) {
   const chars = payload.messages.reduce((sum, m) => sum + Math.min(m.content.length, MAX_SENT_CHARS), 0);
-  return PROMPT_TOKENS + REPLY_TOKENS + Math.ceil(chars / 3);
+  const album = payload.messages.findLast((m) => m.album)?.album;
+  const extra = (payload.memo?.length ?? 0) + notesLength(payload) + (album ? JSON.stringify(album.tracks.slice(0, SEEN_ALBUM_SONGS)).length : 0);
+  return PROMPT_TOKENS + REPLY_TOKENS + Math.ceil((chars + extra) / 3);
 }
 
 /** Số token thật do mô hình báo về, null khi không có. */
@@ -73,6 +95,99 @@ function cleanSongs(value) {
     .filter((song) => song.title && song.artist);
 }
 
+/** Album Vesper đã đưa ở tin trước, để hiểu được "thêm nữa" hay "nhanh hơn". */
+function cleanAlbum(value) {
+  const title = cleanText(value?.title, 100);
+  return title ? { title, tracks: cleanSongs(value.tracks).slice(0, MAX_ALBUM_SONGS) } : null;
+}
+
+function cleanNotes(value) {
+  if (!Array.isArray(value)) return [];
+  return value.slice(0, MAX_NOTES).map((note) => cleanText(note, MAX_NOTE_CHARS)).filter(Boolean);
+}
+
+/** Sổ nhớ nằm trên máy người dùng. Ở đây chỉ chuyển tiếp, không lưu. */
+function cleanNotebook(body) {
+  const { known, taste } = body;
+  return {
+    ...(body.remember === true && {
+      remember: true,
+      known: { name: cleanText(known?.name, MAX_NOTE_CHARS), likes: cleanNotes(known?.likes), dislikes: cleanNotes(known?.dislikes) },
+    }),
+    ...(taste && typeof taste === 'object' && {
+      taste: {
+        artists: cleanNotes(taste.artists),
+        albums: (Array.isArray(taste.albums) ? taste.albums : [])
+          .slice(0, MAX_TASTE_ALBUMS)
+          .map((album) => ({
+            title: cleanText(album?.title, MAX_NOTE_CHARS),
+            songs: Math.max(0, Math.min(100_000, Math.floor(Number(album?.songs)) || 0)),
+            tracks: cleanSongs(album?.tracks).slice(0, MAX_TASTE_ALBUM_SONGS),
+          }))
+          .filter((album) => album.title),
+      },
+    }),
+  };
+}
+
+function cleanMessages(value, limit) {
+  return value
+    .slice(-limit)
+    .filter((m) => m?.role === 'user' || m?.role === 'assistant')
+    .map((m) => ({ role: m.role, content: cleanText(m.content, 1200) }))
+    .filter((m) => m.content);
+}
+
+/**
+ * Người dùng chấm một câu trả lời và đồng ý chia sẻ vài tin quanh nó. Worker AI xóa tên và thông
+ * tin liên hệ trước, rồi mới lưu, không kèm tài khoản. `id` do app tự tạo ngẫu nhiên, nhờ vậy chỉ
+ * máy đó mới đổi hay xóa được đoạn đã gửi.
+ */
+async function saveFeedback(body) {
+  if (!UUID.test(body.id) || typeof body.good !== 'boolean' || !Array.isArray(body.messages)) return { status: 400 };
+  const messages = cleanMessages(body.messages, MAX_SHARED_MESSAGES);
+  if (messages.at(-1)?.role !== 'assistant') return { status: 400 };
+  let clean;
+  try {
+    const res = await aiService.fetch('https://spytify-ai/scrub', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ messages, name: cleanText(body.name, MAX_NOTE_CHARS) }),
+      signal: AbortSignal.timeout(TIMEOUT_MS.recommend),
+    });
+    const scrubbed = await res.json();
+    // Worker AI bản cũ chưa có `/scrub`. Chưa xóa được thông tin riêng thì không lưu.
+    if (!res.ok || !('messages' in scrubbed)) return { status: 503 };
+    clean = scrubbed.messages;
+  } catch {
+    return { status: 503 };
+  }
+  // Đoạn nói chuyện nguy cấp thì không giữ lại.
+  if (!Array.isArray(clean)) return { status: 200, saved: false };
+  const expired = new Date(Date.now() - SHARED_DAYS * DAY_MS).toISOString();
+  const [saved] = await Promise.all([
+    serviceFetch('spytify_vesper_feedback?on_conflict=id', {
+      method: 'POST',
+      prefer: 'resolution=merge-duplicates,return=minimal',
+      body: { id: body.id, good: body.good, messages: clean },
+    }),
+    serviceFetch(`spytify_vesper_feedback?created_at=lt.${expired}`, { method: 'DELETE', prefer: 'return=minimal' }),
+  ]);
+  return saved.ok ? { status: 200, saved: true } : { status: 503 };
+}
+
+async function forgetFeedback(body) {
+  const ids = Array.isArray(body.ids) ? body.ids.filter((id) => UUID.test(id)).slice(0, MAX_FORGET_IDS) : [];
+  if (ids.length === 0) return { status: 400 };
+  const res = await serviceFetch(`spytify_vesper_feedback?id=in.(${ids.join(',')})`, { method: 'DELETE', prefer: 'return=minimal' });
+  return { status: res.ok ? 200 : 503 };
+}
+
+function sendFeedbackResult(res, { status, ...rest }) {
+  const ok = status === 200;
+  return sendJson(res, status, { ok, ...rest, ...(!ok && { error: status === 400 ? 'Invalid feedback' : 'Unable to reach feedback storage' }) });
+}
+
 function buildRequest(body) {
   if (body?.action === 'recommend') {
     const seeds = cleanSongs(body.seeds);
@@ -84,10 +199,14 @@ function buildRequest(body) {
     const messages = body.messages
       .slice(-MAX_MESSAGES)
       .filter((m) => m?.role === 'user' || m?.role === 'assistant')
-      .map((m) => ({ role: m.role, content: cleanText(m.content, 1200) }))
+      .map((m) => {
+        const album = m.role === 'assistant' ? cleanAlbum(m.album) : null;
+        return { role: m.role, content: cleanText(m.content, 1200), ...(album && { album }) };
+      })
       .filter((m) => m.content);
     if (messages.at(-1)?.role !== 'user') return null;
-    return { name: 'chat', payload: { messages, recent: cleanSongs(body.recent) } };
+    const memo = cleanText(body.memo, MAX_MEMO_CHARS);
+    return { name: 'chat', payload: { messages, ...(memo && { memo }), recent: cleanSongs(body.recent), ...cleanNotebook(body) } };
   }
   return null;
 }
@@ -128,6 +247,8 @@ export default async function handler(req, res) {
     tester && !entitlements.isPremium && !entitlements.isSuspended
       ? Math.max(entitlements.aiDailyLimit, aiSettings.premiumDailyAiLimit)
       : entitlements.aiDailyLimit;
+  // Gu nhạc và album là quyền lợi Premium. Tên và sở thích thì tài khoản nào cũng có.
+  const tasteAllowed = entitlements.isPremium || (tester && !entitlements.isSuspended);
   const online = Boolean(aiService) && aiSettings.aiEnabled;
   const { day, resetsAt } = aiUsageDay();
 
@@ -148,7 +269,15 @@ export default async function handler(req, res) {
       premiumLifetime: entitlements.premiumLifetime,
       maxScreenShareResolution: entitlements.maxScreenShareResolution,
       maxScreenShareFps: entitlements.maxScreenShareFps,
+      tasteAllowed,
     });
+  }
+  const limited = async () =>
+    !(await checkDistributedRateLimit(req, res, { bucket: 'ai_min', limit: 30, windowMs: 60_000, key: userId }));
+  // Xóa đoạn đã chia sẻ thì lúc nào cũng được, kể cả khi AI tắt hay tài khoản hết quyền.
+  if (body?.action === 'forget_feedback') {
+    if (await limited()) return;
+    return sendFeedbackResult(res, await forgetFeedback(body));
   }
   if (dailyLimit === 0) {
     return sendJson(res, 403, { ok: false, code: 'PREMIUM_REQUIRED', error: 'Premium required' });
@@ -157,15 +286,20 @@ export default async function handler(req, res) {
     return sendJson(res, 503, { ok: false, code: 'AI_OFFLINE', error: 'AI is not available right now' });
   }
 
+  // Chấm câu trả lời không tốn token.
+  if (body?.action === 'feedback') {
+    if (await limited()) return;
+    return sendFeedbackResult(res, await saveFeedback(body));
+  }
+
   const request = buildRequest(body);
+  if (request && !tasteAllowed) delete request.payload.taste;
   if (!request) {
     return sendJson(res, 400, { ok: false, error: 'Invalid AI request' });
   }
 
   // Đếm theo tài khoản, không theo địa chỉ mạng, nên đổi mạng không được thêm lượt.
-  if (!(await checkDistributedRateLimit(req, res, { bucket: 'ai_min', limit: 30, windowMs: 60_000, key: userId }))) {
-    return;
-  }
+  if (await limited()) return;
   const counted = request.name === 'chat';
   const limitReached = (usedToday) =>
     sendJson(res, 429, {
@@ -222,6 +356,7 @@ export default async function handler(req, res) {
   const { usage: _usage, ...shown } = reply;
   return sendJson(res, answer.status, {
     ...shown,
+    tasteAllowed,
     unit: 'tokens',
     tokensUsed,
     tokensEstimated: actual === null,

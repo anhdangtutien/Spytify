@@ -41,6 +41,7 @@ import 'package:spytify_ferrum/src/rust/updater.dart';
 import 'package:spytify_ferrum/state/spy_chat_store.dart';
 import 'package:spytify_ferrum/state/listening_waves.dart';
 import 'package:spytify_ferrum/state/vesper_chat.dart';
+import 'package:spytify_ferrum/state/vesper_outfit.dart';
 import 'package:spytify_ferrum/state/room_bot.dart';
 import 'package:spytify_ferrum/state/voice_room.dart';
 import 'package:spytify_ferrum/state/voice_settings.dart';
@@ -783,7 +784,12 @@ class FerrumController extends ChangeNotifier {
   final Map<String, bool> spyServerAllowInvites = {};
   final Map<String, String> spyServerNicknames = {};
   bool inVoiceCall = false;
-  bool micMuted = false;
+
+  /// Lựa chọn bật tắt mic, giữ nguyên khi đổi phòng và khi mở lại app.
+  late bool micMuted = _loadMicMuted();
+
+  /// Mic bị tắt vì app ẩn xuống khay lúc đang trong phòng.
+  bool micMutedByTray = false;
 
   /// Lần bật micro gần nhất không thành.
   bool micFailed = false;
@@ -1005,6 +1011,22 @@ class FerrumController extends ChangeNotifier {
   /// 1080p dành cho Premium. Chưa biết gói thì coi như Free.
   bool get canShare1080p => _livePlan?.fullHd ?? false;
   int get maxScreenShareFps => _livePlan?.maxFps ?? 60;
+
+  /// Đổi trang phục cho Vesper dành cho Premium, tính cả dùng thử.
+  bool get canChangeOutfit => _livePlan?.premium ?? false;
+  String get _outfitKey => 'vesper_outfit_${authSession.userId}';
+
+  /// Hết Premium thì Vesper mặc lại bộ điệp viên. Lựa chọn vẫn được nhớ, nên có
+  /// Premium lại thì không phải chọn lần nữa.
+  VesperOutfit get vesperOutfit =>
+      canChangeOutfit && _store.read(_outfitKey) == VesperOutfit.casual.name
+      ? VesperOutfit.casual
+      : VesperOutfit.spy;
+  set vesperOutfit(VesperOutfit outfit) {
+    if (!canChangeOutfit) return;
+    unawaited(_store.write(_outfitKey, outfit.name));
+    notifyListeners();
+  }
   bool get isRadioBotActive =>
       inVoiceCall &&
       activeRadioStreamUrl != null &&
@@ -1139,7 +1161,37 @@ class FerrumController extends ChangeNotifier {
     onPinsChanged: _syncAlbumsSoon,
     account: _accountHistoryKey,
     fromJson: _trackFromJson,
+    taste: _vesperTaste,
   );
+
+  /// Gu nhạc và album cho Vesper, lõi Rust tính và đã bỏ bài trong máy.
+  Future<Map<String, dynamic>?> _vesperTaste(String said) async {
+    if (!rustReady) return null;
+    try {
+      final found = await rust.libraryVesperTaste(
+        recent: history.take(60).toList(),
+        said: said,
+      );
+      return {
+        'artists': found.artists,
+        'albums': [
+          for (final album in found.albums)
+            {
+              'title': album.title,
+              'songs': album.songs,
+              'tracks': [
+                for (final t in album.tracks)
+                  {'title': t.title, 'artist': t.artist},
+              ],
+            },
+        ],
+      };
+    } catch (_) {
+      // Thiếu gu nhạc thì Vesper vẫn trả lời được.
+      return null;
+    }
+  }
+
   final Stopwatch _listenClock = Stopwatch()..start();
 
   /// Kiểu sóng vừa mở khóa mà người dùng chưa xem thông báo.
@@ -11390,8 +11442,10 @@ class FerrumController extends ChangeNotifier {
       inVoiceCall = false;
       _listeningRoomOpen = false;
       voiceRoomName = '';
-      micMuted = false;
+      // Mic hỏng thì phòng sau thử lại. Còn người dùng đã tắt thì giữ nguyên.
+      if (micFailed) micMuted = false;
       micFailed = false;
+      micMutedByTray = false;
       cameraEnabled = false;
       screenSharing = false;
       voiceDeafened = false;
@@ -11471,7 +11525,41 @@ class FerrumController extends ChangeNotifier {
   void toggleMicMute() {
     micMuted = !micMuted;
     micFailed = false;
+    micMutedByTray = false;
+    unawaited(_store.write('mic_muted', micMuted));
     notifyListeners();
+  }
+
+  bool _loadMicMuted() {
+    try {
+      return _store.read('mic_muted') == true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// App vừa ẩn xuống khay. Người dùng dễ tưởng đã thoát nên không để mic mở.
+  /// Đây không phải lựa chọn của họ nên không ghi lại.
+  void onHiddenToTray() {
+    if (!inVoiceCall || micMuted) return;
+    micMuted = true;
+    micMutedByTray = true;
+    notifyListeners();
+  }
+
+  /// Lời giải thích trạng thái mic, `null` khi nút mic đã đủ rõ.
+  String? get micHint {
+    if (inVoiceCall) {
+      return micMutedByTray
+          ? tr(
+              'Mic đã tắt khi app ẩn xuống khay',
+              'Mic was muted when the app was hidden',
+            )
+          : null;
+    }
+    return micMuted
+        ? tr('Mic sẽ tắt khi vào phòng', 'Mic will be off when you join')
+        : tr('Mic sẽ bật khi vào phòng', 'Mic will turn on when you join');
   }
 
   void setSnowEnabled(bool enabled) {

@@ -33,6 +33,8 @@ class FlutterWindow : public Win32Window {
  private:
   void ShowTrayIcon(HWND hwnd);
   void HideTrayIcon();
+  // Hides the window and tells the app, so it can mute an open microphone.
+  void HideToTray(HWND hwnd);
   void RestoreFromTray(HWND hwnd);
   // Asks the app to open its own menu. Falls back to the Windows one below when
   // the app can't, for example while it is still starting.

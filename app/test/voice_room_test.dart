@@ -56,6 +56,41 @@ void main() {
     expect(c.voiceRoom.value.people, isEmpty);
   });
 
+  test('đã tắt mic thì rời và đổi phòng vẫn tắt', () {
+    final c = build()
+      ..toggleVoiceCall(roomName: 'Phòng Chill')
+      ..toggleMicMute()
+      ..joinVoiceRoom('Phòng khác');
+    expect(c.voiceRoomName, 'Phòng khác');
+    expect(c.micMuted, isTrue);
+    c.toggleVoiceCall();
+    expect(c.micMuted, isTrue);
+    expect(c.micHint, contains('sẽ tắt'));
+  });
+
+  test('mic hỏng thì phòng sau thử mở lại', () {
+    final c = build()
+      ..toggleVoiceCall(roomName: 'Phòng Chill')
+      ..voiceDeviceFailed('mic', 'NotAllowedError');
+    expect(c.micMuted, isTrue);
+    c.toggleVoiceCall();
+    expect(c.micMuted, isFalse);
+  });
+
+  test('ẩn xuống khay khi đang trong phòng thì tắt mic', () {
+    final c = build()..onHiddenToTray();
+    expect(c.micMuted, isFalse);
+    expect(c.micHint, contains('sẽ bật'));
+    c.toggleVoiceCall(roomName: 'Phòng Chill');
+    expect(c.micHint, isNull);
+    c.onHiddenToTray();
+    expect(c.micMuted, isTrue);
+    expect(c.micHint, contains('ẩn xuống khay'));
+    c.toggleMicMute();
+    expect(c.micMuted, isFalse);
+    expect(c.micHint, isNull);
+  });
+
   test('camera hỏng thì nút camera trở về tắt và có lời báo', () {
     final c = build()
       ..toggleVoiceCall(roomName: 'Phòng Chill')
