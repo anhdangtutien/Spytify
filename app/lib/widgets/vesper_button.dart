@@ -12,7 +12,7 @@ import 'package:spytify_ferrum/widgets/vesper_panel.dart';
 
 enum _Shape { stand, card, round }
 
-/// Nút mở trò chuyện với Vesper-07 trên Sóng. Vesper làm theo việc đang diễn ra:
+/// Nút mở trò chuyện với Vesper-07. Vesper làm theo việc đang diễn ra:
 /// lắc theo nhạc, ôm băng khi tải, ngủ khi hết lượt hỏi.
 class VesperButton extends StatefulWidget {
   /// Đứng cả người ở góc màn hình. Người mới thấy lời mời "Hỏi Vesper", bấm một
@@ -21,25 +21,33 @@ class VesperButton extends StatefulWidget {
     super.key,
     required this.controller,
     this.compact = false,
+    this.invite = true,
   }) : _shape = _Shape.stand;
 
   /// Thẻ nằm trong trang, có câu cho biết Vesper đang làm gì.
   const VesperButton.card({super.key, required this.controller})
     : compact = false,
+      invite = false,
       _shape = _Shape.card;
 
   /// Chỉ gương mặt, thay cho thẻ khi trang đã cuộn xuống.
   const VesperButton.round({super.key, required this.controller})
     : compact = false,
+      invite = false,
       _shape = _Shape.round;
 
   /// Cỡ khi đứng trên máy tính, điện thoại nhỏ hơn một chút. Dáng anime cao và
   /// thon nên cần khung cao hơn.
-  static Size standSize(VesperStyle style) =>
-      style.chibiOnWave ? const Size(136, 160) : const Size(112, 230);
+  static Size standSize(VesperStyle style, {bool compact = false}) =>
+      style.chibiOnWave
+      ? const Size(136, 160) * (compact ? 0.8 : 1)
+      : const Size(112, 230) * (compact ? 0.7 : 1);
 
   final FerrumController controller;
   final bool compact;
+
+  /// Hiện lời mời cho người chưa mở lần nào, không cần rê chuột.
+  final bool invite;
   final _Shape _shape;
 
   @override
@@ -227,10 +235,8 @@ class _VesperButtonState extends State<VesperButton> {
   );
 
   Widget _stand() {
-    final small = _seen.style.chibiOnWave ? 0.8 : 0.7;
-    final size =
-        VesperButton.standSize(_seen.style) * (widget.compact ? small : 1);
-    final invite = !_seen.opened || _hovered || _focused;
+    final size = VesperButton.standSize(_seen.style, compact: widget.compact);
+    final invite = (widget.invite && !_seen.opened) || _hovered || _focused;
     return SizedBox.fromSize(
       size: size,
       child: Stack(

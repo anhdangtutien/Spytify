@@ -242,32 +242,4 @@ class Win32Bridge {
       ]);
     } catch (_) {}
   }
-
-  static Future<String?> saveClipboardImageToTempFile() async {
-    if (!Platform.isWindows) return null;
-    try {
-      final outPath =
-          '${Directory.systemTemp.path}${Platform.pathSeparator}spytify_clip_${DateTime.now().millisecondsSinceEpoch}.png';
-      final escaped = outPath.replaceAll("'", "''");
-      final script =
-          "Add-Type -AssemblyName System.Windows.Forms; "
-          "Add-Type -AssemblyName System.Drawing; "
-          "if ([System.Windows.Forms.Clipboard]::ContainsImage()) { "
-          "\$img = [System.Windows.Forms.Clipboard]::GetImage(); "
-          "\$img.Save('$escaped', [System.Drawing.Imaging.ImageFormat]::Png); "
-          "\$img.Dispose(); Write-Output 'OK' }";
-      final res = await Process.run('powershell', [
-        '-NoProfile',
-        '-Sta',
-        '-Command',
-        script,
-      ]);
-      if (res.exitCode == 0 &&
-          res.stdout.toString().contains('OK') &&
-          File(outPath).existsSync()) {
-        return outPath;
-      }
-    } catch (_) {}
-    return null;
-  }
 }

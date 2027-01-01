@@ -3,6 +3,7 @@ use crate::audio_engine::{self, PlaybackSnapshot};
 use crate::backend_api::{self, CloudLibrarySyncDto, LiveKitJoinInfoDto};
 use crate::catalog::{self, CatalogOverviewDto};
 use crate::charts;
+use crate::clipboard_image;
 use crate::cloud_auth::{self, AccountLookupDto, AuthSessionDto};
 use crate::device_info::{self, DeviceInfoDto};
 use crate::discord_rpc;
@@ -411,6 +412,11 @@ pub async fn artist_albums(
     crate::artist_albums::artist_albums(&artist_id).await
 }
 
+#[flutter_rust_bridge::frb(sync)]
+pub fn artist_listeners(names: Vec<String>) -> Vec<u32> {
+    crate::artist_albums::artist_listeners(&names)
+}
+
 /// Dữ liệu JSON nhỏ của app, xem `local_store`.
 #[flutter_rust_bridge::frb(sync)]
 pub fn local_data_load(name: String) -> Result<Option<String>, String> {
@@ -723,6 +729,11 @@ pub async fn r2_upload_image(
     file_path: String,
 ) -> Result<R2UploadResultDto, String> {
     r2_storage::upload_image_to_r2(&folder, &scope, &file_path).await
+}
+
+/// Ảnh trong bộ nhớ tạm, đã lưu thành tệp. Không có ảnh thì trả về `None`.
+pub fn clipboard_image_path() -> Option<String> {
+    clipboard_image::image_path()
 }
 
 pub async fn r2_upload_file(

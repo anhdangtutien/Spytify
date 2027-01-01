@@ -147,8 +147,8 @@ class SpyAppearancePicker extends StatelessWidget {
                 VesperStyle.mixed,
                 tr('Kết hợp', 'Mixed'),
                 tr(
-                  'Chibi trên Sóng, anime khi trò chuyện',
-                  'Chibi on My Wave, anime in chat',
+                  'Chibi ngoài trang, anime khi trò chuyện',
+                  'Chibi on pages, anime in chat',
                 ),
                 Icons.auto_awesome_rounded,
               ),
@@ -183,7 +183,7 @@ class SpyAppearancePicker extends StatelessWidget {
         ),
         const SizedBox(height: 14),
         Text(
-          tr('Chỗ đứng trên Sóng', 'Place on My Wave'),
+          tr('Chỗ đứng của Vesper', 'Where Vesper stands'),
           style: TextStyle(fontSize: 14, color: p.textSecondary),
         ),
         const SizedBox(height: 8),
@@ -191,13 +191,16 @@ class SpyAppearancePicker extends StatelessWidget {
           left: _vesper(
             VesperSpot.stand,
             tr('Đứng ở góc', 'In the corner'),
-            tr('Luôn thấy cả người', 'Always in full view'),
+            tr('Cả người, ở mọi trang', 'Full view, on every page'),
             Icons.accessibility_new_rounded,
           ),
           right: _vesper(
             VesperSpot.card,
             tr('Thẻ gọn', 'Compact card'),
-            tr('Không che nội dung', 'Covers nothing'),
+            tr(
+              'Thẻ ở Sóng, nút tròn ở trang khác',
+              'Card on My Wave, round button elsewhere',
+            ),
             Icons.view_agenda_rounded,
           ),
         ),

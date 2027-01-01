@@ -271,12 +271,22 @@ pub(crate) async fn fetch_ytm_json(
     endpoint: &str,
     fields: &[(&str, &str)],
 ) -> Result<Value, String> {
+    fetch_ytm_json_in(client, "en", endpoint, fields).await
+}
+
+/// `language` đổi cả thứ tự kết quả: tìm "25" bằng tiếng Việt mới ra album của Adele.
+pub(crate) async fn fetch_ytm_json_in(
+    client: &reqwest::Client,
+    language: &str,
+    endpoint: &str,
+    fields: &[(&str, &str)],
+) -> Result<Value, String> {
     let mut payload = json!({
         "context": {
             "client": {
                 "clientName": "WEB_REMIX",
                 "clientVersion": "1.20260101.01.00",
-                "hl": "en",
+                "hl": language,
                 "gl": "VN"
             }
         }

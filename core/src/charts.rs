@@ -43,7 +43,7 @@ fn source_for(mood: &str) -> Option<Source> {
 }
 
 /// Có chữ chỉ tiếng Việt mới dùng. Bỏ qua á, ê, õ... vì tiếng Pháp, Bồ cũng có.
-fn is_vietnamese(text: &str) -> bool {
+pub(crate) fn is_vietnamese(text: &str) -> bool {
     text.to_lowercase()
         .chars()
         .any(|c| "ăđĩũơư".contains(c) || ('\u{1ea0}'..='\u{1ef9}').contains(&c))

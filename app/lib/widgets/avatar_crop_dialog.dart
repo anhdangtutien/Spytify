@@ -5,6 +5,7 @@ import 'dart:ui' as ui;
 
 import 'package:spytify_ferrum/l10n/tr.dart';
 import 'package:spytify_ferrum/widgets/spy_material.dart';
+import 'package:spytify_ferrum/widgets/spy_swipe_close.dart';
 import 'package:spytify_ferrum/theme/spytify_theme.dart';
 
 Future<String?> showAvatarCropDialog(
@@ -190,19 +191,21 @@ class _AvatarCropDialogState extends State<_AvatarCropDialog> {
                         fit: StackFit.expand,
                         children: [
                           ColoredBox(color: p.surfaceElevated),
-                          InteractiveViewer(
-                            transformationController: _transform,
-                            constrained: false,
-                            minScale: 0.2,
-                            maxScale: 8,
-                            boundaryMargin: const EdgeInsets.all(400),
-                            child: SizedBox(
-                              width: _imgW,
-                              height: _imgH,
-                              child: Image.memory(
-                                _bytes!,
-                                fit: BoxFit.fill,
-                                gaplessPlayback: true,
+                          SpyNoSwipe(
+                            child: InteractiveViewer(
+                              transformationController: _transform,
+                              constrained: false,
+                              minScale: 0.2,
+                              maxScale: 8,
+                              boundaryMargin: const EdgeInsets.all(400),
+                              child: SizedBox(
+                                width: _imgW,
+                                height: _imgH,
+                                child: Image.memory(
+                                  _bytes!,
+                                  fit: BoxFit.fill,
+                                  gaplessPlayback: true,
+                                ),
                               ),
                             ),
                           ),

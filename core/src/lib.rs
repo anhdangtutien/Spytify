@@ -10,11 +10,13 @@ pub mod audio_engine;
 pub mod backend_api;
 pub mod catalog;
 pub mod charts;
+pub mod clipboard_image;
 pub mod cloud_auth;
 pub mod device_info;
 pub mod discord_rpc;
 pub mod discovery;
 pub mod env_config;
+pub mod fame;
 pub mod i18n;
 #[cfg(target_os = "ios")]
 mod ios_browser;

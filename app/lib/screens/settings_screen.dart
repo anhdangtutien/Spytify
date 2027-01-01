@@ -325,7 +325,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
         const SizedBox(height: 6),
         search,
         const SizedBox(height: 10),
-        Expanded(child: ListView(children: rows)),
+        Expanded(
+          child: ListView(padding: EdgeInsets.zero, children: rows),
+        ),
         const SizedBox(height: 8),
         session,
       ],
@@ -533,7 +535,12 @@ class _AllCategoriesState extends State<_AllCategories> {
             ),
           SingleChildScrollView(
             controller: _scroll,
-            padding: const EdgeInsets.fromLTRB(32, 8, 32, 24),
+            padding: EdgeInsets.fromLTRB(
+              32,
+              8,
+              32,
+              24 + MediaQuery.paddingOf(context).bottom,
+            ),
             child: Align(
               alignment: Alignment.topLeft,
               child: ConstrainedBox(

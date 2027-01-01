@@ -5,9 +5,10 @@ import 'package:material_ui/material_ui.dart' as material;
 import 'package:material_ui/material_ui.dart'
     hide AlertDialog, Dialog, showDialog;
 import 'package:spytify_ferrum/widgets/spy_grain_reveal.dart';
+import 'package:spytify_ferrum/widgets/spy_swipe_close.dart';
 
 /// Thay cho showDialog của Material trong toàn app: hộp thoại kết từ hạt pixel
-/// khi mở và tan đi khi đóng.
+/// khi mở. Đóng thì tan đi, riêng trên điện thoại thì trượt xuống.
 Future<T?> showDialog<T>({
   required BuildContext context,
   required WidgetBuilder builder,
@@ -20,6 +21,7 @@ Future<T?> showDialog<T>({
   return navigator.push<T>(
     SpyPopupRoute<T>(
       still: MediaQuery.disableAnimationsOf(context),
+      slides: spyPopupSlides(context),
       barrierColor: barrierColor ?? Colors.black.withValues(alpha: 0.6),
       barrierDismissible: barrierDismissible,
       pageBuilder: (_, _, _) => themes.wrap(Builder(builder: builder)),
@@ -28,19 +30,28 @@ Future<T?> showDialog<T>({
 }
 
 /// Route của mọi popup và hộp thoại: đóng nhanh gấp đôi lúc mở.
-class SpyPopupRoute<T> extends RawDialogRoute<T> {
+class SpyPopupRoute<T> extends RawDialogRoute<T> with SpySlideRoute<T> {
   SpyPopupRoute({
     required super.pageBuilder,
     required bool still,
+    this.slides = false,
     super.barrierColor = Colors.transparent,
     super.barrierDismissible,
     String? barrierLabel,
-  }) : _closing = still ? Duration.zero : kGrainRevealOut,
+  }) : _closing = still
+           ? Duration.zero
+           : slides
+           ? kSlideOut
+           : kGrainRevealOut,
        super(
          barrierLabel: barrierLabel ?? tr('Đóng', 'Close'),
          transitionDuration: still ? Duration.zero : kGrainRevealIn,
          transitionBuilder: (_, _, _, child) => child,
        );
+
+  /// Kéo xuống để đóng và trượt xuống khi đóng.
+  @override
+  final bool slides;
 
   final Duration _closing;
 
@@ -57,6 +68,7 @@ class Dialog extends StatelessWidget {
     this.shape,
     this.alignment,
     this.clipBehavior = Clip.antiAlias,
+    this.swipeToClose = true,
     this.child,
   });
 
@@ -70,6 +82,9 @@ class Dialog extends StatelessWidget {
   final ShapeBorder? shape;
   final AlignmentGeometry? alignment;
   final Clip clipBehavior;
+
+  /// Cho kéo xuống để đóng trên điện thoại.
+  final bool swipeToClose;
   final Widget? child;
 
   @override
@@ -104,23 +119,38 @@ class Dialog extends StatelessWidget {
             math.max(inset.bottom, safe.bottom),
           );
     final colors = theme.colorScheme;
-    return material.Dialog(
+    Widget place(Widget panel) => material.Dialog(
       backgroundColor: Colors.transparent,
       elevation: 0,
       insetPadding: clear,
       alignment: alignment,
-      child: route is SpyPopupRoute
-          ? SpyGrainReveal(
-              animation: route.animation!,
-              grain: colors.onSurface,
-              front: colors.primary,
-              child: panel,
-            )
-          : SpyGrainEntrance(
-              grain: colors.onSurface,
-              front: colors.primary,
-              child: panel,
-            ),
+      child: panel,
+    );
+    if (route is! SpyPopupRoute) {
+      return place(
+        SpyGrainEntrance(
+          grain: colors.onSurface,
+          front: colors.primary,
+          child: panel,
+        ),
+      );
+    }
+    Widget reveal(Animation<double> animation) => SpyGrainReveal(
+      animation: animation,
+      grain: colors.onSurface,
+      front: colors.primary,
+      child: panel,
+    );
+    if (!route.slides) return place(reveal(route.animation!));
+    return SpySlideOut(
+      route: route,
+      builder: (_, sliding) => place(
+        SpySwipeClose(
+          route: route,
+          enabled: swipeToClose && route.barrierDismissible,
+          child: reveal(sliding ? kAlwaysCompleteAnimation : route.animation!),
+        ),
+      ),
     );
   }
 }

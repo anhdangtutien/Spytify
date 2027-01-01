@@ -99,9 +99,16 @@ void main() {
     expect(learned.dislikes, ['rap']);
     expect(memory.likes, ['Đen Vâu']);
     expect(memory.dislikes, ['rap']);
-    memory.learn({
-      'forget': ['RAP'],
-    });
+    final gone = memory.learn({
+      'forget': ['RAP', 'chưa từng có'],
+    })!;
+    expect(gone.forgotten, ['RAP']);
+    expect(memory.dislikes, isEmpty);
+    memory
+      ..add('Jazz', liked: true)
+      ..add('Lofi', liked: false)
+      ..rename('đen vâu', 'Lofi', liked: true);
+    expect(memory.likes, ['Lofi', 'Jazz']);
     expect(memory.dislikes, isEmpty);
     memory.add('á' * 90, liked: true);
     expect(memory.likes.last.length, VesperMemory.maxChars);
@@ -267,7 +274,12 @@ void main() {
         VesperMessage(
           mine: false,
           text: 'Chào Triết nha!',
-          learned: (name: 'Triết', likes: ['indie'], dislikes: ['rap']),
+          learned: (
+            name: 'Triết',
+            likes: ['indie'],
+            dislikes: ['rap'],
+            forgotten: [],
+          ),
         ),
       ]);
       await v.check();
@@ -295,6 +307,25 @@ void main() {
       v.memory.remember = true;
       await settle();
       expect(taste().onChanged, isNotNull);
+      await tester.ensureVisible(find.text('indie'));
+      await tester.tap(find.text('indie'));
+      await settle();
+      await tester.enterText(
+        find.widgetWithText(TextField, 'indie'),
+        'Indie Việt',
+      );
+      await settle();
+      await tester.ensureVisible(find.byTooltip('Lưu'));
+      await tester.tap(find.byTooltip('Lưu'));
+      await settle();
+      expect(v.memory.likes, ['Indie Việt', 'Vũ.']);
+      await tester.ensureVisible(find.byTooltip('Bỏ rap'));
+      await tester.tap(find.byTooltip('Bỏ rap'));
+      await settle();
+      expect(v.memory.dislikes, isEmpty);
+      v.memory
+        ..rename('Indie Việt', 'indie', liked: true)
+        ..add('rap', liked: false);
       await tester.tap(find.byTooltip('Đóng').last);
       await settle();
       final list = find.byType(Scrollable).first;
@@ -328,11 +359,11 @@ void main() {
 
       await tester.tap(find.byTooltip('Sổ nhớ của Vesper'));
       await settle();
-      expect(find.text('indie'), findsOneWidget);
+      expect(find.byTooltip('Bỏ indie'), findsOneWidget);
       await tester.enterText(find.byType(TextField).at(1), 'Minh Triết');
       expect(v.memory.name, 'Minh Triết');
-      await tester.ensureVisible(find.text('indie'));
-      await tester.tap(find.text('indie'));
+      await tester.ensureVisible(find.byTooltip('Bỏ indie'));
+      await tester.tap(find.byTooltip('Bỏ indie'));
       await settle();
       expect(v.memory.likes, ['Vũ.']);
       await tester.ensureVisible(find.text('Chia sẻ khi bấm 👍 👎'));

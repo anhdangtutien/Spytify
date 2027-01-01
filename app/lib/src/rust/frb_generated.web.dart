@@ -106,6 +106,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   AlbumArtistDto dco_decode_box_autoadd_album_artist_dto(dynamic raw);
 
   @protected
+  AlbumHitDto dco_decode_box_autoadd_album_hit_dto(dynamic raw);
+
+  @protected
   AppSettingsDto dco_decode_box_autoadd_app_settings_dto(dynamic raw);
 
   @protected
@@ -268,6 +271,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   AlbumArtistDto? dco_decode_opt_box_autoadd_album_artist_dto(dynamic raw);
+
+  @protected
+  AlbumHitDto? dco_decode_opt_box_autoadd_album_hit_dto(dynamic raw);
 
   @protected
   bool? dco_decode_opt_box_autoadd_bool(dynamic raw);
@@ -460,6 +466,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   AlbumArtistDto sse_decode_box_autoadd_album_artist_dto(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  AlbumHitDto sse_decode_box_autoadd_album_hit_dto(
     SseDeserializer deserializer,
   );
 
@@ -678,6 +689,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   AlbumArtistDto? sse_decode_opt_box_autoadd_album_artist_dto(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  AlbumHitDto? sse_decode_opt_box_autoadd_album_hit_dto(
     SseDeserializer deserializer,
   );
 
@@ -926,6 +942,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_box_autoadd_album_artist_dto(
     AlbumArtistDto self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_box_autoadd_album_hit_dto(
+    AlbumHitDto self,
     SseSerializer serializer,
   );
 
@@ -1205,6 +1227,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_opt_box_autoadd_album_artist_dto(
     AlbumArtistDto? self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_opt_box_autoadd_album_hit_dto(
+    AlbumHitDto? self,
     SseSerializer serializer,
   );
 

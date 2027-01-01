@@ -178,6 +178,15 @@ class _MessageTileState extends State<_MessageTile> {
     );
   }
 
+  List<InlineSpan> _spans(String text, {double size = 16}) => _chatSpans(
+    context,
+    widget.controller,
+    text,
+    serverId: widget.controller.activeServerId,
+    senderId: widget.message.senderId,
+    size: size,
+  );
+
   @override
   Widget build(BuildContext context) {
     final message = widget.message;
@@ -188,6 +197,10 @@ class _MessageTileState extends State<_MessageTile> {
     );
     final roleBadge = widget.roleBadge?.trim();
     final active = _hovered || _menuOpen;
+    final mentionsMe = widget.controller.spyMessageMentionsMe(
+      message,
+      widget.controller.activeServerId ?? '',
+    );
     return MouseRegion(
       onEnter: (_) => setState(() => _hovered = true),
       onExit: (_) => setState(() => _hovered = false),
@@ -196,7 +209,9 @@ class _MessageTileState extends State<_MessageTile> {
         margin: const EdgeInsets.only(bottom: 4),
         padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
         decoration: BoxDecoration(
-          color: active
+          color: mentionsMe
+              ? p.accent.withValues(alpha: active ? 0.2 : 0.13)
+              : active
               ? p.surfaceElevated.withValues(alpha: 0.35)
               : Colors.transparent,
           borderRadius: BorderRadius.circular(16),
@@ -361,7 +376,7 @@ class _MessageTileState extends State<_MessageTile> {
                           const SizedBox(width: 6),
                           Expanded(
                             child: Text(
-                              message.replyPreview!,
+                              previewVesperIcons(message.replyPreview!),
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                               style: TextStyle(
@@ -486,18 +501,24 @@ class _MessageTileState extends State<_MessageTile> {
                         );
                       }
                       final body = message.body.trim();
+                      final stickers = stickerOnlyVesperIcons(body);
+                      if (stickers != null) {
+                        return VesperStickerRow(icons: stickers);
+                      }
                       if (body.length > 420 ||
                           '\n'.allMatches(body).length > 7) {
                         return _LongMessageCard(
                           palette: p,
                           body: body,
+                          spans: _spans,
                           expanded: _expanded,
                           onToggle: () =>
                               setState(() => _expanded = !_expanded),
                         );
                       }
-                      return Text(
-                        message.body,
+                      if (body.isEmpty) return const SizedBox.shrink();
+                      return Text.rich(
+                        TextSpan(children: _spans(message.body)),
                         style: TextStyle(
                           fontSize: 16,
                           height: 1.5,
@@ -694,12 +715,14 @@ class _LongMessageCard extends StatelessWidget {
   const _LongMessageCard({
     required this.palette,
     required this.body,
+    required this.spans,
     required this.expanded,
     required this.onToggle,
   });
 
   final SpyPalette palette;
   final String body;
+  final List<InlineSpan> Function(String text, {double size}) spans;
   final bool expanded;
   final VoidCallback onToggle;
 
@@ -728,11 +751,14 @@ class _LongMessageCard extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               if (title != null) ...[
-                Text(title, style: spyDisplayStyle(p, size: 24)),
+                Text.rich(
+                  TextSpan(children: spans(title, size: 24)),
+                  style: spyDisplayStyle(p, size: 24),
+                ),
                 const SizedBox(height: 6),
               ],
-              Text(
-                rest,
+              Text.rich(
+                TextSpan(children: spans(rest)),
                 maxLines: expanded ? null : 5,
                 overflow: expanded ? null : TextOverflow.ellipsis,
                 style: TextStyle(

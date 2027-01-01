@@ -30,6 +30,9 @@ class _VesperNotebookState extends State<_VesperNotebook> {
   late final _name = TextEditingController(text: _memory.name);
   final _like = TextEditingController();
   final _dislike = TextEditingController();
+
+  /// Mục đang sửa, chữ của nó nằm trong ô nhập bên dưới.
+  ({String item, bool liked})? _editing;
   bool _deleting = false;
   bool _deleteFailed = false;
 
@@ -44,8 +47,27 @@ class _VesperNotebookState extends State<_VesperNotebook> {
   }
 
   void _add(TextEditingController input, {required bool liked}) {
-    _memory.add(input.text, liked: liked);
+    final editing = _editing;
+    if (editing != null && editing.liked == liked) {
+      _memory.rename(editing.item, input.text, liked: liked);
+      setState(() => _editing = null);
+    } else {
+      _memory.add(input.text, liked: liked);
+    }
     input.clear();
+  }
+
+  void _edit(String item, TextEditingController input, {required bool liked}) {
+    setState(() => _editing = (item: item, liked: liked));
+    (liked ? _dislike : _like).clear();
+    input.text = item;
+  }
+
+  void _remove(String item) {
+    _memory.remove(item);
+    if (_editing?.item != item) return;
+    (_editing!.liked ? _like : _dislike).clear();
+    setState(() => _editing = null);
   }
 
   Future<void> _erase() async {
@@ -205,22 +227,29 @@ class _VesperNotebookState extends State<_VesperNotebook> {
             runSpacing: 8,
             children: [
               for (final item in items)
-                MergeSemantics(
-                  child: Tooltip(
-                    message: tr('Bỏ $item', 'Remove $item'),
-                    child: Material(
-                      color: p.textPrimary.withValues(alpha: 0.1),
-                      shape: const StadiumBorder(),
-                      clipBehavior: Clip.antiAlias,
-                      child: InkWell(
-                        onTap: () => _memory.remove(item),
-                        child: Container(
-                          constraints: const BoxConstraints(minHeight: 44),
-                          padding: const EdgeInsets.symmetric(horizontal: 14),
-                          child: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Flexible(
+                Material(
+                  color: p.textPrimary.withValues(
+                    alpha: _editing == (item: item, liked: liked) ? 0.22 : 0.1,
+                  ),
+                  shape: const StadiumBorder(),
+                  clipBehavior: Clip.antiAlias,
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Flexible(
+                        child: Tooltip(
+                          message: tr('Sửa $item', 'Edit $item'),
+                          child: InkWell(
+                            onTap: () => _edit(item, input, liked: liked),
+                            child: Container(
+                              constraints: const BoxConstraints(minHeight: 44),
+                              padding: const EdgeInsets.only(
+                                left: 14,
+                                right: 4,
+                              ),
+                              child: Align(
+                                widthFactor: 1,
+                                heightFactor: 1,
                                 child: Text(
                                   item,
                                   style: TextStyle(
@@ -229,17 +258,18 @@ class _VesperNotebookState extends State<_VesperNotebook> {
                                   ),
                                 ),
                               ),
-                              const SizedBox(width: 8),
-                              Icon(
-                                Icons.close_rounded,
-                                size: 18,
-                                color: p.textSecondary,
-                              ),
-                            ],
+                            ),
                           ),
                         ),
                       ),
-                    ),
+                      IconButton(
+                        tooltip: tr('Bỏ $item', 'Remove $item'),
+                        onPressed: () => _remove(item),
+                        iconSize: 18,
+                        color: p.textSecondary,
+                        icon: const Icon(Icons.close_rounded),
+                      ),
+                    ],
                   ),
                 ),
             ],
@@ -254,10 +284,14 @@ class _VesperNotebookState extends State<_VesperNotebook> {
         maxLength: VesperMemory.maxChars,
         onSubmitted: (_) => _add(input, liked: liked),
         suffix: IconButton(
-          tooltip: tr('Thêm', 'Add'),
+          tooltip: _editing?.liked == liked
+              ? tr('Lưu', 'Save')
+              : tr('Thêm', 'Add'),
           onPressed: () => _add(input, liked: liked),
           color: p.textPrimary,
-          icon: const Icon(Icons.add_rounded),
+          icon: Icon(
+            _editing?.liked == liked ? Icons.check_rounded : Icons.add_rounded,
+          ),
         ),
       ),
     ],

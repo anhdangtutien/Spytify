@@ -12,12 +12,14 @@ import 'package:spytify_ferrum/src/rust/cloud_auth.dart';
 import 'package:spytify_ferrum/src/rust/models.dart';
 import 'package:spytify_ferrum/state/ferrum_controller.dart';
 import 'package:spytify_ferrum/state/vesper_chat.dart';
+import 'package:spytify_ferrum/state/vesper_effort.dart';
 import 'package:spytify_ferrum/theme/spytify_theme.dart' show kSpyTextFont;
 import 'package:spytify_ferrum/widgets/album_mix_modal.dart';
 import 'package:spytify_ferrum/widgets/queue_modal.dart';
 import 'package:spytify_ferrum/widgets/spy_controls.dart';
 import 'package:spytify_ferrum/widgets/vesper_figure.dart';
 import 'package:spytify_ferrum/widgets/vesper_panel.dart';
+import 'package:spytify_ferrum/widgets/vesper_picker.dart';
 import 'package:spytify_ferrum/widgets/vesper_quota.dart';
 
 TrackItem _track(String title, [TrackSource source = TrackSource.youTube]) =>
@@ -468,6 +470,10 @@ void main() {
       await tester.tap(find.text('Nửa người'));
       await tester.pump();
       await tester.pump(const Duration(seconds: 1));
+      expect(find.text('99%'), findsOneWidget);
+      await tester.tap(find.byType(VesperPickerButton));
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
       expect(
         find.text('Đã dùng 99% · Reset sau 5 giờ 58 phút', findRichText: true),
         findsOneWidget,
@@ -726,6 +732,60 @@ void main() {
         await tester.pump(const Duration(milliseconds: 100));
       }
       expect(position().pixels, closeTo(kept, 1));
+      await close(tester);
+    });
+
+    testWidgets('opens at the newest message and keeps the reading place', (
+      tester,
+    ) async {
+      final c = await openChat(tester);
+      ScrollPosition position() => tester
+          .state<ScrollableState>(
+            find.descendant(
+              of: find.byType(ListView),
+              matching: find.byType(Scrollable),
+            ),
+          )
+          .position;
+      Future<void> settle() async {
+        for (var i = 0; i < 12; i++) {
+          await tester.pump(const Duration(milliseconds: 100));
+        }
+      }
+
+      Future<void> reopen() async {
+        tester.state<NavigatorState>(find.byType(Navigator).first).pop();
+        await settle();
+        await tester.tap(find.text('open'));
+        await settle();
+      }
+
+      for (var i = 0; i < 20; i++) {
+        c.vesper.messages.add(
+          VesperMessage(
+            mine: i.isEven,
+            text: 'Tin $i. ${'dài ' * (i * 9 % 50)}',
+          ),
+        );
+      }
+      await reopen();
+      expect(position().extentAfter, lessThan(1));
+      final latest = find.byTooltip('Tới tin mới nhất');
+      expect(latest, findsNothing);
+
+      await tester.drag(find.byType(ListView), const Offset(0, 300));
+      await settle();
+      final kept = position().pixels;
+      expect(latest, findsOneWidget);
+      await reopen();
+      expect(position().pixels, closeTo(kept, 1));
+
+      await tester.tap(latest);
+      await settle();
+      expect(position().extentAfter, lessThan(1));
+      expect(latest, findsNothing);
+      await reopen();
+      expect(position().extentAfter, lessThan(1));
       await close(tester);
     });
 
@@ -1207,6 +1267,111 @@ void main() {
     expect(tester.widget<FilledButton>(saveButton).onPressed, isNotNull);
     await tester.pumpWidget(const SizedBox());
   });
+
+  test('effort defaults to low, persists in store, and is sent in requests', () async {
+    final store = LocalStore.memory();
+    final sent = <Map<String, dynamic>>[];
+    final first = _chat((payload) async {
+      sent.add(payload);
+      return {'ok': true, 'reply': 'Chào nè!'};
+    }, store: store);
+    addTearDown(first.dispose);
+
+    expect(first.effort, VesperEffort.low);
+    await first.send('chào');
+    expect(sent.last['effort'], 'low');
+
+    first.effort = VesperEffort.high;
+    await first.send('kể thêm đi');
+    expect(sent.last['effort'], 'high');
+
+    // Mở lại với cùng store thì nhớ mức đã chọn.
+    final reopened = _chat((_) async => {'ok': true, 'reply': 'Ok'}, store: store);
+    addTearDown(reopened.dispose);
+    expect(reopened.effort, VesperEffort.high);
+
+    // Giá trị lạ trong store tự quay về low.
+    await store.write('vesper_effort', 'extreme');
+    final fallback = _chat((_) async => {'ok': true, 'reply': 'Ok'}, store: store);
+    addTearDown(fallback.dispose);
+    expect(fallback.effort, VesperEffort.low);
+  });
+
+  testWidgets(
+    'character picker locks unreleased characters, switches effort, and fits 320px large text',
+    (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(320, 844);
+      addTearDown(tester.view.reset);
+
+      final c = FerrumController(rustReady: false)
+        ..locale = 'vi'
+        ..authSession = const AuthSessionDto(
+          userId: 'a',
+          email: '',
+          displayName: 'a',
+          authenticated: true,
+        );
+      addTearDown(c.dispose);
+      c.vesper
+        ..trouble = null
+        ..tokensLeft = 0.62
+        ..tokensResetAt = DateTime.now().add(const Duration(hours: 12));
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: MediaQuery(
+            data: const MediaQueryData(
+              size: Size(320, 844),
+              textScaler: TextScaler.linear(1.35),
+            ),
+            child: Scaffold(
+              body: Builder(
+                builder: (ctx) => TextButton(
+                  onPressed: () => showVesperPanel(ctx, c),
+                  child: const Text('Mở'),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.text('Mở'));
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+      c.vesper
+        ..trouble = null
+        ..tokensLeft = 0.62
+        ..tokensResetAt = DateTime.now().add(const Duration(hours: 12));
+      c.notifyListeners();
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+      expect(c.vesper.effort, VesperEffort.low);
+      expect(find.text('38%'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+
+      await tester.tap(find.byType(VesperPickerButton));
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+
+      expect(find.text('Vesper-07'), findsOneWidget);
+      expect(find.text('1–2 câu, ít token nhất'), findsOneWidget);
+
+      // Bấm nhân vật đang khóa không đóng bảng và hiện dòng chưa ra mắt.
+      await tester.tap(find.text('Scarlet'));
+      await tester.pump();
+      expect(find.text('Chưa ra mắt nên chưa chọn được'), findsOneWidget);
+      expect(find.text('Vesper-07'), findsOneWidget);
+
+      // Đổi mức sang High: bảng vẫn mở, mô tả đổi ngay.
+      await tester.tap(find.text('High'));
+      await tester.pump();
+      expect(c.vesper.effort, VesperEffort.high);
+      expect(find.text('5–6 câu trở lên, tốn token nhất'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox());
+    },
+  );
 }
 
 class _MixTestController extends FerrumController {

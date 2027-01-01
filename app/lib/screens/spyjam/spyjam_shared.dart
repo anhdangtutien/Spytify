@@ -47,40 +47,6 @@ String? _extractChatImageUrl(String raw) {
   return match?.group(0);
 }
 
-Future<bool> _tryPasteClipboardImage(
-  BuildContext context,
-  FerrumController c, {
-  required String scope,
-  required void Function(String url) onUploaded,
-}) async {
-  try {
-    final textData = await Clipboard.getData(Clipboard.kTextPlain);
-    if (textData?.text != null && textData!.text!.trim().isNotEmpty) {
-      return false;
-    }
-  } catch (_) {}
-  final tempPath = await Win32Bridge.saveClipboardImageToTempFile();
-  if (tempPath == null) return false;
-  final cdnUrl = await c.uploadImageToR2(
-    folder: 'chat',
-    scope: scope,
-    filePath: tempPath,
-  );
-  if (cdnUrl != null && cdnUrl.isNotEmpty) {
-    onUploaded(cdnUrl);
-    return true;
-  }
-  if (context.mounted) {
-    ScaffoldMessenger.maybeOf(context)?.showSnackBar(
-      SnackBar(
-        content: Text(c.uploadError, style: TextStyle(fontSize: 12)),
-        duration: Duration(seconds: 4),
-      ),
-    );
-  }
-  return true;
-}
-
 Color? _parseSpyJamHexColor(String? raw) {
   final clean = (raw ?? '').trim().replaceFirst('#', '');
   if (clean.length == 6) {

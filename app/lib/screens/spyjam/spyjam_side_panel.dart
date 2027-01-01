@@ -318,6 +318,7 @@ class _ServerButtonState extends State<_ServerButton> {
             ),
           );
     final unread = widget.controller.unreadCountForServer(server.id);
+    final mentions = widget.controller.mentionCountForServer(server.id);
     final pendingJoins = widget.controller.canManageServer(server.id)
         ? widget.controller.joinRequestsForServer(server.id).length
         : 0;
@@ -374,7 +375,11 @@ class _ServerButtonState extends State<_ServerButton> {
                     ),
                     alignment: Alignment.center,
                     child: Text(
-                      unread > 99 ? '99+' : '$unread',
+                      mentions > 0
+                          ? '@${mentions > 99 ? '99+' : mentions}'
+                          : unread > 99
+                          ? '99+'
+                          : '$unread',
                       style: const TextStyle(
                         fontSize: 10.5,
                         fontWeight: FontWeight.w800,
@@ -815,7 +820,9 @@ class _ChannelList extends StatelessWidget {
     if ((message.sharedAlbumTitle ?? '').isNotEmpty) {
       return tr('$who đã gửi một album', '$who shared an album');
     }
-    final text = message.body.replaceAll(RegExp(r'\s+'), ' ').trim();
+    final text = previewVesperIcons(
+      message.body.replaceAll(RegExp(r'\s+'), ' ').trim(),
+    );
     if (text.isEmpty) {
       return (message.imageUrl ?? '').isEmpty
           ? ''
@@ -2036,7 +2043,8 @@ class _VoiceProfileCardState extends State<_VoiceProfileCard> {
         ],
       ),
     );
-    if (micHint == null) return card;
+    // Chưa vào phòng thì chỉ nói khi rê chuột vào nút mic.
+    if (micHint == null || !c.inVoiceCall) return card;
     return Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,

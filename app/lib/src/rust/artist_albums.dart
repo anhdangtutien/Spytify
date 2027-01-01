@@ -75,10 +75,13 @@ class AlbumSearchDto {
   final AlbumArtistDto? artist;
   final List<AlbumHitDto> albums;
 
-  const AlbumSearchDto({this.artist, required this.albums});
+  /// Album đúng tên đã gõ và nổi hơn mọi bài hát cùng tên, để làm kết quả đầu.
+  final AlbumHitDto? top;
+
+  const AlbumSearchDto({this.artist, required this.albums, this.top});
 
   @override
-  int get hashCode => artist.hashCode ^ albums.hashCode;
+  int get hashCode => artist.hashCode ^ albums.hashCode ^ top.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -86,7 +89,8 @@ class AlbumSearchDto {
       other is AlbumSearchDto &&
           runtimeType == other.runtimeType &&
           artist == other.artist &&
-          albums == other.albums;
+          albums == other.albums &&
+          top == other.top;
 }
 
 class ArtistAlbumsDto {

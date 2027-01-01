@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:spytify_ferrum/main.dart';
 import 'package:spytify_ferrum/src/rust/cloud_auth.dart';
 import 'package:spytify_ferrum/src/rust/models.dart';
+import 'package:spytify_ferrum/src/rust/spyjam.dart';
 import 'package:spytify_ferrum/state/ferrum_controller.dart';
 import 'package:spytify_ferrum/state/vesper_outfit.dart';
 import 'package:spytify_ferrum/state/vesper_spot.dart';
@@ -238,6 +239,84 @@ void main() {
       expect(tester.takeException(), isNull);
     });
   }
+
+  for (final (name, size) in [
+    ('desktop', const Size(1440, 900)),
+    ('phone', const Size(360, 740)),
+  ]) {
+    testWidgets('$name: on every page, and the chat opens right there', (
+      tester,
+    ) async {
+      tester.view.physicalSize = size;
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(SpytifyFerrumApp(controller: c));
+      await tester.pumpAndSettle();
+      await c.playTrack(_song, queue: [_song]);
+      for (final spot in VesperSpot.values) {
+        c.vesperSpot = spot;
+        for (final section in NavSection.values) {
+          if (section == NavSection.spyjam) c.setSpyJamShowFriends(true);
+          c.setSection(section);
+          await tester.pumpAndSettle();
+          final vesper = find.byType(VesperButton);
+          final page = c.section;
+          expect(vesper, findsOneWidget, reason: '$spot $section');
+          if (spot == VesperSpot.stand) {
+            await tester.tapAt(
+              tester.getRect(vesper).bottomCenter - const Offset(0, 40),
+            );
+          } else {
+            // Thẻ ở Sóng có thể đang nằm dưới thanh phát nhạc.
+            await Scrollable.maybeOf(tester.element(vesper))?.position
+                .ensureVisible(tester.renderObject(vesper), alignment: 0.3);
+            await tester.pump();
+            await tester.tap(vesper);
+          }
+          await wait(tester, 1200);
+          expect(find.byType(Dialog), findsOneWidget, reason: '$section');
+          expect(c.section, page);
+          Navigator.of(tester.element(find.byType(Dialog))).pop();
+          await wait(tester, 600);
+          expect(tester.takeException(), isNull);
+        }
+      }
+      await tester.pumpWidget(const SizedBox());
+    });
+  }
+
+  testWidgets('steps aside for the Spy Jam chat and voice room', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(1440, 900);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(SpytifyFerrumApp(controller: c));
+    c
+      ..spyServers = const [
+        SpyJamServerDto(id: 's1', name: 'Hội Cú Đêm', iconText: 'HC'),
+      ]
+      ..setSpyJamShowFriends(false)
+      ..setSection(NavSection.spyjam);
+    await tester.pumpAndSettle();
+    final vesper = find.byType(VesperButton);
+    // Có cột thành viên thì đứng trên cột đó, không chạm ô nhắn tin.
+    expect(vesper, findsOneWidget);
+    expect(
+      tester
+          .getRect(vesper)
+          .overlaps(tester.getRect(find.byType(TextField).last)),
+      isFalse,
+    );
+    tester.view.physicalSize = const Size(1100, 800);
+    await tester.pumpAndSettle();
+    expect(vesper, findsNothing);
+    c.setSection(NavSection.library);
+    await tester.pumpAndSettle();
+    expect(vesper, findsOneWidget);
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox());
+  });
 
   testWidgets('the anime look keeps every shape working', (tester) async {
     c.vesperStyle = VesperStyle.anime;

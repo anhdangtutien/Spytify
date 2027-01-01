@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/rendering.dart' show ScrollDirection;
 import 'package:flutter/scheduler.dart';
 import 'package:spytify_ferrum/l10n/tr.dart';
@@ -14,6 +15,7 @@ import 'package:spytify_ferrum/widgets/spy_controls.dart';
 import 'package:spytify_ferrum/widgets/spy_material.dart';
 import 'package:spytify_ferrum/widgets/vesper_figure.dart';
 import 'package:spytify_ferrum/widgets/vesper_notebook.dart';
+import 'package:spytify_ferrum/widgets/vesper_picker.dart';
 import 'package:spytify_ferrum/widgets/vesper_quota.dart';
 import 'package:spytify_ferrum/widgets/vesper_wardrobe.dart';
 
@@ -39,7 +41,9 @@ class _VesperPanelState extends State<_VesperPanel>
     with SingleTickerProviderStateMixin {
   final _input = TextEditingController();
   final _focus = FocusNode();
-  final _scroll = ScrollController();
+  late final _scroll = ScrollController(
+    initialScrollOffset: _chat.readingAt ?? 0,
+  );
   bool _tall = false;
 
   /// Chưa chọn thì đứng cả người khi khung trò chuyện còn trống.
@@ -55,7 +59,10 @@ class _VesperPanelState extends State<_VesperPanel>
   VesperMessage? _typing;
 
   /// Danh sách bám theo tin mới nhất, thôi bám khi người dùng cuộn lên.
-  bool _follow = true;
+  late bool _follow = _chat.readingAt == null;
+
+  /// Đang xem tin cũ thì hiện nút về tin mới nhất.
+  late final _away = ValueNotifier(!_follow);
 
   VesperChat get _chat => widget.controller.vesper;
   bool get _signedIn => widget.controller.authSession.authenticated;
@@ -70,6 +77,7 @@ class _VesperPanelState extends State<_VesperPanel>
         if (status.isCompleted) setState(_stopTyping);
       });
     _chat.addListener(_onChat);
+    _jumpToEnd();
     if (_signedIn) {
       SchedulerBinding.instance.addPostFrameCallback((_) {
         if (mounted) unawaited(_chat.check());
@@ -84,6 +92,7 @@ class _VesperPanelState extends State<_VesperPanel>
     _input.dispose();
     _focus.dispose();
     _scroll.dispose();
+    _away.dispose();
     super.dispose();
   }
 
@@ -140,7 +149,30 @@ class _VesperPanelState extends State<_VesperPanel>
         _scroll.position.userScrollDirection == ScrollDirection.reverse) {
       _follow = true;
     }
+    _away.value = !_follow && scroll.metrics.extentAfter > 8;
+    _chat.readingAt = _away.value ? scroll.metrics.pixels : null;
     return false;
+  }
+
+  /// Nhảy thẳng tới tin mới nhất. Chiều dài danh sách lúc đầu chỉ là ước lượng,
+  /// nên nhảy lại vài khung hình cho tới khi chạm đáy.
+  void _jumpToEnd([int tries = 5]) {
+    SchedulerBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !_follow || !_scroll.hasClients) return;
+      final position = _scroll.position;
+      if (position.extentAfter < 1 || tries == 0) return;
+      _scroll.jumpTo(position.maxScrollExtent);
+      _jumpToEnd(tries - 1);
+      SchedulerBinding.instance.scheduleFrame();
+    });
+  }
+
+  void _backToLatest() {
+    _follow = true;
+    _away.value = false;
+    _chat.readingAt = null;
+    _jumpToEnd();
+    SchedulerBinding.instance.scheduleFrame();
   }
 
   void _scrollToEnd() {
@@ -236,136 +268,135 @@ class _VesperPanelState extends State<_VesperPanel>
                 child: _banner(p, full: full, typing: typing),
               ),
               Expanded(
-                child: NotificationListener<ScrollNotification>(
-                  onNotification: _onScroll,
-                  child: ListView(
-                    controller: _scroll,
-                    padding: const EdgeInsets.fromLTRB(10, 12, 10, 8),
-                    children: [
-                      _Bubble(
-                        palette: p,
-                        text: tr(
-                          'Mình là Vesper. Hôm nay bạn muốn nghe gì?',
-                          "I'm Vesper. What do you want to hear today?",
+                child: _LatestButton(
+                  palette: p,
+                  away: _away,
+                  onTap: _backToLatest,
+                  child: NotificationListener<ScrollNotification>(
+                    onNotification: _onScroll,
+                    child: ListView(
+                      controller: _scroll,
+                      padding: const EdgeInsets.fromLTRB(10, 12, 10, 8),
+                      children: [
+                        _Bubble(
+                          palette: p,
+                          text: tr(
+                            'Mình là Vesper. Hôm nay bạn muốn nghe gì?',
+                            "I'm Vesper. What do you want to hear today?",
+                          ),
                         ),
-                      ),
-                      if (trouble != null && _chat.messages.isEmpty)
-                        _trouble(p, trouble)
-                      else ...[
-                        for (final m in _chat.messages) ...[
-                          const SizedBox(height: 8),
-                          if (identical(m, _typing))
-                            _TypingBubble(
-                              palette: p,
-                              text: m.text,
-                              progress: _typer,
-                              onSkip: () => setState(_stopTyping),
-                            )
-                          else
-                            _Bubble(palette: p, text: m.text, mine: m.mine),
-                          if (!identical(m, _typing)) ...[
-                            if (m.learned case final learned?)
-                              _Learned(
-                                palette: p,
-                                learned: learned,
-                                onTap: _openNotebook,
-                              ),
-                            // Chỉ câu mới nhất mới mời chấm, để khung chat không rối.
-                            if (m.canRate &&
-                                (m.liked != null ||
-                                    identical(m, _chat.messages.last)))
-                              _Rating(
-                                palette: p,
-                                liked: m.liked,
-                                onRate: (good) => _rate(m, good),
-                              ),
-                            if (identical(m, _chat.askShareFor))
-                              _Ask(
-                                palette: p,
-                                title: tr(
-                                  'Chia sẻ đoạn này để Vesper tốt hơn?',
-                                  'Share this to improve Vesper?',
-                                ),
-                                text: tr(
-                                  'Spytify lưu vài tin quanh câu này, bỏ tên và thông tin liên hệ nhận ra được, không kèm tài khoản. Lần sau bấm 👍 👎 sẽ tự gửi. Tắt hoặc xóa trong sổ nhớ.',
-                                  'Spytify keeps the few messages around this reply, without the names and contact details it recognises or your account. Later 👍 👎 send on their own. Turn it off or delete them in the notebook.',
-                                ),
-                                yes: tr('Chia sẻ', 'Share'),
-                                no: tr('Không', 'No'),
-                                onAnswer: _chat.answerShare,
-                              ),
-                          ],
-                          if (m.album case final album?
-                              when !identical(m, _typing) &&
-                                  album.offer != VesperOffer.declined) ...[
+                        if (trouble != null && _chat.messages.isEmpty)
+                          _trouble(p, trouble)
+                        else ...[
+                          for (final m in _chat.messages) ...[
                             const SizedBox(height: 8),
-                            if (album.offer == VesperOffer.waiting)
-                              _AlbumOffer(
+                            if (identical(m, _typing))
+                              _TypingBubble(
                                 palette: p,
-                                album: album,
-                                onSelectSize: (size) =>
-                                    _chat.selectSize(album, size),
-                                onAccept: () => _accept(album),
-                                onDecline: () => _chat.decline(album),
+                                text: m.text,
+                                progress: _typer,
+                                onSkip: () => setState(_stopTyping),
                               )
                             else
-                              _AlbumCard(
-                                palette: p,
-                                album: album,
-                                pinned: _chat.isPinned(album.title),
-                                onPlay: () => _play(album),
-                                onPin: () => _chat.isPinned(album.title)
-                                    ? _chat.unpin(album.title)
-                                    : _chat.pin(album),
+                              _Bubble(palette: p, text: m.text, mine: m.mine),
+                            if (!identical(m, _typing)) ...[
+                              if (m.learned case final learned?)
+                                _Learned(
+                                  palette: p,
+                                  learned: learned,
+                                  onTap: _openNotebook,
+                                ),
+                              // Chỉ câu mới nhất mới mời chấm, để khung chat không rối.
+                              if (m.canRate &&
+                                  (m.liked != null ||
+                                      identical(m, _chat.messages.last)))
+                                _Rating(
+                                  palette: p,
+                                  liked: m.liked,
+                                  onRate: (good) => _rate(m, good),
+                                ),
+                              if (identical(m, _chat.askShareFor))
+                                _Ask(
+                                  palette: p,
+                                  title: tr(
+                                    'Chia sẻ đoạn này để Vesper tốt hơn?',
+                                    'Share this to improve Vesper?',
+                                  ),
+                                  text: tr(
+                                    'Spytify lưu vài tin quanh câu này, bỏ tên và thông tin liên hệ nhận ra được, không kèm tài khoản. Lần sau bấm 👍 👎 sẽ tự gửi. Tắt hoặc xóa trong sổ nhớ.',
+                                    'Spytify keeps the few messages around this reply, without the names and contact details it recognises or your account. Later 👍 👎 send on their own. Turn it off or delete them in the notebook.',
+                                  ),
+                                  yes: tr('Chia sẻ', 'Share'),
+                                  no: tr('Không', 'No'),
+                                  onAnswer: _chat.answerShare,
+                                ),
+                            ],
+                            if (m.album case final album?
+                                when !identical(m, _typing) &&
+                                    album.offer != VesperOffer.declined) ...[
+                              const SizedBox(height: 8),
+                              if (album.offer == VesperOffer.waiting)
+                                _AlbumOffer(
+                                  palette: p,
+                                  album: album,
+                                  onSelectSize: (size) =>
+                                      _chat.selectSize(album, size),
+                                  onAccept: () => _accept(album),
+                                  onDecline: () => _chat.decline(album),
+                                )
+                              else
+                                _AlbumCard(
+                                  palette: p,
+                                  album: album,
+                                  pinned: _chat.isPinned(album.title),
+                                  onPlay: () => _play(album),
+                                  onPin: () => _chat.isPinned(album.title)
+                                      ? _chat.unpin(album.title)
+                                      : _chat.pin(album),
+                                ),
+                            ],
+                          ],
+                          if (_chat.replying) ...[
+                            const SizedBox(height: 8),
+                            _Bubble(
+                              palette: p,
+                              text: tr('Đang dò sóng…', 'Tuning in…'),
+                              quiet: true,
+                            ),
+                          ],
+                          if (_asksTaste)
+                            _Ask(
+                              palette: p,
+                              title: tr(
+                                'Cho mình xem gu nhạc của bạn nha?',
+                                'Can I see your music taste?',
                               ),
+                              text: tr(
+                                'Mình sẽ biết nghệ sĩ bạn hay nghe và tên các album của bạn để chọn nhạc hợp hơn. Chúng được gửi tới AI khi bạn nhắn tin, trừ bài trong máy và bài SoundCloud.',
+                                "I'd know the artists you play most and your album names, to pick better music. They go to the AI when you message me, except songs on your device and SoundCloud songs.",
+                              ),
+                              yes: tr('Cho xem', 'Allow'),
+                              no: tr('Thôi', 'Not now'),
+                              onAnswer: (yes) => _chat.memory.taste = yes,
+                            ),
+                          if (_chat.error case final error?) ...[
+                            const SizedBox(height: 10),
+                            _note(
+                              p,
+                              error,
+                              _chat.canRetry
+                                  ? tr('Gửi lại', 'Send again')
+                                  : null,
+                              _chat.retry,
+                            ),
                           ],
                         ],
-                        if (_chat.replying) ...[
-                          const SizedBox(height: 8),
-                          _Bubble(
-                            palette: p,
-                            text: tr('Đang dò sóng…', 'Tuning in…'),
-                            quiet: true,
-                          ),
-                        ],
-                        if (_asksTaste)
-                          _Ask(
-                            palette: p,
-                            title: tr(
-                              'Cho mình xem gu nhạc của bạn nha?',
-                              'Can I see your music taste?',
-                            ),
-                            text: tr(
-                              'Mình sẽ biết nghệ sĩ bạn hay nghe và tên các album của bạn để chọn nhạc hợp hơn. Chúng được gửi tới AI khi bạn nhắn tin, trừ bài trong máy và bài SoundCloud.',
-                              "I'd know the artists you play most and your album names, to pick better music. They go to the AI when you message me, except songs on your device and SoundCloud songs.",
-                            ),
-                            yes: tr('Cho xem', 'Allow'),
-                            no: tr('Thôi', 'Not now'),
-                            onAnswer: (yes) => _chat.memory.taste = yes,
-                          ),
-                        if (_chat.error case final error?) ...[
-                          const SizedBox(height: 10),
-                          _note(
-                            p,
-                            error,
-                            _chat.canRetry ? tr('Gửi lại', 'Send again') : null,
-                            _chat.retry,
-                          ),
-                        ],
                       ],
-                    ],
+                    ),
                   ),
                 ),
               ),
-              if (trouble == null) ...[
-                _composer(p),
-                if (_chat.tokensLeft case final left? when !typing)
-                  VesperQuota(
-                    palette: p,
-                    left: left,
-                    resetsAt: _chat.tokensResetAt,
-                  ),
-              ],
+              if (trouble == null) _composer(p, phoneKeyboard: typing),
             ],
           );
         },
@@ -599,7 +630,7 @@ class _VesperPanelState extends State<_VesperPanel>
     ),
   );
 
-  Widget _composer(SpyPalette p) => Padding(
+  Widget _composer(SpyPalette p, {required bool phoneKeyboard}) => Padding(
     padding: const EdgeInsets.fromLTRB(6, 0, 6, 6),
     child: DecoratedBox(
       decoration: BoxDecoration(
@@ -608,19 +639,13 @@ class _VesperPanelState extends State<_VesperPanel>
         border: Border.all(color: p.border),
       ),
       child: Padding(
-        padding: const EdgeInsets.all(5),
-        child: Row(
+        padding: const EdgeInsets.fromLTRB(6, 4, 6, 6),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            SpyRoundButton(
-              tooltip: tr('Tìm nhạc giống bài đang nghe', 'Find similar music'),
-              icon: Icons.add_rounded,
-              background: Colors.transparent,
-              foreground: p.textPrimary,
-              onTap: widget.controller.snapshot.hasTrack
-                  ? _askLikeCurrent
-                  : null,
-            ),
-            Expanded(
+            Padding(
+              padding: const EdgeInsets.fromLTRB(10, 6, 10, 4),
               child: TextField(
                 controller: _input,
                 focusNode: _focus,
@@ -640,12 +665,51 @@ class _VesperPanelState extends State<_VesperPanel>
                 ),
               ),
             ),
-            SpyRoundButton(
-              tooltip: tr('Gửi', 'Send'),
-              icon: Icons.arrow_forward_rounded,
-              background: p.accent,
-              foreground: p.onAccent,
-              onTap: _chat.replying ? null : _send,
+            Row(
+              children: [
+                SpyRoundButton(
+                  tooltip: tr(
+                    'Tìm nhạc giống bài đang nghe',
+                    'Find similar music',
+                  ),
+                  icon: Icons.add_rounded,
+                  background: Colors.transparent,
+                  foreground: p.textPrimary,
+                  onTap: widget.controller.snapshot.hasTrack
+                      ? _askLikeCurrent
+                      : null,
+                ),
+                const SizedBox(width: 2),
+                Expanded(
+                  child: Align(
+                    alignment: Alignment.centerLeft,
+                    child: VesperPickerButton(
+                      palette: p,
+                      outfit: widget.controller.vesperOutfit,
+                      effort: _chat.effort,
+                      onTap: () => showVesperPicker(context, widget.controller),
+                    ),
+                  ),
+                ),
+                if (!phoneKeyboard)
+                  if (_chat.tokensLeft case final left?) ...[
+                    const SizedBox(width: 4),
+                    VesperQuota(
+                      palette: p,
+                      left: left,
+                      resetsAt: _chat.tokensResetAt,
+                      compact: true,
+                    ),
+                  ],
+                const SizedBox(width: 4),
+                SpyRoundButton(
+                  tooltip: tr('Gửi', 'Send'),
+                  icon: Icons.arrow_forward_rounded,
+                  background: p.accent,
+                  foreground: p.onAccent,
+                  onTap: _chat.replying ? null : _send,
+                ),
+              ],
             ),
           ],
         ),
@@ -746,6 +810,44 @@ class _Bubble extends StatelessWidget {
 }
 
 /// Báo ngay điều vừa được ghi, để không có gì bị nhớ trong im lặng.
+/// Nút về tin mới nhất, nổi ở góc dưới danh sách khi đang xem tin cũ.
+class _LatestButton extends StatelessWidget {
+  const _LatestButton({
+    required this.palette,
+    required this.away,
+    required this.onTap,
+    required this.child,
+  });
+
+  final SpyPalette palette;
+  final ValueListenable<bool> away;
+  final VoidCallback onTap;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => Stack(
+    children: [
+      Positioned.fill(child: child),
+      Positioned(
+        right: 12,
+        bottom: 8,
+        child: ValueListenableBuilder(
+          valueListenable: away,
+          builder: (context, show, _) => show
+              ? SpyRoundButton(
+                  tooltip: tr('Tới tin mới nhất', 'Go to latest message'),
+                  icon: Icons.arrow_downward_rounded,
+                  background: palette.accent,
+                  foreground: palette.onAccent,
+                  onTap: onTap,
+                )
+              : const SizedBox.shrink(),
+        ),
+      ),
+    ],
+  );
+}
+
 class _Learned extends StatelessWidget {
   const _Learned({
     required this.palette,
@@ -772,6 +874,11 @@ class _Learned extends StatelessWidget {
         tr(
           'không thích ${learned.dislikes.join(', ')}',
           "you don't like ${learned.dislikes.join(', ')}",
+        ),
+      if (learned.forgotten.isNotEmpty)
+        tr(
+          'bỏ ${learned.forgotten.join(', ')}',
+          'removed ${learned.forgotten.join(', ')}',
         ),
     ];
     return Align(

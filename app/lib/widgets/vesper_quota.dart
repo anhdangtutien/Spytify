@@ -13,6 +13,9 @@ class VesperQuota extends StatefulWidget {
     required this.palette,
     required this.left,
     required this.resetsAt,
+    this.compact = false,
+    this.centered = true,
+    this.padding,
   });
 
   final SpyPalette palette;
@@ -22,6 +25,13 @@ class VesperQuota extends StatefulWidget {
 
   /// Lúc có hạn mức mới, null khi máy chủ chưa cho biết.
   final DateTime? resetsAt;
+
+  /// Kiểu gọn đặt trong ô nhắn tin: chỉ hiện vòng tròn và phần trăm.
+  final bool compact;
+
+  /// Căn giữa khi đứng riêng, căn trái khi nằm cuối bảng chọn.
+  final bool centered;
+  final EdgeInsetsGeometry? padding;
 
   /// Phần trăm đã dùng. 0 chỉ hiện khi chưa dùng gì, 100 chỉ hiện khi đã hết hẳn.
   static int usedPercent(double left) => switch (left) {
@@ -95,24 +105,51 @@ class _VesperQuotaState extends State<VesperQuota> {
         : used >= 80
         ? p.warning
         : p.accent;
-    final row = Row(
-      mainAxisAlignment: MainAxisAlignment.center,
-      children: [
-        TweenAnimationBuilder<double>(
-          tween: Tween(end: used / 100),
-          duration: MediaQuery.disableAnimationsOf(context)
-              ? Duration.zero
-              : const Duration(milliseconds: 400),
-          curve: Curves.easeOutCubic,
-          builder: (context, value, _) => CustomPaint(
-            size: const Size.square(18),
-            painter: _RingPainter(
-              value: value,
-              color: color,
-              track: p.textPrimary.withValues(alpha: 0.18),
+    final ring = TweenAnimationBuilder<double>(
+      tween: Tween(end: used / 100),
+      duration: MediaQuery.disableAnimationsOf(context)
+          ? Duration.zero
+          : const Duration(milliseconds: 400),
+      curve: Curves.easeOutCubic,
+      builder: (context, value, _) => CustomPaint(
+        size: const Size.square(18),
+        painter: _RingPainter(
+          value: value,
+          color: color,
+          track: p.textPrimary.withValues(alpha: 0.18),
+        ),
+      ),
+    );
+    if (widget.compact) {
+      final compactRow = Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          ring,
+          const SizedBox(width: 6),
+          Text(
+            '$used%',
+            style: TextStyle(
+              fontSize: 13,
+              fontWeight: FontWeight.w600,
+              color: used >= 80 ? color : p.textSecondary,
             ),
           ),
-        ),
+        ],
+      );
+      return resetsAt == null
+          ? compactRow
+          : Tooltip(
+              triggerMode: TooltipTriggerMode.tap,
+              message: _tip(context, resetsAt),
+              child: compactRow,
+            );
+    }
+    final row = Row(
+      mainAxisAlignment: widget.centered
+          ? MainAxisAlignment.center
+          : MainAxisAlignment.start,
+      children: [
+        ring,
         const SizedBox(width: 8),
         Flexible(
           child: Text.rich(
@@ -138,7 +175,7 @@ class _VesperQuotaState extends State<VesperQuota> {
       ],
     );
     return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+      padding: widget.padding ?? const EdgeInsets.fromLTRB(16, 0, 16, 8),
       child: resetsAt == null
           ? row
           : Tooltip(

@@ -2,8 +2,9 @@
 
 use crate::models::{SearchResultItem, TrackItem};
 use crate::song_match::{
-    artist_and_label, clean_artist, is_single_song, merge_unique, pick_instrumental, words, Suggestions,
+    artist_and_label, artist_keys, clean_artist, is_single_song, merge_unique, pick_instrumental, Suggestions,
 };
+use crate::sources::youtube::{self, PLAIN_VIDEO};
 use crate::{local_store, sources};
 use serde::{Deserialize, Serialize};
 use std::cmp::Reverse;
@@ -16,16 +17,28 @@ const MIX_SIZE: usize = 35;
 const MIX_IS_FULL: usize = 20;
 const MIX_RECHECK_SECS: u64 = 7 * 24 * 3600;
 const TOP_ARTISTS: usize = 18;
-const MIX_DOCUMENT: &str = "artist_mixes_v2";
-const LEGACY_MIX_DOCUMENT: &str = "artist_mixes";
+const MIX_DOCUMENT: &str = "artist_mixes_v3";
 
-async fn search(query: String) -> Vec<TrackItem> {
-    sources::search_all_sources(&query, "youtube")
-        .await
-        .unwrap_or_default()
-        .iter()
-        .map(SearchResultItem::to_track_item)
-        .collect()
+fn to_tracks(found: Result<Vec<SearchResultItem>, String>) -> Vec<TrackItem> {
+    found.unwrap_or_default().iter().map(SearchResultItem::to_track_item).collect()
+}
+
+/// Chỉ lấy bài hát, vì câu tìm video thường kéo theo kênh không phải nghệ sĩ.
+async fn search(query: &str) -> Vec<TrackItem> {
+    to_tracks(youtube::search_songs(query).await)
+}
+
+async fn radio(song: &TrackItem) -> Vec<TrackItem> {
+    match song.id.strip_prefix("yt_") {
+        Some(id) => to_tracks(youtube::song_radio(id).await),
+        None => Vec::new(),
+    }
+}
+
+/// `track` có tên `artist` trong phần nghệ sĩ. So cả tên, nên "Vũ." không khớp "Vũ Duy Khánh".
+fn is_by(track: &TrackItem, artist: &str) -> bool {
+    let wanted = artist_keys(artist);
+    artist_keys(&track.artist).iter().any(|key| wanted.contains(key))
 }
 
 /// Hàng chờ ban đầu khi phát một bài từ kết quả tìm kiếm.
@@ -35,28 +48,16 @@ pub fn queue_from_search(track: &TrackItem, results: Vec<TrackItem>) -> Vec<Trac
     queue
 }
 
-/// Bài cùng nghệ sĩ và nghệ sĩ tương tự `seed`, không lặp bài trong `already`.
+/// Bài cùng gu với `seed`, không lặp bài trong `already`.
 pub async fn related_tracks(seed: &TrackItem, already: &[TrackItem]) -> Vec<TrackItem> {
-    let (artist, label) = artist_and_label(seed);
+    let (artist, _) = artist_and_label(seed);
     if artist.is_empty() {
         return Vec::new();
     }
-    let from_label = async {
-        match label {
-            Some(label) => search(format!("{label} official audio")).await,
-            None => Vec::new(),
-        }
-    };
-    let (own, similar, from_label) = tokio::join!(
-        search(format!("{artist} top songs official audio")),
-        search(format!("{artist} similar artists songs")),
-        from_label,
-    );
-    let mut suggestions = Suggestions::new(seed, already);
-    let mut out = suggestions.pick(own, 5);
-    out.extend(suggestions.pick(similar, 5));
-    out.extend(suggestions.pick(from_label, 4));
-    out
+    // Tìm bản thu gốc trước: đài của video do kênh khác đăng hay lẫn video thường.
+    let songs = search(&format!("{} {artist}", seed.title)).await;
+    let original = songs.iter().find(|song| is_by(song, &artist)).unwrap_or(seed);
+    Suggestions::new(seed, already).pick(radio(original).await, 14)
 }
 
 pub async fn find_instrumental(
@@ -84,23 +85,6 @@ fn now_secs() -> u64 {
         .unwrap_or(0)
 }
 
-fn parse_saved_mixes(v2_json: Option<&str>, legacy_json: Option<&str>) -> Mixes {
-    if let Some(json) = v2_json {
-        if let Ok(parsed) = serde_json::from_str::<Mixes>(json) {
-            return parsed;
-        }
-    }
-    if let Some(json) = legacy_json {
-        if let Ok(legacy) = serde_json::from_str::<HashMap<String, Vec<TrackItem>>>(json) {
-            return legacy
-                .into_iter()
-                .map(|(k, tracks)| (k, SavedMix { tracks, checked_at: 0 }))
-                .collect();
-        }
-    }
-    HashMap::new()
-}
-
 fn is_mix_fresh(saved: &SavedMix, now: u64) -> bool {
     saved.tracks.len() >= MIX_IS_FULL
         || (saved.checked_at > 0 && now.saturating_sub(saved.checked_at) < MIX_RECHECK_SECS)
@@ -110,13 +94,8 @@ fn mixes() -> MutexGuard<'static, Mixes> {
     static MIXES: OnceLock<Mutex<Mixes>> = OnceLock::new();
     MIXES
         .get_or_init(|| {
-            let v2 = local_store::load(MIX_DOCUMENT).ok().flatten();
-            let legacy = if v2.is_none() {
-                local_store::load(LEGACY_MIX_DOCUMENT).ok().flatten()
-            } else {
-                None
-            };
-            Mutex::new(parse_saved_mixes(v2.as_deref(), legacy.as_deref()))
+            let saved = local_store::load(MIX_DOCUMENT).ok().flatten();
+            Mutex::new(saved.and_then(|json| serde_json::from_str(&json).ok()).unwrap_or_default())
         })
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner())
@@ -217,17 +196,11 @@ fn build_mix(
     mut own: Vec<TrackItem>,
     mut related: Vec<TrackItem>,
 ) -> Vec<TrackItem> {
-    let artist = artist.to_lowercase();
-    let by_artist = |t: &TrackItem| t.artist.to_lowercase().contains(&artist);
-    own.retain(is_single_song);
-    own.sort_by_key(|t| !(by_artist(t) || t.title.to_lowercase().contains(&artist)));
+    let by_artist = |t: &TrackItem| is_by(t, artist);
+    own.retain(|t| is_single_song(t) && by_artist(t));
     related.retain(is_single_song);
-    related.sort_by_key(|t| {
-        let together = words(&t.title)
-            .iter()
-            .any(|word| ["feat", "ft", "with", "x"].contains(&word.as_str()));
-        Reverse(if together { 2 } else { 0 } + u8::from(!by_artist(t)))
-    });
+    // `sort_by_key` giữ thứ tự cũ, nên bài hợp nhất của đài vẫn đứng trước.
+    related.sort_by_key(by_artist);
     merge_unique(
         seeds
             .into_iter()
@@ -248,16 +221,15 @@ pub async fn artist_mix(artist: &str, seeds: Vec<TrackItem>) -> Vec<TrackItem> {
     if has_full_mix(&key) {
         return cached_artist_mix(&artist, seeds);
     }
-    let (mut own, top_own, related) = tokio::join!(
-        search(format!("{artist} official audio mv")),
-        search(format!("{artist} top songs official audio")),
-        search(format!("{artist} feat similar artists")),
-    );
+    let top_query = format!("{artist} top songs official audio");
+    let (mut own, top_own) = tokio::join!(search(&artist), search(&top_query));
     own.extend(top_own);
+    own.retain(|t| is_by(t, &artist));
     // Không có bài nào của chính nghệ sĩ nghĩa là mạng hỏng giữa chừng, đừng ghi đè mix đã lưu.
     if own.is_empty() {
         return cached_artist_mix(&artist, seeds);
     }
+    let related = radio(&own[0]).await;
     // Lưu mix không kèm `seeds`, để bài của người khác trong Daily Mix không lọt vào mix nghệ sĩ.
     let saved_tracks = build_mix(&artist, Vec::new(), own, related);
     let json = {
@@ -282,7 +254,9 @@ pub async fn prepare_artist_mixes(library: Vec<TrackItem>) {
     let mut artists: Vec<(String, Vec<TrackItem>)> = Vec::new();
     for track in library {
         let name = clean_artist(&track.artist);
-        if name.is_empty() {
+        // Kênh đăng lại nhạc không phải nghệ sĩ, trừ khi tên kênh có trong tên bài.
+        let channel = track.album == PLAIN_VIDEO && !track.title.to_lowercase().contains(&name.to_lowercase());
+        if name.is_empty() || channel {
             continue;
         }
         let key = name.to_lowercase();
@@ -344,7 +318,7 @@ mod tests {
         let titles: Vec<_> = mix.iter().map(|t| t.title.as_str()).collect();
         assert_eq!(
             titles,
-            ["Em Là", "Waiting For You", "Bài Lạ", "Open Your Eyes ft. Onionn", "Quên Anh Đi"]
+            ["Em Là", "Waiting For You", "Open Your Eyes ft. Onionn", "Quên Anh Đi"]
         );
     }
 
@@ -388,18 +362,6 @@ mod tests {
     }
 
     #[test]
-    fn reads_legacy_artist_mixes_with_zero_checked_at() {
-        let mut legacy = HashMap::new();
-        legacy.insert("mono".to_string(), vec![track("Waiting For You", "MONO", 240)]);
-        let json = serde_json::to_string(&legacy).unwrap();
-        let parsed = parse_saved_mixes(None, Some(&json));
-        let saved = parsed.get("mono").expect("legacy entry");
-        assert_eq!(saved.checked_at, 0);
-        assert_eq!(saved.tracks.len(), 1);
-        assert_eq!(saved.tracks[0].title, "Waiting For You");
-    }
-
-    #[test]
     fn cached_group_mix_interleaves_artists_without_duplicates_and_keeps_seeds() {
         {
             let mut guard = mixes();
@@ -436,5 +398,32 @@ mod tests {
         // Saved mixes themselves never contain the seed from another artist.
         let guard = mixes();
         assert!(!guard["alpha"].tracks.iter().any(|t| t.title == "SeedSong"));
+    }
+
+    #[test]
+    fn a_similar_name_is_not_the_same_artist() {
+        assert!(is_by(&track("Bước Qua Nhau", "Vũ", 200), "Vũ."));
+        assert!(is_by(&track("Come My Way", "Sơn Tùng M-TP & Tyga", 200), "Sơn Tùng M-TP"));
+        assert!(!is_by(&track("Buồn", "Vũ Duy Khánh", 200), "Vũ."));
+    }
+
+    #[tokio::test]
+    #[ignore = "gọi YouTube thật"]
+    async fn live_look() {
+        for name in ["Sơn Tùng M-TP", "Vũ.", "Taylor Swift", "Chà Là Chill"] {
+            let mix = artist_mix(name, Vec::new()).await;
+            println!("\nMIX {name}: {}", mix.len());
+            mix.iter().for_each(|t| println!("   {} | {}", t.title, t.artist));
+        }
+        let mut seed = track("Nơi Này Có Anh", "Sơn Tùng M-TP", 260);
+        seed.id = "am_1".into();
+        println!("\nRELATED");
+        related_tracks(&seed, &[]).await.iter().for_each(|t| println!("   {} | {}", t.title, t.artist));
+        for query in ["sơn tùng", "love", "nhạc ấn độ hindi", "noi nay co anh", "see tình cover"] {
+            println!("\nALL {query}");
+            for t in sources::search_all_sources(query, "all").await.unwrap().iter().take(16) {
+                println!("   {:?} {} | {} | {}", t.source, t.title, t.artist, t.album);
+            }
+        }
     }
 }

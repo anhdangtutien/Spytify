@@ -243,6 +243,7 @@ class _ArtistPanel extends StatelessWidget {
           ),
           Expanded(
             child: ListView(
+              padding: EdgeInsets.zero,
               children: [
                 _ArtistRow(
                   palette: p,
@@ -820,7 +821,7 @@ class _ArtistPage extends StatelessWidget {
           ),
         SliverToBoxAdapter(
           child: SizedBox(
-            height: 24 + (compact ? MediaQuery.paddingOf(context).bottom : 0),
+            height: 24 + MediaQuery.paddingOf(context).bottom,
           ),
         ),
       ],
@@ -1248,7 +1249,7 @@ class _AlbumPage extends StatelessWidget {
         _TrackList(controller: c, tracks: tracks, compact: compact),
         SliverToBoxAdapter(
           child: SizedBox(
-            height: 24 + (compact ? MediaQuery.paddingOf(context).bottom : 0),
+            height: 24 + MediaQuery.paddingOf(context).bottom,
           ),
         ),
       ],

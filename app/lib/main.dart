@@ -41,6 +41,7 @@ import 'package:spytify_ferrum/widgets/spy_material.dart';
 import 'package:spytify_ferrum/widgets/standby_screen.dart';
 import 'package:spytify_ferrum/widgets/theme_invite_notice.dart';
 import 'package:spytify_ferrum/widgets/top_bar.dart';
+import 'package:spytify_ferrum/widgets/vesper_perch.dart';
 import 'package:webview_windows/webview_windows.dart';
 
 Future<void> main(List<String> args) async {
@@ -400,10 +401,17 @@ class _FerrumShell extends StatelessWidget {
                                   Expanded(
                                     child: Stack(
                                       fit: StackFit.expand,
+                                      // Vesper đứng sát thanh phát nhạc, thấp
+                                      // hơn mép trang một chút.
+                                      clipBehavior: Clip.none,
                                       children: [
                                         if (controller.section !=
                                             NavSection.spyjam)
-                                          _buildActiveSection(),
+                                          VesperPerch.reserve(
+                                            context,
+                                            controller,
+                                            child: _buildActiveSection(),
+                                          ),
                                         if (controller.spyJamMounted ||
                                             controller.section ==
                                                 NavSection.spyjam)
@@ -423,6 +431,13 @@ class _FerrumShell extends StatelessWidget {
                                               ),
                                             ),
                                           ),
+                                        Positioned(
+                                          right: 12,
+                                          bottom: -12,
+                                          child: VesperPerch(
+                                            controller: controller,
+                                          ),
+                                        ),
                                       ],
                                     ),
                                   ),

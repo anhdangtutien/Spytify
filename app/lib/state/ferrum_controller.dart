@@ -40,6 +40,7 @@ import 'package:spytify_ferrum/src/rust/spyjam.dart';
 import 'package:spytify_ferrum/src/rust/theme_schedule.dart';
 import 'package:spytify_ferrum/src/rust/updater.dart';
 import 'package:spytify_ferrum/state/spy_chat_store.dart';
+import 'package:spytify_ferrum/state/spy_mentions.dart';
 import 'package:spytify_ferrum/state/listening_waves.dart';
 import 'package:spytify_ferrum/state/vesper_chat.dart';
 import 'package:spytify_ferrum/state/vesper_outfit.dart';
@@ -556,8 +557,12 @@ class FerrumController extends ChangeNotifier {
   bool searchLoading = false;
   bool searchTracksFailed = false;
   List<TrackItem> searchResults = [];
+  Map<String, int> searchArtistListeners = const {};
   List<AlbumHitDto> searchAlbums = [];
   AlbumArtistDto? searchAlbumArtist;
+
+  /// Album nổi tiếng đúng tên đã gõ, làm kết quả đầu thay cho bài hát.
+  AlbumHitDto? searchTopAlbum;
   bool searchAlbumsLoading = false;
   bool searchAlbumsFailed = false;
   bool _lastSearchWithAlbums = true;
@@ -779,6 +784,7 @@ class FerrumController extends ChangeNotifier {
     onChanged: (key) {
       if (key != _activeChatKey) return;
       spyMessages = _chat[key];
+      _noticeNewMentions(key);
       notifyListeners();
     },
   );
@@ -966,7 +972,7 @@ class FerrumController extends ChangeNotifier {
         }
       }
     } else if (activeServerId != null && activeServerId!.isNotEmpty) {
-      unreadCountByServerId.remove(activeServerId);
+      _dropServerUnread(activeServerId!);
     }
     notifyListeners();
   }
@@ -1063,7 +1069,7 @@ class FerrumController extends ChangeNotifier {
 
   static const _spotKey = 'vesper_spot';
 
-  /// Cách Vesper hiện trên Sóng, nhớ theo máy.
+  /// Chỗ đứng của Vesper, nhớ theo máy.
   VesperSpot get vesperSpot => _spot;
   late VesperSpot _spot = _store.read(_spotKey) == VesperSpot.card.name
       ? VesperSpot.card
@@ -1466,6 +1472,14 @@ class FerrumController extends ChangeNotifier {
     return knownRadioBotNames.contains(artist);
   }
 
+  /// Kênh đăng lại nhạc, không phải nghệ sĩ. Lõi Rust ghi album "YouTube Audio"
+  /// cho video thường; tên kênh có trong tên bài thì vẫn là nghệ sĩ.
+  static bool isUploaderChannel(TrackItem t) =>
+      t.album == 'YouTube Audio' &&
+      !t.title.toLowerCase().contains(
+        canonicalArtistName(t.artist).toLowerCase(),
+      );
+
   List<TrackItem> get realArtistHistory =>
       history.where((t) => !isNonArtistTrack(t)).toList();
 
@@ -1819,6 +1833,9 @@ class FerrumController extends ChangeNotifier {
       _spyJamUnmountTimer = null;
       spyJamMounted = true;
       sidebarExpanded = false;
+      if (!spyJamShowFriends && activeServerId != null) {
+        _dropServerUnread(activeServerId!);
+      }
       if (prev != NavSection.spyjam) {
         _playerBarHiddenOutsideSpyJam = playerBarHidden;
         if (!spyJamKeepPlayerBarOpen) {
@@ -2470,6 +2487,48 @@ class FerrumController extends ChangeNotifier {
     return rust.artistAlbums(artistId: artistId);
   }
 
+  /// Số người nghe của từng nghệ sĩ từ bảng `artist.bin`, tra một lần khi kết quả về.
+  List<int> readArtistListeners(List<String> names) {
+    if (!rustReady || names.isEmpty) {
+      return List<int>.filled(names.length, 0);
+    }
+    return rust.artistListeners(names: names).toList();
+  }
+
+  void _refreshSearchArtistListeners(List<TrackItem> results) {
+    if (results.isEmpty) {
+      searchArtistListeners = const {};
+      return;
+    }
+    final unique = <String, String>{};
+    for (final track in results) {
+      final raw = track.artist.trim();
+      if (raw.isEmpty) continue;
+      for (final part in raw.split(
+        RegExp(
+          r'\s*(?:,|&|•|·|\bfeat\.?\b|\bft\.?\b|\bx\b)\s*',
+          caseSensitive: false,
+        ),
+      )) {
+        final clean = canonicalArtistName(part);
+        if (clean.length >= 2) {
+          unique.putIfAbsent(clean.toLowerCase(), () => clean);
+        }
+      }
+    }
+    if (unique.isEmpty) {
+      searchArtistListeners = const {};
+      return;
+    }
+    final keys = unique.keys.toList();
+    final names = [for (final k in keys) unique[k]!];
+    final counts = readArtistListeners(names);
+    searchArtistListeners = {
+      for (var i = 0; i < keys.length && i < counts.length; i++)
+        keys[i]: counts[i],
+    };
+  }
+
   Future<void> _loadSearchAlbums(
     String query,
     int run, {
@@ -2487,6 +2546,7 @@ class FerrumController extends ChangeNotifier {
           if (seen.add(a.id)) a,
       ];
       searchAlbumArtist = result.artist;
+      searchTopAlbum = result.top;
       searchAlbumsFailed = false;
     } catch (_) {
       if (run != _searchRun) return;
@@ -2526,8 +2586,10 @@ class FerrumController extends ChangeNotifier {
     if (filter != null) searchFilter = filter;
     _lastSearchWithAlbums = withAlbums;
     searchTracksFailed = false;
+    searchArtistListeners = const {};
     searchAlbums = [];
     searchAlbumArtist = null;
+    searchTopAlbum = null;
     searchAlbumsLoading = false;
     searchAlbumsFailed = false;
     if (clean.isEmpty) {
@@ -2550,6 +2612,7 @@ class FerrumController extends ChangeNotifier {
 
     if (searchFilter == 'local') {
       searchResults = localTracks.where(matches).toList();
+      _refreshSearchArtistListeners(searchResults);
       searchLoading = false;
       if (searchResults.isEmpty) {
         statusNotice = tr(
@@ -2572,6 +2635,7 @@ class FerrumController extends ChangeNotifier {
       searchResults = (catalogOverview?.tracks ?? const <TrackItem>[])
           .where(matches)
           .toList();
+      _refreshSearchArtistListeners(searchResults);
       if (withAlbums) {
         searchAlbums = _matchingCatalogAlbums(lowered);
       }
@@ -2607,6 +2671,7 @@ class FerrumController extends ChangeNotifier {
       final results = await readSearchTracks(clean, searchFilter);
       if (run != _searchRun) return;
       searchResults = results;
+      _refreshSearchArtistListeners(searchResults);
       if (searchResults.isEmpty &&
           searchAlbums.isEmpty &&
           !searchAlbumsLoading) {
@@ -3788,15 +3853,8 @@ class FerrumController extends ChangeNotifier {
           realArtistHistory.isNotEmpty
               ? realArtistHistory.first.artist.trim()
               : snapshot.artist.trim();
-      final moodSeed = selectedMood.trim();
       final queries = <String>[
         if (lang != 'auto') ..._smartDjLanguageQueries(lang, seedArtist: seedArtist),
-        if (lang == 'auto' && seedArtist.isNotEmpty)
-          '$seedArtist similar mainstream hits official audio',
-        if (lang == 'auto' &&
-            moodSeed.isNotEmpty &&
-            moodSeed.toLowerCase() != 'all')
-          '$moodSeed top mainstream hits official audio',
       ];
       for (final q in queries.take(2)) {
         try {
@@ -5837,16 +5895,20 @@ class FerrumController extends ChangeNotifier {
   };
 
   /// Mình là chủ hoặc Mod của máy chủ này.
-  bool canManageServer(String serverId) {
-    final selfId = authSession.userId.trim();
+  bool canManageServer(String serverId) =>
+      managesServer(serverId, authSession.userId.trim());
+
+  /// [userId] là chủ hoặc Mod của máy chủ này. Chỉ họ nhắc được `@everyone`.
+  bool managesServer(String serverId, String? userId) {
     if (!rustReady) return true;
+    if (userId == null || userId.isEmpty) return false;
     if (serverId == 'srv_spytify_official' &&
-        _officialAdminIds.contains(selfId)) {
+        _officialAdminIds.contains(userId)) {
       return true;
     }
     final roles = _serverRolesById[serverId];
-    if (selfId.isEmpty || roles == null) return false;
-    return roles.ownerId == selfId || roles.modIds.contains(selfId);
+    return roles != null &&
+        (roles.ownerId == userId || roles.modIds.contains(userId));
   }
 
   bool isServerOwner(String serverId) =>
@@ -7139,8 +7201,77 @@ class FerrumController extends ChangeNotifier {
       unreadCountByServerId[serverId] ?? 0;
 
   void clearServerUnread(String serverId) {
-    if (unreadCountByServerId.remove(serverId) != null) {
-      notifyListeners();
+    if (_dropServerUnread(serverId)) notifyListeners();
+  }
+
+  bool _dropServerUnread(String serverId) {
+    _mentionCountByServerId.remove(serverId);
+    return unreadCountByServerId.remove(serverId) != null;
+  }
+
+  /// Số lần mình được nhắc tên trong các tin chưa đọc.
+  final Map<String, int> _mentionCountByServerId = {};
+
+  int mentionCountForServer(String serverId) =>
+      _mentionCountByServerId[serverId] ?? 0;
+
+  /// Tin đã xét nhắc tên của từng kênh, để mỗi tin chỉ báo một lần.
+  final Map<String, Set<String>> _mentionSeen = {};
+  String? _lastMentionNotice;
+
+  bool spyMessageMentionsMe(SpyJamMessageDto m, String serverId) {
+    final selfId = authSession.userId.trim();
+    if (selfId.isEmpty || m.senderId == selfId || !m.body.contains('@')) {
+      return false;
+    }
+    return findSpyMentions(
+      m.body,
+      spyMembers.where((member) => member.id == selfId),
+      everyone: managesServer(serverId, m.senderId),
+    ).isNotEmpty;
+  }
+
+  /// Báo khi kênh đang mở có tin mới nhắc tên mình.
+  void _noticeNewMentions(String key) {
+    final serverId = activeServerId;
+    if (serverId == null || key.startsWith('dm::')) return;
+    final messages = _chat[key];
+    final seen = _mentionSeen[key];
+    _mentionSeen[key] = {for (final m in messages) m.id};
+    if (seen == null) return;
+    var count = 0;
+    for (final m in messages) {
+      if (seen.contains(m.id) || !spyMessageMentionsMe(m, serverId)) continue;
+      // Tin gửi nhanh được đổi id khi máy chủ lưu xong.
+      final notice = '${m.senderId}::${m.body}';
+      if (notice == _lastMentionNotice) continue;
+      _lastMentionNotice = notice;
+      count++;
+    }
+    if (count == 0) return;
+    if (spyPresenceStatus != 'dnd') {
+      unawaited(VoiceSoundService.playMessageAlert());
+    }
+    if (section == NavSection.spyjam && !spyJamShowFriends) return;
+    unreadCountByServerId.update(
+      serverId,
+      (n) => n + count,
+      ifAbsent: () => count,
+    );
+    _mentionCountByServerId.update(
+      serverId,
+      (n) => n + count,
+      ifAbsent: () => count,
+    );
+  }
+
+  /// Ảnh vừa chụp hoặc sao chép, đã lưu thành tệp.
+  Future<String?> clipboardImagePath() async {
+    if (!rustReady) return null;
+    try {
+      return await rust.clipboardImagePath();
+    } catch (_) {
+      return null;
     }
   }
 
@@ -8137,6 +8268,15 @@ class FerrumController extends ChangeNotifier {
   void setSpyJamMobileFullScreenChat(bool open) {
     if (spyJamMobileFullScreenChat == open) return;
     spyJamMobileFullScreenChat = open;
+    notifyListeners();
+  }
+
+  /// Trên máy tính, ô nhắn tin của Spy Jam đang chiếm góc dưới bên phải.
+  bool spyJamChatInCorner = false;
+
+  void setSpyJamChatInCorner(bool inCorner) {
+    if (spyJamChatInCorner == inCorner) return;
+    spyJamChatInCorner = inCorner;
     notifyListeners();
   }
 
@@ -9150,7 +9290,7 @@ class FerrumController extends ChangeNotifier {
 
   Future<void> selectServer(String serverId) async {
     activeServerId = serverId;
-    unreadCountByServerId.remove(serverId);
+    _dropServerUnread(serverId);
     if (rustReady && canManageServer(serverId)) {
       unawaited(loadJoinRequests());
     }
@@ -9675,7 +9815,10 @@ class FerrumController extends ChangeNotifier {
         return;
       }
       if (spyMessages.any((m) => m.id == id)) return;
-      _changeChat(chatKey, () => _chat.addLocal(chatKey, incoming));
+      _changeChat(chatKey, () {
+        _chat.addLocal(chatKey, incoming);
+        _noticeNewMentions(chatKey);
+      });
       return;
     }
     if (op == 'replace') {
@@ -10696,6 +10839,13 @@ class FerrumController extends ChangeNotifier {
         final fromOthers = newer
             .where((m) => m.senderName.trim().toLowerCase() != selfName)
             .length;
+        final mentions = newer
+            .where((m) => spyMessageMentionsMe(m, srv.id))
+            .length;
+        if (mentions > 0) {
+          _mentionCountByServerId[srv.id] =
+              mentionCountForServer(srv.id) + mentions;
+        }
         if (fromOthers > 0) {
           unreadCountByServerId[srv.id] =
               (unreadCountByServerId[srv.id] ?? 0) + fromOthers;
@@ -10961,6 +11111,7 @@ class FerrumController extends ChangeNotifier {
         }
       }
     }
+    _mentionSeen[key] ??= {for (final m in _chat[key]) m.id};
     _syncSpyJamPollTimer();
     notifyListeners();
   }

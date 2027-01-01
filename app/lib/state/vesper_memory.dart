@@ -7,6 +7,7 @@ typedef VesperLearned = ({
   String? name,
   List<String> likes,
   List<String> dislikes,
+  List<String> forgotten,
 });
 
 /// Sổ nhớ của Vesper về người dùng. Chỉ nằm trên máy này, mỗi tài khoản một sổ.
@@ -149,6 +150,22 @@ class VesperMemory extends ChangeNotifier {
   void add(String item, {required bool liked}) =>
       _edit(() => _put(item, liked: liked));
 
+  /// Sửa chữ của một mục, giữ nguyên chỗ trong danh sách.
+  void rename(String item, String to, {required bool liked}) => _edit(() {
+    final next = _clean(to);
+    final list = liked ? _likes : _dislikes;
+    final at = list.indexWhere((i) => _same(i, item));
+    if (next.isEmpty || at < 0) return;
+    list[at] = next;
+    for (final other in [_likes, _dislikes]) {
+      var index = 0;
+      other.removeWhere((i) {
+        final kept = identical(other, list) && index++ == at;
+        return !kept && _same(i, next);
+      });
+    }
+  });
+
   void remove(String item) => _edit(() {
     _likes.removeWhere((i) => _same(i, item));
     _dislikes.removeWhere((i) => _same(i, item));
@@ -167,8 +184,12 @@ class VesperMemory extends ChangeNotifier {
     Iterable<String> list(String key) =>
         raw[key] is List ? (raw[key] as List).whereType<String>() : const [];
     final before = (_name, [..._likes], [..._dislikes]);
+    final forgotten = <String>[];
     for (final item in list('forget')) {
       final gone = _clean(item);
+      final had = [_name, ..._likes, ..._dislikes].any((i) => _same(i, gone));
+      if (gone.isEmpty || !had) continue;
+      forgotten.add(gone);
       if (_same(_name, gone)) _name = '';
       _likes.removeWhere((i) => _same(i, gone));
       _dislikes.removeWhere((i) => _same(i, gone));
@@ -189,8 +210,15 @@ class VesperMemory extends ChangeNotifier {
         !listEquals(before.$2, _likes) ||
         !listEquals(before.$3, _dislikes);
     if (changed) _save();
-    if (!newName && liked.isEmpty && disliked.isEmpty) return null;
-    return (name: newName ? name : null, likes: liked, dislikes: disliked);
+    if (!newName && liked.isEmpty && disliked.isEmpty && forgotten.isEmpty) {
+      return null;
+    }
+    return (
+      name: newName ? name : null,
+      likes: liked,
+      dislikes: disliked,
+      forgotten: forgotten,
+    );
   }
 
   /// Phần gửi kèm tin nhắn.

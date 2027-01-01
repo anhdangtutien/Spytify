@@ -376,6 +376,9 @@ Future<AlbumSearchDto> searchAlbums({required String query}) =>
 Future<ArtistAlbumsDto> artistAlbums({required String artistId}) =>
     RustLib.instance.api.crateApiArtistAlbums(artistId: artistId);
 
+Uint32List artistListeners({required List<String> names}) =>
+    RustLib.instance.api.crateApiArtistListeners(names: names);
+
 /// Dữ liệu JSON nhỏ của app, xem `local_store`.
 String? localDataLoad({required String name}) =>
     RustLib.instance.api.crateApiLocalDataLoad(name: name);
@@ -673,6 +676,10 @@ Future<R2UploadResultDto> r2UploadImage({
   scope: scope,
   filePath: filePath,
 );
+
+/// Ảnh trong bộ nhớ tạm, đã lưu thành tệp. Không có ảnh thì trả về `None`.
+Future<String?> clipboardImagePath() =>
+    RustLib.instance.api.crateApiClipboardImagePath();
 
 Future<R2UploadResultDto> r2UploadFile({
   required String scope,

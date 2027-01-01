@@ -34,7 +34,7 @@ class _ChatPane extends StatefulWidget {
   final SpyJamMessageDto? editing;
   final ValueChanged<SpyJamMessageDto> onEdit;
   final VoidCallback onCancelEdit;
-  final Future<void> Function() onSend;
+  final Future<void> Function({String? imageUrl}) onSend;
   final VoidCallback onToggleMembers;
   final ValueChanged<String> onUnavailable;
 
@@ -61,7 +61,6 @@ class _ChatPaneState extends State<_ChatPane> {
   bool get showMembers => widget.showMembers;
   ValueChanged<SpyJamMessageDto> get onReply => widget.onReply;
   VoidCallback get onCancelReply => widget.onCancelReply;
-  Future<void> Function() get onSend => widget.onSend;
   VoidCallback get onToggleMembers => widget.onToggleMembers;
   ValueChanged<String> get onUnavailable => widget.onUnavailable;
 
@@ -71,6 +70,8 @@ class _ChatPaneState extends State<_ChatPane> {
   int _pick = 0;
   String? _pickedText;
   String? _dismissedText;
+  bool _iconPickerOpen = false;
+  final _PendingImage _image = _PendingImage();
 
   @override
   void initState() {
@@ -95,6 +96,7 @@ class _ChatPaneState extends State<_ChatPane> {
       _lastRoomKey = key;
       _lastMessageCount = msgCount;
       _showJumpToLatest = false;
+      _iconPickerOpen = false;
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (!mounted) return;
         _restoreOrJumpToBottom(forceBottomIfUnseen: true);
@@ -126,11 +128,32 @@ class _ChatPaneState extends State<_ChatPane> {
     _scrollCtrl.removeListener(_onScroll);
     _scrollCtrl.dispose();
     _inputFocus.dispose();
+    _image.dispose();
     super.dispose();
   }
 
-  _Suggestions? _suggestionsFor(String text) {
-    if (text == _dismissedText || widget.editing != null) return null;
+  /// Gửi chữ cùng ảnh đang chờ, nếu có.
+  Future<void> _submit() async {
+    if (_iconPickerOpen) setState(() => _iconPickerOpen = false);
+    final path = _image.value;
+    if (path == null || widget.editing != null) return widget.onSend();
+    if (_image.sending) return;
+    final room = _roomKey;
+    final url = await _image.upload(
+      controller,
+      scope: controller.activeChannelId ?? 'chat',
+    );
+    // Đổi kênh giữa chừng thì giữ ảnh lại, không gửi nhầm kênh.
+    if (url == null || !mounted || room != _roomKey) return;
+    _image.clear();
+    await widget.onSend(imageUrl: url);
+  }
+
+  _Suggestions? _suggestionsFor(TextEditingValue value) {
+    final text = value.text;
+    if (text == _dismissedText) return null;
+    if (_mentionSuggestions(value) case final found?) return found;
+    if (widget.editing != null) return null;
     final c = widget.controller;
     final raw = text.trimLeft();
     final bot = c.musicBotCalledBy(raw);
@@ -165,6 +188,7 @@ class _ChatPaneState extends State<_ChatPane> {
                 command: null,
                 needsArg: false,
                 album: item,
+                member: null,
               ),
         ],
       );
@@ -183,6 +207,7 @@ class _ChatPaneState extends State<_ChatPane> {
             command: '$prefix$name',
             needsArg: args.isNotEmpty,
             album: null,
+            member: null,
           ),
     ];
     if (items.isEmpty) return null;
@@ -193,6 +218,44 @@ class _ChatPaneState extends State<_ChatPane> {
       empty: '',
       items: items,
     );
+  }
+
+  _Suggestions? _mentionSuggestions(TextEditingValue value) {
+    final typing = spyMentionBeingTyped(
+      value.text,
+      value.selection.isCollapsed ? value.selection.baseOffset : -1,
+    );
+    if (typing == null) return null;
+    final c = widget.controller;
+    final selfId = c.authSession.userId.trim();
+    final items = <_Suggestion>[
+      for (final m in spyMentionMatches(
+        typing.query,
+        c.spyMembers.where((m) => selfId.isEmpty || m.id != selfId),
+      ))
+        (
+          label: m.displayName,
+          args: '',
+          note: '@${m.username}',
+          command: '@${m.username}',
+          needsArg: true,
+          album: null,
+          member: m,
+        ),
+      if (spyMentionMatchesEveryone(typing.query) &&
+          c.canManageServer(c.activeServerId ?? ''))
+        (
+          label: '@everyone',
+          args: '',
+          note: tr('Nhắc cả máy chủ', 'Mention the whole server'),
+          command: '@everyone',
+          needsArg: true,
+          album: null,
+          member: null,
+        ),
+    ];
+    if (items.isEmpty) return null;
+    return (title: tr('Nhắc tên', 'Mention someone'), empty: '', items: items);
   }
 
   /// Dòng đang chọn; gõ thêm chữ thì quay về dòng đầu.
@@ -214,6 +277,24 @@ class _ChatPaneState extends State<_ChatPane> {
       );
       return;
     }
+    _inputFocus.requestFocus();
+    if (item.command!.startsWith('@')) {
+      final typing = spyMentionBeingTyped(
+        input.text,
+        input.selection.baseOffset,
+      );
+      if (typing == null) return;
+      final name = '${item.command} ';
+      input.value = TextEditingValue(
+        text: input.text.replaceRange(
+          typing.start,
+          input.selection.baseOffset,
+          name,
+        ),
+        selection: TextSelection.collapsed(offset: typing.start + name.length),
+      );
+      return;
+    }
     final text = item.needsArg ? '${item.command} ' : item.command!;
     input.value = TextEditingValue(
       text: text,
@@ -231,15 +312,20 @@ class _ChatPaneState extends State<_ChatPane> {
 
   bool _handleSuggestionKey(KeyEvent event) {
     if (event is KeyUpEvent) return false;
-    if (widget.editing != null &&
-        event.logicalKey == LogicalKeyboardKey.escape) {
+    final text = widget.msgCtrl.text;
+    final found = _suggestionsFor(widget.msgCtrl.value);
+    final key = event.logicalKey;
+    if (found == null) {
+      if (key == LogicalKeyboardKey.escape && _iconPickerOpen) {
+        setState(() => _iconPickerOpen = false);
+        return true;
+      }
+      if (widget.editing == null || key != LogicalKeyboardKey.escape) {
+        return false;
+      }
       widget.onCancelEdit();
       return true;
     }
-    final text = widget.msgCtrl.text;
-    final found = _suggestionsFor(text);
-    if (found == null) return false;
-    final key = event.logicalKey;
     if (key == LogicalKeyboardKey.escape) {
       setState(() => _dismissedText = text);
       return true;
@@ -587,8 +673,8 @@ class _ChatPaneState extends State<_ChatPane> {
                     widget.editing != null
                         ? tr('Đang sửa tin nhắn', 'Editing message')
                         : tr(
-                            'Đang trả lời ${replyingTo!.senderName}: ${replyingTo!.body}',
-                            'Replying to ${replyingTo!.senderName}: ${replyingTo!.body}',
+                            'Đang trả lời ${replyingTo!.senderName}: ${previewVesperIcons(replyingTo!.body)}',
+                            'Replying to ${replyingTo!.senderName}: ${previewVesperIcons(replyingTo!.body)}',
                           ),
                     style: TextStyle(fontSize: 14, color: p.textSecondary),
                     overflow: TextOverflow.ellipsis,
@@ -611,15 +697,53 @@ class _ChatPaneState extends State<_ChatPane> {
         ValueListenableBuilder<TextEditingValue>(
           valueListenable: msgCtrl,
           builder: (context, value, _) {
-            final found = _suggestionsFor(value.text);
+            final found = _suggestionsFor(value);
             if (found == null) return const SizedBox.shrink();
-            return _SuggestionList(
-              palette: p,
-              suggestions: found,
-              selected: _pickIn(value.text, found),
-              onPick: _applySuggestion,
+            // Chạm vào gợi ý thì ô nhắn vẫn giữ bàn phím.
+            return TextFieldTapRegion(
+              child: _SuggestionList(
+                palette: p,
+                suggestions: found,
+                selected: _pickIn(value.text, found),
+                onPick: _applySuggestion,
+              ),
             );
           },
+        ),
+        if (_iconPickerOpen)
+          TextFieldTapRegion(
+            child: Padding(
+              padding: EdgeInsets.fromLTRB(
+                widget.compact ? 12 : 20,
+                8,
+                widget.compact ? 12 : 8,
+                0,
+              ),
+              child: Align(
+                alignment: widget.compact
+                    ? Alignment.center
+                    : Alignment.centerRight,
+                child: VesperIconPicker(
+                  palette: p,
+                  isPremium: c.canChangeOutfit,
+                  compact: widget.compact,
+                  onPick: (icon) {
+                    insertVesperIcon(msgCtrl, icon);
+                    _inputFocus.requestFocus();
+                  },
+                ),
+              ),
+            ),
+          ),
+        _PendingImageCard(
+          image: _image,
+          palette: p,
+          margin: EdgeInsets.fromLTRB(
+            widget.compact ? 12 : 20,
+            8,
+            widget.compact ? 12 : 8,
+            0,
+          ),
         ),
         Padding(
           padding: EdgeInsets.fromLTRB(
@@ -704,17 +828,9 @@ class _ChatPaneState extends State<_ChatPane> {
                         } else if (choice == 'image') {
                           final path = await Win32Bridge.pickImageFile();
                           if (path != null && path.isNotEmpty) {
-                            final scope = c.activeChannelId ?? 'chat';
-                            final cdnUrl = await c.uploadImageToR2(
-                              folder: 'chat',
-                              scope: scope,
-                              filePath: path,
-                            );
-                            if (cdnUrl != null) {
-                              await c.sendSpyJamMessage('', imageUrl: cdnUrl);
-                            } else {
-                              onUnavailable(c.uploadError);
-                            }
+                            if (!mounted) return;
+                            _image.pick(path);
+                            _inputFocus.requestFocus();
                           }
                         } else if (choice == 'file') {
                           final path = await Win32Bridge.pickAudioFile();
@@ -747,25 +863,15 @@ class _ChatPaneState extends State<_ChatPane> {
                       if (_handleSuggestionKey(event)) {
                         return KeyEventResult.handled;
                       }
-                      if (event is KeyDownEvent &&
-                          event.logicalKey == LogicalKeyboardKey.keyV &&
-                          HardwareKeyboard.instance.isControlPressed) {
-                        unawaited(
-                          _tryPasteClipboardImage(
-                            context,
-                            c,
-                            scope: c.activeChannelId ?? 'chat',
-                            onUploaded: (url) =>
-                                c.sendSpyJamMessage('', imageUrl: url),
-                          ),
-                        );
+                      if (_isPasteKey(event) && widget.editing == null) {
+                        unawaited(_image.paste(c));
                       }
                       return KeyEventResult.ignored;
                     },
                     child: TextField(
                       controller: msgCtrl,
                       focusNode: _inputFocus,
-                      onSubmitted: (_) => onSend(),
+                      onSubmitted: (_) => unawaited(_submit()),
                       onTapOutside: (_) =>
                           FocusManager.instance.primaryFocus?.unfocus(),
                       style: TextStyle(fontSize: 16, color: p.textPrimary),
@@ -781,9 +887,19 @@ class _ChatPaneState extends State<_ChatPane> {
                 ),
                 _RoundButton(
                   palette: p,
+                  icon: Icons.sentiment_satisfied_alt_rounded,
+                  tooltip: tr('Icon Vesper', 'Vesper icons'),
+                  selected: _iconPickerOpen,
+                  filled: _iconPickerOpen,
+                  onTap: () =>
+                      setState(() => _iconPickerOpen = !_iconPickerOpen),
+                ),
+                const SizedBox(width: 4),
+                _RoundButton(
+                  palette: p,
                   icon: Icons.arrow_forward_rounded,
                   tooltip: tr('Gửi tin nhắn', 'Send message'),
-                  onTap: () => unawaited(onSend()),
+                  onTap: () => unawaited(_submit()),
                   accent: true,
                 ),
                 const SizedBox(width: 3),
@@ -907,11 +1023,12 @@ typedef _Suggestion = ({
   String? command,
   bool needsArg,
   AlbumSummary? album,
+  SpyJamMember? member,
 });
 
 typedef _Suggestions = ({String title, String empty, List<_Suggestion> items});
 
-/// Gợi ý lệnh bot và album phía trên ô nhắn tin, chọn bằng chuột hoặc bằng
+/// Gợi ý lệnh bot, album và người để nhắc tên phía trên ô nhắn tin, chọn bằng chuột hoặc bằng
 /// phím mũi tên, Enter và Tab.
 class _SuggestionList extends StatefulWidget {
   const _SuggestionList({
@@ -995,13 +1112,15 @@ class _SuggestionListState extends State<_SuggestionList> {
                       ),
                     ),
                   ),
-                  Text(
-                    tr(
-                      '↑ ↓ để chọn, Enter để dùng',
-                      '↑ ↓ to choose, Enter to use',
+                  // Điện thoại chọn bằng cách chạm nên không cần chỉ phím.
+                  if (MediaQuery.sizeOf(context).width >= 700)
+                    Text(
+                      tr(
+                        '↑ ↓ để chọn, Enter để dùng',
+                        '↑ ↓ to choose, Enter to use',
+                      ),
+                      style: TextStyle(fontSize: 14, color: p.textMuted),
                     ),
-                    style: TextStyle(fontSize: 14, color: p.textMuted),
-                  ),
                 ],
               ),
             ),
@@ -1046,9 +1165,11 @@ class _SuggestionListState extends State<_SuggestionList> {
               : Colors.transparent,
           child: Padding(
             padding: const EdgeInsets.symmetric(horizontal: 16),
-            child: item.album == null
-                ? _buildCommand(item)
-                : _buildAlbum(item, item.album!),
+            child: switch (item) {
+              _ when item.album != null => _buildAlbum(item, item.album!),
+              _ when item.member != null => _buildMember(item, item.member!),
+              _ => _buildCommand(item),
+            },
           ),
         ),
       ),
@@ -1074,6 +1195,44 @@ class _SuggestionListState extends State<_SuggestionList> {
             style: TextStyle(fontSize: 14, color: p.textSecondary),
           ),
         ],
+        const SizedBox(width: 12),
+        Expanded(
+          child: Text(
+            item.note,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            textAlign: TextAlign.right,
+            style: TextStyle(fontSize: 14, color: p.textSecondary),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildMember(_Suggestion item, SpyJamMember member) {
+    final p = widget.palette;
+    return Row(
+      children: [
+        _SpyAvatar(
+          palette: p,
+          name: member.displayName,
+          url: member.avatarUrl,
+          size: 30,
+          dimmed: !member.isOnline,
+        ),
+        const SizedBox(width: 12),
+        Expanded(
+          child: Text(
+            item.label,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+              fontSize: 15,
+              fontWeight: FontWeight.w700,
+              color: p.textPrimary,
+            ),
+          ),
+        ),
         const SizedBox(width: 12),
         Expanded(
           child: Text(

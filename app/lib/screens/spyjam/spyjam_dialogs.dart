@@ -56,8 +56,17 @@ Future<void> _showPinnedMessagesDialog(
                                     ),
                                   ),
                                   const SizedBox(height: 6),
-                                  Text(
-                                    m.body,
+                                  Text.rich(
+                                    TextSpan(
+                                      children: _chatSpans(
+                                        context,
+                                        controller,
+                                        m.body,
+                                        serverId: controller.activeServerId,
+                                        senderId: m.senderId,
+                                        size: 15,
+                                      ),
+                                    ),
                                     style: TextStyle(
                                       fontSize: 15,
                                       height: 1.45,

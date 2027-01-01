@@ -4,6 +4,7 @@ import { beforeEach, test } from 'node:test';
 import { resetEntitlementsCacheForTests } from '../website/api/_entitlements.js';
 import { resetRateLimiterForTests, signSpytifySessionToken } from '../website/api/_security.js';
 import handler, {
+  hasPremiumVesperIcon,
   toCommunityListing,
   toInvitePreview,
   validateJoinRequest,
@@ -222,4 +223,52 @@ test('không đọc được gói hoặc hàm đếm lỗi thì không tạo', a
     assert.equal(res.statusCode, 503, part);
     assert.ok(!calls.some((c) => c.target.includes('on_conflict')));
   }
+});
+
+test('icon Vesper Casual chỉ dành cho Premium, bộ Điệp viên dùng tự do', async () => {
+  assert.equal(hasPremiumVesperIcon(':vesper_hi:'), false);
+  assert.equal(hasPremiumVesperIcon('chào :vesper_casual_hi:'), true);
+
+  async function sendMsg(content) {
+    globalThis.fetch = async (url, options = {}) => {
+      const target = decodeURIComponent(String(url));
+      calls.push({ target, method: options.method || 'GET', body: options.body && JSON.parse(options.body) });
+      let data = [];
+      if (target.includes('spytify_profiles')) data = [profile];
+      else if (target.includes('spytify_admin_settings')) data = settings;
+      return { ok: true, status: 200, json: async () => data, text: async () => JSON.stringify(data) };
+    };
+    const res = { setHeader() {}, end(text) { this.body = JSON.parse(text); } };
+    const token = signSpytifySessionToken({ userId: AN, secret: process.env.SPYTIFY_SESSION_SECRET });
+    await handler(
+      {
+        method: 'POST',
+        url: '/api/community',
+        headers: { authorization: `Bearer ${token}` },
+        body: {
+          action: 'send_message',
+          message: { id: 'msg_v1', room_id: `dm_${AN}_usr_partner`, content },
+        },
+      },
+      res
+    );
+    return res;
+  }
+
+  // Free user bị chặn khi gửi Casual
+  const blocked = await sendMsg('hi :vesper_casual_love:');
+  assert.equal(blocked.statusCode, 403);
+  assert.equal(blocked.body.code, 'PREMIUM_REQUIRED');
+
+  // Free user vẫn gửi bộ Điệp viên bình thường
+  const freeOk = await sendMsg('hi :vesper_hi:');
+  assert.equal(freeOk.statusCode, 200);
+  assert.equal(freeOk.body.ok, true);
+
+  // Premium user gửi bộ Casual thành công
+  resetEntitlementsCacheForTests();
+  profile = { ...profile, plan_tier: 'premium', premium_expires_at: new Date(Date.now() + 86_400_000).toISOString() };
+  const premOk = await sendMsg(':vesper_casual_hi:');
+  assert.equal(premOk.statusCode, 200);
+  assert.equal(premOk.body.ok, true);
 });

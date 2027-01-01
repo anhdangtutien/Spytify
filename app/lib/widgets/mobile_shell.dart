@@ -26,6 +26,7 @@ import 'package:spytify_ferrum/widgets/spy_material.dart';
 import 'package:spytify_ferrum/widgets/theater_modal.dart';
 import 'package:spytify_ferrum/widgets/track_table.dart';
 import 'package:spytify_ferrum/widgets/tour_target.dart';
+import 'package:spytify_ferrum/widgets/vesper_perch.dart';
 
 /// Chừa chỗ cuối trang cho menu và trình phát nổi.
 class SpyMobileShell extends StatelessWidget {
@@ -196,7 +197,14 @@ class SpyMobileShell extends StatelessWidget {
                   data: view.copyWith(
                     padding: view.padding.copyWith(bottom: dockHeight),
                   ),
-                  child: _buildBody(),
+                  child: Builder(
+                    builder: (context) => VesperPerch.reserve(
+                      context,
+                      c,
+                      compact: true,
+                      child: _buildBody(),
+                    ),
+                  ),
                 ),
               ),
             ],
@@ -210,6 +218,12 @@ class SpyMobileShell extends StatelessWidget {
                   bottomFade: dockHeight + 28,
                 ),
               ),
+            ),
+          if (!typing)
+            Positioned(
+              right: 4,
+              bottom: dockHeight + 6,
+              child: VesperPerch(controller: c, compact: true),
             ),
           if (!typing && !inRoom)
             Positioned(

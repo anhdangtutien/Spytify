@@ -187,7 +187,7 @@ class _HomeScreenState extends State<HomeScreen> {
     final art = <String, String?>{};
     for (final t in widget.controller.realArtistHistory) {
       final rawName = t.artist.trim();
-      if (rawName.isEmpty) continue;
+      if (rawName.isEmpty || FerrumController.isUploaderChannel(t)) continue;
       final cleanName = _canonicalArtistName(rawName);
       final key = cleanName.toLowerCase();
       final existing = names[key];
@@ -505,7 +505,7 @@ class _HomeScreenState extends State<HomeScreen> {
         );
         // Cột phải có thêm bài tiếp theo thì cao hơn một hàng bìa nhạc.
         final trendingBeside = beside && upNext != null && hasHistory;
-        // Vesper đứng ở góc thì nổi trên trang, còn thẻ thì nằm trong trang.
+        // Vesper đứng ở góc thì khung app lo, còn thẻ thì nằm trong trang.
         final standing = c.vesperSpot == VesperSpot.stand;
         final card = standing ? null : VesperButton.card(controller: c);
         final list = ListView(
@@ -513,8 +513,8 @@ class _HomeScreenState extends State<HomeScreen> {
             compact ? 16 : 4,
             0,
             compact ? 0 : 16,
-            // Chừa chỗ cho nút Vesper nổi ở góc.
-            (standing ? (c.vesperStyle.chibiOnWave ? 150 : 200) : 80) + MediaQuery.paddingOf(context).bottom,
+            // Chừa chỗ cho nút Vesper tròn ở góc.
+            (standing ? 24 : 80) + MediaQuery.paddingOf(context).bottom,
           ),
           children: [
             // Bấm vào chỗ trống của phần mở đầu là đổi sóng; các nút bên trong
@@ -646,8 +646,6 @@ class _HomeScreenState extends State<HomeScreen> {
           explicitChildNodes: true,
           child: Stack(
             fit: StackFit.expand,
-            // Chibi đứng sát thanh phát nhạc, thấp hơn mép trang một chút.
-            clipBehavior: Clip.none,
             children: [
               NotificationListener<ScrollUpdateNotification>(
                 onNotification: (scroll) {
@@ -658,15 +656,7 @@ class _HomeScreenState extends State<HomeScreen> {
                 },
                 child: list,
               ),
-              if (standing)
-                Positioned(
-                  right: compact ? 4 : 12,
-                  bottom: compact
-                      ? MediaQuery.paddingOf(context).bottom + 6
-                      : -12,
-                  child: VesperButton.stand(controller: c, compact: compact),
-                )
-              else
+              if (!standing)
                 Positioned(
                   right: 16,
                   bottom: compact

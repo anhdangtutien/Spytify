@@ -34,7 +34,7 @@ class SpyDialog extends StatelessWidget {
   /// Tắt khi [body] tự cuộn, ví dụ một danh sách dài.
   final bool scrollable;
 
-  /// Tạm khóa nút đóng trong lúc đang lưu hoặc gửi.
+  /// Tạm khóa nút đóng và cú kéo xuống trong lúc đang lưu hoặc gửi.
   final bool dismissible;
 
   /// Việc làm khi bấm đóng, cho hộp thoại không nằm trên một route riêng.
@@ -139,6 +139,7 @@ class SpyDialog extends StatelessWidget {
       return Dialog(
         backgroundColor: Colors.transparent,
         insetPadding: const EdgeInsets.all(16),
+        swipeToClose: dismissible,
         child: SpyGlass(
           palette: p,
           radius: 28,
@@ -151,6 +152,7 @@ class SpyDialog extends StatelessWidget {
     return Dialog(
       backgroundColor: p.dialogSurface,
       insetPadding: const EdgeInsets.all(16),
+      swipeToClose: dismissible,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(28),
         side: BorderSide(color: p.border),

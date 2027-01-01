@@ -1,8 +1,9 @@
-/// Cách Vesper hiện trên Sóng: đứng ở góc màn hình, hoặc nằm gọn trong một thẻ.
+/// Chỗ của Vesper: đứng ở góc mọi trang, hoặc thẻ gọn ở Sóng và nút tròn ở trang
+/// khác.
 enum VesperSpot { stand, card }
 
-/// Kiểu vẽ Vesper. Chưa chọn thì là [mixed]: chibi trên Sóng, anime trong khung
-/// trò chuyện.
+/// Kiểu vẽ Vesper. Chưa chọn thì là [mixed]: chibi ngoài trang, anime trong
+/// khung trò chuyện.
 enum VesperStyle {
   mixed,
   chibi,

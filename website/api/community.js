@@ -48,6 +48,12 @@ const RESERVED_ROOM_IDS = new Set([
   'spytify_support_tickets',
 ]);
 
+const PREMIUM_VESPER_ICON_RE = /:vesper_casual_[a-z0-9_]+:/;
+
+export function hasPremiumVesperIcon(text) {
+  return typeof text === 'string' && PREMIUM_VESPER_ICON_RE.test(text);
+}
+
 export function isReservedSystemRoom(roomId) {
   if (typeof roomId !== 'string') return true;
   const clean = roomId.trim();
@@ -1105,6 +1111,16 @@ export default async function handler(req, res) {
         : typeof msg?.content === 'string'
         ? msg.content.slice(0, MAX_CONTENT_LEN)
         : '';
+      if (!isOfficialWelcomeSeed && hasPremiumVesperIcon(rawContent)) {
+        const { known, entitlements } = await loadEntitlements(verifiedUserId);
+        if (known && !entitlements?.isPremium) {
+          return sendJson(res, 403, {
+            ok: false,
+            error: 'Casual Vesper icons require Premium',
+            code: 'PREMIUM_REQUIRED',
+          });
+        }
+      }
       const safeTrackEmbed = sanitizeServerTrackEmbed(msg?.track_embed);
       const safeFile = sanitizeServerFileAttachment(msg?.file_attachment);
       const safeImage = sanitizeServerSafeUrl(msg?.image_url, true);
@@ -1316,6 +1332,16 @@ export default async function handler(req, res) {
       }
       if ((legRow && legRow.sender_id !== verifiedUserId) || (commRow && commRow.sender_id !== verifiedUserId)) {
         return sendJson(res, 403, { ok: false, error: 'You can only edit your own messages' });
+      }
+      if (hasPremiumVesperIcon(content)) {
+        const { known, entitlements } = await loadEntitlements(verifiedUserId);
+        if (known && !entitlements?.isPremium) {
+          return sendJson(res, 403, {
+            ok: false,
+            error: 'Casual Vesper icons require Premium',
+            code: 'PREMIUM_REQUIRED',
+          });
+        }
       }
 
       const patchOps = [];

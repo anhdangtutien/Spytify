@@ -76,6 +76,7 @@ flutter:
     - assets/vesper/
     - assets/vesper/casual/clip/
     - assets/vesper/chibi/
+    - assets/vesper/stickers/
 
   shaders:
     - shaders/liquid_glass.frag

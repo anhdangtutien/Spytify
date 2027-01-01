@@ -239,7 +239,12 @@ class SearchScreen extends StatelessWidget {
       );
     }
 
-    final artists = _extractSearchArtists(c.searchQuery, results);
+    final artists = _extractSearchArtists(
+      c.searchQuery,
+      results,
+      famous: c.searchTopAlbum?.artist,
+      listeners: c.searchArtistListeners,
+    );
     final artistStrip = artists.isEmpty
         ? null
         : _SearchArtistsStrip(
@@ -322,7 +327,12 @@ class SearchScreen extends StatelessWidget {
             ],
           );
 
-    final others = results.sublist(1);
+    final topAlbum = c.searchTopAlbum;
+    // Album đứng đầu thì bài hát đầu tiên trở về danh sách.
+    final others = topAlbum == null ? results.sublist(1) : results;
+    final openTopAlbum = topAlbum == null
+        ? null
+        : () => _openSearchAlbum(context, topAlbum);
     return LayoutBuilder(
       builder: (context, box) {
         if (box.maxWidth < 980) {
@@ -343,6 +353,8 @@ class SearchScreen extends StatelessWidget {
                 _TopResult(
                   controller: c,
                   track: results.first,
+                  album: topAlbum,
+                  onOpenAlbum: openTopAlbum,
                   coverSize: compact ? 132 : 168,
                   onPlay: () => _play(results.first),
                 ),
@@ -362,6 +374,8 @@ class SearchScreen extends StatelessWidget {
                 child: _TopResult(
                   controller: c,
                   track: results.first,
+                  album: topAlbum,
+                  onOpenAlbum: openTopAlbum,
                   coverSize: cover,
                   stacked: true,
                   onPlay: () => _play(results.first),
@@ -612,11 +626,17 @@ class _TopResult extends StatelessWidget {
     required this.track,
     required this.coverSize,
     required this.onPlay,
+    this.album,
+    this.onOpenAlbum,
     this.stacked = false,
   });
 
   final FerrumController controller;
   final TrackItem track;
+
+  /// Có thì hiện album này thay cho [track].
+  final AlbumHitDto? album;
+  final VoidCallback? onOpenAlbum;
   final double coverSize;
   final VoidCallback onPlay;
   final bool stacked;
@@ -624,23 +644,32 @@ class _TopResult extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final p = controller.palette;
+    final album = this.album;
+    final title = album?.title ?? track.title;
+    final subtitle = album == null
+        ? '${track.artist}, ${trackSourceName(track.source)}'
+        : [
+            'Album',
+            if (album.artist.isNotEmpty) album.artist,
+            if (album.year != null) '${album.year}',
+          ].join(', ');
     final cover = SizedBox.square(
       dimension: coverSize,
       child: SpyArt(
         palette: p,
-        url: track.coverArt,
-        label: track.title,
+        url: album == null ? track.coverArt : album.coverArt,
+        label: title,
         radius: stacked ? 36 : 28,
       ),
     );
     // Tên dài thì chữ nhỏ lại để vẫn đọc được gần hết.
-    final long = track.title.length > 18;
+    final long = title.length > 18;
     final info = Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Text(
-          track.title,
+          title,
           maxLines: 2,
           overflow: TextOverflow.ellipsis,
           style: spyDisplayStyle(
@@ -650,7 +679,7 @@ class _TopResult extends StatelessWidget {
         ),
         const SizedBox(height: 4),
         Text(
-          '${track.artist}, ${trackSourceName(track.source)}',
+          subtitle,
           maxLines: 1,
           overflow: TextOverflow.ellipsis,
           style: TextStyle(fontSize: stacked ? 17 : 15, color: p.textSecondary),
@@ -662,13 +691,17 @@ class _TopResult extends StatelessWidget {
           children: [
             SpyPillButton(
               palette: p,
-              label: tr('Phát', 'Play'),
-              icon: Icons.play_arrow_rounded,
+              label: album == null
+                  ? tr('Phát', 'Play')
+                  : tr('Mở album', 'Open album'),
+              icon: album == null
+                  ? Icons.play_arrow_rounded
+                  : Icons.album_rounded,
               primary: true,
               height: stacked ? 52 : 46,
-              onTap: onPlay,
+              onTap: album == null ? onPlay : onOpenAlbum,
             ),
-            if (stacked)
+            if (stacked && album == null)
               SpyPillButton(
                 palette: p,
                 label: tr('Vào hàng chờ', 'Add to queue'),
@@ -931,10 +964,28 @@ final RegExp _kObscureChannelRe = RegExp(
   caseSensitive: false,
 );
 
+bool _hasVietnameseLetters(String text) {
+  for (final code in text.toLowerCase().runes) {
+    if (code == 0x0103 || // ă
+        code == 0x0111 || // đ
+        code == 0x0129 || // ĩ
+        code == 0x0169 || // ũ
+        code == 0x01a1 || // ơ
+        code == 0x01b0 || // ư
+        (code >= 0x1ea0 && code <= 0x1ef9)) {
+      return true;
+    }
+  }
+  return false;
+}
+
 List<_SearchArtist> _extractSearchArtists(
   String query,
-  List<TrackItem> results,
-) {
+  List<TrackItem> results, {
+  String? famous,
+  Map<String, int> listeners = const {},
+}) {
+  final famousKey = famous?.trim().toLowerCase();
   final q = query.trim().toLowerCase();
   if (q.isEmpty || results.isEmpty) return const [];
 
@@ -1002,16 +1053,33 @@ List<_SearchArtist> _extractSearchArtists(
   final hasStrong = byKey.entries.any(
     (e) => matchesQuery(e.key) || e.value.tracks.length >= 2,
   );
+  final hasFamousListeners = byKey.keys.any((k) => (listeners[k] ?? 0) >= 30);
 
   final out = <_SearchArtist>[];
   for (final entry in byKey.entries) {
     final key = entry.key;
     final info = entry.value;
     final matched = matchesQuery(key);
+    final isFamous = key == famousKey;
+    final count = listeners[key] ?? 0;
     // Khi đã có nghệ sĩ nổi bật/khớp từ khóa, lọc bỏ các kênh lẻ 1 bài không liên quan.
-    if (hasStrong && !matched && info.tracks.length < 2) continue;
+    if (hasStrong && !matched && !isFamous && info.tracks.length < 2) continue;
+    // Khi có nghệ sĩ nổi trong bảng (>= 30 người nghe), ẩn kênh lạ 0 người nghe, không khớp,
+    // không có chữ tiếng Việt và có dưới 3 bài.
+    if (hasFamousListeners &&
+        count == 0 &&
+        !matched &&
+        !isFamous &&
+        !_hasVietnameseLetters(info.display) &&
+        info.tracks.length < 3) {
+      continue;
+    }
 
     var score = info.tracks.length * 16;
+    if (isFamous) score += 300;
+    if (count > 0) {
+      score += math.min(160, (40 * math.log(1 + count) / math.ln10).round());
+    }
     if (key == q) {
       score += 220;
     } else if (key.startsWith(q) || q.startsWith(key)) {

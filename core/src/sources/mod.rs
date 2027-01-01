@@ -114,32 +114,17 @@ pub async fn search_all_sources(
             )
             .await;
 
-            let mut combined = Vec::new();
-            let mut yt_iter = yt_vec.into_iter().take(12);
-            let mut aud_iter = aud_vec.into_iter().take(6);
-            let mut sc_iter = sc_vec.into_iter().take(8);
-
-            // Interleave primary YouTube hits with Audius 320K and SoundCloud results.
-            loop {
-                let mut pushed = false;
-                for _ in 0..2 {
-                    if let Some(item) = yt_iter.next() {
-                        combined.push(item);
-                        pushed = true;
-                    }
-                }
-                if let Some(item) = aud_iter.next() {
-                    combined.push(item);
-                    pushed = true;
-                }
-                if let Some(item) = sc_iter.next() {
-                    combined.push(item);
-                    pushed = true;
-                }
-                if !pushed {
-                    break;
-                }
-            }
+            // Audius và SoundCloud hầu hết là người dùng tự đăng, nên chỉ nhận bài khớp
+            // mọi chữ đã gõ và để sau YouTube. Muốn xem hết thì chọn riêng nguồn đó.
+            let wanted = crate::song_match::words(trimmed);
+            let fits = |item: &SearchResultItem| {
+                let said = crate::song_match::words(&format!("{} {}", item.title, item.artist));
+                wanted.iter().all(|word| said.contains(word))
+            };
+            let youtube_failed = yt_vec.is_empty();
+            let mut combined: Vec<_> = yt_vec.into_iter().take(20).collect();
+            combined.extend(aud_vec.into_iter().filter(|item| youtube_failed || fits(item)).take(4));
+            combined.extend(sc_vec.into_iter().filter(|item| youtube_failed || fits(item)).take(6));
 
             Ok(combined)
         }

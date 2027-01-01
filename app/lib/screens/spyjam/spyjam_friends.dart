@@ -1320,18 +1320,34 @@ class _DmConversation extends StatefulWidget {
 }
 
 class _DmConversationState extends State<_DmConversation> {
-  final TextEditingController _input = TextEditingController();
+  final VesperTextController _input = VesperTextController();
+  bool _iconPickerOpen = false;
 
   _DirectMessages get _dm => widget.messages;
 
   @override
   void dispose() {
     _input.dispose();
+    _image.dispose();
     super.dispose();
   }
 
-  void _send() {
-    final text = _input.text.trim();
+  final _PendingImage _image = _PendingImage();
+
+  /// Gửi chữ cùng ảnh đang chờ, nếu có.
+  Future<void> _send() async {
+    if (_iconPickerOpen) setState(() => _iconPickerOpen = false);
+    var text = _input.wireText.trim();
+    if (_image.value != null) {
+      if (_image.sending) return;
+      final friend = widget.friend;
+      final url = await _image.upload(widget.controller, scope: 'dm');
+      if (url == null || !mounted || friend != widget.friend) return;
+      _image.clear();
+      text = [_input.wireText.trim(), '🖼️ $url']
+          .where((part) => part.isNotEmpty)
+          .join('\n');
+    }
     if (text.isEmpty) return;
     _input.clear();
     unawaited(_dm.send(widget.friend, text));
@@ -1408,6 +1424,28 @@ class _DmConversationState extends State<_DmConversation> {
               style: TextStyle(fontSize: 14, color: p.textSecondary),
             ),
           ),
+        if (_iconPickerOpen)
+          TextFieldTapRegion(
+            child: Padding(
+              padding: const EdgeInsets.only(bottom: 8),
+              child: Align(
+                alignment: widget.compact
+                    ? Alignment.center
+                    : Alignment.centerRight,
+                child: VesperIconPicker(
+                  palette: p,
+                  isPremium: c.canChangeOutfit,
+                  compact: widget.compact,
+                  onPick: (icon) => insertVesperIcon(_input, icon),
+                ),
+              ),
+            ),
+          ),
+        _PendingImageCard(
+          image: _image,
+          palette: p,
+          margin: const EdgeInsets.only(bottom: 8),
+        ),
         _buildComposer(c, p),
       ],
     );
@@ -1882,6 +1920,9 @@ class _DmConversationState extends State<_DmConversation> {
         }
         final mine = line.mine;
         final image = _extractChatImageUrl(line.text);
+        // Ảnh hiện ngay bên dưới nên không cần để lại đường dẫn.
+        final text = line.text.replaceFirst('🖼️ $image', '').trim();
+        final stickers = image == null ? stickerOnlyVesperIcons(text) : null;
         return Align(
           alignment: mine ? Alignment.centerRight : Alignment.centerLeft,
           child: Tooltip(
@@ -1893,25 +1934,34 @@ class _DmConversationState extends State<_DmConversation> {
                 left: mine ? 36 : 0,
                 right: mine ? 0 : 36,
               ),
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-              decoration: BoxDecoration(
-                color: mine ? p.textPrimary : p.surfaceElevated,
-                borderRadius: BorderRadius.circular(20).copyWith(
-                  bottomRight: mine ? const Radius.circular(4) : null,
-                  bottomLeft: mine ? null : const Radius.circular(4),
-                ),
-              ),
+              padding: stickers != null
+                  ? const EdgeInsets.symmetric(horizontal: 4, vertical: 2)
+                  : const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+              decoration: stickers != null
+                  ? null
+                  : BoxDecoration(
+                      color: mine ? p.textPrimary : p.surfaceElevated,
+                      borderRadius: BorderRadius.circular(20).copyWith(
+                        bottomRight: mine ? const Radius.circular(4) : null,
+                        bottomLeft: mine ? null : const Radius.circular(4),
+                      ),
+                    ),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(
-                    line.text,
-                    style: TextStyle(
-                      fontSize: 16,
-                      height: 1.4,
-                      color: mine ? p.canvas : p.textPrimary,
+                  if (stickers != null)
+                    VesperStickerRow(icons: stickers)
+                  else if (text.isNotEmpty)
+                    Text.rich(
+                      TextSpan(
+                        children: _chatSpans(context, widget.controller, text),
+                      ),
+                      style: TextStyle(
+                        fontSize: 16,
+                        height: 1.4,
+                        color: mine ? p.canvas : p.textPrimary,
+                      ),
                     ),
-                  ),
                   if (line.failed)
                     Semantics(
                       button: true,
@@ -2016,17 +2066,7 @@ class _DmConversationState extends State<_DmConversation> {
                   } else if (choice == 'image') {
                     final path = await Win32Bridge.pickImageFile();
                     if (path != null && path.isNotEmpty) {
-                      final cdnUrl = await c.uploadImageToR2(
-                        folder: 'chat',
-                        scope: 'dm',
-                        filePath: path,
-                      );
-                      if (cdnUrl == null) {
-                        _notify(c.uploadError);
-                        return;
-                      }
-                      _input.text = '🖼️ $cdnUrl';
-                      _send();
+                      if (mounted) _image.pick(path);
                     }
                   } else if (choice == 'file') {
                     final path = await Win32Bridge.pickAudioFile();
@@ -2050,21 +2090,7 @@ class _DmConversationState extends State<_DmConversation> {
             Expanded(
               child: Focus(
                 onKeyEvent: (node, event) {
-                  if (event is KeyDownEvent &&
-                      event.logicalKey == LogicalKeyboardKey.keyV &&
-                      HardwareKeyboard.instance.isControlPressed) {
-                    unawaited(
-                      _tryPasteClipboardImage(
-                        context,
-                        c,
-                        scope: 'dm',
-                        onUploaded: (url) {
-                          _input.text = '🖼️ $url';
-                          _send();
-                        },
-                      ),
-                    );
-                  }
+                  if (_isPasteKey(event)) unawaited(_image.paste(c));
                   return KeyEventResult.ignored;
                 },
                 child: TextField(
@@ -2077,6 +2103,15 @@ class _DmConversationState extends State<_DmConversation> {
                 ),
               ),
             ),
+            _RoundButton(
+              palette: p,
+              icon: Icons.sentiment_satisfied_alt_rounded,
+              tooltip: tr('Icon Vesper', 'Vesper icons'),
+              selected: _iconPickerOpen,
+              filled: _iconPickerOpen,
+              onTap: () => setState(() => _iconPickerOpen = !_iconPickerOpen),
+            ),
+            const SizedBox(width: 4),
             _RoundButton(
               palette: p,
               icon: Icons.arrow_forward_rounded,

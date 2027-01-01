@@ -382,6 +382,7 @@ class _ShelfPanel extends StatelessWidget {
         children: [
           Expanded(
             child: ListView(
+              padding: EdgeInsets.zero,
               children: [
                 Padding(
                   padding: const EdgeInsets.fromLTRB(8, 8, 0, 6),
@@ -694,7 +695,7 @@ class _TrackListPageState extends State<_TrackListPage> {
                 t,
           ];
     final side = compact ? 16.0 : 28.0;
-    final playerSpace = compact ? MediaQuery.paddingOf(context).bottom : 0.0;
+    final playerSpace = MediaQuery.paddingOf(context).bottom;
 
     final list = CustomScrollView(
       key: PageStorageKey('library-scroll-${shelf.name}-${album?.id ?? ''}'),
@@ -1777,7 +1778,7 @@ class _AlbumGrid extends StatelessWidget {
         side,
         compact ? 14 : 8,
         side,
-        24 + (compact ? MediaQuery.paddingOf(context).bottom : 0),
+        24 + MediaQuery.paddingOf(context).bottom,
       ),
       children: [
         Text(

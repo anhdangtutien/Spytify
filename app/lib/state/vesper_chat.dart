@@ -6,6 +6,7 @@ import 'package:spytify_ferrum/l10n/tr.dart';
 import 'package:spytify_ferrum/services/local_store.dart';
 import 'package:spytify_ferrum/src/rust/api.dart' as rust;
 import 'package:spytify_ferrum/src/rust/models.dart';
+import 'package:spytify_ferrum/state/vesper_effort.dart';
 import 'package:spytify_ferrum/state/vesper_memory.dart';
 
 /// Một bài Vesper gợi ý, chưa biết nghe được ở đâu.
@@ -200,6 +201,20 @@ class VesperChat extends ChangeNotifier {
   /// Đã bấm nút Vesper lần nào trên máy này chưa. Rồi thì thôi mời.
   late bool opened = store.read(_openedKey) == true;
 
+  static const _effortKey = 'vesper_effort';
+  late VesperEffort _effort =
+      VesperEffort.values.asNameMap()[store.read(_effortKey)] ??
+      VesperEffort.low;
+
+  VesperEffort get effort => _effort;
+
+  set effort(VesperEffort value) {
+    if (_effort == value) return;
+    _effort = value;
+    unawaited(store.write(_effortKey, value.name));
+    notifyListeners();
+  }
+
   void markOpened() {
     if (opened) return;
     opened = true;
@@ -216,6 +231,9 @@ class VesperChat extends ChangeNotifier {
   static const _maxShared = 4;
 
   final List<VesperMessage> messages = [];
+
+  /// Chỗ đang đọc dở khi đóng khung chat. Null là đang ở tin mới nhất.
+  double? readingAt;
   bool replying = false;
   bool checking = false;
   VesperTrouble? trouble;
@@ -469,6 +487,7 @@ class VesperChat extends ChangeNotifier {
     }
     final answer = await post({
       'action': 'chat',
+      'effort': _effort.name,
       'messages': [
         for (final m in messages.skip(from))
           {
@@ -797,6 +816,7 @@ class VesperChat extends ChangeNotifier {
     _memo = null;
     askShareFor = null;
     messages.clear();
+    readingAt = null;
     replying = false;
     canRetry = false;
     error = null;

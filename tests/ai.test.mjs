@@ -137,7 +137,7 @@ test('sổ nhớ và gu nhạc được làm sạch rồi gửi kèm, không lư
   assert.deepEqual(body.taste, { artists: ['Vũ.'], albums: [{ title: 'Chill', songs: 9, tracks: Array(15).fill(SONG) }] });
   // App bản cũ, hoặc người dùng tắt ghi nhớ.
   await call({ ...chat, known }, ADMIN);
-  assert.deepEqual(Object.keys(sent[1].body), ['messages', 'recent', 'albumMax']);
+  assert.deepEqual(Object.keys(sent[1].body), ['messages', 'recent', 'effort', 'albumMax']);
   assert.equal(stored.length, 0);
 });
 
@@ -226,4 +226,18 @@ test('album của Vesper: Free tối đa 15 bài, Premium 30 bài, app không t�
   // Người dùng đã nói số bài thì không hỏi lại.
   pickSize = false;
   assert.equal('albumSizes' in (await call(body, ADMIN)).body, false);
+});
+
+test('mức trả lời của Vesper: chỉ chuyển tiếp low, medium, high; giá trị lạ hoặc thiếu thành low', async () => {
+  const base = { action: 'chat', messages: [{ role: 'user', content: 'chào' }] };
+  await call(base, ADMIN);
+  await call({ ...base, effort: 'low' }, ADMIN);
+  await call({ ...base, effort: 'medium' }, ADMIN);
+  await call({ ...base, effort: 'high' }, ADMIN);
+  await call({ ...base, effort: 'ultra' }, ADMIN);
+  await call({ ...base, effort: 123 }, ADMIN);
+  assert.deepEqual(
+    sent.map((s) => s.body.effort),
+    ['low', 'low', 'medium', 'high', 'low', 'low'],
+  );
 });

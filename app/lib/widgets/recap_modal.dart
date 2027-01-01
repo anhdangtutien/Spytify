@@ -21,6 +21,8 @@ import 'package:spytify_ferrum/widgets/spy_controls.dart';
 import 'package:spytify_ferrum/widgets/spy_glass.dart';
 import 'package:spytify_ferrum/widgets/spy_grain.dart';
 import 'package:spytify_ferrum/widgets/spy_material.dart';
+import 'package:spytify_ferrum/widgets/spy_popup.dart' show SpyPopupRoute;
+import 'package:spytify_ferrum/widgets/spy_swipe_close.dart';
 import 'package:spytify_ferrum/widgets/theater_modal.dart';
 import 'package:spytify_ferrum/widgets/vesper_panel.dart';
 import 'package:spytify_ferrum/widgets/window_controls.dart';
@@ -70,19 +72,41 @@ Future<void> _open(
   FerrumController controller,
   List<_Page> pages, {
   required bool firstLaunch,
-}) => showGeneralDialog<void>(
-  context: context,
-  barrierDismissible: true,
-  barrierLabel: tr('Đóng Recap', 'Close Recap'),
-  transitionDuration: const Duration(milliseconds: 260),
-  pageBuilder: (_, _, _) => _RecapScreen(
+}) {
+  final screen = _RecapScreen(
     controller: controller,
     pages: pages,
     firstLaunch: firstLaunch,
-  ),
-  transitionBuilder: (_, animation, _, child) =>
-      FadeTransition(opacity: animation, child: child),
-);
+  );
+  final label = tr('Đóng Recap', 'Close Recap');
+  if (!spyPopupSlides(context)) {
+    return showGeneralDialog<void>(
+      context: context,
+      barrierDismissible: true,
+      barrierLabel: label,
+      transitionDuration: const Duration(milliseconds: 260),
+      pageBuilder: (_, _, _) => screen,
+      transitionBuilder: (_, animation, _, child) =>
+          FadeTransition(opacity: animation, child: child),
+    );
+  }
+  late final SpyPopupRoute<void> route;
+  route = SpyPopupRoute<void>(
+    still: MediaQuery.disableAnimationsOf(context),
+    slides: true,
+    barrierColor: Colors.black.withValues(alpha: 0.6),
+    barrierDismissible: true,
+    barrierLabel: label,
+    pageBuilder: (_, animation, _) => SpySlideOut(
+      route: route,
+      builder: (_, sliding) => FadeTransition(
+        opacity: sliding ? kAlwaysCompleteAnimation : animation,
+        child: SpySwipeClose(route: route, child: screen),
+      ),
+    ),
+  );
+  return Navigator.of(context, rootNavigator: true).push(route);
+}
 
 String _number(int value) {
   final digits = '$value';

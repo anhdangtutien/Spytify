@@ -67,6 +67,12 @@ class _TestAlbumController extends FerrumController {
 
   int trackCalls = 0;
   int albumCalls = 0;
+  Map<String, int> artistListenerMap = const {};
+
+  @override
+  List<int> readArtistListeners(List<String> names) => [
+    for (final name in names) artistListenerMap[name.toLowerCase()] ?? 0,
+  ];
 
   @override
   Future<List<TrackItem>> readSearchTracks(
@@ -278,6 +284,48 @@ void main() {
         },
       );
 
+      testWidgets('a famous album takes the top spot and opens', (tester) async {
+        const am = AlbumHitDto(
+          id: 'MPREb_am',
+          title: 'AM',
+          artist: 'Arctic Monkeys',
+          year: 2013,
+          coverArt: null,
+          kind: AlbumKind.album,
+        );
+        final c = _TestAlbumController()
+          ..onReadTracks = ((_, _) async => [
+            _song(1, artist: 'T-Chenxi'),
+            _song(2, artist: 'T-Chenxi'),
+            _song(3, artist: 'Arctic Monkeys'),
+          ])
+          ..onReadAlbums = (_) async =>
+              const AlbumSearchDto(artist: null, albums: [am], top: am);
+        await pumpSearch(tester, controller: c);
+        await c.search('am');
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+        expect(find.text('Album, Arctic Monkeys, 2013'), findsOneWidget);
+        final artists = find.text('Arctic Monkeys').evaluate();
+        expect(artists, isNotEmpty);
+        await Scrollable.ensureVisible(
+          tester.element(find.text('Mở album')),
+          alignment: 0.5,
+        );
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Mở album'));
+        await tester.pumpAndSettle();
+        expect(find.byType(Dialog), findsOneWidget);
+        await tester.tap(find.byTooltip('Đóng'));
+        await tester.pumpAndSettle();
+
+        c.onReadAlbums = (_) async =>
+            const AlbumSearchDto(artist: null, albums: []);
+        await c.search('khác');
+        await tester.pumpAndSettle();
+        expect(find.text('Mở album'), findsNothing);
+      });
+
       testWidgets('5. No albums hides the Album section completely', (
         tester,
       ) async {
@@ -347,6 +395,35 @@ void main() {
           expect(c.albumCalls, albumsBefore + 1);
           expect(find.text('Bài hát 1'), findsOneWidget);
           expect(find.text(_kAlbum1.title), findsOneWidget);
+        },
+      );
+
+      testWidgets(
+        '9. Famous artist ranks above obscure channel; Vietnamese artist with 0 listeners stays visible',
+        (tester) async {
+          final c = _TestAlbumController();
+          c.artistListenerMap = {'arctic monkeys': 846};
+          c.onReadAlbums = (_) async =>
+              const AlbumSearchDto(artist: null, albums: []);
+          c.onReadTracks = (_, _) async => [
+            _song(1, artist: 'Random Cover Guy'),
+            _song(2, artist: 'Random Cover Guy'),
+            _song(3, artist: 'Arctic Monkeys'),
+            _song(4, artist: 'Arctic Monkeys'),
+            _song(5, artist: 'Đen Vâu'),
+            _song(6, artist: 'Đen Vâu'),
+          ];
+          await pumpSearch(tester, controller: c);
+
+          await c.search('rock');
+          await tester.pumpAndSettle();
+
+          // Dãy Nghệ sĩ chỉ giữ Arctic Monkeys (846) đứng trước Đen Vâu (VN, 0),
+          // ẩn Random Cover Guy (0 người nghe, không khớp, không dấu VN, < 3 bài).
+          expect(find.text('Nghệ sĩ · 2 bài'), findsNWidgets(2));
+          final arcticX = tester.getTopLeft(find.text('Arctic Monkeys').first).dx;
+          final denX = tester.getTopLeft(find.text('Đen Vâu').first).dx;
+          expect(arcticX, lessThan(denX));
         },
       );
 

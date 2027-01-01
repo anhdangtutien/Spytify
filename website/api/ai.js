@@ -193,6 +193,8 @@ function sendFeedbackResult(res, { status, ...rest }) {
   return sendJson(res, status, { ok, ...rest, ...(!ok && { error: status === 400 ? 'Invalid feedback' : 'Unable to reach feedback storage' }) });
 }
 
+const EFFORTS = ['low', 'medium', 'high'];
+
 function buildRequest(body) {
   if (body?.action === 'recommend') {
     const seeds = cleanSongs(body.seeds);
@@ -211,7 +213,8 @@ function buildRequest(body) {
       .filter((m) => m.content);
     if (messages.at(-1)?.role !== 'user') return null;
     const memo = cleanText(body.memo, MAX_MEMO_CHARS);
-    return { name: 'chat', payload: { messages, ...(memo && { memo }), recent: cleanSongs(body.recent), ...cleanNotebook(body) } };
+    const effort = EFFORTS.includes(body.effort) ? body.effort : 'low';
+    return { name: 'chat', payload: { messages, ...(memo && { memo }), recent: cleanSongs(body.recent), effort, ...cleanNotebook(body) } };
   }
   return null;
 }

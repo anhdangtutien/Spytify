@@ -16,6 +16,8 @@ import 'package:spytify_ferrum/src/rust/library_db.dart';
 import 'package:spytify_ferrum/src/rust/models.dart';
 import 'package:spytify_ferrum/src/rust/spyjam.dart';
 import 'package:spytify_ferrum/state/ferrum_controller.dart';
+import 'package:spytify_ferrum/state/spy_mentions.dart';
+import 'package:spytify_ferrum/state/vesper_icons.dart';
 import 'package:spytify_ferrum/theme/ref_art.dart';
 import 'package:spytify_ferrum/state/voice_room.dart';
 import 'package:spytify_ferrum/theme/spytify_theme.dart';
@@ -45,9 +47,12 @@ import 'package:spytify_ferrum/widgets/spyjam/profile_editor_dialog.dart';
 import 'package:spytify_ferrum/widgets/spyjam/rename_room_dialog.dart';
 import 'package:spytify_ferrum/widgets/track_table.dart';
 import 'package:spytify_ferrum/widgets/tour_target.dart';
+import 'package:spytify_ferrum/widgets/vesper_icon_picker.dart';
+import 'package:spytify_ferrum/widgets/vesper_perch.dart';
 import 'package:webview_windows/webview_windows.dart';
 
 part 'spyjam/spyjam_chat.dart';
+part 'spyjam/spyjam_compose.dart';
 part 'spyjam/spyjam_dialogs.dart';
 part 'spyjam/spyjam_friends.dart';
 part 'spyjam/spyjam_members.dart';
@@ -226,7 +231,7 @@ class _SpyJamPixelLoopPainter extends CustomPainter {
 }
 
 class _SpyJamScreenState extends State<SpyJamScreen> {
-  final TextEditingController _msgCtrl = TextEditingController();
+  final VesperTextController _msgCtrl = VesperTextController();
   SpyJamMessageDto? _replyingTo;
   SpyJamMessageDto? _editing;
 
@@ -268,9 +273,9 @@ class _SpyJamScreenState extends State<SpyJamScreen> {
     super.dispose();
   }
 
-  Future<void> _send() async {
-    final text = _msgCtrl.text.trim();
-    if (text.isEmpty) return;
+  Future<void> _send({String? imageUrl}) async {
+    final text = _msgCtrl.wireText.trim();
+    if (text.isEmpty && imageUrl == null) return;
     if (_editing case final editing?) {
       _stopEditing();
       final ok = await widget.controller.editSpyJamMessage(editing, text);
@@ -289,15 +294,13 @@ class _SpyJamScreenState extends State<SpyJamScreen> {
       text,
       replyToId: reply?.id,
       replyPreview: reply?.body,
+      imageUrl: imageUrl,
     );
   }
 
   void _startEditing(SpyJamMessageDto message) {
     if (_editing == null) _draft = _msgCtrl.text;
-    _msgCtrl.value = TextEditingValue(
-      text: message.body,
-      selection: TextSelection.collapsed(offset: message.body.length),
-    );
+    _msgCtrl.setWireText(message.body);
     setState(() {
       _editing = message;
       _replyingTo = null;
@@ -402,11 +405,13 @@ class _SpyJamScreenState extends State<SpyJamScreen> {
     final c = widget.controller;
     final p = c.palette;
     if (c.rustReady && !c.authSession.authenticated) {
+      _syncChatInCorner(false);
       return _buildLoginRequiredGate(context, c, p);
     }
     if (c.spyJamLoading ||
         (c.rustReady && !c.spyJamLoaded) ||
         (c.rustReady && c.authSession.authenticated && !c.spyFriendsLoaded)) {
+      _syncChatInCorner(false);
       return _SpyJamLoadingView(palette: p);
     }
     final server = c.spyServers.isEmpty
@@ -458,6 +463,15 @@ class _SpyJamScreenState extends State<SpyJamScreen> {
     });
   }
 
+  /// Ô nhắn tin nằm ở góc thì Vesper tránh đi, xem [VesperPerch].
+  void _syncChatInCorner(bool inCorner) {
+    final c = widget.controller;
+    if (c.spyJamChatInCorner == inCorner) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) c.setSpyJamChatInCorner(inCorner);
+    });
+  }
+
   Widget _buildWide(
     BuildContext context,
     FerrumController c,
@@ -472,6 +486,11 @@ class _SpyJamScreenState extends State<SpyJamScreen> {
       builder: (context, box) {
         // Cửa sổ hẹp thì nhường chỗ cho đoạn chat, bấm nút mới hiện thành viên.
         final showMembers = _showMembers ?? box.maxWidth >= 1040;
+        final friends = showFriends || server == null;
+        final chatting = friends
+            ? _directMessages.activeFriend != null
+            : !showMembers;
+        _syncChatInCorner(chatting);
         return Row(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
@@ -502,11 +521,14 @@ class _SpyJamScreenState extends State<SpyJamScreen> {
             ),
             if (showFriends || server == null)
               Expanded(
-                child: _FriendsView(
-                  controller: c,
-                  palette: p,
-                  messages: _directMessages,
-                  onOpenServer: _openServer,
+                child: _besideVesper(
+                  !chatting,
+                  _FriendsView(
+                    controller: c,
+                    palette: p,
+                    messages: _directMessages,
+                    onOpenServer: _openServer,
+                  ),
                 ),
               )
             else ...[
@@ -523,7 +545,7 @@ class _SpyJamScreenState extends State<SpyJamScreen> {
               if (showMembers) ...[
                 const SizedBox(width: 12),
                 VerticalDivider(width: 1, color: p.borderStrong),
-                _buildMembers(c, p),
+                _besideVesper(true, _buildMembers(c, p)),
               ],
             ],
           ],
@@ -531,6 +553,10 @@ class _SpyJamScreenState extends State<SpyJamScreen> {
       },
     );
   }
+
+  Widget _besideVesper(bool beside, Widget child) => beside
+      ? VesperPerch.reserve(context, widget.controller, child: child)
+      : child;
 
   void _showCompactMembersSheet(
     BuildContext context,
@@ -599,6 +625,7 @@ class _SpyJamScreenState extends State<SpyJamScreen> {
     final inServer = !showFriends && server != null;
     final showServerChat = inServer && _compactChatOpen;
     _syncMobileFullScreenChat(chattingDm || showServerChat);
+    _syncChatInCorner(false);
 
     if (inServer) {
       final channelsPage = Column(

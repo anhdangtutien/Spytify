@@ -1,4 +1,5 @@
 use super::{search_together, within};
+use crate::artist_albums::folded_words;
 use crate::i18n::tr;
 use crate::models::{SearchResultItem, TrackSource};
 use serde_json::Value;
@@ -197,6 +198,176 @@ async fn resolve_youtube_url(client: &reqwest::Client, video_id: &str) -> Option
     })
 }
 
+/// Ghi ở `album` của video thường, không phải từ kênh nghệ sĩ chính thức.
+pub(crate) const PLAIN_VIDEO: &str = "YouTube Audio";
+
+/// Nhạc Ấn Độ hay lẫn vào kết quả của câu tìm chung chung.
+fn looks_indian(text: &str) -> bool {
+    const WORDS: [&str; 14] = [
+        "hindi", "punjabi", "bhojpuri", "bollywood", "tollywood", "telugu", "tamil", "bhangra", "haryanvi", "marathi",
+        "malayalam", "kannada", "desi", "indian",
+    ];
+    text.chars().any(|c| ('\u{900}'..='\u{d7f}').contains(&c))
+        || crate::song_match::words(text).iter().any(|word| WORDS.contains(&word.as_str()))
+}
+
+/// Bài của nghệ sĩ trước, video kênh khác sau. Bỏ nhạc Ấn Độ khi không tìm nó.
+fn songs_first(songs: Vec<SearchResultItem>, videos: Vec<SearchResultItem>, query: &str) -> Vec<SearchResultItem> {
+    let (plain, official): (Vec<_>, Vec<_>) = videos.into_iter().partition(|item| item.album == PLAIN_VIDEO);
+    let mut mixed = Vec::new();
+    let (mut songs, mut official) = (songs.into_iter(), official.into_iter());
+    loop {
+        let next = [songs.next(), songs.next(), official.next()];
+        if next.iter().all(Option::is_none) {
+            break;
+        }
+        mixed.extend(next.into_iter().flatten());
+    }
+    mixed.extend(plain);
+    let wants_indian = looks_indian(query);
+    let mut seen = HashSet::new();
+    mixed.retain(|item| {
+        (wants_indian || !looks_indian(&format!("{} {} {}", item.title, item.artist, item.album)))
+            && seen.insert(item.url_or_id.clone())
+    });
+    mixed
+}
+
+/// Chỉ bài hát trên YouTube Music, không lẫn video thường. Dùng cho mix và gợi ý.
+pub async fn search_songs(query: &str) -> Result<Vec<SearchResultItem>, String> {
+    search_popular(&music_client()?, query).await
+}
+
+/// "1,6 Tr lượt phát", "2.8B plays", "305 N lượt phát" thành số lượt nghe.
+pub(crate) fn parse_plays(text: &str) -> Option<u64> {
+    let text = text.replace('\u{a0}', " ");
+    let at = text.find(|c: char| !(c.is_ascii_digit() || c == '.' || c == ','))?;
+    let (number, rest) = text.split_at(at);
+    let unit = match rest.split_whitespace().next()? {
+        "N" | "K" => 1e3,
+        "Tr" | "M" => 1e6,
+        "T" | "B" => 1e9,
+        _ => return number.replace(['.', ','], "").parse().ok(),
+    };
+    Some((number.replace(',', ".").parse::<f64>().ok()? * unit) as u64)
+}
+
+/// Tên bỏ phần trong ngoặc, tách chữ và bỏ dấu, để "LOVE. (feat. Zacari)" khớp "love".
+fn title_words(title: &str) -> Vec<String> {
+    folded_words(title.split(['(', '[']).next().filter(|t| !t.trim().is_empty()).unwrap_or(title))
+}
+
+/// 0 là đúng tên bài hoặc album, 1 là có đủ chữ đã gõ, 2 là còn lại.
+fn match_tier(item: &SearchResultItem, query: &[String]) -> u8 {
+    let (title, artist) = (title_words(&item.title), folded_words(&item.artist));
+    let covers = query.iter().all(|word| title.contains(word) || artist.contains(word));
+    let whole_title = !title.is_empty() && title.iter().all(|word| query.contains(word));
+    if (covers && whole_title) || in_album_named(item, query) {
+        0
+    } else if covers {
+        1
+    } else {
+        2
+    }
+}
+
+fn in_album_named(item: &SearchResultItem, query: &[String]) -> bool {
+    title_words(item.album.trim_end_matches("• YT Music")) == query
+}
+
+/// Trong các bài khớp ngang nhau thì bài nhiều lượt nghe hơn đứng trước.
+fn popular_first(mut found: Vec<(SearchResultItem, u64)>, query: &str) -> Vec<SearchResultItem> {
+    const NOISE: [&str; 5] = ["official", "audio", "mv", "top", "songs"];
+    let mut words = folded_words(query);
+    if words.iter().any(|word| !NOISE.contains(&word.as_str())) {
+        words.retain(|word| !NOISE.contains(&word.as_str()));
+    }
+    found.sort_by_cached_key(|(item, plays)| {
+        // Bài chỉ trùng tên album thì nhường bài trùng đúng tên, trừ khi nổi hơn hẳn.
+        let plays = if title_words(&item.title) != words && in_album_named(item, &words) { plays / 10 } else { *plays };
+        (match_tier(item, &words), std::cmp::Reverse(plays))
+    });
+    found.into_iter().map(|(item, _)| item).collect()
+}
+
+async fn search_popular(client: &reqwest::Client, query: &str) -> Result<Vec<SearchResultItem>, String> {
+    let (_, found) = search_youtube_music_with_visitor(client, query).await?;
+    Ok(popular_first(found, query))
+}
+
+/// Lượt nghe của bài nổi nhất mang đúng tên `query`, 0 khi không có bài nào, `None` khi không hỏi được.
+pub(crate) async fn best_song_plays(query: &str) -> Option<u64> {
+    let words = folded_words(query);
+    let client = music_client().ok()?;
+    let (_, found) = search_youtube_music_with_visitor(&client, query).await.ok()?;
+    // Bài chỉ nằm trong album trùng tên thì tính cho album, còn bài chủ đề vẫn là bài hát.
+    let only_album = |item| in_album_named(item, &words) && title_words(&item.title) != words;
+    let exact = found.iter().filter(|(item, _)| match_tier(item, &words) == 0 && !only_album(item));
+    Some(exact.map(|(_, plays)| *plays).max().unwrap_or(0))
+}
+
+fn music_client() -> Result<reqwest::Client, String> {
+    reqwest::Client::builder()
+        .user_agent("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36")
+        .timeout(Duration::from_secs(8))
+        .build()
+        .map_err(|e| e.to_string())
+}
+
+/// Đài của một bài trên YouTube Music: bài cùng gu, kể cả của nghệ sĩ khác.
+pub async fn song_radio(video_id: &str) -> Result<Vec<SearchResultItem>, String> {
+    let payload = serde_json::json!({
+        "context": { "client": {
+            "clientName": "WEB_REMIX",
+            "clientVersion": format!("1.{}0101.01.00", current_calendar_year()),
+            "hl": "vi",
+            "gl": "VN"
+        } },
+        "videoId": video_id,
+        "playlistId": format!("RDAMVM{video_id}"),
+        "isAudioOnly": true
+    });
+    let body: Value = music_client()?
+        .post("https://music.youtube.com/youtubei/v1/next?prettyPrint=false")
+        .header("Origin", "https://music.youtube.com")
+        .json(&payload)
+        .send()
+        .await
+        .map_err(|e| e.to_string())?
+        .json()
+        .await
+        .map_err(|e| e.to_string())?;
+    Ok(parse_radio(&body))
+}
+
+fn parse_radio(body: &Value) -> Vec<SearchResultItem> {
+    const ROWS: &str = "/contents/singleColumnMusicWatchNextResultsRenderer/tabbedRenderer/watchNextTabbedResultsRenderer/tabs/0/tabRenderer/content/musicQueueRenderer/content/playlistPanelRenderer/contents";
+    let rows = body.pointer(ROWS).and_then(Value::as_array).into_iter().flatten();
+    rows.filter_map(|row| {
+        let row = &row["playlistPanelVideoRenderer"];
+        // ATV là bản thu, OMV là MV chính thức. Loại khác là video do người dùng đăng.
+        let kind = row
+            .pointer("/navigationEndpoint/watchEndpoint/watchEndpointMusicSupportedConfigs/watchEndpointMusicConfig/musicVideoType")?
+            .as_str()?;
+        if !["MUSIC_VIDEO_TYPE_ATV", "MUSIC_VIDEO_TYPE_OMV"].contains(&kind) {
+            return None;
+        }
+        let id = row["videoId"].as_str()?;
+        let byline: String = row["shortBylineText"]["runs"].as_array()?.iter().filter_map(|run| run["text"].as_str()).collect();
+        Some(SearchResultItem {
+            title: row.pointer("/title/runs/0/text")?.as_str()?.to_string(),
+            artist: byline.replace(" và ", " & "),
+            album: "YT Music".to_string(),
+            duration_secs: row.pointer("/lengthText/runs/0/text").and_then(Value::as_str).map_or(210, parse_duration_string),
+            source: TrackSource::YouTube,
+            url_or_id: id.to_string(),
+            thumbnail: Some(ytm_cover(row, id)),
+        })
+    })
+    .filter(|item| !looks_indian(&format!("{} {}", item.title, item.artist)))
+    .collect()
+}
+
 fn score_title_relevance(item: &SearchResultItem, q_lower: &str, q_tokens: &[String]) -> usize {
     if q_tokens.is_empty() {
         return 0;
@@ -247,7 +418,7 @@ pub async fn search_youtube(query: &str) -> Result<Vec<SearchResultItem>, String
     let [ytm_vec, mut yt_vec] = search_together(
         [
             within(Duration::from_secs(8), async move {
-                search_youtube_music(&ytm_client, &ytm_query).await
+                search_popular(&ytm_client, &ytm_query).await
             }),
             within(Duration::from_secs(8), async move {
                 search_innertube(&yt_client, &yt_query).await
@@ -279,14 +450,15 @@ pub async fn search_youtube(query: &str) -> Result<Vec<SearchResultItem>, String
             .map(|w| w.to_string())
             .collect();
         let looks_like_video_title = q_lower.contains('|')
-            || q_lower.contains('(')
             || q_lower.contains('[')
-            || q_lower.contains("official")
             || q_lower.contains("lyrics")
             || q_lower.contains("remix")
-            || q_lower.contains("cover")
-            || q_tokens.len() >= 4;
+            || q_lower.contains("cover");
 
+        if !looks_like_video_title {
+            let found = songs_first(ytm_vec, yt_vec, query);
+            return Ok(filter_and_rank_music_results(found, &q_lower));
+        }
         let mut prioritized_yt: Vec<(usize, SearchResultItem)> = Vec::new();
         let mut remaining_yt: Vec<SearchResultItem> = Vec::new();
         let min_token_hits = if q_tokens.is_empty() {
@@ -298,7 +470,7 @@ pub async fn search_youtube(query: &str) -> Result<Vec<SearchResultItem>, String
         for item in yt_vec {
             let score = score_title_relevance(&item, &q_lower, &q_tokens);
             if item.title.to_lowercase().contains(&q_lower)
-                || (looks_like_video_title && score >= min_token_hits)
+                || score >= min_token_hits
             {
                 prioritized_yt.push((score, item));
             } else {
@@ -355,13 +527,13 @@ pub async fn search_youtube_music(
     query: &str,
 ) -> Result<Vec<SearchResultItem>, String> {
     let (_, results) = search_youtube_music_with_visitor(client, query).await?;
-    Ok(results)
+    Ok(results.into_iter().map(|(item, _)| item).collect())
 }
 
 async fn search_youtube_music_with_visitor(
     client: &reqwest::Client,
     query: &str,
-) -> Result<(Option<String>, Vec<SearchResultItem>), String> {
+) -> Result<(Option<String>, Vec<(SearchResultItem, u64)>), String> {
     let client_version = format!("1.{}0101.01.00", current_calendar_year());
     let payload = serde_json::json!({
         "context": {
@@ -405,7 +577,11 @@ async fn search_youtube_music_with_visitor(
                 for item in items {
                     if let Some(m) = item.get("musicResponsiveListItemRenderer") {
                         if let Some(parsed) = parse_ytm_item(m) {
-                            results.push(parsed);
+                            let plays = m
+                                .pointer("/flexColumns/2/musicResponsiveListItemFlexColumnRenderer/text/runs/0/text")
+                                .and_then(Value::as_str)
+                                .and_then(parse_plays);
+                            results.push((parsed, plays.unwrap_or(0)));
                         }
                     }
                 }
@@ -667,6 +843,7 @@ pub async fn resolve_youtube_music_stream(
         (None, Vec::new())
     };
 
+    let ytm_tracks: Vec<_> = ytm_tracks.into_iter().map(|(track, _)| track).collect();
     let visitor_data = visitor_opt.unwrap_or_default();
     let mut candidate_ids: Vec<String> = Vec::new();
     if !clean_vid.is_empty() && !visitor_data.is_empty() {
@@ -1054,6 +1231,9 @@ fn parse_video_renderer(video: &Value) -> Option<SearchResultItem> {
         .and_then(|v| v.as_str())
         .unwrap_or("YouTube Artist");
 
+    let official = video
+        .get("ownerBadges")
+        .is_some_and(|badges| badges.to_string().contains("VERIFIED_ARTIST"));
     let is_live_video = video
         .pointer("/badges")
         .map(|b| b.to_string().to_lowercase().contains("live"))
@@ -1086,7 +1266,7 @@ fn parse_video_renderer(video: &Value) -> Option<SearchResultItem> {
     Some(SearchResultItem {
         title: title.to_string(),
         artist: artist.to_string(),
-        album: "YouTube Audio".to_string(),
+        album: if official { "YouTube Official" } else { PLAIN_VIDEO }.to_string(),
         duration_secs,
         source: TrackSource::YouTube,
         url_or_id: video_id.to_string(),
@@ -1277,5 +1457,47 @@ mod tests {
         assert_eq!(ranked.len(), 2);
         assert_eq!(ranked[0].url_or_id, "real_1");
         assert_eq!(ranked[1].url_or_id, "remix_1");
+    }
+
+    #[test]
+    fn play_counts_are_read_in_both_languages() {
+        for (text, plays) in [
+            ("1,6\u{a0}Tr lượt phát", 1_600_000), ("2,8 T lượt phát", 2_800_000_000), ("305 N lượt phát", 305_000),
+            ("2.8B plays", 2_800_000_000), ("409K plays", 409_000), ("1 play", 1), ("201 lượt phát", 201),
+        ] {
+            assert_eq!(parse_plays(text), Some(plays), "{text}");
+        }
+        assert_eq!(parse_plays("Album"), None);
+    }
+
+    #[test]
+    fn the_famous_song_comes_first_among_equal_matches() {
+        let song = |title: &str, artist: &str, album: &str, plays: u64| {
+            let item = SearchResultItem {
+                title: title.into(),
+                artist: artist.into(),
+                album: format!("{album} • YT Music"),
+                duration_secs: 200,
+                source: TrackSource::YouTube,
+                url_or_id: title.into(),
+                thumbnail: None,
+            };
+            (item, plays)
+        };
+        let order = |found: Vec<_>, query: &str| popular_first(found, query).into_iter().map(|i| i.artist).collect::<Vec<_>>();
+        let am = vec![
+            song("AM", "T-Chenxi", "挽回不了的成就", 1_600_000),
+            song("All I Am", "bunnycat", "All I Am", 9_000_000),
+            song("I Wanna Be Yours", "Arctic Monkeys", "AM", 1_600_000_000),
+        ];
+        assert_eq!(order(am, "am"), ["Arctic Monkeys", "T-Chenxi", "bunnycat"]);
+        let lover = vec![
+            song("Cruel Summer", "Taylor", "Lover", 3_000_000_000),
+            song("Lover (Remix)", "Khác", "Lover (Remix)", 10),
+            song("Lover", "Swift", "Lover", 900_000_000),
+        ];
+        assert_eq!(order(lover, "lover"), ["Swift", "Taylor", "Khác"]);
+        let hello = vec![song("Hello", "Lionel Richie", "", 900), song("Hello", "Adele", "25", 800)];
+        assert_eq!(order(hello, "Hello Adele official audio")[0], "Adele");
     }
 }
