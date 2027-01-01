@@ -24,6 +24,7 @@ import {
   PROOF_ACTIONS,
   gateAdminAction,
   logoutByLink,
+  needsTwoFactorSetup,
   resolveAccess,
 } from './_admin-access.js';
 import { CONFIG_ID } from './_theme-schedule.js';
@@ -484,6 +485,7 @@ export default async function handler(req, res) {
         role: access.role,
         waiting: Boolean(access.waiting),
         twoFactorEnabled: Boolean(profile.two_factor_enabled && profile.two_factor_secret),
+        mustSetupTwoFactor: needsTwoFactorSetup(access, profile),
         isMaster:
           profile.id === 'usr_ea9b7b2f6f64c38be1' ||
           String(profile.email || '').toLowerCase() === 'lenguyenminhtriet2077@gmail.com',

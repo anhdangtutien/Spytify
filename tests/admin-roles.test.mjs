@@ -21,6 +21,7 @@ const ADMIN2 = 'usr_admin2_000000000001';
 const MOD = 'usr_mod_000000000000001';
 const CLAIMED = 'usr_claimed_00000000001';
 const USER = 'usr_user_00000000000001';
+const MOD_SECRET = 'JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP';
 const REQ_ID = '11111111-1111-4111-8111-111111111111';
 
 let profiles;
@@ -175,7 +176,7 @@ beforeEach(() => {
   profiles = {
     [OWNER]: { id: OWNER, username: 'owner', email: 'lenguyenminhtriet2077@gmail.com', google_id: 'g_owner', token_version: 1, two_factor_enabled: false, two_factor_secret: null },
     [ADMIN2]: { id: ADMIN2, username: 'admin2', email: 'scoutinghawk2077@gmail.com', google_id: 'g_admin2', token_version: 1, two_factor_enabled: false, two_factor_secret: null },
-    [MOD]: { id: MOD, username: 'mod1', email: 'mod@example.com', google_id: 'g_mod', token_version: 1, two_factor_enabled: false, two_factor_secret: null },
+    [MOD]: { id: MOD, username: 'mod1', email: 'mod@example.com', google_id: 'g_mod', token_version: 1, two_factor_enabled: true, two_factor_secret: MOD_SECRET },
     [CLAIMED]: { id: CLAIMED, username: 'attacker', email: 'waiting-admin@example.com', google_id: null, token_version: 1, two_factor_enabled: false, two_factor_secret: null },
     [USER]: { id: USER, username: 'user1', email: 'user@example.com', token_version: 1, plan_tier: 'free' },
   };
@@ -331,4 +332,96 @@ test('tài khoản admin chưa bật 2FA không được tự gắn 2FA bằng p
     { userId: OWNER }
   );
   assert.equal(res.statusCode, 403);
+});
+
+function totp(secret) {
+  const bits = [...secret].map((c) => 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567'.indexOf(c).toString(2).padStart(5, '0')).join('');
+  const key = Buffer.from(bits.match(/.{8}/g).map((b) => parseInt(b, 2)));
+  const counter = Buffer.alloc(8);
+  counter.writeBigUInt64BE(BigInt(Math.floor(Date.now() / 30_000)));
+  const hmac = crypto.createHmac('sha1', key).update(counter).digest();
+  return String((hmac.readUInt32BE(hmac.at(-1) & 15) & 0x7fffffff) % 1_000_000).padStart(6, '0');
+}
+
+function googleLogin(id, email) {
+  const jwt = makeGoogleJwt({ iat: Math.floor(Date.now() / 1000), sub: id });
+  googleUsers[jwt] = { id, email, email_confirmed_at: new Date().toISOString() };
+  return jwt;
+}
+
+const device = { deviceId: 'dev_1234567890123456', deviceName: 'Test PC' };
+const withoutTwoFactor = (id) => Object.assign(profiles[id], { two_factor_enabled: false, two_factor_secret: null });
+
+for (const waiting of [false, true]) {
+  test(`mod ${waiting ? 'vừa được cấp quyền' : 'đã gắn tài khoản'} chưa có 2FA phải cài 2FA của mình mới vào được`, async () => {
+    withoutTwoFactor(MOD);
+    if (waiting) members.find((m) => m.role === 'mod').user_id = null;
+    const googleToken = googleLogin('g_mod', 'mod@example.com');
+    const call = (body, options) => callApi(adminConfig, { ...device, ...body }, { userId: MOD, ...options });
+
+    const verify = await call({ action: 'verify_admin' });
+    assert.equal(verify.body.admin.mustSetupTwoFactor, true);
+
+    // Google không còn đủ, và phiên cấp từ trước cũng hết dùng được.
+    const googleOnly = await call({ action: 'start_admin_session', googleToken });
+    assert.equal(googleOnly.statusCode, 403);
+    assert.equal(googleOnly.body.code, 'TWO_FACTOR_SETUP_REQUIRED');
+    const oldSession = await call({ action: 'stats' }, { adminSession: true });
+    assert.equal(oldSession.body.code, 'ADMIN_SESSION_REQUIRED');
+
+    // Chỉ có mật khẩu, hoặc Google của người khác, thì không lấy được khóa để cài.
+    assert.equal((await call({ action: 'begin_admin_two_factor' })).statusCode, 403);
+    const other = googleLogin('g_other', 'other@example.com');
+    assert.equal((await call({ action: 'begin_admin_two_factor', googleToken: other })).statusCode, 403);
+
+    const begun = await call({ action: 'begin_admin_two_factor', googleToken });
+    assert.equal(begun.statusCode, 200);
+    const { secret, setupToken } = begun.body;
+    assert.match(secret, /^[A-Z2-7]{32}$/);
+    assert.equal(profiles[MOD].two_factor_enabled, false);
+
+    const code = totp(secret);
+    const wrongCode = code === '000000' ? '000001' : '000000';
+    const wrong = await call({ action: 'start_admin_session', setupToken, code: wrongCode });
+    assert.equal(wrong.statusCode, 403);
+    assert.equal(profiles[MOD].two_factor_enabled, false);
+    const forged = await call({ action: 'start_admin_session', setupToken: signAdminToken('setup', profiles[ADMIN2], 60, { secret }), code });
+    assert.equal(forged.statusCode, 403);
+
+    const done = await call({ action: 'start_admin_session', setupToken, code });
+    assert.equal(done.statusCode, 200);
+    assert.ok(done.body.adminSession);
+    assert.equal(profiles[MOD].two_factor_enabled, true);
+    assert.equal(profiles[MOD].two_factor_secret, secret);
+    assert.equal((await call({ action: 'stats' }, { adminSession: true })).statusCode, 200);
+  });
+}
+
+test('tài khoản gốc và admin chưa bật 2FA vẫn vào được bằng Google', async () => {
+  for (const [id, google, email] of [
+    [OWNER, 'g_owner', 'lenguyenminhtriet2077@gmail.com'],
+    [ADMIN2, 'g_admin2', 'scoutinghawk2077@gmail.com'],
+  ]) {
+    const verify = await callApi(adminConfig, { action: 'verify_admin' }, { userId: id });
+    assert.equal(verify.body.admin.mustSetupTwoFactor, false);
+    const started = await callApi(
+      adminConfig,
+      { action: 'start_admin_session', googleToken: googleLogin(google, email), ...device },
+      { userId: id }
+    );
+    assert.equal(started.statusCode, 200);
+    assert.equal((await callApi(adminConfig, { action: 'stats' }, { userId: id, adminSession: true })).statusCode, 200);
+  }
+});
+
+test('mod đã có 2FA: lần đầu phải xác nhận Google đúng email, sau đó mới dùng được mã của mình', async () => {
+  const member = members.find((m) => m.role === 'mod');
+  member.user_id = null;
+  const call = (body) => callApi(adminConfig, { action: 'start_admin_session', ...device, ...body }, { userId: MOD });
+
+  assert.equal((await call({ code: totp(MOD_SECRET) })).statusCode, 403);
+  assert.equal(member.user_id, null);
+  assert.equal((await call({ googleToken: googleLogin('g_mod', 'mod@example.com') })).statusCode, 200);
+  assert.equal(member.user_id, MOD);
+  assert.equal((await call({ code: totp(MOD_SECRET) })).statusCode, 200);
 });

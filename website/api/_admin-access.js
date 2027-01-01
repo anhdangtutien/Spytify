@@ -7,7 +7,7 @@
 // Mật khẩu là bước một. Phiên quản trị chỉ được cấp sau bước hai: Google của đúng
 // tài khoản đó, hoặc mã 2FA đang bật trên máy chủ.
 import crypto from 'node:crypto';
-import { verifyTotpCode } from './account.js';
+import { generateTotpSecret, verifyTotpCode } from './account.js';
 import { AdminError, audit, endSessions } from './_admin-actions.js';
 import { loadAiSettings, serviceFetch } from './_entitlements.js';
 import {
@@ -23,6 +23,7 @@ export const ADMIN_CONFIRM_HEADER = 'x-spytify-admin-confirm';
 
 const SESSION_TTL_SEC = 12 * 3600;
 const CONFIRM_TTL_SEC = 5 * 60;
+const SETUP_TTL_SEC = 15 * 60;
 const LOGOUT_LINK_TTL_SEC = 7 * 24 * 3600;
 const GOOGLE_MAX_AGE_SEC = 10 * 60;
 const MAX_PENDING_PER_MOD = 20;
@@ -93,10 +94,11 @@ async function query(path, options) {
 const mac = (kind, body) =>
   crypto.createHmac('sha256', getSessionSecret()).update(`spytify_admin_${kind}_v1.${body}`).digest('base64url');
 
-export function signAdminToken(kind, profile, ttlSec = SESSION_TTL_SEC) {
+export function signAdminToken(kind, profile, ttlSec = SESSION_TTL_SEC, extra = {}) {
   if (!getSessionSecret()) fail(503, 'Máy chủ chưa có khóa ký phiên.');
   const body = Buffer.from(
     JSON.stringify({
+      ...extra,
       sub: profile.id,
       ver: Number(profile.token_version) || 1,
       exp: Math.floor(Date.now() / 1000) + ttlSec,
@@ -147,6 +149,11 @@ export async function isAdminMember(userId) {
 
 /* ---------- Bước hai ---------- */
 
+const hasTwoFactor = (profile) => Boolean(profile.two_factor_enabled && profile.two_factor_secret);
+
+/** Mod phải có 2FA của chính mình. Tài khoản gốc và admin vẫn được dùng Google, để không tự khóa mình ở ngoài. */
+export const needsTwoFactorSetup = (access, profile) => access.role === 'mod' && !hasTwoFactor(profile);
+
 /** Lúc đăng nhập Google thật sự diễn ra. `iat` đổi mỗi lần làm mới phiên nên chỉ là dự phòng. */
 function signedInAt(token) {
   try {
@@ -176,21 +183,70 @@ async function proveSecondStep({ body, profile, access }) {
     return;
   }
   if (access.waiting) fail(403, 'Lần đầu vào Admin phải xác nhận bằng Google của email được cấp quyền.');
-  if (!profile.two_factor_enabled || !profile.two_factor_secret) {
+  if (!hasTwoFactor(profile)) {
     fail(403, 'Tài khoản này chưa bật 2FA trên máy chủ. Hãy xác nhận bằng Google.');
   }
   if (!verifyTotpCode(profile.two_factor_secret, body.code)) fail(403, 'Mã 6 số không đúng hoặc đã hết hạn.');
 }
 
-async function startSession({ req, body, profile, auth, access }) {
-  if (auth.authType !== 'spytify_session') fail(403, 'Hãy nhập mật khẩu trước khi xác nhận bước hai.');
+/** Gắn quyền vào tài khoản. Chỉ gọi sau khi đã xác nhận Google của đúng email được cấp. */
+async function claimRole({ profile, access }) {
+  if (!access.waiting) return;
+  const claimed = await query(
+    `spytify_admin_members?email=${eq(access.member.email)}&user_id=is.null&revoked_at=is.null`,
+    { method: 'PATCH', prefer: 'return=representation', body: { user_id: profile.id } }
+  );
+  if (!claimed[0]) fail(409, 'Quyền của email này vừa thay đổi. Hãy đăng nhập lại.');
+}
+
+const requirePasswordSession = (auth) =>
+  auth.authType === 'spytify_session' || fail(403, 'Hãy nhập mật khẩu trước khi xác nhận bước hai.');
+
+/**
+ * Cấp khóa 2FA mới cho mod chưa có. Phải xác nhận Google trước: nếu không, kẻ chỉ có
+ * mật khẩu sẽ tự gắn khóa của mình. Khóa chưa được lưu cho tới khi nhập đúng mã.
+ */
+async function beginTwoFactor({ body, profile, auth, access }) {
+  requirePasswordSession(auth);
+  if (!needsTwoFactorSetup(access, profile)) fail(409, 'Tài khoản này không cần cài 2FA. Hãy đăng nhập lại.');
+  if (!body.googleToken) fail(403, 'Hãy xác nhận bằng Google trước khi cài 2FA.');
   await proveSecondStep({ body, profile, access });
-  if (access.waiting) {
-    const claimed = await query(
-      `spytify_admin_members?email=${eq(access.member.email)}&user_id=is.null&revoked_at=is.null`,
-      { method: 'PATCH', prefer: 'return=representation', body: { user_id: profile.id } }
-    );
-    if (!claimed[0]) fail(409, 'Quyền của email này vừa thay đổi. Hãy đăng nhập lại.');
+  await claimRole({ profile, access });
+  const secret = generateTotpSecret();
+  return { secret, setupToken: signAdminToken('setup', profile, SETUP_TTL_SEC, { secret }) };
+}
+
+async function finishTwoFactor({ body, profile, access }) {
+  if (access.waiting || !holdsToken('setup', body.setupToken, profile)) {
+    fail(403, 'Lượt cài 2FA đã hết hạn. Hãy đăng nhập lại.');
+  }
+  const { secret } = readAdminToken('setup', body.setupToken);
+  if (!verifyTotpCode(secret, body.code)) fail(403, 'Mã 6 số không đúng hoặc đã hết hạn.');
+  const saved = await query(
+    `spytify_profiles?id=${eq(profile.id)}&or=(two_factor_enabled.is.false,two_factor_secret.is.null)`,
+    {
+      method: 'PATCH',
+      prefer: 'return=representation',
+      body: { two_factor_enabled: true, two_factor_secret: secret, updated_at: nowIso() },
+    }
+  );
+  if (!saved[0]) fail(409, 'Tài khoản này vừa được bật 2FA ở nơi khác. Hãy đăng nhập lại.');
+}
+
+async function startSession({ req, body, profile, auth, access }) {
+  requirePasswordSession(auth);
+  if (needsTwoFactorSetup(access, profile)) {
+    if (!body.setupToken) {
+      fail(
+        403,
+        'Tài khoản mod phải cài 2FA trước khi vào. Hãy cập nhật Spytify Admin rồi đăng nhập lại.',
+        'TWO_FACTOR_SETUP_REQUIRED'
+      );
+    }
+    await finishTwoFactor({ body, profile, access });
+  } else {
+    await proveSecondStep({ body, profile, access });
+    await claimRole({ profile, access });
   }
   const newDevice = await noteDevice({ req, body, profile, email: access.member?.email || profile.email });
   return { adminSession: signAdminToken('session', profile), role: access.role, newDevice };
@@ -594,7 +650,11 @@ const OPEN_ACTIONS = {
 };
 
 /** Thao tác có kiểm tra Google hoặc mã 6 số, cần giới hạn số lần thử. */
-export const PROOF_ACTIONS = new Set(['start_admin_session', 'confirm_admin_action']);
+export const PROOF_ACTIONS = new Set([
+  'start_admin_session',
+  'begin_admin_two_factor',
+  'confirm_admin_action',
+]);
 
 /**
  * Cổng duy nhất vào các thao tác quản trị. Trả về payload đã xử lý xong, hoặc null
@@ -603,8 +663,13 @@ export const PROOF_ACTIONS = new Set(['start_admin_session', 'confirm_admin_acti
 export async function gateAdminAction(context) {
   const { req, action, body, profile, access } = context;
   if (action === 'start_admin_session') return startSession(context);
+  if (action === 'begin_admin_two_factor') return beginTwoFactor(context);
   if (access.waiting || !holdsToken('session', req.headers?.[ADMIN_SESSION_HEADER], profile)) {
     fail(403, 'Phiên quản trị đã hết hạn. Hãy đăng nhập lại.', 'ADMIN_SESSION_REQUIRED');
+  }
+  // Phiên cấp từ trước, hoặc mod vừa tắt 2FA: không cho dùng tiếp.
+  if (needsTwoFactorSetup(access, profile)) {
+    fail(403, 'Tài khoản mod phải bật 2FA. Hãy đăng nhập lại để cài.', 'ADMIN_SESSION_REQUIRED');
   }
   if (!isManager(access) && !MOD_ACTIONS.has(action)) {
     if (REQUEST_ACTIONS.has(action)) return submitRequest(context);
