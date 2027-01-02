@@ -211,10 +211,6 @@ function decodeBase32(secret) {
   return Buffer.from(bytes);
 }
 
-export function generateTotpSecret() {
-  return Array.from(crypto.randomBytes(32), (b) => BASE32_ALPHABET[b % 32]).join('');
-}
-
 export function verifyTotpCode(secretBase32, code, nowMs = Date.now()) {
   const cleanCode = String(code || '').replace(/\s+/g, '');
   if (!/^\d{6}$/.test(cleanCode)) return false;

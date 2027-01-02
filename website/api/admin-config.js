@@ -23,8 +23,9 @@ import {
   LOGOUT_PAGE,
   PROOF_ACTIONS,
   gateAdminAction,
+  loginWithGoogle,
   logoutByLink,
-  needsTwoFactorSetup,
+  readAdminCaller,
   resolveAccess,
 } from './_admin-access.js';
 import { CONFIG_ID } from './_theme-schedule.js';
@@ -365,6 +366,18 @@ function validateAdminRequestPayload(action, payload) {
   return null;
 }
 
+const publicAdmin = (profile, access) => ({
+  id: profile.id,
+  username: profile.username || profile.display_name || 'Admin',
+  email: profile.email || '',
+  role: access.role,
+  waiting: Boolean(access.waiting),
+  twoFactorEnabled: Boolean(profile.two_factor_enabled && profile.two_factor_secret),
+  isMaster:
+    profile.id === 'usr_ea9b7b2f6f64c38be1' ||
+    String(profile.email || '').toLowerCase() === 'lenguyenminhtriet2077@gmail.com',
+});
+
 export default async function handler(req, res) {
   const cors = applyCors(req, res, {
     methods: 'GET, POST, OPTIONS',
@@ -434,12 +447,37 @@ export default async function handler(req, res) {
     return sendJson(res, attest.status || 403, { ok: false, error: attest.error });
   }
 
-  const auth = await authenticateApiCaller(req);
+  if (action === 'login_with_google') {
+    if (
+      !(await checkDistributedRateLimit(req, res, {
+        bucket: 'admin_google_login',
+        limit: 10,
+        windowMs: 10 * 60_000,
+        failClosed: true,
+      }))
+    ) {
+      return;
+    }
+    try {
+      const { profile, ...session } = await loginWithGoogle({
+        req,
+        body,
+        isOwner: (candidate, google) => isAuthorizedAdminProfile(candidate, process.env, google),
+      });
+      return sendJson(res, 200, { ok: true, ...session, admin: publicAdmin(profile, { role: session.role }) });
+    } catch (err) {
+      const known = err instanceof AdminError;
+      return sendJson(res, known ? err.status : 502, { ok: false, error: err?.message || 'Google login failed' });
+    }
+  }
+
+  const auth = readAdminCaller(req) || (await authenticateApiCaller(req));
   if (!auth.ok) {
     return sendJson(res, auth.status || 401, { ok: false, error: auth.error });
   }
 
-  const verifiedUserId = await resolveVerifiedSpytifyUserId(auth);
+  const verifiedUserId =
+    auth.authType === 'admin_session' ? auth.userId : await resolveVerifiedSpytifyUserId(auth);
   if (!verifiedUserId) {
     return sendJson(res, 401, { ok: false, error: 'Verified user account required' });
   }
@@ -478,18 +516,7 @@ export default async function handler(req, res) {
     return sendJson(res, 200, {
       ok: true,
       adminSession: true,
-      admin: {
-        id: profile.id,
-        username: profile.username || profile.display_name || 'Admin',
-        email: profile.email || '',
-        role: access.role,
-        waiting: Boolean(access.waiting),
-        twoFactorEnabled: Boolean(profile.two_factor_enabled && profile.two_factor_secret),
-        mustSetupTwoFactor: needsTwoFactorSetup(access, profile),
-        isMaster:
-          profile.id === 'usr_ea9b7b2f6f64c38be1' ||
-          String(profile.email || '').toLowerCase() === 'lenguyenminhtriet2077@gmail.com',
-      },
+      admin: publicAdmin(profile, access),
     });
   }
 

@@ -65,9 +65,11 @@ globalThis.fetch = async (url, options = {}) => {
   if (target.includes('spytify_profiles')) {
     if (method === 'GET') {
       const idEq = params.get('id')?.replace(/^eq\./, '');
+      const googleEq = params.get('google_id')?.replace(/^eq\./, '');
       const emailEq = params.get('email')?.replace(/^eq\./, '');
       data = Object.values(profiles).filter((p) => {
         if (idEq && p.id !== idEq) return false;
+        if (googleEq && p.google_id !== googleEq) return false;
         if (emailEq && String(p.email || '').toLowerCase() !== emailEq.toLowerCase()) return false;
         return true;
       });
@@ -352,58 +354,15 @@ function googleLogin(id, email) {
 const device = { deviceId: 'dev_1234567890123456', deviceName: 'Test PC' };
 const withoutTwoFactor = (id) => Object.assign(profiles[id], { two_factor_enabled: false, two_factor_secret: null });
 
-for (const waiting of [false, true]) {
-  test(`mod ${waiting ? 'vừa được cấp quyền' : 'đã gắn tài khoản'} chưa có 2FA phải cài 2FA của mình mới vào được`, async () => {
-    withoutTwoFactor(MOD);
-    if (waiting) members.find((m) => m.role === 'mod').user_id = null;
-    const googleToken = googleLogin('g_mod', 'mod@example.com');
-    const call = (body, options) => callApi(adminConfig, { ...device, ...body }, { userId: MOD, ...options });
-
-    const verify = await call({ action: 'verify_admin' });
-    assert.equal(verify.body.admin.mustSetupTwoFactor, true);
-
-    // Google không còn đủ, và phiên cấp từ trước cũng hết dùng được.
-    const googleOnly = await call({ action: 'start_admin_session', googleToken });
-    assert.equal(googleOnly.statusCode, 403);
-    assert.equal(googleOnly.body.code, 'TWO_FACTOR_SETUP_REQUIRED');
-    const oldSession = await call({ action: 'stats' }, { adminSession: true });
-    assert.equal(oldSession.body.code, 'ADMIN_SESSION_REQUIRED');
-
-    // Chỉ có mật khẩu, hoặc Google của người khác, thì không lấy được khóa để cài.
-    assert.equal((await call({ action: 'begin_admin_two_factor' })).statusCode, 403);
-    const other = googleLogin('g_other', 'other@example.com');
-    assert.equal((await call({ action: 'begin_admin_two_factor', googleToken: other })).statusCode, 403);
-
-    const begun = await call({ action: 'begin_admin_two_factor', googleToken });
-    assert.equal(begun.statusCode, 200);
-    const { secret, setupToken } = begun.body;
-    assert.match(secret, /^[A-Z2-7]{32}$/);
-    assert.equal(profiles[MOD].two_factor_enabled, false);
-
-    const code = totp(secret);
-    const wrongCode = code === '000000' ? '000001' : '000000';
-    const wrong = await call({ action: 'start_admin_session', setupToken, code: wrongCode });
-    assert.equal(wrong.statusCode, 403);
-    assert.equal(profiles[MOD].two_factor_enabled, false);
-    const forged = await call({ action: 'start_admin_session', setupToken: signAdminToken('setup', profiles[ADMIN2], 60, { secret }), code });
-    assert.equal(forged.statusCode, 403);
-
-    const done = await call({ action: 'start_admin_session', setupToken, code });
-    assert.equal(done.statusCode, 200);
-    assert.ok(done.body.adminSession);
-    assert.equal(profiles[MOD].two_factor_enabled, true);
-    assert.equal(profiles[MOD].two_factor_secret, secret);
-    assert.equal((await call({ action: 'stats' }, { adminSession: true })).statusCode, 200);
-  });
-}
-
-test('tài khoản gốc và admin chưa bật 2FA vẫn vào được bằng Google', async () => {
+test('tài khoản gốc, admin và mod chưa bật 2FA vẫn vào được bằng Google', async () => {
   for (const [id, google, email] of [
     [OWNER, 'g_owner', 'lenguyenminhtriet2077@gmail.com'],
     [ADMIN2, 'g_admin2', 'scoutinghawk2077@gmail.com'],
+    [MOD, 'g_mod', 'mod@example.com'],
   ]) {
+    withoutTwoFactor(id);
     const verify = await callApi(adminConfig, { action: 'verify_admin' }, { userId: id });
-    assert.equal(verify.body.admin.mustSetupTwoFactor, false);
+    assert.equal(verify.body.admin.twoFactorEnabled, false);
     const started = await callApi(
       adminConfig,
       { action: 'start_admin_session', googleToken: googleLogin(google, email), ...device },
@@ -424,4 +383,53 @@ test('mod đã có 2FA: lần đầu phải xác nhận Google đúng email, sau
   assert.equal((await call({ googleToken: googleLogin('g_mod', 'mod@example.com') })).statusCode, 200);
   assert.equal(member.user_id, MOD);
   assert.equal((await call({ code: totp(MOD_SECRET) })).statusCode, 200);
+});
+
+async function withAdminToken(body, token) {
+  const res = { statusCode: 200, setHeader() {}, end(raw) { this.body = JSON.parse(raw); } };
+  const headers = { authorization: `Bearer ${token}`, [ADMIN_SESSION_HEADER]: token };
+  await adminConfig({ method: 'POST', url: '/', query: {}, body, headers, socket: { remoteAddress: '192.0.2.1' } }, res);
+  return res;
+}
+
+test('đăng nhập thẳng bằng Google: không cần mật khẩu hay mã, kể cả khi tài khoản đang bật 2FA', async () => {
+  Object.assign(profiles[OWNER], { two_factor_enabled: true, two_factor_secret: MOD_SECRET });
+  const member = members.find((m) => m.role === 'mod');
+  member.user_id = null;
+  for (const [id, google, email, role] of [
+    [OWNER, 'g_owner', 'lenguyenminhtriet2077@gmail.com', 'owner'],
+    [MOD, 'g_mod', 'mod@example.com', 'mod'],
+  ]) {
+    const login = await callApi(adminConfig, { action: 'login_with_google', googleToken: googleLogin(google, email), ...device });
+    assert.equal(login.statusCode, 200);
+    assert.equal(login.body.admin.id, id);
+    assert.equal(login.body.role, role);
+    assert.ok(!JSON.stringify(login.body).includes(MOD_SECRET));
+    const token = login.body.adminSession;
+    assert.equal((await withAdminToken({ action: 'stats' }, token)).statusCode, 200);
+    // Phiên quản trị không dùng được cho API tài khoản của app nghe nhạc.
+    const res = { statusCode: 200, setHeader() {}, end() {} };
+    await account({ method: 'POST', url: '/', query: {}, body: { action: 'get_security_status' }, headers: { authorization: `Bearer ${token}` }, socket: { remoteAddress: '192.0.2.1' } }, res);
+    assert.equal(res.statusCode, 401);
+    // Đăng xuất tất cả thì phiên hết hiệu lực.
+    profiles[id].token_version = 2;
+    assert.equal((await withAdminToken({ action: 'stats' }, token)).body.code, 'ADMIN_SESSION_REQUIRED');
+  }
+  assert.equal(member.user_id, MOD);
+});
+
+test('đăng nhập Google bị từ chối khi không có quyền, sai người, hết hạn hoặc email chưa xác minh', async () => {
+  const login = (googleToken, extra) => callApi(adminConfig, { action: 'login_with_google', googleToken, ...device, ...extra });
+  assert.equal((await login('')).statusCode, 403);
+  assert.equal((await login(googleLogin('g_user', 'user@example.com'))).statusCode, 403);
+  assert.equal((await login(googleLogin('g_mod', 'mod@example.com'), { userId: OWNER })).statusCode, 403);
+  const old = makeGoogleJwt({ iat: Math.floor(Date.now() / 1000) - 3600, sub: 'g_mod' });
+  googleUsers[old] = { id: 'g_mod', email: 'mod@example.com', email_confirmed_at: new Date().toISOString() };
+  assert.equal((await login(old)).statusCode, 403);
+  const unverified = makeGoogleJwt({ iat: Math.floor(Date.now() / 1000), sub: 'x' });
+  googleUsers[unverified] = { id: 'g_x', email: 'mod@example.com' };
+  assert.equal((await login(unverified)).statusCode, 403);
+  // Mật khẩu một mình, hoặc phiên Spytify, không thành phiên quản trị.
+  profiles[MOD].suspended_until = new Date(Date.now() + 1e6).toISOString();
+  assert.equal((await login(googleLogin('g_mod', 'mod@example.com'))).statusCode, 403);
 });
