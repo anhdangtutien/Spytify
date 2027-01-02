@@ -332,10 +332,10 @@ $('#beat').addEventListener('click',()=>beat(song.paused));document.addEventList
 
 /* ---- Bốn phần của app ---- */
 const PART=[
- [['Listen','Nghe'],['Your own files, YouTube, SoundCloud and Audius share one queue. No ads between songs.','File trên máy, YouTube, SoundCloud và Audius chung một hàng chờ. Không có quảng cáo giữa hai bài.'],['I found your next song.','Tìm ra bài tiếp theo rồi nè.'],'happy'],
- [['Sing','Hát'],['Lyrics follow the song. Turn the vocals down and take over.','Lời chạy theo bài. Hạ giọng ca sĩ xuống rồi hát thay.'],['Go on, I’m listening.','Hát đi, tớ nghe nè.'],'wink'],
- [['Hang out','Tụ tập'],['Spy Jam has chat, voice rooms, screen sharing and YouTube in sync. This is the only part that needs an account.','Spy Jam có chat, phòng thoại, chia sẻ màn hình và YouTube chạy cùng lúc. Chỉ phần này mới cần tài khoản.'],['Room for one more agent?','Còn chỗ cho một điệp viên không?'],'surprised'],
- [['Take it along','Mang theo'],['Play on your phone, or use the phone as a remote for your computer on the same Wi-Fi.','Nghe trên điện thoại, hoặc dùng nó điều khiển máy tính khi chung Wi-Fi.'],['Fits in my pocket.','Bỏ vừa túi áo tớ luôn.'],'cool']];
+ [['Listen','Nghe'],['Your own files, YouTube, SoundCloud and Audius share one queue with no ads. Browse full artist albums, or ask Vesper to build one for your mood.','File trên máy, YouTube, SoundCloud và Audius chung một hàng chờ, không quảng cáo. Tìm trọn album nghệ sĩ, hoặc nhờ Vesper ghép album theo tâm trạng.'],['I found your next song.','Tìm ra bài tiếp theo rồi nè.'],'happy'],
+ [['Sing','Hát'],['Synced lyrics follow the song, with Canvas backdrops on phones. Turn the vocals down and take over.','Lời chạy khớp từng câu, kèm nền Canvas trên điện thoại. Hạ giọng ca sĩ xuống rồi hát thay.'],['Go on, I’m listening.','Hát đi, tớ nghe nè.'],'wink'],
+ [['Hang out','Tụ tập'],['Spy Jam has chat with Vesper stickers, @mentions and image paste, plus voice rooms, screen sharing and YouTube in sync. Only this part needs an account.','Spy Jam có chat kèm sticker Vesper, nhắc tên @, dán ảnh nhanh, phòng thoại, chia sẻ màn hình và xem YouTube cùng lúc. Chỉ phần này mới cần tài khoản.'],['Room for one more agent?','Còn chỗ cho một điệp viên không?'],'surprised'],
+ [['Take it along','Mang theo'],['Play on iPhone or Android alongside other apps, or use your phone as a Wi-Fi remote for your computer.','Nghe trên iPhone hay Android song song với ứng dụng khác, hoặc dùng điện thoại điều khiển máy tính qua Wi-Fi.'],['Fits in my pocket.','Bỏ vừa túi áo tớ luôn.'],'cool']];
 let part=0;
 let hold=0,seen=false;new IntersectionObserver(e=>{seen=e[0].isIntersecting;hold=0},{threshold:.4}).observe($('.win'));
 /* Tự chuyển mục sau 6 giây, chỉ khi đang nhìn thấy và không điều khiển bằng bàn phím */
@@ -363,31 +363,31 @@ $('#themes').addEventListener('click',e=>{const b=e.target.closest('button');if(
 new IntersectionObserver((e,o)=>{if(e[0].isIntersecting){o.disconnect();pics()}},{rootMargin:'600px'}).observe($('#shot'));
 
 /* ---- Tải app ---- */
-const REL='https://github.com/anhdangtutien/Spytify/releases/',V=REL+'download/v2.0.8/';
+const REL='https://github.com/anhdangtutien/Spytify/releases/',V=REL+'download/v2.1.1/';
 const OS={
- win:{n:'Windows',u:V+'Spytify_2.0.8_x64-setup.exe',m:23.4,need:['Windows 10 or later','Windows 10 trở lên'],s:[
+ win:{n:'Windows',u:V+'Spytify_2.1.1_x64-setup.exe',m:50.0,need:['Windows 10 or later','Windows 10 trở lên'],s:[
   [['Open the installer','Mở file cài'],['Run the .exe you just downloaded.','Chạy file .exe vừa tải.']],
   [['If Windows shows a blue warning','Nếu Windows hiện bảng xanh'],['The installer isn’t signed yet. If it came from this page, click <b style="display:inline">More info</b>, then <b style="display:inline">Run anyway</b>.','Bộ cài chưa có chữ ký số. Nếu bạn tải từ trang này, bấm <b style="display:inline">More info</b> rồi <b style="display:inline">Run anyway</b>.']]]},
- mac:{n:'macOS',u:V+'Spytify_2.0.8_universal.dmg',m:52.8,need:['macOS 12 or later','macOS 12 trở lên'],s:[
+ mac:{n:'macOS',u:V+'Spytify_2.1.1_universal.dmg',m:78.0,need:['macOS 12 or later','macOS 12 trở lên'],s:[
   [['Drag Spytify to Applications','Kéo Spytify vào Applications'],['Open the .dmg first.','Mở file .dmg trước.']],
   [['Allow the first launch','Cho phép mở lần đầu'],['The app isn’t signed with Apple. Go to <b style="display:inline">System Settings, Privacy & Security</b> and click <b style="display:inline">Open Anyway</b>.','App chưa được Apple ký. Vào <b style="display:inline">Cài đặt hệ thống, Quyền riêng tư & Bảo mật</b>, bấm <b style="display:inline">Vẫn mở</b>.']]]},
- linux:{n:'Linux',u:V+'Spytify_2.0.8_linux-x64-portable.tar.gz',m:29.4,need:['Ubuntu 22.04, Mint 21 or later','Ubuntu 22.04, Mint 21 trở lên'],s:[
+ linux:{n:'Linux',u:V+'Spytify_2.1.1_linux-x64-portable.tar.gz',m:55.0,need:['Ubuntu 22.04, Mint 21 or later','Ubuntu 22.04, Mint 21 trở lên'],s:[
   [['Extract and run','Giải nén rồi chạy'],['Extract the .tar.gz and run <code>Spytify.sh</code>. Nothing to install.','Giải nén file .tar.gz rồi chạy <code>Spytify.sh</code>, không cần cài.']],
   [['Prefer a package?','Muốn cài hẳn vào máy?'],[`Get the .deb from the <a href="${REL}latest" target="_blank" rel="noopener">release page</a> and run <code>sudo apt install ./Spytify_*_amd64.deb</code>`,`Lấy file .deb ở <a href="${REL}latest" target="_blank" rel="noopener">trang phát hành</a> rồi chạy <code>sudo apt install ./Spytify_*_amd64.deb</code>`]]]},
- ios:{n:'iPhone',u:V+'Spytify-iOS-2.0.8%2B11-unsigned.ipa',m:22.1,need:['iOS 15 or later, and a computer to install it','iOS 15 trở lên, cần máy tính để cài'],s:[
+ ios:{n:'iPhone',u:V+'Spytify-iOS-2.1.1%2B14-unsigned.ipa',m:48.0,need:['iOS 15 or later, and a computer to install it','iOS 15 trở lên, cần máy tính để cài'],s:[
   [['Install Sideloadly on your computer','Cài Sideloadly trên máy tính'],['Get it from <a href="https://sideloadly.io" target="_blank" rel="noopener">sideloadly.io</a>. Windows also needs <a href="https://www.apple.com/itunes/download/win64" target="_blank" rel="noopener">iTunes</a> and <a href="https://updates.cdn-apple.com/2020/windows/001-39935-20200911-1A70AA56-F448-11EA-8CC0-99D41950005E/iCloudSetup.exe" target="_blank" rel="noopener">iCloud</a> from Apple, not the Microsoft Store.','Tải ở <a href="https://sideloadly.io" target="_blank" rel="noopener">sideloadly.io</a>. Windows cần thêm <a href="https://www.apple.com/itunes/download/win64" target="_blank" rel="noopener">iTunes</a> và <a href="https://updates.cdn-apple.com/2020/windows/001-39935-20200911-1A70AA56-F448-11EA-8CC0-99D41950005E/iCloudSetup.exe" target="_blank" rel="noopener">iCloud</a> từ Apple, không dùng bản Microsoft Store.']],
   [['Download the .ipa above','Tải file .ipa ở trên'],['Save it on the computer.','Lưu vào máy tính.']],
   [['Plug in the iPhone and tap Trust','Cắm iPhone và bấm Tin cậy'],['Unlock it before you connect the cable.','Mở khoá máy trước khi cắm cáp.']],
   [['Drag the file in and click Start','Kéo file vào, bấm Start'],['Pick your iPhone, enter your Apple ID and keep <b style="display:inline">Auto Refresh</b> on.','Chọn iPhone, nhập Apple ID và để <b style="display:inline">Auto Refresh</b> bật.']],
   [['Trust it on the iPhone','Cho phép trên iPhone'],['Settings, General, VPN & Device Management: tap your Apple ID, then <b style="display:inline">Trust</b>. From iOS 16, also turn on Developer Mode under Privacy & Security.','Cài đặt, Cài đặt chung, VPN & Quản lý thiết bị: chọn Apple ID rồi bấm <b style="display:inline">Tin cậy</b>. Từ iOS 16, bật thêm Chế độ nhà phát triển trong Quyền riêng tư & Bảo mật.']]],
   more:[['With a free Apple ID the app lasts 7 days. Sideloadly renews it while the computer is on and shares Wi-Fi with the iPhone.','Apple ID miễn phí dùng được 7 ngày. Sideloadly tự gia hạn khi máy tính đang mở và chung Wi-Fi với iPhone.'],['To update, drag the new .ipa in with the same Apple ID. Don’t delete the old app first.','Muốn cập nhật, kéo file .ipa mới vào với đúng Apple ID cũ. Đừng xoá app cũ trước.'],['iPhone not found? Reconnect it, tap Trust, then try another cable. Some cables only charge.','Máy tính không nhận iPhone? Cắm lại, bấm Tin cậy, rồi thử cáp khác. Có loại cáp chỉ sạc.']]},
- apk:{n:'Android',u:V+'Spytify_2.0.8_android.apk',m:110.1,need:['Android 8 or later','Android 8 trở lên'],s:[
+ apk:{n:'Android',u:V+'Spytify_2.1.1_android.apk',m:136.0,need:['Android 8 or later','Android 8 trở lên'],s:[
   [['Open this page on your phone','Mở trang này trên điện thoại'],['Tap the button to download the .apk.','Bấm nút để tải file .apk.']],
   [['Allow the install','Cho phép cài'],['When Android asks, tap <b style="display:inline">Settings</b> and turn on <b style="display:inline">Allow from this source</b>.','Khi Android hỏi, bấm <b style="display:inline">Cài đặt</b> rồi bật <b style="display:inline">Cho phép từ nguồn này</b>.']],
   [['Go back and tap Install','Quay lại và bấm Cài đặt'],['Then switch that permission off again.','Xong thì tắt lại quyền vừa bật.']]]}};
 const ua=navigator.userAgent;let os=/iPhone|iPad|iPod/.test(ua)?'ios':/Android/.test(ua)?'apk':/Mac/.test(ua)?'mac':/Linux/.test(ua)?'linux':'win';
 const ICON='<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11m-5-5 5 5 5-5M5 20h14"/></svg>';
-let verLabel='0.0.8 beta';
+let verLabel='0.1.1 beta';
 function get(){const o=OS[os];$$('#os button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.os===os));$('#dl').href=o.u;$('#dl').innerHTML=ICON+L(['Download for ','Tải cho '])+o.n;
  $('#need').innerHTML=L([`Version ${verLabel}, `,`Bản ${verLabel}, `])+String(o.m).replace('.',lang==='vi'?',':'.')+' MB<br>'+L(o.need);
  $('#how').innerHTML=o.s.map(([a,b])=>`<li><div><b>${L(a)}</b>${L(b)}</div></li>`).join('');$('#more').hidden=!o.more;$('#notes').innerHTML=(o.more||[]).map(n=>`<li>${L(n)}</li>`).join('');
