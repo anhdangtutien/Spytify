@@ -433,3 +433,17 @@ test('đăng nhập Google bị từ chối khi không có quyền, sai người
   profiles[MOD].suspended_until = new Date(Date.now() + 1e6).toISOString();
   assert.equal((await login(googleLogin('g_mod', 'mod@example.com'))).statusCode, 403);
 });
+
+test('đăng nhập Google không gắn quyền vào tài khoản người khác đăng ký trước bằng email được cấp', async () => {
+  const email = profiles[CLAIMED].email;
+  const member = members.find((m) => m.email === email);
+  const google = () => googleLogin('g_real', email);
+  const login = () => callApi(adminConfig, { action: 'login_with_google', googleToken: google(), ...device });
+  assert.equal((await login()).statusCode, 401);
+  assert.equal(member.user_id, null);
+  // Có cả mật khẩu của tài khoản lẫn Google của email thì mới gắn quyền; sau đó Google vào thẳng được.
+  const start = { action: 'start_admin_session', googleToken: google(), ...device };
+  assert.equal((await callApi(adminConfig, start, { userId: CLAIMED })).statusCode, 200);
+  assert.equal(member.user_id, CLAIMED);
+  assert.equal((await login()).statusCode, 200);
+});

@@ -226,6 +226,11 @@ export async function loginWithGoogle({ req, body, isOwner }) {
   if (!access) fail(403, `Tài khoản Google ${google.email} không có quyền vào Spytify Admin.`);
   if (Date.parse(profile.suspended_until) > Date.now()) fail(403, 'Tài khoản này đang bị khóa.');
   if (body.userId && body.userId !== profile.id) fail(403, 'Tài khoản Google này không phải của tài khoản đang đăng nhập.');
+  // Email lúc đăng ký không được xác minh, nên khớp email chưa chứng minh tài khoản này là của họ.
+  // Trả 401 để app 1.2.2 chuyển sang mật khẩu rồi Google; gắn quyền ở đây là trao nó cho người đăng ký trước.
+  if (access.waiting && profile.google_id !== google.googleId) {
+    fail(401, 'Lần đầu vào Admin, hãy đăng nhập bằng mật khẩu rồi xác nhận bằng Google.');
+  }
   await claimRole({ profile, access });
   return { ...(await openSession({ req, body, profile, access })), profile };
 }
