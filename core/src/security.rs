@@ -417,14 +417,20 @@ struct SpytifyTokenPayload {
     exp: Option<u64>,
 }
 
+/// Client-side structural and expiry pre-check for `spytify_v1.<payload>.<sig>` tokens.
+///
+/// SECURITY NOTE: This function does NOT verify the HMAC signature (the signing key
+/// never lives in the client binary). Never use this as an authorization boundary —
+/// cryptographic signature verification is enforced server-side on every API call.
 pub fn is_spytify_api_token_valid_at(
     token: &str,
     min_remaining_sec: u64,
     expected_user_id: Option<&str>,
     now_secs: u64,
 ) -> bool {
+    const MAX_TOKEN_BYTES: usize = 4096;
     let clean = token.trim();
-    if !clean.starts_with("spytify_v1.") {
+    if clean.len() > MAX_TOKEN_BYTES || !clean.starts_with("spytify_v1.") {
         return false;
     }
     let mut parts = clean.split('.');
@@ -435,7 +441,11 @@ pub fn is_spytify_api_token_valid_at(
     let Some(sig) = parts.next() else {
         return false;
     };
-    if parts.next().is_some() || payload_b64.is_empty() || sig.is_empty() {
+    if parts.next().is_some()
+        || payload_b64.is_empty()
+        || sig.is_empty()
+        || sig.chars().any(|c| c.is_control() || c.is_whitespace())
+    {
         return false;
     }
 
@@ -565,6 +575,14 @@ mod tests {
         assert!(!is_spytify_api_token_valid_at(&token, 60, Some("other-user"), 1900));
         assert!(!is_spytify_api_token_valid_at(&token, 60, Some("user-123"), 1950));
         assert!(!is_spytify_api_token_valid_at("bad_token", 0, None, 1000));
+        assert!(!is_spytify_api_token_valid_at(
+            &format!("spytify_v1.{payload}.bad sig"),
+            60,
+            Some("user-123"),
+            1900,
+        ));
+        let huge = format!("spytify_v1.{payload}.{}", "a".repeat(5000));
+        assert!(!is_spytify_api_token_valid_at(&huge, 60, Some("user-123"), 1900));
     }
 
     #[test]

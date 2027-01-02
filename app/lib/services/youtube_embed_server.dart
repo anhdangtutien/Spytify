@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:math';
 
 import 'package:spytify_ferrum/services/youtube_video_resolver.dart';
 
@@ -66,12 +67,44 @@ class YoutubeEmbedServer {
   final Map<String, ({String url, DateTime expiresAt})> _mp4Cache = {};
   final Map<String, String> _localFiles = {};
   final Map<String, String> _localFileTokens = {};
-  int _nextLocalToken = 1;
+  late final String _key = _randomHex(16);
+
+  static String _randomHex(int bytes) {
+    final rng = Random.secure();
+    final buf = StringBuffer();
+    for (var i = 0; i < bytes; i++) {
+      buf.write(rng.nextInt(256).toRadixString(16).padLeft(2, '0'));
+    }
+    return buf.toString();
+  }
+
+  static bool _constantTimeEq(String a, String b) {
+    if (a.length != b.length) return false;
+    var diff = 0;
+    for (var i = 0; i < a.length; i++) {
+      diff |= a.codeUnitAt(i) ^ b.codeUnitAt(i);
+    }
+    return diff == 0;
+  }
+
+  bool _validSessionKey(HttpRequest req) {
+    final supplied = req.uri.queryParameters['key'] ?? '';
+    return supplied.isNotEmpty && _constantTimeEq(supplied, _key);
+  }
+
+  bool _sameOriginIfPresent(HttpRequest req) {
+    final origin = req.headers.value('origin');
+    if (origin == null || origin.isEmpty || origin == 'null') return true;
+    final port = _port;
+    if (port == null) return false;
+    return origin == 'http://localhost:$port' ||
+        origin == 'http://127.0.0.1:$port';
+  }
 
   String _registerLocalFile(String filePath) {
     final existing = _localFileTokens[filePath];
     if (existing != null) return existing;
-    final token = 'f${_nextLocalToken++}';
+    final token = _randomHex(16);
     _localFiles[token] = filePath;
     _localFileTokens[filePath] = token;
     return token;
@@ -93,6 +126,7 @@ class YoutubeEmbedServer {
       path: '/local-embed',
       queryParameters: {
         'f': token,
+        'key': _key,
         'start': '$safeStart',
         'muted': muted ? '1' : '0',
         'controls': showControls ? '1' : '0',
@@ -134,6 +168,7 @@ class YoutubeEmbedServer {
       path: '/embed',
       queryParameters: {
         'v': videoId,
+        'key': _key,
         'start': '$safeStart',
         'muted': muted ? '1' : '0',
         'controls': showControls ? '1' : '0',
@@ -166,11 +201,25 @@ class YoutubeEmbedServer {
   Future<void> _handleRequest(HttpRequest req) async {
     try {
       if (req.uri.path == '/local-video') {
+        if (!_validSessionKey(req) || !_sameOriginIfPresent(req)) {
+          req.response
+            ..statusCode = HttpStatus.forbidden
+            ..write('Forbidden');
+          await req.response.close();
+          return;
+        }
         await _handleLocalVideo(req);
         return;
       }
 
       if (req.uri.path == '/local-embed') {
+        if (!_validSessionKey(req)) {
+          req.response
+            ..statusCode = HttpStatus.forbidden
+            ..write('Forbidden');
+          await req.response.close();
+          return;
+        }
         final token = req.uri.queryParameters['f'] ?? '';
         final filePath = _localFiles[token];
         if (filePath == null || !File(filePath).existsSync()) {
@@ -204,11 +253,25 @@ class YoutubeEmbedServer {
       }
 
       if (req.uri.path == '/video') {
+        if (!_validSessionKey(req) || !_sameOriginIfPresent(req)) {
+          req.response
+            ..statusCode = HttpStatus.forbidden
+            ..write('Forbidden');
+          await req.response.close();
+          return;
+        }
         await _handleVideoProxy(req);
         return;
       }
 
       if (req.uri.path == '/embed') {
+        if (!_validSessionKey(req)) {
+          req.response
+            ..statusCode = HttpStatus.forbidden
+            ..write('Forbidden');
+          await req.response.close();
+          return;
+        }
         final rawId = req.uri.queryParameters['v'] ?? '';
         final videoId = _videoIdRegex.hasMatch(rawId) ? rawId : '';
         final start =
@@ -495,7 +558,7 @@ $hideVideoControlsCss
     v.addEventListener('error', function() {
       postToHost({ type: 'error', code: -2 });
     });
-    v.src = '/local-video?f=' + encodeURIComponent(TOKEN);
+    v.src = '/local-video?f=' + encodeURIComponent(TOKEN) + '&key=' + encodeURIComponent('$_key');
 
     const layer = document.getElementById('gesture-layer');
     layer.addEventListener('dblclick', function(e) {
@@ -1004,7 +1067,7 @@ $hideVideoControlsCss
       v.addEventListener('error', function() {
         loadIframeFallback();
       });
-      v.src = '/video?v=' + encodeURIComponent(VIDEO_ID);
+      v.src = '/video?v=' + encodeURIComponent(VIDEO_ID) + '&key=' + encodeURIComponent('$_key');
     } else {
       loadIframeFallback();
     }

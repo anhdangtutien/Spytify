@@ -285,7 +285,7 @@ fn handle_connection(
     };
 
     if path == "/" || path == "/remote" {
-        let html = build_remote_html(expected_code);
+        let html = build_remote_html();
         let _ = write_http(&mut stream, "200 OK", "text/html; charset=utf-8", &html);
         return;
     }
@@ -295,7 +295,7 @@ fn handle_connection(
         .find(|(k, _)| k.trim().eq_ignore_ascii_case("x-spy-code"))
         .map(|(_, v)| v.trim().to_string());
     let query_code = query_param(query, "code");
-    let supplied_code = query_code.or(header_code).unwrap_or_default();
+    let supplied_code = header_code.or(query_code).unwrap_or_default();
 
     if let Ok(mut guard) = limiter.lock() {
         if let Some(retry_after) = guard.check_locked(peer_ip) {
@@ -314,7 +314,7 @@ fn handle_connection(
         }
     }
 
-    if expected_code.is_empty() || supplied_code != expected_code {
+    if expected_code.is_empty() || !constant_time_eq(&supplied_code, expected_code) {
         let locked = limiter
             .lock()
             .ok()
@@ -403,6 +403,19 @@ fn snapshot_to_json(snap: &PlaybackSnapshot) -> String {
     .to_string()
 }
 
+fn constant_time_eq(a: &str, b: &str) -> bool {
+    let ab = a.as_bytes();
+    let bb = b.as_bytes();
+    if ab.len() != bb.len() {
+        return false;
+    }
+    let mut diff: u8 = 0;
+    for (&x, &y) in ab.iter().zip(bb.iter()) {
+        diff |= x ^ y;
+    }
+    diff == 0
+}
+
 fn write_http(
     stream: &mut TcpStream,
     status: &str,
@@ -413,9 +426,10 @@ fn write_http(
         "HTTP/1.1 {status}\r\n\
          Content-Type: {content_type}\r\n\
          Content-Length: {}\r\n\
-         Access-Control-Allow-Origin: *\r\n\
-         Access-Control-Allow-Headers: Content-Type, X-Spy-Code\r\n\
-         Access-Control-Allow-Methods: GET, POST, OPTIONS\r\n\
+         Cache-Control: no-store\r\n\
+         X-Content-Type-Options: nosniff\r\n\
+         X-Frame-Options: DENY\r\n\
+         Referrer-Policy: no-referrer\r\n\
          Connection: close\r\n\r\n",
         body.len()
     );
@@ -424,12 +438,7 @@ fn write_http(
     stream.flush()
 }
 
-fn build_remote_html(code_hint: &str) -> String {
-    let escaped = code_hint
-        .replace('&', "&amp;")
-        .replace('<', "&lt;")
-        .replace('>', "&gt;")
-        .replace('"', "&quot;");
+fn build_remote_html() -> String {
     format!(
         r#"<!doctype html>
 <html lang="{lang}">
@@ -445,27 +454,58 @@ body{{margin:0;background:#09090d;color:#f8fafc;font-family:system-ui,-apple-sys
 .row{{display:flex;gap:10px;margin:14px 0}}
 button{{flex:1;padding:12px;border-radius:12px;border:1px solid #2e2e42;background:#1c1c28;color:#fff;font-weight:700;cursor:pointer}}
 button.primary{{background:#ff2a55;border-color:#ff2a55}}
+input[type=text]{{flex:1;padding:10px 12px;border-radius:12px;border:1px solid #2e2e42;background:#09090d;color:#fff;font-weight:700;letter-spacing:1px}}
 input[type=range]{{width:100%}}
+.hidden{{display:none}}
 </style>
 </head>
 <body>
 <div class="card">
   <h1 class="title" id="track">Spytify Desktop Remote</h1>
-  <p class="sub" id="artist">{wait} · Code: {escaped}</p>
-  <div class="row">
-    <button onclick="cmd('prev')">{prev}</button>
-    <button class="primary" onclick="cmd('toggle')" id="playBtn">{toggle}</button>
-    <button onclick="cmd('next')">{next}</button>
+  <p class="sub" id="artist">{wait}</p>
+  <form id="pairForm" class="row" onsubmit="pair(event)">
+    <input type="text" id="codeInput" placeholder="SPY-XXXXXX" autocomplete="off" />
+    <button type="submit" class="primary">{connect}</button>
+  </form>
+  <div id="controls" class="hidden">
+    <div class="row">
+      <button onclick="cmd('prev')">{prev}</button>
+      <button class="primary" onclick="cmd('toggle')" id="playBtn">{toggle}</button>
+      <button onclick="cmd('next')">{next}</button>
+    </div>
+    <label class="sub">{volume}: <span id="volLabel">80%</span></label>
+    <input type="range" min="0" max="100" value="80" id="vol" onchange="setVol(this.value)" />
   </div>
-  <label class="sub">{volume}: <span id="volLabel">80%</span></label>
-  <input type="range" min="0" max="100" value="80" id="vol" onchange="setVol(this.value)" />
 </div>
 <script>
 const p = new URLSearchParams(location.search);
-const code = p.get('code') || '{escaped}';
+let code = p.get('code') || sessionStorage.getItem('spy_code') || '';
+if (p.has('code')) {{
+  sessionStorage.setItem('spy_code', code);
+  history.replaceState(null, '', location.pathname);
+}}
+function showPaired(ok) {{
+  document.getElementById('pairForm').classList.toggle('hidden', ok);
+  document.getElementById('controls').classList.toggle('hidden', !ok);
+}}
+async function pair(e) {{
+  e.preventDefault();
+  code = (document.getElementById('codeInput').value || '').trim().toUpperCase();
+  if (!code) return;
+  sessionStorage.setItem('spy_code', code);
+  await refresh();
+}}
 async function refresh() {{
-  const r = await fetch('/api/status?code=' + encodeURIComponent(code));
-  if (!r.ok) return;
+  if (!code) {{ showPaired(false); return; }}
+  const r = await fetch('/api/status', {{ headers: {{ 'X-Spy-Code': code }} }});
+  if (!r.ok) {{
+    if (r.status === 401) {{
+      sessionStorage.removeItem('spy_code');
+      showPaired(false);
+    }}
+    return;
+  }}
+  showPaired(true);
   const s = await r.json();
   document.getElementById('track').textContent = s.has_track ? s.title : '{empty}';
   document.getElementById('artist').textContent = s.has_track ? (s.artist + ' · ' + s.source) : '{connected}';
@@ -475,11 +515,13 @@ async function refresh() {{
   document.getElementById('volLabel').textContent = pct + '%';
 }}
 async function cmd(action) {{
-  await fetch('/api/' + action + '?code=' + encodeURIComponent(code), {{ method: 'POST' }});
+  if (!code) return;
+  await fetch('/api/' + action, {{ method: 'POST', headers: {{ 'X-Spy-Code': code }} }});
   await refresh();
 }}
 async function setVol(pct) {{
-  await fetch('/api/volume?v=' + (pct / 100).toFixed(2) + '&code=' + encodeURIComponent(code), {{ method: 'POST' }});
+  if (!code) return;
+  await fetch('/api/volume?v=' + (pct / 100).toFixed(2), {{ method: 'POST', headers: {{ 'X-Spy-Code': code }} }});
   await refresh();
 }}
 refresh();
@@ -488,7 +530,8 @@ setInterval(refresh, 1500);
 </body>
 </html>"#,
         lang = tr("vi", "en"),
-        wait = tr("Chờ phát nhạc", "Waiting for music"),
+        wait = tr("Nhập mã ghép đôi hiển thị trên Spytify", "Enter the pairing code shown in Spytify"),
+        connect = tr("Kết nối", "Connect"),
         prev = tr("⏮ Trước", "⏮ Previous"),
         toggle = tr("⏯ Phát / Dừng", "⏯ Play / Pause"),
         next = tr("Tiếp ⏭", "Next ⏭"),
@@ -526,10 +569,23 @@ mod tests {
         unauth.read_to_string(&mut buf).unwrap();
         assert!(buf.contains("401 Unauthorized"), "got {buf}");
 
-        // 2. Authorized with matching pairing code
+        // 2. HTML landing page must not leak the pairing code or set wildcard CORS
+        let mut html_stream = TcpStream::connect(("127.0.0.1", port)).expect("connect html");
+        html_stream
+            .write_all(b"GET / HTTP/1.1\r\nHost: localhost\r\n\r\n")
+            .unwrap();
+        let mut html_buf = String::new();
+        html_stream.read_to_string(&mut html_buf).unwrap();
+        assert!(html_buf.contains("200 OK"), "got {html_buf}");
+        assert!(!html_buf.contains("SPY-9999"), "HTML leaked pairing code!");
+        assert!(!html_buf.contains("Access-Control-Allow-Origin: *"), "wildcard CORS present");
+        assert!(html_buf.contains("X-Frame-Options: DENY"));
+        assert!(html_buf.contains("Cache-Control: no-store"));
+
+        // 3. Authorized with matching pairing code via X-Spy-Code header
         let mut ok_stream = TcpStream::connect(("127.0.0.1", port)).expect("connect ok");
         ok_stream
-            .write_all(b"GET /api/status?code=SPY-9999 HTTP/1.1\r\nHost: localhost\r\n\r\n")
+            .write_all(b"GET /api/status HTTP/1.1\r\nHost: localhost\r\nX-Spy-Code: SPY-9999\r\n\r\n")
             .unwrap();
         let mut ok_buf = String::new();
         ok_stream.read_to_string(&mut ok_buf).unwrap();

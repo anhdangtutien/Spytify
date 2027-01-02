@@ -1,7 +1,7 @@
 use crate::i18n::tr;
 use crate::tr_format;
 use qrcodegen::{QrCode, QrCodeEcc};
-use uuid::Uuid;
+use ring::rand::{SecureRandom, SystemRandom};
 
 const BASE32_ALPHABET: &[u8; 32] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
 
@@ -142,8 +142,23 @@ pub fn base32_decode(secret: &str) -> Result<Vec<u8>, String> {
 }
 
 pub fn generate_totp_secret() -> String {
-    let u = Uuid::new_v4();
-    base32_encode(&u.as_bytes()[..10])
+    let mut bytes = [0u8; 20];
+    let rng = SystemRandom::new();
+    rng.fill(&mut bytes).expect("OS CSPRNG failed");
+    base32_encode(&bytes)
+}
+
+fn constant_time_eq(a: &str, b: &str) -> bool {
+    let ab = a.as_bytes();
+    let bb = b.as_bytes();
+    if ab.len() != bb.len() {
+        return false;
+    }
+    let mut diff: u8 = 0;
+    for (&x, &y) in ab.iter().zip(bb.iter()) {
+        diff |= x ^ y;
+    }
+    diff == 0
 }
 
 pub fn generate_totp_at_counter(secret_bytes: &[u8], counter: u64) -> String {
@@ -171,7 +186,7 @@ pub fn verify_totp_code(secret: &str, code: &str, unix_secs: u64) -> bool {
         } else {
             step.saturating_add(delta as u64)
         };
-        if generate_totp_at_counter(&bytes, candidate_step) == clean_code {
+        if constant_time_eq(&generate_totp_at_counter(&bytes, candidate_step), &clean_code) {
             return true;
         }
     }
@@ -231,10 +246,11 @@ mod tests {
     }
 
     #[test]
-    fn generates_valid_16_char_base32_secret_and_otpauth_uri() {
+    fn generates_valid_32_char_base32_secret_and_otpauth_uri() {
         let sec = generate_totp_secret();
-        assert_eq!(sec.len(), 16);
-        assert!(base32_decode(&sec).is_ok());
+        assert_eq!(sec.len(), 32);
+        let raw = base32_decode(&sec).unwrap();
+        assert_eq!(raw.len(), 20);
         let uri = build_otpauth_uri("@ferrum", &sec);
         assert!(uri.starts_with("otpauth://totp/Spytify:%40ferrum?secret="));
     }
